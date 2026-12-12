@@ -28,6 +28,7 @@ thread_local! {
     static CLOSING: Cell<bool> = const { Cell::new(false) };
 }
 
+#[cfg(windows)]
 pub(super) fn is_closing() -> bool {
     CLOSING.with(|slot| slot.get())
 }

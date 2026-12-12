@@ -530,12 +530,13 @@ pub(super) fn run(
     });
     host.spawn(initial);
     host.spawn(interaction::theme_updates());
+    let tick_proxy = proxy.clone();
     let ticker = worker.spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(1));
         loop {
             interval.tick().await;
             if !tick_pending.swap(true, Ordering::AcqRel)
-                && proxy
+                && tick_proxy
                     .send_event(HostEvent::Message(Box::new(Message::Tick)))
                     .is_err()
             {

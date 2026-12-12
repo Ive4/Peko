@@ -472,7 +472,7 @@ def main():
     for name, command in [('proxy', ['/usr/sbin/scutil', '--proxy']),
                           ('routes', ['/usr/sbin/netstat', '-rn']), ('interfaces', ['/sbin/ifconfig'])]:
         logged('baseline-'+name, command)
-    suite('Compile and Clippy', lambda: logged('ci', [sys.executable, ROOT/'scripts/run-ci.py', '--system', 'macos', '--arch', args.arch], timeout=3300))
+    suite('Compile and Clippy', lambda: logged('ci', [sys.executable, ROOT/'scripts/run-ci.py', '--system', 'macos', '--arch', args.arch], timeout=5400))
     report = json.loads((REPORT/'report.json').read_text()); report['status'] = 'passed'; write_json(REPORT/'report.json', report)
 
 

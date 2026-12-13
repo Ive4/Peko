@@ -97,6 +97,8 @@ fn allowed(intent: MobileIntent, value: &str) -> bool {
             | MobileIntent::OpenRelease
             | MobileIntent::OpenGuide
             | MobileIntent::OpenWebsite
+            | MobileIntent::SameIpEditor
+            | MobileIntent::SameIpPreviewRefresh
     ) || (intent == MobileIntent::ClaudeProtection && value == "false")
         || (intent == MobileIntent::ApplicationPolicy
             && matches!(
@@ -163,8 +165,34 @@ mod tests {
                 check(MobileIntent::FakeIpFilterPreset, "DustinWin Lite").is_ok(),
                 !(configured || pending)
             );
+            assert_eq!(
+                check(MobileIntent::GroupAutoSwitchPolicy, "conservative").is_ok(),
+                !(configured || pending)
+            );
             assert!(check(MobileIntent::ImportPluginOpen, "").is_ok());
             assert!(check(MobileIntent::EditProfileOpen, "sub-1").is_ok());
+            assert!(check(MobileIntent::SameIpEditor, "true").is_ok());
+            assert!(check(MobileIntent::SameIpPreviewRefresh, "").is_ok());
+            assert_eq!(
+                check(MobileIntent::SameIpMerge, "true").is_ok(),
+                !(configured || pending)
+            );
+            assert_eq!(
+                check(MobileIntent::SameIpMergeDomains, "false").is_ok(),
+                !(configured || pending)
+            );
+            assert_eq!(
+                check(MobileIntent::SameIpPriorityMove, "trojan").is_ok(),
+                !(configured || pending)
+            );
+            assert_eq!(
+                check(MobileIntent::SameIpPriorityReset, "").is_ok(),
+                !(configured || pending)
+            );
+            assert_eq!(
+                check(MobileIntent::SameIpPriorityApply, "").is_ok(),
+                !(configured || pending)
+            );
             assert_eq!(
                 check(MobileIntent::ImportPluginAction, "install").is_ok(),
                 !(configured || pending)

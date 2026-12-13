@@ -1,6 +1,6 @@
 {
   "controller_port": 9090,
-  "mixed_port": 7897,
+  "mixed_port": 7890,
   "dark": true,
   "delay_interval_minutes": 5
 }

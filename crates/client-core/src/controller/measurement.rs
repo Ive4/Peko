@@ -39,6 +39,17 @@ impl MeasurementCode {
     fn node_failure(self) -> bool {
         matches!(self, Self::NodeTimeout | Self::NodeFailed)
     }
+
+    /// A local controller hiccup worth one more attempt in the same check.
+    pub(super) fn transient(self) -> bool {
+        matches!(
+            self,
+            Self::ControllerConnect
+                | Self::ControllerHttp
+                | Self::ControllerResponse
+                | Self::QueryFailed
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -52,7 +63,7 @@ impl MeasurementFailure {
         Self { code, http_status }
     }
 
-    fn classify(error: &anyhow::Error) -> Self {
+    pub(super) fn classify(error: &anyhow::Error) -> Self {
         if let Some(failure) = error.downcast_ref::<Self>() {
             return *failure;
         }
@@ -130,7 +141,7 @@ impl Measurement {
                 phase: "query_nodes".into(),
                 completed: false,
                 probe_timeout_ms: 5_000,
-                concurrency: 6,
+                concurrency: PROBE_CONCURRENCY,
                 attempted: 0,
                 succeeded: 0,
                 node_failures: 0,
@@ -143,8 +154,28 @@ impl Measurement {
         }
     }
 
+    pub(super) fn current_phase(&self) -> String {
+        self.diagnostic.phase.clone()
+    }
+
     pub(super) fn phase(&mut self, phase: &str) {
         self.diagnostic.phase = phase.into();
+    }
+
+    pub(super) fn merge_probes(&mut self, branch: Self) {
+        let branch = branch.diagnostic;
+        let diagnostic = &mut self.diagnostic;
+        diagnostic.attempted += branch.attempted;
+        diagnostic.succeeded += branch.succeeded;
+        diagnostic.node_failures += branch.node_failures;
+        diagnostic.request_failures += branch.request_failures;
+        diagnostic.targets.extend(branch.targets);
+        for (code, count) in branch.codes {
+            *diagnostic.codes.entry(code).or_default() += count;
+        }
+        for (status, count) in branch.http_statuses {
+            *diagnostic.http_statuses.entry(status).or_default() += count;
+        }
     }
 
     pub(super) fn observe(&mut self, result: Result<u32>, target: &str) -> Result<u32> {
@@ -320,13 +351,16 @@ mod tests {
     #[tokio::test]
     async fn batch_controller_failures_do_not_publish_zero_delays_as_unreachable_nodes() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        for (status, success, code) in [
+        // Both a transient controller error and a kernel node timeout (504)
+        // get one retry before the batch settles.
+        for (status, success, code, attempts) in [
             (
                 "500 Internal Server Error",
                 false,
                 MeasurementCode::ControllerHttp,
+                2,
             ),
-            ("504 Gateway Timeout", true, MeasurementCode::NodeTimeout),
+            ("504 Gateway Timeout", true, MeasurementCode::NodeTimeout, 2),
         ] {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let api = Api::new(&Settings {
@@ -335,7 +369,7 @@ mod tests {
             })
             .unwrap();
             let server = tokio::spawn(async move {
-                for _ in 0..2 {
+                for _ in 0..1 + attempts {
                     let (mut socket, _) = listener.accept().await.unwrap();
                     let mut request = Vec::new();
                     while !request.windows(4).any(|bytes| bytes == b"\r\n\r\n") {
@@ -375,10 +409,13 @@ mod tests {
             let reports = api.measurement_diagnostics();
             assert_eq!(reports.len(), 1);
             assert_eq!(reports[0].completed, success);
-            assert_eq!(reports[0].attempted, 1);
-            assert_eq!(reports[0].node_failures, usize::from(success));
-            assert_eq!(reports[0].request_failures, usize::from(!success));
-            assert_eq!(reports[0].codes[&code], 1);
+            assert_eq!(reports[0].attempted, attempts);
+            assert_eq!(reports[0].node_failures, usize::from(success) * attempts);
+            assert_eq!(
+                reports[0].request_failures,
+                usize::from(!success) * attempts
+            );
+            assert_eq!(reports[0].codes[&code], attempts);
             server.await.unwrap();
         }
     }

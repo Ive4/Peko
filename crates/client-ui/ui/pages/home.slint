@@ -36,12 +36,14 @@ component ProxyMethodIndicator inherits Rectangle {
     border-width: 1px;
     border-color: root.interactive && root.keyboard-focus && key-scope.has-focus ? Theme.ink
         : root.error ? Theme.danger.with-alpha(0.45)
-        : root.active ? Theme.success.with-alpha(0.42)
+        : root.active && root.enabled ? Theme.success.with-alpha(0.42)
+        : root.active ? Theme.line
         : root.interactive && area.has-hover ? Theme.line : transparent;
     background: root.error ? Theme.danger-wash
-        : root.active ? Theme.success-wash
+        : root.active && root.enabled ? Theme.success-wash
+        : root.active ? Theme.muted.with-alpha(0.10)
         : root.interactive && area.has-hover ? Theme.chrome-hover : transparent;
-    opacity: root.enabled ? 1 : 0.55;
+    opacity: root.enabled ? 1 : (root.active ? 0.72 : 0.48);
     animate background, border-color, opacity { duration: Motion.fast; enabled: Motion.active; }
     HorizontalLayout {
         x: 0px; y: root.press-offset; width: parent.width; height: parent.height;
@@ -51,8 +53,9 @@ component ProxyMethodIndicator inherits Rectangle {
             width: 7px; height: 7px; border-radius: 3.5px;
             horizontal-stretch: 0; vertical-stretch: 0;
             background: root.error ? Theme.danger
-                : root.active ? Theme.success
-                : Theme.muted.with-alpha(0.45);
+                : root.active && root.enabled ? Theme.success
+                : root.active ? Theme.muted
+                : Theme.muted.with-alpha(0.32);
             animate background { duration: Motion.fast; enabled: Motion.active; }
         }
         Label {
@@ -60,7 +63,8 @@ component ProxyMethodIndicator inherits Rectangle {
             font-size: Theme.detail-size;
             font-weight: root.active || root.error ? 600 : 400;
             color: root.error ? Theme.danger
-                : root.active ? Theme.ink
+                : root.active && root.enabled ? Theme.ink
+                : root.active ? Theme.secondary
                 : Theme.secondary;
         }
     }
@@ -155,41 +159,39 @@ component TelemetryCell inherits Rectangle {
 
 export component HomePage inherits PageSurface {
     property <bool> any-proxy: UiData.proxy-system || UiData.proxy-tun || UiData.proxy-pac;
-    property <bool> combined-proxy: UiData.proxy-tun && (UiData.proxy-system || UiData.proxy-pac);
+    property <string> mixed-port-text: UiData.mixed-port != "" ? UiData.mixed-port : "7890";
     property <bool> controls-enabled: UiData.running && !UiData.working && !UiData.core-reloading && !UiData.protected && !UiData.protection-pending;
-    property <bool> system-error: (UiData.retry-core && !UiData.core-starting) || (UiData.proxy-system && (!UiData.running || UiData.network-alert != ""));
-    property <bool> tun-error: (UiData.retry-core && !UiData.core-starting) || (UiData.proxy-tun && (!UiData.running || UiData.network-alert != ""));
-    property <bool> pac-error: (UiData.retry-core && !UiData.core-starting) || (UiData.proxy-pac && (UiData.pac-error != "" || !UiData.running || UiData.network-alert != ""));
+    property <bool> system-error: (UiData.retry-core && !UiData.core-starting) || (UiData.running && UiData.proxy-system && UiData.network-alert != "");
+    property <bool> tun-error: (UiData.retry-core && !UiData.core-starting) || (UiData.running && UiData.proxy-tun && UiData.network-alert != "");
+    property <bool> pac-error: (UiData.retry-core && !UiData.core-starting) || (UiData.running && UiData.proxy-pac && (UiData.pac-error != "" || UiData.network-alert != ""));
     property <int> status-loading: UiData.core-starting ? 1 : UiData.core-reloading ? 2 : 0;
-    property <int> status-tone: UiData.core-starting ? 2 : UiData.core-reloading ? 0 : UiData.running && root.any-proxy ? 1 : 4;
+    property <int> status-tone: UiData.core-starting ? 2 : UiData.core-reloading ? 0 : UiData.retry-core ? 3 : UiData.running ? 1 : 4;
     property <string> status-text: UiData.core-starting ? (!UiData.ready ? @tr("正在初始化") : @tr("内核启动中"))
         : UiData.core-reloading ? @tr("重新加载中")
-        : "● " + (!UiData.running ? @tr("内核未启动") : root.any-proxy ? @tr("已连接") : @tr("仅端口代理"));
+        : UiData.retry-core ? @tr("启动失败")
+        : "● " + (!UiData.running ? @tr("内核已关闭") : root.any-proxy ? @tr("已连接") : @tr("仅端口代理"));
     property <string> status-caption-full: UiData.core-starting
         ? (!UiData.ready ? @tr("正在初始化内核与配置…") : @tr("正在启动内核，请稍候…"))
         : UiData.core-reloading ? @tr("正在重新加载内核配置…")
-        : !UiData.running ? @tr("启动内核以恢复连接")
+        : !UiData.running ? @tr("开启 VPN 以恢复代理")
         : root.route-summary + "  ·  " + root.mode-label + @tr("模式  ·  点击节点可切换");
     property <string> status-caption-compact: UiData.core-starting
         ? (!UiData.ready ? @tr("正在初始化内核与配置…") : @tr("正在启动内核，请稍候…"))
         : UiData.core-reloading ? @tr("正在重新加载内核配置…")
-        : !UiData.running ? @tr("启动内核以恢复连接")
+        : !UiData.running ? @tr("开启 VPN 以恢复代理")
         : root.route-summary + "  ·  " + root.mode-label + @tr("模式");
     property <string> power-label: UiData.core-starting ? @tr("内核启动中")
         : UiData.core-reloading ? @tr("内核重新加载中")
         : UiData.retry-core ? @tr("重试启动")
-        : root.combined-proxy ? @tr("关闭全部代理")
-        : UiData.proxy-tun ? @tr("关闭 TUN")
-        : UiData.proxy-system ? @tr("关闭系统代理")
-        : UiData.proxy-pac ? @tr("关闭 PAC 模式")
-        : @tr("开启系统代理");
+        : UiData.running ? @tr("关闭 VPN")
+        : @tr("开启 VPN");
     property <bool> power-enabled: (UiData.ready || UiData.retry-core) && !UiData.working && !UiData.core-reloading && (UiData.retry-core || (!UiData.core-starting && !UiData.protected && !UiData.protection-pending)) && UiData.modal == 0 && !UiData.notice-modal;
     property <string> route-cell-value: UiData.core-starting ? @tr("启动中")
         : UiData.core-reloading ? @tr("重载中")
-        : UiData.running ? root.route-summary : @tr("未运行");
+        : UiData.running ? root.route-summary : @tr("已关闭");
     property <color> route-cell-color: UiData.core-starting ? Theme.warning
         : UiData.core-reloading ? Theme.accent
-        : UiData.running && root.any-proxy ? Theme.ink : Theme.muted;
+        : UiData.running ? (root.any-proxy ? Theme.ink : Theme.accent) : Theme.muted;
     property <bool> split-hero: root.width >= 660px && Theme.text-scale <= 1.25;
     property <length> hero-controls-width: root.split-hero
         ? max(240px, (root.width - 10px) * 0.58 - 28px)
@@ -206,7 +208,7 @@ export component HomePage inherits PageSurface {
         : UiData.proxy-tun ? @tr("TUN 全局接管")
         : UiData.proxy-system ? @tr("系统代理")
         : UiData.proxy-pac ? @tr("PAC 分流")
-        : @tr("仅本地端口");
+        : @tr("本地端口 {}", root.mixed-port-text);
     property <string> mode-label: UiData.mode == 1 ? @tr("全局") : UiData.mode == 2 ? @tr("直连") : @tr("规则");
 
     PageScroll {
@@ -219,7 +221,7 @@ export component HomePage inherits PageSurface {
                     min-width: 0px; preferred-width: 0px; horizontal-stretch: 3;
                     height: max(hero-left.preferred-height, hero-right.preferred-height);
                     border-radius: 14px;
-                    border-color: Theme.seasonal ? Theme.trim : UiData.running && root.any-proxy ? Theme.accent.with-alpha(0.28) : Theme.line;
+                    border-color: Theme.seasonal ? Theme.trim : UiData.running ? Theme.accent.with-alpha(0.28) : Theme.line;
                     drop-shadow-blur: Theme.seasonal ? 16px : Theme.dark ? 0px : 10px; drop-shadow-offset-y: Theme.seasonal ? 4px : Theme.dark ? 0px : 2px;
                     drop-shadow-color: Theme.seasonal ? #0219214d : Theme.dark ? transparent : #0000000e;
                     clip: true;
@@ -227,12 +229,12 @@ export component HomePage inherits PageSurface {
                         spacing: 0px;
                         Rectangle {
                             height: connection.preferred-height;
-                            background: !Theme.seasonal && UiData.running && root.any-proxy
+                            background: !Theme.seasonal && UiData.running
                                 ? @linear-gradient(135deg, Theme.accent.with-alpha(Theme.dark ? 0.14 : 0.08) 0%, transparent 62%)
                                 : transparent;
                             if Theme.seasonal: PostalLandscape {
                                 x: parent.width * 0.27; width: parent.width - self.x; height: parent.height;
-                                inline-art: true; connected: UiData.running && root.any-proxy;
+                                inline-art: true; connected: UiData.running;
                             }
                             connection := HorizontalLayout {
                                 width: parent.width;
@@ -265,14 +267,16 @@ export component HomePage inherits PageSurface {
                                 }
                                 ConnectionPower {
                                     width: 46px; height: 46px;
-                                    connected: UiData.running && root.any-proxy;
+                                    geometry-key: "home-power";
+                                    connected: UiData.running;
                                     starting: UiData.core-starting;
                                     reloading: UiData.core-reloading;
                                     label: root.power-label;
                                     enabled: root.power-enabled;
                                     clicked => {
                                         if UiData.retry-core { UiActions.dispatch(Intent.restart-core, "", ""); }
-                                        else { UiActions.dispatch(Intent.proxy-mode, root.any-proxy ? "2" : "0", ""); }
+                                        else if UiData.running { UiActions.dispatch(Intent.stop-core, "", ""); }
+                                        else { UiActions.dispatch(Intent.start-core, "", ""); }
                                     }
                                 }
                             }
@@ -318,6 +322,8 @@ export component HomePage inherits PageSurface {
                                 value: UiData.running ? UiData.download-rate : "—";
                                 value-color: UiData.running ? Theme.accent : Theme.muted;
                                 detail: @tr("累计 {}", UiData.download-total);
+                                interactive: UiData.modal == 0 && !UiData.notice-modal;
+                                clicked => { UiActions.dispatch(Intent.navigate, "12", ""); }
                             }
                             Rectangle { width: 1px; background: Theme.subtle-line; }
                             TelemetryCell {
@@ -325,6 +331,8 @@ export component HomePage inherits PageSurface {
                                 value: UiData.running ? UiData.upload-rate : "—";
                                 value-color: UiData.running ? Theme.success : Theme.muted;
                                 detail: @tr("累计 {}", UiData.upload-total);
+                                interactive: UiData.modal == 0 && !UiData.notice-modal;
+                                clicked => { UiActions.dispatch(Intent.navigate, "12", ""); }
                             }
                         }
                         Divider { }
@@ -352,18 +360,18 @@ export component HomePage inherits PageSurface {
                 spacing: 10px;
                 Panel {
                     height: stack-hero.preferred-height; border-radius: 14px;
-                    border-color: Theme.seasonal ? Theme.trim : UiData.running && root.any-proxy ? Theme.accent.with-alpha(0.28) : Theme.line;
+                    border-color: Theme.seasonal ? Theme.trim : UiData.running ? Theme.accent.with-alpha(0.28) : Theme.line;
                     clip: true;
                     stack-hero := VerticalLayout {
                         spacing: 0px;
                         Rectangle {
                             height: stack-conn.preferred-height;
-                            background: !Theme.seasonal && UiData.running && root.any-proxy
+                            background: !Theme.seasonal && UiData.running
                                 ? @linear-gradient(135deg, Theme.accent.with-alpha(Theme.dark ? 0.14 : 0.08) 0%, transparent 62%)
                                 : transparent;
                             if Theme.seasonal: PostalLandscape {
                                 x: parent.width * 0.27; width: parent.width - self.x; height: parent.height;
-                                inline-art: true; connected: UiData.running && root.any-proxy;
+                                inline-art: true; connected: UiData.running;
                             }
                             stack-conn := HorizontalLayout {
                                 width: parent.width;
@@ -394,14 +402,16 @@ export component HomePage inherits PageSurface {
                                 }
                                 ConnectionPower {
                                     width: 44px; height: 44px;
-                                    connected: UiData.running && root.any-proxy;
+                                    geometry-key: "home-power";
+                                    connected: UiData.running;
                                     starting: UiData.core-starting;
                                     reloading: UiData.core-reloading;
                                     label: root.power-label;
                                     enabled: root.power-enabled;
                                     clicked => {
                                         if UiData.retry-core { UiActions.dispatch(Intent.restart-core, "", ""); }
-                                        else { UiActions.dispatch(Intent.proxy-mode, root.any-proxy ? "2" : "0", ""); }
+                                        else if UiData.running { UiActions.dispatch(Intent.stop-core, "", ""); }
+                                        else { UiActions.dispatch(Intent.start-core, "", ""); }
                                     }
                                 }
                             }
@@ -437,8 +447,8 @@ export component HomePage inherits PageSurface {
                     height: stack-stats.preferred-height; border-radius: 14px; clip: true;
                     stack-stats := GridLayout {
                         spacing: 0px;
-                        TelemetryCell { col: 0; row: 0; title: @tr("↓ 下载速率"); value: UiData.running ? UiData.download-rate : "—"; value-color: UiData.running ? Theme.accent : Theme.muted; detail: @tr("累计 {}", UiData.download-total); }
-                        TelemetryCell { col: 1; row: 0; title: @tr("↑ 上传速率"); value: UiData.running ? UiData.upload-rate : "—"; value-color: UiData.running ? Theme.success : Theme.muted; detail: @tr("累计 {}", UiData.upload-total); }
+                        TelemetryCell { col: 0; row: 0; title: @tr("↓ 下载速率"); value: UiData.running ? UiData.download-rate : "—"; value-color: UiData.running ? Theme.accent : Theme.muted; detail: @tr("累计 {}", UiData.download-total); interactive: UiData.modal == 0 && !UiData.notice-modal; clicked => { UiActions.dispatch(Intent.navigate, "12", ""); } }
+                        TelemetryCell { col: 1; row: 0; title: @tr("↑ 上传速率"); value: UiData.running ? UiData.upload-rate : "—"; value-color: UiData.running ? Theme.success : Theme.muted; detail: @tr("累计 {}", UiData.upload-total); interactive: UiData.modal == 0 && !UiData.notice-modal; clicked => { UiActions.dispatch(Intent.navigate, "12", ""); } }
                         TelemetryCell { col: 0; row: 1; title: @tr("活跃连接"); value: UiData.running ? UiData.connection-count : "0"; detail: @tr("点击查看连接详情"); interactive: UiData.modal == 0 && !UiData.notice-modal; clicked => { UiActions.dispatch(Intent.navigate, "3", ""); } }
                         TelemetryCell { col: 1; row: 1; title: @tr("当前接管"); value: root.route-cell-value; value-color: root.route-cell-color; detail: root.mode-label + @tr("模式"); }
                     }

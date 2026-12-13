@@ -91,5 +91,15 @@
   "subscription_source_conflict": "Choose either a local file or a subscription URL",
   "update_download_failed": "Update failed: {detail}",
   "vpn_disconnect_unconfirmed": "Could not confirm the VPN is disconnected",
-  "wait_for_file_selection": "Wait for file selection to finish"
+  "wait_for_file_selection": "Wait for file selection to finish",
+  "same_ip_merge_saved": "Same-IP protocol merge settings saved and applied",
+  "same_ip_priority_saved": "Same-IP protocol priority saved and applied",
+  "same_ip_summary_recommended": "Recommended: {top}",
+  "same_ip_summary_custom": "Custom: {top}",
+  "same_ip_preview_summary": "Found {groups} shared-address groups ({before} → {after} nodes after merge)",
+  "same_ip_preview_none": "No duplicate protocols found for shared addresses ({total} total nodes)",
+  "same_ip_preview_builtin": "Built-in default direct profile does not merge protocols",
+  "same_ip_preview_no_profile": "Select or import a subscription first",
+  "same_ip_preview_kept": "Keep: {name} ({detail})",
+  "same_ip_preview_removed": "Merged: {nodes}"
 }

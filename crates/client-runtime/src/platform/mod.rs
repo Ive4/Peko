@@ -76,7 +76,9 @@ mod windows;
 #[path = "windows/process.rs"]
 mod windows_process;
 #[cfg(windows)]
-pub use windows_process::{BackgroundChild, spawn as spawn_background_console};
+pub use windows_process::{
+    BackgroundChild, ProxyShell, open_proxy_shell, spawn as spawn_background_console,
+};
 #[cfg(windows)]
 #[path = "windows/service/mod.rs"]
 pub mod windows_service;

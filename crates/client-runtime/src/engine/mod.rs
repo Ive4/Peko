@@ -561,6 +561,35 @@ impl Engine {
             self.child.is_some()
         }
     }
+    pub fn traffic_db_dir(&self) -> PathBuf {
+        self.store.runtime().join("traffic")
+    }
+    pub fn traffic_db_size_bytes(&self) -> u64 {
+        let dir = self.traffic_db_dir();
+        ["traffic.db", "traffic.db-wal"]
+            .into_iter()
+            .filter_map(|name| std::fs::metadata(dir.join(name)).ok())
+            .map(|meta| meta.len())
+            .sum()
+    }
+    pub fn sync_traffic_profile_labels(&self) -> std::collections::BTreeMap<String, String> {
+        self.store
+            .profiles()
+            .ok()
+            .and_then(|profiles| self.store.sync_traffic_profile_labels(&profiles).ok())
+            .unwrap_or_else(|| self.store.load_traffic_profile_labels())
+    }
+    pub fn clear_traffic_ledger_offline(&self) -> Result<()> {
+        let dir = self.traffic_db_dir();
+        for name in ["traffic.db", "traffic.db-wal", "traffic.db-shm"] {
+            match std::fs::remove_file(dir.join(name)) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(())
+    }
     fn journal(&self) -> PathBuf {
         self.store.root.join("system-proxy.json")
     }
@@ -1479,6 +1508,7 @@ impl Engine {
             overrides,
             Some(view),
             lb_view,
+            Some(id),
         )?;
         let mut config = rule_sets::parse_payload(&payload, managed)?;
         crate::network::apply_system_dns(&mut config);
@@ -2028,8 +2058,13 @@ impl Engine {
                     != self.settings.merge_same_ip_match_domains
                 || settings.merge_same_ip_protocol_priority
                     != self.settings.merge_same_ip_protocol_priority
+                || settings.auto_switch_policy != self.settings.auto_switch_policy
+                || settings.group_auto_switch_policies != self.settings.group_auto_switch_policies
                 || settings.subscription_group_conflict_policy
-                    != self.settings.subscription_group_conflict_policy)
+                    != self.settings.subscription_group_conflict_policy
+                || settings.traffic_stats_enabled != self.settings.traffic_stats_enabled
+                || settings.traffic_stats_record_hosts != self.settings.traffic_stats_record_hosts
+                || settings.traffic_stats_record_apps != self.settings.traffic_stats_record_apps)
                 && let Some(id) = settings.active_profile.as_deref()
             {
                 let raw = read_profile(&self.store.profile_path(id)?)?;
@@ -4681,8 +4716,8 @@ impl Engine {
         snapshot.version = self.version.clone();
         let poll_started = Instant::now();
         let trace = PollTrace::default();
-        let fetch_connections =
-            matches!(scope, Scope::Home | Scope::Connections) || self.settings.tray_speed;
+        let fetch_connections = matches!(scope, Scope::Home | Scope::Connections | Scope::Traffic)
+            || (!cfg!(windows) && self.settings.tray_speed);
         let poll_result = tokio::time::timeout(
             LIVE_POLL_TIMEOUT,
             Box::pin(async {
@@ -4779,7 +4814,7 @@ impl Engine {
                         }
                     }
                     let now = Instant::now();
-                    if matches!(scope, Scope::Home | Scope::Connections) {
+                    if matches!(scope, Scope::Home | Scope::Connections | Scope::Traffic) {
                         snapshot.connections_sampled_at = Some(now);
                     }
                     let up = snapshot.connections.upload_total;

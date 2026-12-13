@@ -731,5 +731,7 @@
   "output_label_merge_same_ip_protocol_priority": "Same-IP protocol priority",
   "tui_setting_title_merge_same_ip_protocols": "Merge same-IP protocols",
   "tui_setting_title_merge_same_ip_match_domains": "Include matching domains in merge",
-  "tui_setting_title_merge_same_ip_protocol_priority": "Same-IP protocol priority (comma-separated, or recommended)"
+  "tui_setting_title_merge_same_ip_protocol_priority": "Same-IP protocol priority (comma-separated, or recommended)",
+  "output_label_auto_switch_policy": "Auto-switch policy",
+  "tui_setting_title_auto_switch_policy": "Auto-switch policy"
 }

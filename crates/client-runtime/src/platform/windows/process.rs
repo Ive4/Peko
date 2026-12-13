@@ -5,11 +5,11 @@ use std::{
     fs::File,
     io,
     os::windows::{
-        ffi::OsStrExt,
+        ffi::{OsStrExt, OsStringExt},
         io::{AsRawHandle, FromRawHandle, OwnedHandle},
         process::ExitStatusExt,
     },
-    path::Path,
+    path::{Path, PathBuf},
     process::ExitStatus,
 };
 use windows_sys::Win32::{
@@ -21,7 +21,7 @@ use windows_sys::Win32::{
     },
     System::Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock},
     System::Threading::*,
-    UI::WindowsAndMessaging::{GetShellWindow, GetWindowThreadProcessId},
+    UI::WindowsAndMessaging::{GetShellWindow, GetWindowThreadProcessId, SW_SHOWNORMAL},
 };
 
 pub struct BackgroundChild {
@@ -272,7 +272,13 @@ impl Drop for UserEnvironment {
     }
 }
 
-fn user_environment(token: HANDLE, data_dir: Option<&Path>) -> Result<Vec<u16>> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProxyShell {
+    Cmd,
+    PowerShell,
+}
+
+fn user_environment_entries(token: HANDLE) -> Result<Vec<Vec<u16>>> {
     let mut environment = std::ptr::null_mut();
     ensure!(
         // SAFETY: The caller keeps the queryable user token alive; environment
@@ -297,22 +303,31 @@ fn user_environment(token: HANDLE, data_dir: Option<&Path>) -> Result<Vec<u16>> 
         ensure!(offset < 1024 * 1024, "桌面用户环境过大");
         // SAFETY: Both offsets were scanned inside the same live UTF-16 entry.
         let entry = unsafe { std::slice::from_raw_parts(pointer.add(start), offset - start) };
-        let name = String::from_utf16_lossy(entry);
-        if !(data_dir.is_some()
-            && name
-                .split_once('=')
-                .is_some_and(|(key, _)| key.eq_ignore_ascii_case("CLASH_OF_RUST_DATA_DIR")))
-        {
-            entries.push(entry.to_vec());
-        }
+        entries.push(entry.to_vec());
         offset += 1;
     }
     ensure!(offset < 1024 * 1024, "桌面用户环境过大");
-    if let Some(data_dir) = data_dir {
-        ensure!(data_dir.is_absolute(), "更新数据目录无效");
-        let mut entry: Vec<_> = "CLASH_OF_RUST_DATA_DIR=".encode_utf16().collect();
-        entry.extend(data_dir.as_os_str().encode_wide());
-        ensure!(!entry.contains(&0), "更新数据目录包含空字符");
+    Ok(entries)
+}
+
+fn build_environment_block(
+    mut entries: Vec<Vec<u16>>,
+    overrides: &[(&str, &OsStr)],
+) -> Result<Vec<u16>> {
+    entries.retain(|entry| {
+        let name = String::from_utf16_lossy(entry);
+        let Some((key, _)) = name.split_once('=') else {
+            return true;
+        };
+        !overrides
+            .iter()
+            .any(|(override_key, _)| key.eq_ignore_ascii_case(override_key))
+    });
+    for (key, value) in overrides {
+        let mut entry: Vec<u16> = key.encode_utf16().collect();
+        entry.push(b'=' as u16);
+        entry.extend(value.encode_wide());
+        ensure!(!entry.contains(&0), "进程环境变量包含空字符");
         entries.push(entry);
     }
     entries.sort_by_cached_key(|entry| String::from_utf16_lossy(entry).to_lowercase());
@@ -328,11 +343,17 @@ fn user_environment(token: HANDLE, data_dir: Option<&Path>) -> Result<Vec<u16>> 
     Ok(block)
 }
 
-pub fn spawn_desktop(
-    executable: &Path,
-    arguments: &[OsString],
-    data_dir: Option<&Path>,
-) -> Result<BackgroundChild> {
+fn user_environment(token: HANDLE, data_dir: Option<&Path>) -> Result<Vec<u16>> {
+    let entries = user_environment_entries(token)?;
+    let mut overrides = Vec::new();
+    if let Some(data_dir) = data_dir {
+        ensure!(data_dir.is_absolute(), "更新数据目录无效");
+        overrides.push(("CLASH_OF_RUST_DATA_DIR", data_dir.as_os_str()));
+    }
+    build_environment_block(entries, &overrides)
+}
+
+fn desktop_token_and_elevation() -> Result<(bool, OwnedHandle)> {
     let elevated = super::is_elevated();
     let token = if elevated {
         ordinary_token()?
@@ -340,21 +361,140 @@ pub fn spawn_desktop(
         // SAFETY: This pseudo handle is borrowed only for the token query.
         process_token(unsafe { GetCurrentProcess() })?
     };
-    let environment = user_environment(token.as_raw_handle(), data_dir)?;
+    Ok((elevated, token))
+}
+
+fn env_entry_value(entries: &[Vec<u16>], target_key: &str) -> Option<OsString> {
+    entries.iter().find_map(|entry| {
+        let eq_pos = entry.iter().position(|&unit| unit == b'=' as u16)?;
+        let key = String::from_utf16_lossy(&entry[..eq_pos]);
+        key.eq_ignore_ascii_case(target_key)
+            .then(|| OsString::from_wide(&entry[eq_pos + 1..]))
+    })
+}
+
+fn resolve_proxy_shell_executable(shell: ProxyShell, entries: &[Vec<u16>]) -> Result<PathBuf> {
+    let system_root = env_entry_value(entries, "SystemRoot")
+        .or_else(|| std::env::var_os("SystemRoot"))
+        .unwrap_or_else(|| OsString::from(r"C:\Windows"));
+    match shell {
+        ProxyShell::Cmd => {
+            let system_cmd = Path::new(&system_root).join("System32").join("cmd.exe");
+            if system_cmd.is_file() {
+                return Ok(system_cmd);
+            }
+            if let Some(comspec) = env_entry_value(entries, "ComSpec").map(PathBuf::from)
+                && comspec.is_file()
+            {
+                return Ok(comspec);
+            }
+            anyhow::bail!("未找到 cmd.exe");
+        }
+        ProxyShell::PowerShell => {
+            if let Some(path_var) = env_entry_value(entries, "PATH") {
+                for dir in std::env::split_paths(&path_var) {
+                    let candidate = dir.join("pwsh.exe");
+                    if candidate.is_file() {
+                        return Ok(candidate);
+                    }
+                }
+            }
+            let program_files = env_entry_value(entries, "ProgramFiles")
+                .or_else(|| std::env::var_os("ProgramFiles"));
+            if let Some(program_files) = program_files {
+                for channel in ["7", "7-preview"] {
+                    let candidate = Path::new(&program_files)
+                        .join("PowerShell")
+                        .join(channel)
+                        .join("pwsh.exe");
+                    if candidate.is_file() {
+                        return Ok(candidate);
+                    }
+                }
+            }
+            if let Some(local_app_data) = env_entry_value(entries, "LOCALAPPDATA")
+                .or_else(|| std::env::var_os("LOCALAPPDATA"))
+            {
+                let candidate = Path::new(&local_app_data)
+                    .join("Microsoft")
+                    .join("WindowsApps")
+                    .join("pwsh.exe");
+                if candidate.is_file() {
+                    return Ok(candidate);
+                }
+            }
+            let builtin = Path::new(&system_root)
+                .join("System32")
+                .join("WindowsPowerShell")
+                .join("v1.0")
+                .join("powershell.exe");
+            if builtin.is_file() {
+                return Ok(builtin);
+            }
+            anyhow::bail!("未找到 PowerShell 可执行文件");
+        }
+    }
+}
+
+fn proxy_shell_arguments(shell: ProxyShell, proxy_url: &str) -> Vec<OsString> {
+    match shell {
+        ProxyShell::Cmd => vec![
+            OsString::from("/K"),
+            OsString::from(format!(
+                "title Peko Proxy ({proxy_url}) & echo [Peko] Proxy active: ALL_PROXY=%ALL_PROXY%"
+            )),
+        ],
+        ProxyShell::PowerShell => vec![
+            OsString::from("-NoLogo"),
+            OsString::from("-NoExit"),
+            OsString::from("-Command"),
+            OsString::from(format!(
+                "$Host.UI.RawUI.WindowTitle = 'Peko Proxy ({proxy_url})'; Write-Host ('[Peko] Proxy active: ALL_PROXY=' + $env:ALL_PROXY)"
+            )),
+        ],
+    }
+}
+
+struct DesktopProcessOptions<'a> {
+    elevated: bool,
+    token: HANDLE,
+    executable: &'a Path,
+    arguments: &'a [OsString],
+    flags: u32,
+    environment: &'a [u16],
+    working_directory: Option<&'a Path>,
+    show_window: Option<u16>,
+    context_message: &'a str,
+}
+
+fn create_process_for_desktop_token(options: DesktopProcessOptions<'_>) -> Result<BackgroundChild> {
     let mut line = Vec::new();
-    argument(&mut line, executable.as_os_str())?;
-    for value in arguments {
+    argument(&mut line, options.executable.as_os_str())?;
+    for value in options.arguments {
         argument(&mut line, value)?;
     }
     line.push(0);
-    let application: Vec<_> = executable.as_os_str().encode_wide().chain([0]).collect();
-    let directory = executable.parent().context("客户端安装目录无效")?;
-    let directory: Vec<_> = directory.as_os_str().encode_wide().chain([0]).collect();
+    let application: Vec<_> = options
+        .executable
+        .as_os_str()
+        .encode_wide()
+        .chain([0])
+        .collect();
+    let directory_wide: Option<Vec<u16>> = options
+        .working_directory
+        .map(|dir| dir.as_os_str().encode_wide().chain([0]).collect());
+    let directory_ptr = directory_wide
+        .as_ref()
+        .map_or(std::ptr::null(), |dir| dir.as_ptr());
     let mut desktop: Vec<_> = "winsta0\\default".encode_utf16().chain([0]).collect();
     // SAFETY: These FFI input/output structs permit all-zero initialization.
     let mut startup: STARTUPINFOW = unsafe { std::mem::zeroed() };
     startup.cb = std::mem::size_of_val(&startup) as u32;
     startup.lpDesktop = desktop.as_mut_ptr();
+    if let Some(show) = options.show_window {
+        startup.dwFlags |= STARTF_USESHOWWINDOW;
+        startup.wShowWindow = show;
+    }
     // SAFETY: PROCESS_INFORMATION has only integer and pointer output fields.
     let mut info: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
     // SAFETY: All strings are NUL-terminated; argument validation rejected
@@ -362,15 +502,15 @@ pub fn spawn_desktop(
     // user token and double-NUL environment remain live for the synchronous call.
     // Neither branch inherits caller handles; successful outputs are adopted below.
     let result = unsafe {
-        if elevated {
+        if options.elevated {
             if CreateProcessWithTokenW(
-                token.as_raw_handle(),
+                options.token,
                 LOGON_WITH_PROFILE,
                 application.as_ptr(),
                 line.as_mut_ptr(),
-                CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
-                environment.as_ptr().cast(),
-                directory.as_ptr(),
+                options.flags,
+                options.environment.as_ptr().cast(),
+                directory_ptr,
                 &startup,
                 &mut info,
             ) != 0
@@ -383,15 +523,15 @@ pub fn spawn_desktop(
                 // CreateProcessAsUserW using the exact same desktop token without
                 // inheriting caller handles.
                 CreateProcessAsUserW(
-                    token.as_raw_handle(),
+                    options.token,
                     application.as_ptr(),
                     line.as_mut_ptr(),
                     std::ptr::null(),
                     std::ptr::null(),
                     0,
-                    CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
-                    environment.as_ptr().cast(),
-                    directory.as_ptr(),
+                    options.flags,
+                    options.environment.as_ptr().cast(),
+                    directory_ptr,
                     &startup,
                     &mut info,
                 )
@@ -403,16 +543,16 @@ pub fn spawn_desktop(
                 std::ptr::null(),
                 std::ptr::null(),
                 0,
-                CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
-                environment.as_ptr().cast(),
-                directory.as_ptr(),
+                options.flags,
+                options.environment.as_ptr().cast(),
+                directory_ptr,
                 &startup,
                 &mut info,
             )
         }
     };
     if result == 0 {
-        return Err(io::Error::last_os_error()).context("无法以普通用户启动客户端");
+        return Err(io::Error::last_os_error()).context(options.context_message.to_owned());
     }
     // SAFETY: Successful creation transfers two distinct real handles; each is
     // adopted once, and the thread handle closes independently of the child.
@@ -421,6 +561,62 @@ pub fn spawn_desktop(
         // SAFETY: This is the other uniquely owned successful creation output.
         handle: unsafe { OwnedHandle::from_raw_handle(info.hProcess) },
     })
+}
+
+pub fn spawn_desktop(
+    executable: &Path,
+    arguments: &[OsString],
+    data_dir: Option<&Path>,
+) -> Result<BackgroundChild> {
+    let (elevated, token) = desktop_token_and_elevation()?;
+    let environment = user_environment(token.as_raw_handle(), data_dir)?;
+    let directory = executable.parent().context("客户端安装目录无效")?;
+    create_process_for_desktop_token(DesktopProcessOptions {
+        elevated,
+        token: token.as_raw_handle(),
+        executable,
+        arguments,
+        flags: CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW,
+        environment: &environment,
+        working_directory: Some(directory),
+        show_window: None,
+        context_message: "无法以普通用户启动客户端",
+    })
+}
+
+pub fn open_proxy_shell(shell: ProxyShell, mixed_port: u16) -> Result<()> {
+    ensure!(mixed_port > 0, "混合端口无效");
+    let (elevated, token) = desktop_token_and_elevation()?;
+    let entries = user_environment_entries(token.as_raw_handle())?;
+    let executable = resolve_proxy_shell_executable(shell, &entries)?;
+    let working_dir = env_entry_value(&entries, "USERPROFILE")
+        .map(PathBuf::from)
+        .filter(|path| path.is_dir());
+    let proxy_url = format!("http://127.0.0.1:{mixed_port}");
+    let overrides = [
+        ("HTTP_PROXY", OsStr::new(proxy_url.as_str())),
+        ("HTTPS_PROXY", OsStr::new(proxy_url.as_str())),
+        ("ALL_PROXY", OsStr::new(proxy_url.as_str())),
+        ("http_proxy", OsStr::new(proxy_url.as_str())),
+        ("https_proxy", OsStr::new(proxy_url.as_str())),
+        ("all_proxy", OsStr::new(proxy_url.as_str())),
+        ("NO_PROXY", OsStr::new("localhost,127.0.0.1,::1")),
+        ("no_proxy", OsStr::new("localhost,127.0.0.1,::1")),
+    ];
+    let environment = build_environment_block(entries, &overrides)?;
+    let arguments = proxy_shell_arguments(shell, &proxy_url);
+    let _child = create_process_for_desktop_token(DesktopProcessOptions {
+        elevated,
+        token: token.as_raw_handle(),
+        executable: &executable,
+        arguments: &arguments,
+        flags: CREATE_UNICODE_ENVIRONMENT | CREATE_NEW_CONSOLE,
+        environment: &environment,
+        working_directory: working_dir.as_deref(),
+        show_window: Some(SW_SHOWNORMAL as u16),
+        context_message: "无法打开代理终端",
+    })?;
+    Ok(())
 }
 
 pub fn spawn(executable: &Path, arguments: &[OsString], stderr: &File) -> Result<BackgroundChild> {
@@ -770,5 +966,107 @@ mod tests {
             .collect();
         unsafe { windows_sys::Win32::Foundation::LocalFree(argv.cast()) };
         assert_eq!(result, values);
+    }
+
+    #[test]
+    fn proxy_environment_block_overrides_case_insensitively_without_duplicates() {
+        let initial = vec![
+            "all_proxy=socks5://127.0.0.1:1080".encode_utf16().collect(),
+            "HTTP_PROXY=http://old:1234".encode_utf16().collect(),
+            "PATH=C:\\Windows\\System32".encode_utf16().collect(),
+        ];
+        let proxy = "http://127.0.0.1:7890";
+        let block = build_environment_block(
+            initial,
+            &[
+                ("HTTP_PROXY", OsStr::new(proxy)),
+                ("HTTPS_PROXY", OsStr::new(proxy)),
+                ("ALL_PROXY", OsStr::new(proxy)),
+                ("http_proxy", OsStr::new(proxy)),
+                ("https_proxy", OsStr::new(proxy)),
+                ("all_proxy", OsStr::new(proxy)),
+                ("NO_PROXY", OsStr::new("localhost,127.0.0.1,::1")),
+                ("no_proxy", OsStr::new("localhost,127.0.0.1,::1")),
+            ],
+        )
+        .unwrap();
+        let entries: Vec<_> = block
+            .split(|&unit| unit == 0)
+            .filter(|entry| !entry.is_empty())
+            .map(String::from_utf16_lossy)
+            .collect();
+        assert!(entries.contains(&"ALL_PROXY=http://127.0.0.1:7890".to_owned()));
+        assert!(entries.contains(&"all_proxy=http://127.0.0.1:7890".to_owned()));
+        assert!(entries.contains(&"HTTP_PROXY=http://127.0.0.1:7890".to_owned()));
+        assert!(entries.contains(&"HTTPS_PROXY=http://127.0.0.1:7890".to_owned()));
+        assert!(entries.contains(&"NO_PROXY=localhost,127.0.0.1,::1".to_owned()));
+        assert!(!entries.iter().any(|entry| entry.contains("old:1234")));
+        assert!(!entries.iter().any(|entry| entry.contains("socks5://")));
+    }
+
+    #[test]
+    fn resolves_cmd_and_prefers_pwsh_when_available_with_powershell_fallback() {
+        let system_root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        let temp = tempfile::tempdir().unwrap();
+        let fake_pwsh = temp.path().join("pwsh.exe");
+        std::fs::write(&fake_pwsh, b"").unwrap();
+        let with_pwsh = vec![
+            format!("SystemRoot={}", Path::new(&system_root).display())
+                .encode_utf16()
+                .collect(),
+            format!("PATH={}", temp.path().display())
+                .encode_utf16()
+                .collect(),
+        ];
+        assert_eq!(
+            resolve_proxy_shell_executable(ProxyShell::PowerShell, &with_pwsh).unwrap(),
+            fake_pwsh
+        );
+        let cmd_path = resolve_proxy_shell_executable(ProxyShell::Cmd, &with_pwsh).unwrap();
+        assert!(
+            cmd_path
+                .file_name()
+                .is_some_and(|name| name.eq_ignore_ascii_case("cmd.exe"))
+        );
+
+        let without_path = vec![
+            format!("SystemRoot={}", Path::new(&system_root).display())
+                .encode_utf16()
+                .collect(),
+            "ProgramFiles=Z:\\nonexistent-program-files"
+                .encode_utf16()
+                .collect(),
+            "LOCALAPPDATA=Z:\\nonexistent-local-appdata"
+                .encode_utf16()
+                .collect(),
+        ];
+        let fallback =
+            resolve_proxy_shell_executable(ProxyShell::PowerShell, &without_path).unwrap();
+        assert!(
+            fallback
+                .file_name()
+                .is_some_and(|name| name.eq_ignore_ascii_case("powershell.exe"))
+        );
+    }
+
+    #[test]
+    fn proxy_shell_arguments_configure_interactive_proxy_sessions() {
+        let cmd_args = proxy_shell_arguments(ProxyShell::Cmd, "http://127.0.0.1:7890");
+        assert_eq!(cmd_args[0], OsStr::new("/K"));
+        assert!(
+            cmd_args[1]
+                .to_string_lossy()
+                .contains("http://127.0.0.1:7890")
+        );
+
+        let ps_args = proxy_shell_arguments(ProxyShell::PowerShell, "http://127.0.0.1:7890");
+        assert_eq!(ps_args[0], OsStr::new("-NoLogo"));
+        assert_eq!(ps_args[1], OsStr::new("-NoExit"));
+        assert_eq!(ps_args[2], OsStr::new("-Command"));
+        assert!(
+            ps_args[3]
+                .to_string_lossy()
+                .contains("http://127.0.0.1:7890")
+        );
     }
 }

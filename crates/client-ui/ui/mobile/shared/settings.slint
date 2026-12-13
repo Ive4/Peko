@@ -108,21 +108,31 @@ export component NetworkToggles inherits VerticalLayout {
         toggled(value) => { MobileActions.request(MobileIntent.udp, value ? "true" : "false", ""); }
     }
     MDivider { }
+    MText { text: @tr("自动切换策略"); }
+    MSmall { text: MobileData.auto-switch-policy-hint; wrap: word-wrap; }
+    MSelect {
+        geometry-key: "auto-switch-policy";
+        keyed-options: MobileData.auto-switch-policy-options;
+        value: MobileData.auto-switch-policy;
+        value-label: MobileData.auto-switch-policy-label;
+        enabled: !MobileData.working && !MobileData.protected && !MobileData.protection-pending;
+        selected(index, value) => { MobileActions.request(MobileIntent.auto-switch-policy, value, ""); }
+    }
+    MDivider { }
     MSwitch { title: @tr("合并同 IP 节点协议"); checked: MobileData.same-ip-merge; enabled: !MobileData.protected && !MobileData.protection-pending;
         toggled(value) => { MobileActions.request(MobileIntent.same-ip-merge, value ? "true" : "false", ""); }
     }
-    if MobileData.same-ip-merge: MDivider { }
-    if MobileData.same-ip-merge: MSwitch { title: @tr("同域名也参与合并"); checked: MobileData.same-ip-merge-domains; enabled: !MobileData.protected && !MobileData.protection-pending;
-        toggled(value) => { MobileActions.request(MobileIntent.same-ip-merge-domains, value ? "true" : "false", ""); }
-    }
     MDivider { }
     MRow {
-        title: @tr("协议优先级");
+        geometry-key: "same-ip-merge-open";
+        title: @tr("协议优先级与合并预览");
         subtitle: MobileData.same-ip-priority-summary;
-        value: !MobileData.same-ip-priority-recommended ? @tr("恢复推荐顺序") : "";
-        arrow: false;
-        interactive: !MobileData.same-ip-priority-recommended && !MobileData.protected && !MobileData.protection-pending;
-        clicked => { MobileActions.request(MobileIntent.same-ip-priority-reset, "", ""); }
+        arrow: true;
+        interactive: true;
+        clicked => {
+            MobileActions.request(MobileIntent.same-ip-editor, "true", "");
+            MobileView.detail = 24;
+        }
     }
 }
 export component ScheduleSettings inherits VerticalLayout {

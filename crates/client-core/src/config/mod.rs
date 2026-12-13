@@ -133,6 +133,7 @@ pub const READABLE_SETTINGS: &[&str] = &[
     "udp",
     "claude_protection",
     "delay_interval_minutes",
+    "auto_switch_policy",
     "subscription_update_interval_minutes",
     "subscription_group_conflict_policy",
     "merge_same_ip_protocols",
@@ -145,6 +146,9 @@ pub const READABLE_SETTINGS: &[&str] = &[
     "proxy_groups_paginated",
     "profiles_paginated",
     "tui_node_sort",
+    "traffic_stats_enabled",
+    "traffic_stats_record_hosts",
+    "traffic_stats_record_apps",
     "rule_overrides",
     "rule_profiles",
     "application_rules",
@@ -175,6 +179,7 @@ pub const MUTABLE_SETTINGS: &[&str] = &[
     "ipv6",
     "udp",
     "delay_interval_minutes",
+    "auto_switch_policy",
     "subscription_update_interval_minutes",
     "subscription_group_conflict_policy",
     "merge_same_ip_protocols",
@@ -184,6 +189,9 @@ pub const MUTABLE_SETTINGS: &[&str] = &[
     "proxy_groups_paginated",
     "profiles_paginated",
     "tui_node_sort",
+    "traffic_stats_enabled",
+    "traffic_stats_record_hosts",
+    "traffic_stats_record_apps",
 ];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -227,6 +235,110 @@ impl SubscriptionGroupConflictPolicy {
             }
             _ => None,
         }
+    }
+}
+
+pub const GROUP_AUTO_SWITCH_POLICY_LIMIT: usize = 256;
+pub const GROUP_AUTO_SWITCH_NAME_MAX_BYTES: usize = 256;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AutoSwitchPolicy {
+    #[default]
+    Balanced,
+    Conservative,
+    Sensitive,
+    Classic,
+}
+
+impl AutoSwitchPolicy {
+    pub const ALL: [Self; 4] = [
+        Self::Balanced,
+        Self::Conservative,
+        Self::Sensitive,
+        Self::Classic,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Balanced => "balanced",
+            Self::Conservative => "conservative",
+            Self::Sensitive => "sensitive",
+            Self::Classic => "classic",
+        }
+    }
+
+    pub const fn is_default(&self) -> bool {
+        matches!(self, Self::Balanced)
+    }
+
+    pub fn label(self, language: Language) -> &'static str {
+        match self {
+            Self::Balanced => crate::messages::auto_switch_policy_balanced(language),
+            Self::Conservative => crate::messages::auto_switch_policy_conservative(language),
+            Self::Sensitive => crate::messages::auto_switch_policy_sensitive(language),
+            Self::Classic => crate::messages::auto_switch_policy_classic(language),
+        }
+    }
+
+    pub fn description(self, language: Language) -> &'static str {
+        match self {
+            Self::Balanced => crate::messages::auto_switch_policy_balanced_hint(language),
+            Self::Conservative => crate::messages::auto_switch_policy_conservative_hint(language),
+            Self::Sensitive => crate::messages::auto_switch_policy_sensitive_hint(language),
+            Self::Classic => crate::messages::auto_switch_policy_classic_hint(language),
+        }
+    }
+
+    pub fn short_label(self, language: Language) -> &'static str {
+        match self {
+            Self::Balanced => crate::messages::auto_switch_policy_short_balanced(language),
+            Self::Conservative => crate::messages::auto_switch_policy_short_conservative(language),
+            Self::Sensitive => crate::messages::auto_switch_policy_short_sensitive(language),
+            Self::Classic => crate::messages::auto_switch_policy_short_classic(language),
+        }
+    }
+
+    pub fn inherit_short_label(language: Language) -> &'static str {
+        crate::messages::auto_switch_policy_inherit(language)
+    }
+
+    pub fn inherit_option_label(global: Self, language: Language) -> String {
+        crate::messages::auto_switch_policy_inherit_option(language, global.short_label(language))
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "balanced" | "default" => Some(Self::Balanced),
+            "conservative" | "stable" => Some(Self::Conservative),
+            "sensitive" | "aggressive" | "fast" => Some(Self::Sensitive),
+            "classic" | "legacy" => Some(Self::Classic),
+            _ => None,
+        }
+    }
+
+    pub fn parse_override(raw: &str, language: Language) -> Option<Option<Self>> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty()
+            || matches!(
+                trimmed.to_ascii_lowercase().as_str(),
+                "inherit" | "global" | "follow-global"
+            )
+            || trimmed == Self::inherit_short_label(language)
+            || trimmed == Self::inherit_short_label(Language::SimplifiedChinese)
+        {
+            return Some(None);
+        }
+        Self::parse(trimmed)
+            .or_else(|| {
+                Self::ALL.into_iter().find(|candidate| {
+                    candidate.label(language) == trimmed
+                        || candidate.label(Language::SimplifiedChinese) == trimmed
+                        || candidate.short_label(language) == trimmed
+                        || candidate.short_label(Language::SimplifiedChinese) == trimmed
+                })
+            })
+            .map(Some)
     }
 }
 
@@ -322,6 +434,10 @@ fn validate_fake_ip_exclusion(value: &str) -> Result<()> {
     Ok(())
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -359,6 +475,10 @@ pub struct Settings {
     pub udp: bool,
     pub claude_protection: Option<std::sync::Arc<crate::claude_check::protection::Protection>>,
     pub delay_interval_minutes: u32,
+    #[serde(default)]
+    pub auto_switch_policy: AutoSwitchPolicy,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub group_auto_switch_policies: std::collections::BTreeMap<String, AutoSwitchPolicy>,
     pub subscription_update_interval_minutes: u32,
     #[serde(default)]
     pub subscription_group_conflict_policy: SubscriptionGroupConflictPolicy,
@@ -400,6 +520,12 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub load_balance_groups:
         std::collections::BTreeMap<String, Vec<load_balance_groups::CrossSubLoadBalanceGroup>>,
+    #[serde(default)]
+    pub traffic_stats_enabled: bool,
+    #[serde(default = "default_true")]
+    pub traffic_stats_record_hosts: bool,
+    #[serde(default = "default_true")]
+    pub traffic_stats_record_apps: bool,
 }
 
 impl Default for Settings {
@@ -444,6 +570,8 @@ impl Default for Settings {
             udp: true,
             claude_protection: None,
             delay_interval_minutes: 5,
+            auto_switch_policy: AutoSwitchPolicy::default(),
+            group_auto_switch_policies: Default::default(),
             subscription_update_interval_minutes: 360,
             subscription_group_conflict_policy: SubscriptionGroupConflictPolicy::default(),
             merge_same_ip_protocols: false,
@@ -466,6 +594,9 @@ impl Default for Settings {
             desktop_application_rules: Default::default(),
             desktop_application_default_outbound: Default::default(),
             load_balance_groups: Default::default(),
+            traffic_stats_enabled: false,
+            traffic_stats_record_hosts: true,
+            traffic_stats_record_apps: true,
         }
     }
 }
@@ -535,6 +666,24 @@ impl Settings {
         let normalized = selection.normalized();
         self.proxy_mode = normalized.legacy_mode();
         self.proxy_selection = normalized.is_combined().then_some(normalized);
+    }
+
+    pub fn set_group_auto_switch_policy(
+        &mut self,
+        group: &str,
+        policy: Option<AutoSwitchPolicy>,
+    ) -> bool {
+        if group.trim().is_empty() {
+            return false;
+        }
+        match policy {
+            Some(policy) => {
+                self.group_auto_switch_policies
+                    .insert(group.to_owned(), policy)
+                    != Some(policy)
+            }
+            None => self.group_auto_switch_policies.remove(group).is_some(),
+        }
     }
 
     /// DNS overrides own the Fake-IP switch. Turning the override off also
@@ -677,6 +826,8 @@ impl Settings {
             }
         }
         same_ip_merge::normalize_protocol_priority(&mut self.merge_same_ip_protocol_priority);
+        self.group_auto_switch_policies
+            .retain(|name, _| !name.trim().is_empty());
         self.webdav_backup_url = self.webdav_backup_url.trim().to_owned();
     }
 
@@ -777,6 +928,16 @@ impl Settings {
         for (id, groups) in &self.load_balance_groups {
             uuid::Uuid::parse_str(id).context("负载均衡组所属的订阅 ID 无效")?;
             load_balance_groups::validate_profile_groups(groups)?;
+        }
+        ensure!(
+            self.group_auto_switch_policies.len() <= GROUP_AUTO_SWITCH_POLICY_LIMIT,
+            "策略组自动切换覆写最多 {GROUP_AUTO_SWITCH_POLICY_LIMIT} 项"
+        );
+        for name in self.group_auto_switch_policies.keys() {
+            ensure!(
+                !name.trim().is_empty() && name.len() <= GROUP_AUTO_SWITCH_NAME_MAX_BYTES,
+                "策略组自动切换覆写名称无效"
+            );
         }
         same_ip_merge::validate_protocol_priority(&self.merge_same_ip_protocol_priority)?;
         if let Some(protection) = &self.claude_protection {
@@ -885,6 +1046,39 @@ impl Store {
             &self.root.join("settings.json"),
             &serde_json::to_vec_pretty(&settings)?,
         )
+    }
+    pub fn traffic_profile_labels_path(&self) -> PathBuf {
+        self.root.join("traffic-profile-labels.json")
+    }
+    pub fn load_traffic_profile_labels(&self) -> std::collections::BTreeMap<String, String> {
+        let Ok(bytes) = std::fs::read(self.traffic_profile_labels_path()) else {
+            return Default::default();
+        };
+        serde_json::from_slice(&bytes).unwrap_or_default()
+    }
+    pub fn sync_traffic_profile_labels(
+        &self,
+        profiles: &[Profile],
+    ) -> Result<std::collections::BTreeMap<String, String>> {
+        let mut labels = self.load_traffic_profile_labels();
+        let mut changed = false;
+        for profile in profiles.iter().filter(|profile| !profile.is_default()) {
+            let name = profile.name.trim();
+            if !profile.id.is_empty()
+                && !name.is_empty()
+                && labels.get(&profile.id).map(String::as_str) != Some(name)
+            {
+                labels.insert(profile.id.clone(), name.to_owned());
+                changed = true;
+            }
+        }
+        if changed {
+            atomic_write(
+                &self.traffic_profile_labels_path(),
+                &serde_json::to_vec_pretty(&labels)?,
+            )?;
+        }
+        Ok(labels)
     }
     pub fn profiles(&self) -> Result<Vec<Profile>> {
         self.read_profiles(false)
@@ -1100,7 +1294,16 @@ pub fn runtime_config_with_rule_sets(
     global_override: Option<&overrides::GlobalOverride>,
     sets: Option<rule_sets::RuleSetView<'_>>,
 ) -> Result<String> {
-    runtime_config_with_extensions(raw, settings, rules, builtin, global_override, sets, None)
+    runtime_config_with_extensions(
+        raw,
+        settings,
+        rules,
+        builtin,
+        global_override,
+        sets,
+        None,
+        None,
+    )
 }
 
 /// Detect proxy group names in an updated subscription YAML that conflict with
@@ -1159,6 +1362,7 @@ pub fn detect_subscription_group_conflicts(
     Ok(conflicts.into_iter().collect())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn runtime_config_with_extensions(
     raw: &str,
     settings: &Settings,
@@ -1167,6 +1371,7 @@ pub fn runtime_config_with_extensions(
     global_override: Option<&overrides::GlobalOverride>,
     sets: Option<rule_sets::RuleSetView<'_>>,
     load_balance: Option<LoadBalanceView<'_>>,
+    profile_id: Option<&str>,
 ) -> Result<String> {
     settings.validate()?;
     let sets = sets.filter(|view| !view.bindings.is_empty());
@@ -1245,8 +1450,12 @@ pub fn runtime_config_with_extensions(
         map.insert(Value::from("tcp-idle-timeout"), Value::from(600u64));
     }
     map.insert(Value::from("log-level"), Value::from("info"));
-    // Process discovery is not used by this client's connection view.
-    map.insert(Value::from("find-process-mode"), Value::from("off"));
+    let process_mode = if settings.traffic_stats_enabled && settings.traffic_stats_record_apps {
+        "strict"
+    } else {
+        "off"
+    };
+    map.insert(Value::from("find-process-mode"), Value::from(process_mode));
     if let Some(notes) = map.get_mut("connection-notes")
         && notes.as_bool() == Some(true)
     {
@@ -1254,7 +1463,30 @@ pub fn runtime_config_with_extensions(
     }
     let disabled_history = yaml_serde::from_str::<Value>("enable: false")?;
     map.insert("logbook".into(), disabled_history.clone());
-    map.insert("traffic-ledger".into(), disabled_history);
+    if settings.traffic_stats_enabled {
+        let mut ledger = Mapping::new();
+        ledger.insert(Value::from("enable"), Value::from(true));
+        ledger.insert(
+            Value::from("hosts"),
+            Value::from(settings.traffic_stats_record_hosts),
+        );
+        ledger.insert(
+            Value::from("apps"),
+            Value::from(settings.traffic_stats_record_apps),
+        );
+        let tz_offset = chrono::Local::now().offset().local_minus_utc();
+        ledger.insert(Value::from("tz-offset"), Value::from(tz_offset));
+        if !builtin
+            && let Some(source) = profile_id
+                .or(settings.active_profile.as_deref())
+                .filter(|id| !id.is_empty())
+        {
+            ledger.insert(Value::from("default-source"), Value::from(source));
+        }
+        map.insert("traffic-ledger".into(), Value::Mapping(ledger));
+    } else {
+        map.insert("traffic-ledger".into(), disabled_history);
+    }
     map.insert(Value::from("tcp-concurrent"), Value::from(true));
     map.insert(Value::from("unified-delay"), Value::from(true));
     map.insert(Value::from("keep-alive-interval"), Value::from(30));
@@ -1293,6 +1525,9 @@ pub fn runtime_config_with_extensions(
     apply_sniffer(&mut map)?;
     let managed_dns = dns::apply(&mut map, settings)?;
     crate::claude_check::protection::apply(&mut map, settings)?;
+    if !builtin {
+        apply_auto_switch_policy(&mut map, settings);
+    }
     if managed_dns || settings.claude_protection.is_some() {
         // Run after protection as well: its macOS DNS overlay must not erase
         // compatibility exceptions or reinterpret a subscription whitelist.
@@ -1389,6 +1624,139 @@ fn apply_sniffer(map: &mut Mapping) -> Result<()> {
         options.insert(Value::from("override-destination"), Value::from(false));
     }
     Ok(())
+}
+
+fn apply_auto_switch_policy(map: &mut Mapping, settings: &Settings) {
+    map.insert(
+        Value::from("switch-strategy"),
+        Value::from(settings.auto_switch_policy.as_str()),
+    );
+    let Some(groups) = map
+        .get_mut(Value::from("proxy-groups"))
+        .and_then(Value::as_sequence_mut)
+    else {
+        return;
+    };
+    let set_min_u64 = |group: &mut Mapping, key: &str, floor: u64| {
+        let current = group
+            .get(Value::from(key))
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        group.insert(Value::from(key), Value::from(current.max(floor)));
+    };
+    let set_max_u64 = |group: &mut Mapping, key: &str, default_val: u64, ceiling: u64| {
+        let current = group
+            .get(Value::from(key))
+            .and_then(Value::as_u64)
+            .unwrap_or(default_val);
+        group.insert(Value::from(key), Value::from(current.min(ceiling)));
+    };
+    for group in groups.iter_mut().filter_map(Value::as_mapping_mut) {
+        let Some(kind) = group.get("type").and_then(Value::as_str).map(str::to_owned) else {
+            continue;
+        };
+        if !matches!(kind.as_str(), "auto" | "url-test" | "fallback") {
+            continue;
+        }
+        let group_override = group
+            .get("name")
+            .and_then(Value::as_str)
+            .and_then(|name| settings.group_auto_switch_policies.get(name).copied());
+        if let Some(override_policy) = group_override {
+            group.insert(
+                Value::from("switch-strategy"),
+                Value::from(override_policy.as_str()),
+            );
+        } else {
+            group.remove(Value::from("switch-strategy"));
+        }
+        let policy = group_override.unwrap_or(settings.auto_switch_policy);
+        match kind.as_str() {
+            "auto" => match policy {
+                AutoSwitchPolicy::Balanced => {
+                    group.insert(Value::from("dial-failover"), Value::from(true));
+                    group.insert(Value::from("hedge-dial"), Value::from(false));
+                    set_min_u64(group, "tolerance", 120);
+                    set_min_u64(group, "min-stay", 180);
+                    set_min_u64(group, "promotion-streak", 3);
+                    let current_kbps = group
+                        .get("slow-throughput-kbps")
+                        .and_then(Value::as_f64)
+                        .unwrap_or(100.0);
+                    group.insert(
+                        Value::from("slow-throughput-kbps"),
+                        Value::from(current_kbps.clamp(0.0, 100.0)),
+                    );
+                }
+                AutoSwitchPolicy::Conservative => {
+                    group.insert(Value::from("dial-failover"), Value::from(true));
+                    group.insert(Value::from("hedge-dial"), Value::from(false));
+                    set_min_u64(group, "tolerance", 200);
+                    set_min_u64(group, "min-stay", 300);
+                    set_min_u64(group, "promotion-streak", 4);
+                    group.insert(Value::from("slow-throughput-kbps"), Value::from(0.0));
+                }
+                AutoSwitchPolicy::Sensitive => {
+                    group.insert(Value::from("dial-failover"), Value::from(true));
+                    group.insert(Value::from("hedge-dial"), Value::from(true));
+                    set_max_u64(group, "tolerance", 50, 50);
+                    set_max_u64(group, "min-stay", 60, 60);
+                    group.insert(Value::from("promotion-streak"), Value::from(2u64));
+                    group.insert(Value::from("slow-throughput-kbps"), Value::from(200.0));
+                }
+                AutoSwitchPolicy::Classic => {
+                    group.insert(Value::from("dial-failover"), Value::from(false));
+                    group.insert(Value::from("hedge-dial"), Value::from(false));
+                    set_min_u64(group, "tolerance", 150);
+                    set_min_u64(group, "min-stay", 180);
+                    set_min_u64(group, "promotion-streak", 2);
+                    group.insert(Value::from("slow-throughput-kbps"), Value::from(0.0));
+                }
+            },
+            "url-test" => match policy {
+                AutoSwitchPolicy::Balanced => {
+                    group.insert(Value::from("dial-failover"), Value::from(true));
+                    group.insert(Value::from("hedge-dial"), Value::from(false));
+                    set_min_u64(group, "tolerance", 120);
+                }
+                AutoSwitchPolicy::Conservative => {
+                    group.insert(Value::from("dial-failover"), Value::from(true));
+                    group.insert(Value::from("hedge-dial"), Value::from(false));
+                    set_min_u64(group, "tolerance", 200);
+                }
+                AutoSwitchPolicy::Sensitive => {
+                    group.insert(Value::from("dial-failover"), Value::from(true));
+                    group.insert(Value::from("hedge-dial"), Value::from(true));
+                    if !group.contains_key("hedge-delay-ms") {
+                        group.insert(Value::from("hedge-delay-ms"), Value::from(500u64));
+                    }
+                    set_max_u64(group, "tolerance", 50, 50);
+                }
+                AutoSwitchPolicy::Classic => {
+                    group.insert(Value::from("dial-failover"), Value::from(false));
+                    group.insert(Value::from("hedge-dial"), Value::from(false));
+                }
+            },
+            "fallback" => match policy {
+                AutoSwitchPolicy::Balanced | AutoSwitchPolicy::Conservative => {
+                    group.insert(Value::from("dial-failover"), Value::from(true));
+                    group.insert(Value::from("hedge-dial"), Value::from(false));
+                }
+                AutoSwitchPolicy::Sensitive => {
+                    group.insert(Value::from("dial-failover"), Value::from(true));
+                    group.insert(Value::from("hedge-dial"), Value::from(true));
+                    if !group.contains_key("hedge-delay-ms") {
+                        group.insert(Value::from("hedge-delay-ms"), Value::from(500u64));
+                    }
+                }
+                AutoSwitchPolicy::Classic => {
+                    group.insert(Value::from("dial-failover"), Value::from(false));
+                    group.insert(Value::from("hedge-dial"), Value::from(false));
+                }
+            },
+            _ => {}
+        }
+    }
 }
 
 fn apply_udp(map: &mut Mapping, enabled: bool) -> Result<()> {
@@ -1575,6 +1943,10 @@ mod tests {
             ("merge_same_ip_protocols", json!(true)),
             ("merge_same_ip_match_domains", json!(false)),
             ("merge_same_ip_protocol_priority", json!(["ss", "vless"])),
+            (
+                "group_auto_switch_policies",
+                json!({"AutoMain": "conservative"}),
+            ),
             ("claude_protection", json!(null)),
             ("delay_interval_minutes", json!(0)),
             ("subscription_update_interval_minutes", json!(0)),
@@ -1592,6 +1964,9 @@ mod tests {
             ("rule_profiles", json!({profile.clone(): {}})),
             ("application_rules", json!({profile.clone(): []})),
             ("desktop_application_rules", json!({profile: []})),
+            ("traffic_stats_enabled", json!(true)),
+            ("traffic_stats_record_hosts", json!(false)),
+            ("traffic_stats_record_apps", json!(false)),
         ] {
             let mut proposed = serde_json::to_value(&appearance).unwrap();
             proposed[key] = value;
@@ -1648,6 +2023,9 @@ mod tests {
     fn existing_settings_keep_stable_updates_and_channel_choice_survives_reload() {
         let settings: Settings = serde_json::from_str("{}").unwrap();
         assert!(!settings.update_prereleases);
+        assert!(!settings.traffic_stats_enabled);
+        assert!(settings.traffic_stats_record_hosts);
+        assert!(settings.traffic_stats_record_apps);
         assert!(!settings.merge_same_ip_protocols);
         assert!(settings.merge_same_ip_match_domains);
         assert_eq!(
@@ -2170,6 +2548,16 @@ dns:
         assert_eq!(settings.rule_overrides, RuleOverrides::default());
         assert_eq!(Settings::default().rule_overrides.enabled, [false; 5]);
         assert_eq!(settings.rule_overrides.enabled, [false; 5]);
+    }
+
+    #[test]
+    fn default_mixed_port_is_7890_while_existing_7897_configs_remain_preserved() {
+        assert_eq!(Settings::default().mixed_port, 7890);
+        let legacy: Settings = serde_json::from_str(
+            r#"{"controller_port":9090,"mixed_port":7897,"secret":"test","dark":true}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.mixed_port, 7897);
     }
 
     #[test]
@@ -3000,6 +3388,158 @@ dns:
                 .unwrap();
         assert_eq!(builtin_yaml["proxies"].as_sequence().unwrap().len(), 2);
     }
+
+    #[test]
+    fn auto_switch_policy_presets_tune_automatic_groups_without_breaking_select_or_higher_floors() {
+        let raw = "proxies:\n  - {name: node-a, type: direct}\n  - {name: node-b, type: direct}\nproxy-groups:\n  - {name: AutoMain, type: auto, proxies: [node-a, node-b]}\n  - {name: Latency, type: url-test, tolerance: 50, proxies: [node-a, node-b]}\n  - {name: HighFloor, type: url-test, tolerance: 300, proxies: [node-a, node-b]}\n  - {name: FallbackMain, type: fallback, proxies: [node-a, node-b]}\n  - {name: Manual, type: select, proxies: [node-a, node-b]}\nrules:\n  - MATCH,AutoMain\n";
+
+        let balanced = Settings::default();
+        assert_eq!(balanced.auto_switch_policy, AutoSwitchPolicy::Balanced);
+        let balanced_yaml: Value =
+            yaml_serde::from_str(&runtime_config(raw, &balanced).unwrap()).unwrap();
+        assert_eq!(balanced_yaml["switch-strategy"], Value::from("balanced"));
+        let groups = balanced_yaml["proxy-groups"].as_sequence().unwrap();
+        assert_eq!(groups[0]["dial-failover"], Value::from(true));
+        assert_eq!(groups[0]["hedge-dial"], Value::from(false));
+        assert_eq!(groups[0]["tolerance"], Value::from(120u64));
+        assert_eq!(groups[0]["min-stay"], Value::from(180u64));
+        assert_eq!(groups[0]["promotion-streak"], Value::from(3u64));
+        assert_eq!(groups[1]["tolerance"], Value::from(120u64));
+        assert_eq!(groups[1]["hedge-dial"], Value::from(false));
+        assert_eq!(groups[2]["tolerance"], Value::from(300u64));
+        assert_eq!(groups[3]["dial-failover"], Value::from(true));
+        assert!(groups[4].get("dial-failover").is_none());
+
+        let conservative = Settings {
+            auto_switch_policy: AutoSwitchPolicy::Conservative,
+            ..Settings::default()
+        };
+        let conservative_yaml: Value =
+            yaml_serde::from_str(&runtime_config(raw, &conservative).unwrap()).unwrap();
+        assert_eq!(
+            conservative_yaml["switch-strategy"],
+            Value::from("conservative")
+        );
+        let groups = conservative_yaml["proxy-groups"].as_sequence().unwrap();
+        assert_eq!(groups[0]["tolerance"], Value::from(200u64));
+        assert_eq!(groups[0]["min-stay"], Value::from(300u64));
+        assert_eq!(groups[0]["promotion-streak"], Value::from(4u64));
+        assert_eq!(groups[0]["slow-throughput-kbps"], Value::from(0.0));
+        assert_eq!(groups[1]["tolerance"], Value::from(200u64));
+
+        let sensitive = Settings {
+            auto_switch_policy: AutoSwitchPolicy::Sensitive,
+            ..Settings::default()
+        };
+        let sensitive_yaml: Value =
+            yaml_serde::from_str(&runtime_config(raw, &sensitive).unwrap()).unwrap();
+        assert_eq!(sensitive_yaml["switch-strategy"], Value::from("sensitive"));
+        let groups = sensitive_yaml["proxy-groups"].as_sequence().unwrap();
+        assert_eq!(groups[0]["hedge-dial"], Value::from(true));
+        assert_eq!(groups[0]["tolerance"], Value::from(50u64));
+        assert_eq!(groups[0]["min-stay"], Value::from(60u64));
+        assert_eq!(groups[0]["promotion-streak"], Value::from(2u64));
+        assert_eq!(groups[1]["hedge-dial"], Value::from(true));
+        assert_eq!(groups[1]["hedge-delay-ms"], Value::from(500u64));
+        assert_eq!(groups[2]["tolerance"], Value::from(50u64));
+
+        let classic = Settings {
+            auto_switch_policy: AutoSwitchPolicy::Classic,
+            ..Settings::default()
+        };
+        let classic_yaml: Value =
+            yaml_serde::from_str(&runtime_config(raw, &classic).unwrap()).unwrap();
+        assert_eq!(classic_yaml["switch-strategy"], Value::from("classic"));
+        let groups = classic_yaml["proxy-groups"].as_sequence().unwrap();
+        assert_eq!(groups[0]["dial-failover"], Value::from(false));
+        assert_eq!(groups[0]["hedge-dial"], Value::from(false));
+        assert_eq!(groups[1]["dial-failover"], Value::from(false));
+        assert_eq!(groups[1]["hedge-dial"], Value::from(false));
+        assert_eq!(groups[1]["tolerance"], Value::from(50u64));
+        assert_eq!(groups[3]["dial-failover"], Value::from(false));
+    }
+
+    #[test]
+    fn group_auto_switch_policy_overrides_emit_per_group_strategy_and_respect_bounds() {
+        let raw = "proxies:\n  - {name: node-a, type: direct}\n  - {name: node-b, type: direct}\nproxy-groups:\n  - {name: AutoMain, type: auto, proxies: [node-a, node-b]}\n  - {name: Latency, type: url-test, tolerance: 50, proxies: [node-a, node-b]}\n  - {name: FallbackMain, type: fallback, switch-strategy: sensitive, proxies: [node-a, node-b]}\n  - {name: Manual, type: select, proxies: [node-a, node-b]}\n  - {name: LB, type: load-balance, proxies: [node-a, node-b]}\nrules:\n  - MATCH,AutoMain\n";
+
+        let mut settings = Settings::default();
+        assert!(
+            settings.set_group_auto_switch_policy("AutoMain", Some(AutoSwitchPolicy::Conservative))
+        );
+        assert!(
+            !settings
+                .set_group_auto_switch_policy("AutoMain", Some(AutoSwitchPolicy::Conservative))
+        );
+        assert!(
+            settings.set_group_auto_switch_policy("Latency", Some(AutoSwitchPolicy::Sensitive))
+        );
+        assert!(!settings.set_group_auto_switch_policy("   ", Some(AutoSwitchPolicy::Classic)));
+        settings.validate().unwrap();
+
+        let yaml: Value = yaml_serde::from_str(&runtime_config(raw, &settings).unwrap()).unwrap();
+        assert_eq!(yaml["switch-strategy"], Value::from("balanced"));
+        let groups = yaml["proxy-groups"].as_sequence().unwrap();
+        assert_eq!(groups[0]["switch-strategy"], Value::from("conservative"));
+        assert_eq!(groups[0]["tolerance"], Value::from(200u64));
+        assert_eq!(groups[0]["min-stay"], Value::from(300u64));
+        assert_eq!(groups[1]["switch-strategy"], Value::from("sensitive"));
+        assert_eq!(groups[1]["hedge-dial"], Value::from(true));
+        assert!(groups[2].get("switch-strategy").is_none());
+        assert_eq!(groups[2]["hedge-dial"], Value::from(false));
+        assert!(groups[3].get("switch-strategy").is_none());
+        assert!(groups[3].get("dial-failover").is_none());
+        assert!(groups[4].get("switch-strategy").is_none());
+        assert!(groups[4].get("dial-failover").is_none());
+
+        assert!(settings.set_group_auto_switch_policy("Latency", None));
+        assert!(!settings.set_group_auto_switch_policy("Latency", None));
+        let reset_yaml: Value =
+            yaml_serde::from_str(&runtime_config(raw, &settings).unwrap()).unwrap();
+        assert!(
+            reset_yaml["proxy-groups"][1]
+                .get("switch-strategy")
+                .is_none()
+        );
+        assert_eq!(
+            reset_yaml["proxy-groups"][1]["hedge-dial"],
+            Value::from(false)
+        );
+
+        let mut invalid_blank = Settings::default();
+        invalid_blank
+            .group_auto_switch_policies
+            .insert("   ".into(), AutoSwitchPolicy::Classic);
+        assert!(invalid_blank.validate().is_err());
+        invalid_blank.normalize();
+        assert!(invalid_blank.group_auto_switch_policies.is_empty());
+        invalid_blank.validate().unwrap();
+
+        let mut too_many = Settings::default();
+        for index in 0..=GROUP_AUTO_SWITCH_POLICY_LIMIT {
+            too_many
+                .group_auto_switch_policies
+                .insert(format!("Group-{index}"), AutoSwitchPolicy::Balanced);
+        }
+        assert!(too_many.validate().is_err());
+
+        assert_eq!(
+            AutoSwitchPolicy::parse_override("", Language::English),
+            Some(None)
+        );
+        assert_eq!(
+            AutoSwitchPolicy::parse_override("Follow global", Language::English),
+            Some(None)
+        );
+        assert_eq!(
+            AutoSwitchPolicy::parse_override("跟随全局", Language::SimplifiedChinese),
+            Some(None)
+        );
+        assert_eq!(
+            AutoSwitchPolicy::parse_override("稳健", Language::SimplifiedChinese),
+            Some(Some(AutoSwitchPolicy::Conservative))
+        );
+    }
 }
 
 #[cfg(test)]
@@ -3018,6 +3558,68 @@ mod bounded_profile_tests {
                 .unwrap_err()
                 .to_string()
                 .contains("10 MiB")
+        );
+    }
+
+    #[test]
+    fn traffic_stats_runtime_config_and_profile_labels_follow_settings() {
+        let raw = "proxies:\n  - name: NodeA\n    type: http\n    server: 127.0.0.1\n    port: 8080\nproxy-groups:\n  - name: Proxy\n    type: select\n    proxies: [NodeA]\nrules:\n  - MATCH,Proxy\n";
+        let mut settings = Settings::default();
+        let off_yaml: Value =
+            yaml_serde::from_str(&runtime_config(raw, &settings).unwrap()).unwrap();
+        assert_eq!(off_yaml["find-process-mode"], Value::from("off"));
+        assert_eq!(off_yaml["traffic-ledger"]["enable"], Value::from(false));
+
+        settings.traffic_stats_enabled = true;
+        settings.traffic_stats_record_hosts = false;
+        settings.traffic_stats_record_apps = true;
+        let on_yaml: Value = yaml_serde::from_str(
+            &runtime_config_with_extensions(
+                raw,
+                &settings,
+                None,
+                false,
+                None,
+                None,
+                None,
+                Some("sub-123"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(on_yaml["find-process-mode"], Value::from("strict"));
+        assert_eq!(on_yaml["traffic-ledger"]["enable"], Value::from(true));
+        assert_eq!(on_yaml["traffic-ledger"]["hosts"], Value::from(false));
+        assert_eq!(on_yaml["traffic-ledger"]["apps"], Value::from(true));
+        assert_eq!(
+            on_yaml["traffic-ledger"]["default-source"],
+            Value::from("sub-123")
+        );
+        assert!(on_yaml["traffic-ledger"]["tz-offset"].as_i64().is_some());
+
+        settings.traffic_stats_record_apps = false;
+        let no_apps_yaml: Value =
+            yaml_serde::from_str(&runtime_config(raw, &settings).unwrap()).unwrap();
+        assert_eq!(no_apps_yaml["find-process-mode"], Value::from("off"));
+        assert_eq!(no_apps_yaml["traffic-ledger"]["apps"], Value::from(false));
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().to_owned()).unwrap();
+        let profile = Profile {
+            id: "sub-123".into(),
+            name: "Main Sub".into(),
+            source: "https://example.invalid".into(),
+            updated: 1,
+            usage: None,
+            builtin: false,
+            age_secret_key: None,
+        };
+        let labels = store.sync_traffic_profile_labels(&[profile]).unwrap();
+        assert_eq!(labels.get("sub-123").map(String::as_str), Some("Main Sub"));
+        let persisted = store.sync_traffic_profile_labels(&[]).unwrap();
+        assert_eq!(
+            persisted.get("sub-123").map(String::as_str),
+            Some("Main Sub")
         );
     }
 }

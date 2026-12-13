@@ -2479,3 +2479,218 @@ msgstr "Protocol priority & preview"
 msgid "节点合并"
 msgstr "Merge nodes"
 
+msgid "自动切换策略"
+msgstr "Auto-switch policy"
+
+msgid "本地端口 {}"
+msgstr "Local port {}"
+
+msgid "开启 VPN 以恢复代理"
+msgstr "Start VPN to resume proxying"
+
+msgid "开启 VPN"
+msgstr "Start VPN"
+
+msgid "关闭 VPN"
+msgstr "Stop VPN"
+
+msgid "内核已关闭"
+msgstr "VPN stopped"
+
+msgid "启动失败"
+msgstr "Start failed"
+
+msgid "网络状态异常"
+msgstr "Network issue"
+
+msgid "流量统计"
+msgstr "Traffic"
+
+msgid "统计设置"
+msgstr "Stats settings"
+
+msgid "开启详细流量统计"
+msgstr "Enable detailed traffic statistics"
+
+msgid "记录每个应用的流量去向、命中的策略分组与实际使用的节点，帮助你核查应用分流配置是否正确。默认关闭，数据仅保存在本地数据库。"
+msgstr "Record traffic by app, matched policy group, and outbound node so you can verify routing rules. Disabled by default; all data stays locally in SQLite."
+
+msgid "启用本地 SQLite 账本记录（滚动保留 62 天，开启后将自动热重载内核配置）"
+msgstr "Enable the local SQLite ledger (rolling 62-day retention; hot-reloads the core when turned on)"
+
+msgid "记录应用程序"
+msgstr "Record applications"
+
+msgid "识别连接所属应用或进程名称（排查应用分流策略建议开启；关闭可避免进程查找开销）"
+msgstr "Identify the app or process for each connection (recommended for auditing app rules; disable to skip process lookup overhead)"
+
+msgid "记录网站域名"
+msgstr "Record domains"
+
+msgid "按主域名或目标 IP 统计访问站点（关闭后仅不保存网站列，不影响应用/分组/节点统计）"
+msgstr "Track traffic by host domain or target IP (disabling omits the domain column while keeping app, group, and node stats)"
+
+msgid "实时速率"
+msgstr "Live rate"
+
+msgid "本地历史数据 {}"
+msgstr "Local history {}"
+
+msgid "清空历史数据"
+msgstr "Clear history"
+
+msgid "采集设置与数据清理"
+msgstr "Collection Settings & Cleanup"
+
+msgid "详细流量统计"
+msgstr "Detailed traffic statistics"
+
+msgid "关闭后停止后台统计与进程查找，已有历史数据保留至手动清空"
+msgstr "Stops background ledger recording and process lookups; existing history is kept until cleared"
+
+msgid "启用内核进程识别（find-process-mode: strict）"
+msgstr "Enable core process detection (find-process-mode: strict)"
+
+msgid "按可注册域名或 IP 记录访问目标"
+msgstr "Record destinations by registrable domain or IP"
+
+msgid "本地数据库占用：{}"
+msgstr "Local database size: {}"
+
+msgid "当前 Meow 内核未声明 traffic-ledger-v2 能力，部分分组/订阅聚合字段将不可用，建议升级内核。"
+msgstr "The current Meow core does not advertise traffic-ledger-v2; group and subscription breakdowns require a core upgrade."
+
+msgid "当前未开启「记录应用程序」，所有新流量将显示为未记录应用。"
+msgstr "Record applications is disabled; new traffic will be grouped under Unrecorded App."
+
+msgid "开启应用记录"
+msgstr "Enable app tracking"
+
+msgid "当前未开启「记录网站域名」，网站列将显示为未记录。"
+msgstr "Record domains is disabled; the domain column will show Unrecorded."
+
+msgid "开启网站记录"
+msgstr "Enable domain tracking"
+
+msgid "重试"
+msgstr "Retry"
+
+msgid "筛选总流量"
+msgstr "Filtered total"
+
+msgid "代理流量"
+msgstr "Proxied"
+
+msgid "直连 / 内置"
+msgstr "Direct / Built-in"
+
+msgid "连接次数"
+msgstr "Connections"
+
+msgid "聚合维度"
+msgstr "Dimensions"
+
+msgctxt "traffic"
+msgid "应用"
+msgstr "App"
+
+msgid "节点"
+msgstr "Node"
+
+msgid "网站"
+msgstr "Domain"
+
+msgid "预设"
+msgstr "Presets"
+
+msgid "常用预设"
+msgstr "Presets"
+
+msgid "应用策略"
+msgstr "App policy"
+
+msgid "按应用"
+msgstr "By app"
+
+msgid "订阅节点"
+msgstr "Sub nodes"
+
+msgid "网站路由"
+msgstr "Site routes"
+
+msgid "今日"
+msgstr "Today"
+
+msgid "近 7 天"
+msgstr "Last 7d"
+
+msgid "近 30 天"
+msgstr "Last 30d"
+
+msgid "全部流量"
+msgstr "All traffic"
+
+msgid "仅代理"
+msgstr "Proxy only"
+
+msgid "仅直连"
+msgstr "Direct only"
+
+msgid "搜索应用、分组、节点、订阅或域名…"
+msgstr "Search apps, groups, nodes, subscriptions, or domains…"
+
+msgid "按总流量"
+msgstr "By total"
+
+msgid "按下载"
+msgstr "By download"
+
+msgid "按上传"
+msgstr "By upload"
+
+msgid "按连接数"
+msgstr "By requests"
+
+msgid "已选筛选"
+msgstr "Filters"
+
+msgid "策略分组"
+msgstr "Policy group"
+
+msgid "使用节点"
+msgstr "Outbound node"
+
+msgid "所属订阅"
+msgstr "Subscription"
+
+msgid "网站 / IP"
+msgstr "Domain / IP"
+
+msgid "总流量"
+msgstr "Total"
+
+msgid "下载 / 上传"
+msgstr "Down / Up"
+
+msgctxt "traffic"
+msgid "连接"
+msgstr "Conns"
+
+msgid "正在查询统计数据…"
+msgstr "Loading traffic statistics…"
+
+msgid "当前筛选条件下暂无流量统计记录"
+msgstr "No traffic records match the current filters"
+
+msgid "筛选"
+msgstr "Filter"
+
+msgid "占比"
+msgstr "Share"
+
+msgid "连接数"
+msgstr "Connections"
+
+msgid "正在加载关联明细…"
+msgstr "Loading breakdown…"
+

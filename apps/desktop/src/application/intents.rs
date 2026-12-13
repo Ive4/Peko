@@ -121,6 +121,19 @@ fn allowed_during_protection(intent: Intent, value: &str) -> bool {
             | Intent::DoctorFixPreview
             | Intent::DoctorJump
             | Intent::DoctorDismissFix
+            | Intent::TrafficRefresh
+            | Intent::TrafficToggleSettings
+            | Intent::TrafficToggleDim
+            | Intent::TrafficApplyPreset
+            | Intent::TrafficSetRange
+            | Intent::TrafficSetScope
+            | Intent::TrafficSetSearch
+            | Intent::TrafficSetSort
+            | Intent::TrafficSetPage
+            | Intent::TrafficAddFilter
+            | Intent::TrafficRemoveFilter
+            | Intent::TrafficClearFilters
+            | Intent::TrafficOpenDetail
             | Intent::SameIpMergeEditor
             | Intent::SameIpMergePreviewRefresh
     ) || (intent == Intent::ClaudeProtection && value == "false")
@@ -160,6 +173,7 @@ impl App {
             && (matches!(
                 intent,
                 Intent::Mode
+                    | Intent::StopCore
                     | Intent::ProxyMode
                     | Intent::ProxyToggle
                     | Intent::MixedPort
@@ -375,6 +389,8 @@ impl App {
             Intent::DismissNotice => Message::DismissNotice,
             Intent::SystemNotification => Message::SystemNotification,
             Intent::RestartCore => Message::RestartCore,
+            Intent::StartCore => Message::Action(Action::Start),
+            Intent::StopCore => Message::Action(Action::Stop),
             Intent::Mode => Message::Action(Action::Mode(
                 ["rule", "global", "direct"]
                     .get(a.parse::<usize>().unwrap_or(0))
@@ -652,6 +668,39 @@ impl App {
                 self.same_ip_priority_draft.clone(),
             )),
             Intent::SameIpMergePreviewRefresh => Message::SameIpMergePreviewRefresh,
+            Intent::AutoSwitchPolicy => {
+                use clash_client_core::config::AutoSwitchPolicy;
+                let language = self.presentation_language;
+                let Some(policy) = AutoSwitchPolicy::ALL
+                    .into_iter()
+                    .find(|candidate| {
+                        candidate.as_str() == a
+                            || candidate.label(language) == a
+                            || candidate.label(Language::SimplifiedChinese) == a
+                    })
+                    .or_else(|| AutoSwitchPolicy::parse(a))
+                else {
+                    return Task::none();
+                };
+                if policy == self.settings.auto_switch_policy {
+                    return Task::none();
+                }
+                Message::Action(Action::AutoSwitchPolicy(policy))
+            }
+            Intent::GroupAutoSwitchPolicy => {
+                use clash_client_core::config::AutoSwitchPolicy;
+                if a.trim().is_empty() {
+                    return Task::none();
+                }
+                let Some(policy) = AutoSwitchPolicy::parse_override(b, self.presentation_language)
+                else {
+                    return Task::none();
+                };
+                if self.settings.group_auto_switch_policies.get(a).copied() == policy {
+                    return Task::none();
+                }
+                Message::Action(Action::GroupAutoSwitchPolicy(a.into(), policy))
+            }
             Intent::Autostart => Message::Action(Action::Autostart(boolean(a))),
             Intent::MixedPort => Message::MixedPort(a.into()),
             Intent::SavePorts => Message::SavePorts,
@@ -771,6 +820,57 @@ impl App {
             Intent::DoctorFixOne => Message::DoctorFixOne(a.into(), b == "privileged"),
             Intent::DoctorJump => Message::DoctorJump(a.into(), b.into()),
             Intent::DoctorDismissFix => Message::DoctorDismissFix,
+            Intent::TrafficRefresh => Message::TrafficRefresh,
+            Intent::TrafficToggleSettings => Message::TrafficToggleSettings,
+            Intent::TrafficToggleEnabled => {
+                Message::Action(Action::TrafficStatsEnabled(boolean(a)))
+            }
+            Intent::TrafficToggleApps => {
+                Message::Action(Action::TrafficStatsRecordApps(boolean(a)))
+            }
+            Intent::TrafficToggleHosts => {
+                Message::Action(Action::TrafficStatsRecordHosts(boolean(a)))
+            }
+            Intent::TrafficClearRequest => Message::TrafficClearRequest,
+            Intent::TrafficToggleDim => {
+                let Some(dim) = clash_client_core::api::TrafficGroupBy::parse(a) else {
+                    return Task::none();
+                };
+                if !clash_client_core::api::TrafficGroupBy::ALL_TABLE_DIMS.contains(&dim) {
+                    return Task::none();
+                }
+                Message::TrafficToggleDim(dim)
+            }
+            Intent::TrafficApplyPreset => {
+                let Ok(preset) = a.parse::<i32>() else {
+                    return Task::none();
+                };
+                Message::TrafficApplyPreset(preset)
+            }
+            Intent::TrafficSetRange => {
+                let Ok(index) = a.parse::<i32>() else {
+                    return Task::none();
+                };
+                Message::TrafficSetRange(index)
+            }
+            Intent::TrafficSetScope => {
+                let Ok(index) = a.parse::<i32>() else {
+                    return Task::none();
+                };
+                Message::TrafficSetScope(index)
+            }
+            Intent::TrafficSetSearch => Message::TrafficSetSearch(a.into()),
+            Intent::TrafficSetSort => {
+                let Ok(index) = a.parse::<i32>() else {
+                    return Task::none();
+                };
+                Message::TrafficSetSort(index)
+            }
+            Intent::TrafficSetPage => Message::TrafficSetPage(a.into()),
+            Intent::TrafficAddFilter => Message::TrafficAddFilter(a.into(), b.into()),
+            Intent::TrafficRemoveFilter => Message::TrafficRemoveFilter(a.into()),
+            Intent::TrafficClearFilters => Message::TrafficClearFilters,
+            Intent::TrafficOpenDetail => Message::TrafficOpenDetail(a.into()),
             Intent::Copy => Message::Copy(a.into()),
             Intent::Quit => return self.request_exit(),
             Intent::FocusSearch => Message::Key(runtime::keyboard::Event::KeyPressed {
@@ -850,6 +950,9 @@ impl App {
         if self.claude.guide == Some(claude_view::Guide::Protection) {
             return self.update(Message::Claude(claude_view::Event::ConfirmProtection));
         }
+        if self.traffic.detail.is_some() {
+            return Task::none();
+        }
         self.accent_open = false;
         Task::none()
     }
@@ -902,6 +1005,10 @@ impl App {
         }
         if self.log_detail.is_some() {
             return self.update(Message::CloseLogDetail);
+        }
+        if self.traffic.detail.is_some() {
+            self.traffic.detail = None;
+            return Task::none();
         }
         self.site_detail = None;
         self.accent_open = false;

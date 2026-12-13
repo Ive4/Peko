@@ -27,6 +27,16 @@ PAGES = {
     "ai-check": "A÷检测",
     "settings": "设置",
 }
+DESKTOP_PAGES = {
+    **PAGES,
+    "traffic": "流量统计",
+}
+DESKTOP_PAGE_INDICES = {
+    **{name: index for index, name in enumerate(PAGES)},
+    "applications": 10,
+    "doctor": 11,
+    "traffic": 12,
+}
 DIALOGS = {
     "delete": ("删除订阅确认", "subscriptions", 1),
     "draft": ("放弃草稿确认", "rules", 2),
@@ -40,6 +50,7 @@ DIALOGS = {
     "connection-details": ("连接详情", "connections", 11),
     "preview-update": ("预发布安装确认", "settings", 12),
     "log-detail": ("日志全文", "logs", 13),
+    "traffic-detail": ("流量聚合详情", "traffic", 24),
 }
 
 
@@ -100,6 +111,8 @@ def mobile_preview(args) -> None:
         raise RuntimeError('--size must be WIDTHxHEIGHT, between 320x320 and 4096x4096')
     base = (args.output or ROOT / 'dist/mobile-preview').resolve()
     pages = {**PAGES, 'tools': '工具'}
+    if args.page != 'all' and args.page not in pages:
+        parser.error(f'--page {args.page} is not available with --mobile')
     names = list(pages) if args.page == 'all' else [args.page]
     themes = [False, True] if args.theme == 'both' else [args.theme == 'dark']
     for platform in platforms:
@@ -360,7 +373,7 @@ def main() -> None:
     parser.add_argument("--viewer", default=shutil.which("slint-viewer") or shutil.which("slint-viewer-main"))
     parser.add_argument("--check-viewer", default=shutil.which("slint-viewer"),
                         help="Viewer matching the application’s pinned Slint version for syntax checks")
-    parser.add_argument("--page", choices=["all", *PAGES, "tools"], default="all")
+    parser.add_argument("--page", choices=["all", *DESKTOP_PAGES, "tools"], default="all")
     parser.add_argument("--mobile", action="store_true", help="render the separate adaptive Android/iOS UI study")
     parser.add_argument("--platform", choices=["android", "ios", "both"], default="both", help="mobile platform entry")
     parser.add_argument("--theme", choices=["light", "dark", "both"], default="both")
@@ -423,11 +436,11 @@ def main() -> None:
     env = preview_environment(output)
     entry = ENTRY
     run_viewer(args.check_viewer, ["--check", str(entry)], env)
-    pages = list(PAGES) if args.page == "all" else [args.page]
+    pages = list(DESKTOP_PAGES) if args.page == "all" else [args.page]
     themes = ["light", "dark"] if args.theme == "both" else [args.theme]
     if args.live:
         fixture = fixtures / "live.json"
-        values = {"preview-page": list(PAGES).index(pages[0]), "preview-motion": True,
+        values = {"preview-page": DESKTOP_PAGE_INDICES[pages[0]], "preview-motion": True,
                   "preview-sidebar-collapsed": args.sidebar_collapsed,
                   "preview-list-view": args.list_view,
                   "preview-shortcuts": args.shortcuts,
@@ -439,7 +452,7 @@ def main() -> None:
                        cwd=ROOT, env=env, check=True)
         return
 
-    scenes = [(name, PAGES[name], name, 0) for name in pages]
+    scenes = [(name, DESKTOP_PAGES[name], name, 0) for name in pages]
     if args.dialogs:
         scenes.extend((name, label, page, kind) for name, (label, page, kind) in DIALOGS.items()
                       if args.page == "all" or page == args.page)
@@ -447,7 +460,7 @@ def main() -> None:
     for theme in themes:
         for name, label, page, dialog in scenes:
             fixture = fixtures / f"{name}-{theme}.json"
-            fixture.write_text(json.dumps({"preview-page": list(PAGES).index(page), "preview-dark": theme == "dark", "dialog": dialog,
+            fixture.write_text(json.dumps({"preview-page": DESKTOP_PAGE_INDICES[page], "preview-dark": theme == "dark", "dialog": dialog,
                                            "preview-long-names": args.long_names,
                                            "preview-text-scale": round(args.text_scale * 100),
                                            "preview-rules-scroll": args.scroll_y,
@@ -457,7 +470,7 @@ def main() -> None:
                                            "preview-shortcuts": args.shortcuts,
                                            "preview-network-tool": args.network_tool,
                                            **{f"preview-{name}-scroll": args.scroll_y for name in (
-                                               "proxies", "profiles", "connections", "logs", "network", "sites", "claude", "settings")},
+                                               "proxies", "profiles", "connections", "logs", "network", "sites", "claude", "settings", "traffic")},
                                            "preview-notice": args.notice, "preview-notice-error": args.notice_error, "preview-notice-elapsed": args.notice_elapsed,
                                            "preview-notice-critical": args.notice_critical,
                                            "preview-notice-recover-network": args.notice_recover_network,

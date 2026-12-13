@@ -63,6 +63,11 @@ pub(super) fn setting(settings: &Settings, key: &str, value: Value) -> Result<Se
         serde_json::to_value(crate::config::same_ip_merge::parse_protocol_priority_input(
             raw,
         ))?
+    } else if key == "auto_switch_policy"
+        && let Some(raw) = value.as_str()
+        && let Some(policy) = crate::config::AutoSwitchPolicy::parse(raw)
+    {
+        serde_json::to_value(policy)?
     } else {
         value
     };

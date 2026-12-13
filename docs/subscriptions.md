@@ -159,6 +159,6 @@ append-rules:
 面向同一服务器地址部署了多条兼容协议（如同时下发 VLESS、Trojan、Shadowsocks 等）的订阅，Peko 支持在**运行配置合成阶段**自动合并重复节点、仅保留每组优先级最高的协议，而不改写磁盘上保存的原始订阅源文件。
 
 - **边界**：该能力完全由 Peko 的配置编译与预览层实现（参见 [same_ip_merge.rs](../crates/client-core/src/config/same_ip_merge.rs) 与 [runtime_config_with_extensions](../crates/client-core/src/config/mod.rs)），不修改 `meow-rs` 内核协议或远端订阅内容。
-- **默认推荐顺序**：`vless > anytls > hysteria2 > tuic > trojan > wireguard > snell > vmess > ss > hysteria > ssr > socks5 > http`；桌面端可在**设置 → 网络 → 协议优先级与合并预览**中置顶/上移/下移调整、恢复推荐顺序，并在应用前预览当前激活订阅的分组结果；CLI/TUI 可通过 `cor config set merge_same_ip_protocol_priority ...`（支持逗号分隔或 `recommended`）调整；移动端可在设置中开关并一键恢复推荐顺序。
+- **默认推荐顺序**：`vless > anytls > hysteria2 > tuic > trojan > wireguard > snell > vmess > ss > hysteria > ssr > socks5 > http`；桌面端与移动端均可在**设置 → 网络 → 协议优先级与合并预览**中开关同域名合并、置顶/上移/下移调整协议顺序、恢复推荐顺序、应用顺序并在应用前预览当前激活订阅的分组结果；CLI/TUI 可通过 `cor config set merge_same_ip_protocol_priority ...`（支持逗号分隔或 `recommended`）调整。
 - **同组判定与平局裁决**：IPv4/IPv6 与可选同域名（`merge_same_ip_match_domains`）经规范化后按 `(server, dialer-proxy)` 分组（保证中继链不同的节点不会误合并）；内置虚拟出站（`dns`、`rematch`、`direct`、`reject`）不参与合并；同一协议多条节点按 `reality-opts` > TLS > 原始订阅顺序裁决。
 - **引用安全重定向**：合并发生在订阅扩展与跨订阅均衡组注入之后、DNS 覆写与引用校验之前，被合并节点的引用会自动重定向并去重到保留节点（覆盖 `proxy-groups`、上游 `dialer-proxy`、`proxy-providers`、`rule-providers`、`listeners`、`rules`/`sub-rules` 与 DNS 配置）。

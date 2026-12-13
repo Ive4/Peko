@@ -44,6 +44,7 @@ pub(crate) enum Pending {
     NotificationSettings,
     InstallUpdate(String),
     DoctorPrivilegedFix(String),
+    ClearTrafficLedger,
 }
 
 #[derive(Clone, Debug)]
@@ -472,6 +473,7 @@ impl App {
                             allow_privileged: true,
                         })
                     }
+                    Some(Pending::ClearTrafficLedger) => self.clear_traffic_confirmed(),
                     Some(Pending::RemoveRuleSet(id, expected)) => {
                         self.dispatch(Action::RuleLibrary(Box::new(
                             clash_client_runtime::control::Command::RuleSetRemove { id, expected },

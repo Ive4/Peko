@@ -105,6 +105,10 @@ pub struct Snapshot {
     at: Instant,
 }
 impl Snapshot {
+    pub fn has_proxies(&self) -> bool {
+        self.proxies.is_some()
+    }
+
     pub async fn fetch(api: &Api, page: i32, refresh_route: bool) -> Result<Self> {
         let proxies = async {
             if refresh_route || matches!(page, 0 | 1) {
@@ -343,6 +347,42 @@ impl Session {
         let raw = core::config::read_profile(&self.store.profile_path(id)?)?;
         let runtime = mobile_runtime(&self.store, &raw, settings, id, self.profile_builtin(id))?;
         self.application_runtime(&raw, &runtime, settings, id)
+    }
+
+    pub fn preview_same_ip_merge(
+        &self,
+        match_domains: bool,
+        priority: &[String],
+    ) -> Result<core::config::same_ip_merge::SameIpMergePreview> {
+        let mut normalized = priority.to_vec();
+        core::config::same_ip_merge::normalize_protocol_priority(&mut normalized);
+        core::config::same_ip_merge::validate_protocol_priority(&normalized)?;
+        let Some(active_id) = self.settings.active_profile.as_deref() else {
+            return Ok(Default::default());
+        };
+        let Some(profile) = self.profiles.iter().find(|p| p.id == active_id) else {
+            return Ok(Default::default());
+        };
+        if profile.is_default() {
+            return core::config::same_ip_merge::preview(
+                "",
+                &profile.name,
+                true,
+                match_domains,
+                &normalized,
+            );
+        }
+        let raw = core::config::read_profile(&self.store.profile_path(active_id)?)?;
+        let source = self
+            .store
+            .profile_extension_source(active_id, &raw, &self.settings)?;
+        core::config::same_ip_merge::preview(
+            &source,
+            &profile.name,
+            false,
+            match_domains,
+            &normalized,
+        )
     }
 
     pub fn cold_android_runtime(
@@ -4725,5 +4765,103 @@ rules:
             .filter_map(|item| item.as_str())
             .collect();
         assert_eq!(group_members, ["Node-Trojan"]);
+    }
+
+    #[tokio::test]
+    async fn preview_same_ip_merge_reflects_custom_priority_and_domain_toggle() {
+        const SUBSCRIPTION: &str = "\
+proxies:
+  - { name: IP-VLESS, type: vless, server: 203.0.113.10, port: 443, uuid: 11111111-1111-1111-1111-111111111111, tls: true }
+  - { name: IP-Trojan, type: trojan, server: 203.0.113.10, port: 443, password: secret }
+  - { name: Dom-VMess, type: vmess, server: edge.example.com, port: 443, uuid: 11111111-1111-1111-1111-111111111111, tls: true }
+  - { name: Dom-SS, type: ss, server: EDGE.EXAMPLE.COM., port: 8388, cipher: aes-128-gcm, password: secret }
+proxy-groups:
+  - { name: Auto, type: select, proxies: [IP-VLESS, IP-Trojan, Dom-VMess, Dom-SS] }
+rules:
+  - MATCH,Auto
+";
+        let root = tempfile::tempdir().unwrap();
+        let mut session = Session::open(root.path().into(), Arc::new(Fake)).unwrap();
+        session.initialize().unwrap();
+
+        let builtin_preview = session
+            .preview_same_ip_merge(
+                true,
+                &core::config::same_ip_merge::recommended_protocol_priority(),
+            )
+            .unwrap();
+        assert!(builtin_preview.builtin);
+        assert!(builtin_preview.groups.is_empty());
+
+        session
+            .save_profile(None, "SameIpPreview", "", Some(SUBSCRIPTION))
+            .await
+            .unwrap();
+        let id = session.profiles.last().unwrap().id.clone();
+        session.activate(&id).unwrap();
+
+        let with_domains = session
+            .preview_same_ip_merge(true, &["trojan".into(), "vmess".into()])
+            .unwrap();
+        assert!(!with_domains.builtin);
+        assert_eq!(with_domains.total_nodes, 4);
+        assert_eq!(with_domains.merged_group_count, 2);
+        assert_eq!(with_domains.resulting_nodes, 2);
+        assert_eq!(with_domains.groups[0].kept.name, "IP-Trojan");
+        assert_eq!(with_domains.groups[0].removed.len(), 1);
+        assert_eq!(with_domains.groups[0].removed[0].name, "IP-VLESS");
+        assert_eq!(with_domains.groups[1].kept.name, "Dom-VMess");
+        assert_eq!(with_domains.groups[1].removed[0].name, "Dom-SS");
+
+        let ip_only = session
+            .preview_same_ip_merge(false, &["trojan".into(), "vmess".into()])
+            .unwrap();
+        assert_eq!(ip_only.merged_group_count, 1);
+        assert_eq!(ip_only.resulting_nodes, 3);
+        assert_eq!(ip_only.groups[0].kept.name, "IP-Trojan");
+    }
+
+    #[tokio::test]
+    async fn commit_settings_applies_group_auto_switch_policies_and_reloads_runtime() {
+        const SUBSCRIPTION: &str = "\
+proxies:
+  - { name: Node-A, type: direct }
+  - { name: Node-B, type: direct }
+proxy-groups:
+  - { name: AutoMain, type: auto, proxies: [Node-A, Node-B] }
+  - { name: FallbackMain, type: fallback, proxies: [Node-A, Node-B] }
+  - { name: Manual, type: select, proxies: [Node-A, Node-B] }
+rules:
+  - MATCH,AutoMain
+";
+        let root = tempfile::tempdir().unwrap();
+        let mut session = Session::open(root.path().into(), Arc::new(Fake)).unwrap();
+        session
+            .save_profile(None, "GroupSwitch", "", Some(SUBSCRIPTION))
+            .await
+            .unwrap();
+        let id = session.profiles.last().unwrap().id.clone();
+        session.activate(&id).unwrap();
+        session.initialize().unwrap();
+
+        let mut next = session.settings.clone();
+        next.set_group_auto_switch_policy(
+            "AutoMain",
+            Some(core::config::AutoSwitchPolicy::Conservative),
+        );
+        session.commit_settings(next).unwrap();
+
+        let runtime: yaml_serde::Value = yaml_serde::from_str(
+            &core::config::read_runtime_config(&session.store.runtime().join("config.yaml"))
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(runtime["switch-strategy"], "balanced");
+        assert_eq!(
+            runtime["proxy-groups"][0]["switch-strategy"],
+            "conservative"
+        );
+        assert!(runtime["proxy-groups"][1].get("switch-strategy").is_none());
+        assert!(runtime["proxy-groups"][2].get("switch-strategy").is_none());
     }
 }

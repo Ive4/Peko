@@ -819,6 +819,7 @@ mod tests {
             profile_edit: false,
             scope: Scope::Claude,
             start_requested: false,
+            stop_requested: false,
             settings: app.settings.clone(),
             profiles: None,
             rule_document: None,

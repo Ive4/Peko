@@ -3,7 +3,7 @@ use super::model::Page;
 use crate::messages;
 use anyhow::{Context, Result, ensure};
 use clash_client_core::{
-    config::{Language, LanguagePreference, SubscriptionGroupConflictPolicy},
+    config::{AutoSwitchPolicy, Language, LanguagePreference, SubscriptionGroupConflictPolicy},
     proxy_order::NodeSort,
 };
 use clash_client_runtime::control::{Command, Poll};
@@ -25,6 +25,7 @@ pub(super) const KEYS: &[&str] = &[
     "merge_same_ip_protocols",
     "merge_same_ip_match_domains",
     "merge_same_ip_protocol_priority",
+    "auto_switch_policy",
     "update_prereleases",
     "update_check_interval_minutes",
     "geo_update_interval_minutes",
@@ -53,6 +54,7 @@ const NETWORK_KEYS: &[&str] = &[
     "merge_same_ip_protocols",
     "merge_same_ip_match_domains",
     "merge_same_ip_protocol_priority",
+    "auto_switch_policy",
 ];
 
 pub(super) fn category(key: &str, language: Language) -> &'static str {
@@ -249,6 +251,7 @@ pub(super) fn display(poll: &Poll, key: &str, language: Language) -> String {
             language,
         )
         .into(),
+        "auto_switch_policy" => poll.meta.settings.auto_switch_policy.label(language).into(),
         "merge_same_ip_protocol_priority" => poll
             .meta
             .settings
@@ -476,6 +479,28 @@ pub(super) fn open(poll: &Poll, key: &str, language: Language) -> Result<Form> {
                 (
                     SubscriptionGroupConflictPolicy::PreferUpdated.as_str(),
                     group_conflict_label(SubscriptionGroupConflictPolicy::PreferUpdated, language),
+                ),
+            ],
+        ),
+        "auto_switch_policy" => choices(
+            &mut form,
+            1,
+            &[
+                (
+                    AutoSwitchPolicy::Balanced.as_str(),
+                    AutoSwitchPolicy::Balanced.label(language),
+                ),
+                (
+                    AutoSwitchPolicy::Conservative.as_str(),
+                    AutoSwitchPolicy::Conservative.label(language),
+                ),
+                (
+                    AutoSwitchPolicy::Sensitive.as_str(),
+                    AutoSwitchPolicy::Sensitive.label(language),
+                ),
+                (
+                    AutoSwitchPolicy::Classic.as_str(),
+                    AutoSwitchPolicy::Classic.label(language),
                 ),
             ],
         ),

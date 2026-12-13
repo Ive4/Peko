@@ -7,6 +7,8 @@ mod activation;
 mod motion;
 mod process;
 mod repaint;
+#[cfg(windows)]
+mod taskbar;
 mod view_state;
 pub use process::run;
 fn equal_rows<T: Clone + 'static, Source>(

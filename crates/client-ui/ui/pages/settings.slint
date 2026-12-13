@@ -328,8 +328,8 @@ export component SettingsPage inherits PageSurface {
                                     toggled(value) => { UiActions.dispatch(Intent.autostart, value ? "true" : "false", ""); }
                                 }
                             }
-                            Divider { }
-                            FormRow {
+                            if UiData.tray-speed-supported: Divider { }
+                            if UiData.tray-speed-supported: FormRow {
                                 title: @tr("托盘显示上传与下载速度");
                                 hint: @tr("隐藏主窗口后持续刷新托盘速率");
                                 Toggle {
@@ -419,6 +419,20 @@ export component SettingsPage inherits PageSurface {
                                 Divider { }
                                 FormRow { title: @tr("启用 UDP");
                                     Toggle { checked: UiData.udp || UiData.protected; enabled: root.dns-locked; toggled(value) => { UiActions.dispatch(Intent.udp, value ? "true" : "false", ""); } }
+                                }
+                                Divider { }
+                                FormRow {
+                                    title: @tr("自动切换策略");
+                                    hint: UiData.auto-switch-policy-hint;
+                                    Select {
+                                        geometry-key: "auto-switch-policy";
+                                        width: 180px * Theme.text-scale;
+                                        horizontal-stretch: 0;
+                                        options: UiData.auto-switch-policy-options;
+                                        value: UiData.auto-switch-policy;
+                                        enabled: root.dns-locked;
+                                        selected(index, value) => { UiActions.dispatch(Intent.auto-switch-policy, value, ""); }
+                                    }
                                 }
                                 Divider { }
                                 FormRow {

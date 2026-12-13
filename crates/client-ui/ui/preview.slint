@@ -24,12 +24,18 @@ export component Preview inherits AppWindow {
             {id: "exit", title: "出口 IP", value: "2001:db8:85a3:0000:0000:8a2e:0370:7334", detail: "美利坚合众国 · 洛杉矶骨干节点出口线路", delay: "188 ms", delay-tone: 1, tone: 1, flag: "🇺🇸", flagged: true},
             {id: "dns", title: "DNS 服务器", value: "223.5.5.5, 119.29.29.29, 8.8.8.8, 2400:3200::1", detail: "系统解析器配置 · 多网卡上游 DNS 列表", tone: 0},
             {id: "lookup", title: "DNS 解析", value: "2606:4700:4700::1111", detail: "github.com · Fake-IP · 系统解析器测速详情", delay: "12 ms", delay-tone: 1, tone: 1},
-            {id: "port", title: "混合端口", value: "127.0.0.1:7897", detail: "HTTP / SOCKS5 · 本地混合代理监听端口", tone: 1},
+            {id: "port", title: "混合端口", value: "127.0.0.1:7890", detail: "HTTP / SOCKS5 · 本地混合代理监听端口", tone: 1},
             {id: "stack", title: "DNS 与协议", value: "IPv6 · UDP", detail: "DNS override · Fake-IP · Full-Cone NAT", tone: 0}
         ];
         UiData.overview-services[0] = {id: "google", title: "Google", value: "142 ms", delay: "142 ms", delay-tone: 1, detail: "HTTP 204 · https://www.google.com/generate_204", tone: 1};
         UiData.overview-services[3] = {id: "chatgpt", title: "ChatGPT", value: "Connection failed", detail: "HTTP 403 · Reachable (challenge required)", tone: 2};
         UiData.overview-services[6] = {id: "telegram", title: "Telegram", value: "Timed out after 8000 ms", detail: "No response received from local proxy", tone: 3};
+        UiData.traffic-dim-source = true;
+        UiData.traffic-preset = -1;
+        UiData.traffic-rows = [
+            {row-id: "r1", app: "VeryLongApplicationBundleIdentifierForElectronDesktopClient.exe", group: "🚀 超长策略分组路径示例 → 自动选择最优低延迟链路组", group-tone: 1, policy: root.long-name, source: root.long-name, host: "api.anthropic.com", total-text: "184 MiB", share-text: "43.0%", download-text: "172 MiB", upload-text: "12 MiB", connections-text: "124", selected: true},
+            {row-id: "r2", app: "WeChat.exe", group: "DIRECT", group-tone: 2, policy: "DIRECT", source: "直连 / 系统", host: "weixin.qq.com", total-text: "72 MiB", share-text: "16.8%", download-text: "64 MiB", upload-text: "8 MiB", connections-text: "218", selected: false}
+        ];
     }
     function apply-stopped-overview() {
         UiData.overview-status = "内核未运行，仅显示本机信息";
@@ -38,7 +44,7 @@ export component Preview inherits AppWindow {
             {id: "exit", title: "出口 IP", value: "—", detail: "启动内核后检测", tone: 4},
             {id: "dns", title: "DNS 服务器", value: "223.5.5.5, 119.29.29.29", detail: "系统解析器配置", tone: 0},
             {id: "lookup", title: "DNS 解析", value: "—", detail: "启动内核后检测", tone: 4},
-            {id: "port", title: "混合端口", value: "127.0.0.1:7897", detail: "内核未运行", tone: 4},
+            {id: "port", title: "混合端口", value: "127.0.0.1:7890", detail: "内核未运行", tone: 4},
             {id: "stack", title: "DNS 与协议", value: "IPv6 · UDP", detail: "DNS 覆盖 · Fake-IP", tone: 4}
         ];
         UiData.overview-services = [
@@ -149,6 +155,7 @@ export component Preview inherits AppWindow {
     in-out property <length> preview-sites-scroll <=> UiData.scroll-sites;
     in-out property <length> preview-claude-scroll <=> UiData.scroll-claude;
     in-out property <length> preview-settings-scroll <=> UiData.scroll-settings;
+    in-out property <length> preview-traffic-scroll <=> UiData.scroll-traffic;
     in-out property <int> preview-settings-section <=> root.settings-active-section;
     in-out property <bool> preview-apps-picker <=> UiData.application-rules-picker-open;
     in-out property <bool> preview-apps-dirty <=> UiData.application-rules-dirty;
@@ -185,9 +192,18 @@ export component Preview inherits AppWindow {
             UiData.modal = 0;
             UiData.claude-filter = root.dialog == 7 ? 1 : root.dialog == 8 ? 0 : 2;
         }
+        if root.dialog == 24 {
+            UiData.modal = 24;
+            UiData.modal-title = "流量聚合详情";
+            UiData.modal-description = "";
+            UiData.modal-accept = "";
+            UiData.modal-danger = false;
+            UiData.modal-copy = "Claude.exe | AI 分组 | US-West-01 · 184 MiB (124 次连接)";
+        }
     }
     init => {
         Motion.enabled = root.preview-motion;
+        Motion.mascot-active = true;
         Theme.hide-seasonal-greeting = !root.preview-greeting;
         UiData.fake-ip-editor = root.preview-fake-ip-editor;
         PageViews.profiles-density = root.preview-profiles-density;
@@ -206,7 +222,7 @@ export component Preview inherits AppWindow {
             {id: "exit", title: "出口 IP", value: "203.0.113.42", detail: "德国", delay: "188 ms", delay-tone: 1, tone: 1, flag: "🇩🇪", flagged: true},
             {id: "dns", title: "DNS 服务器", value: "223.5.5.5, 119.29.29.29", detail: "系统解析器配置", tone: 0},
             {id: "lookup", title: "DNS 解析", value: "198.18.0.12", detail: "github.com · Fake-IP", delay: "12 ms", delay-tone: 1, tone: 1},
-            {id: "port", title: "混合端口", value: "127.0.0.1:7897", detail: "HTTP / SOCKS5", tone: 1},
+            {id: "port", title: "混合端口", value: "127.0.0.1:7890", detail: "HTTP / SOCKS5", tone: 1},
             {id: "stack", title: "DNS 与协议", value: "IPv6 · UDP", detail: "DNS 覆盖 · Fake-IP", tone: 0}];
         UiData.overview-services = [
             {id: "google", title: "Google", value: "142 ms", delay: "142 ms", delay-tone: 1, detail: "HTTP 204", tone: 1},
@@ -310,7 +326,7 @@ export component Preview inherits AppWindow {
         UiData.same-ip-preview-rows = [
             {address: "203.0.113.10", kept: "保留：HK VLESS（VLESS · Reality · 443）", removed: "合并：HK Trojan (Trojan · TLS · 443) · HK SS (Shadowsocks · 8388)"}];
         UiData.ipv6 = true; UiData.udp = true;
-        UiData.mixed-port = "7897";
+        UiData.mixed-port = "7890";
         UiData.window-width = "950"; UiData.window-height = "700"; UiData.interval = "0"; UiData.subscription-interval = "360"; UiData.update-interval = "360"; UiData.geo-interval = "1440"; UiData.pac-interval = "360";
         UiData.subscription-group-conflict-options = ["保留本地修改", "使用更新后的策略组"];
         UiData.subscription-group-conflict = "保留本地修改";
@@ -356,6 +372,61 @@ export component Preview inherits AppWindow {
             {path: "C:\\Users\\Demo\\AppData\\Local\\Discord\\app-1.0.9163\\Discord.exe", name: "Discord.exe", match-scope: "C:\\Users\\Demo\\AppData\\Local\\Discord\\**\\Discord.exe", match-mode: 1, match-mode-label: "目录内同名", match-directory: "C:\\Users\\Demo\\AppData\\Local\\Discord", can-parent-dir: true, can-reset-dir: false, target-label: "策略组：Proxy", reject-missing: true, group-id: "g1", group-name: "AI 工具", target-missing: false, passthrough: false, show-missing: true},
             {path: "C:\\Program Files\\Microsoft VS Code\\Code.exe", name: "Code.exe", match-scope: "C:\\Program Files\\Microsoft VS Code\\Code.exe", match-mode: 0, match-mode-label: "精确路径", match-directory: "", can-parent-dir: false, can-reset-dir: false, target-label: "策略组：AI 工具", reject-missing: false, group-id: "g1", group-name: "AI 工具", target-missing: false, passthrough: true, show-missing: true},
             {path: "C:\\Games\\Launcher\\GameClient.exe", name: "GameClient.exe", match-scope: "仅按进程名：GameClient.exe", match-mode: 2, match-mode-label: "仅进程名", match-directory: "", can-parent-dir: false, can-reset-dir: false, target-label: "DIRECT（直连）", reject-missing: true, group-id: "", group-name: "", target-missing: false, passthrough: false, show-missing: false}
+        ];
+        UiData.traffic-enabled = true;
+        UiData.traffic-record-hosts = true;
+        UiData.traffic-record-apps = true;
+        UiData.traffic-core-v2 = true;
+        UiData.traffic-db-size = "1.4 MiB";
+        UiData.traffic-retention-label = "自动保留 62 天";
+        UiData.traffic-dim-app = true;
+        UiData.traffic-dim-group = true;
+        UiData.traffic-dim-policy = true;
+        UiData.traffic-dim-source = false;
+        UiData.traffic-dim-host = false;
+        UiData.traffic-preset = 0;
+        UiData.traffic-range = 0;
+        UiData.traffic-scope = 0;
+        UiData.traffic-sort = 0;
+        UiData.traffic-total-text = "428 MiB";
+        UiData.traffic-download-text = "392 MiB";
+        UiData.traffic-upload-text = "36 MiB";
+        UiData.traffic-proxy-text = "356 MiB";
+        UiData.traffic-direct-text = "72 MiB";
+        UiData.traffic-connections-text = "642";
+        UiData.traffic-live-down-text = "1.24 MiB/s";
+        UiData.traffic-live-up-text = "28.6 KiB/s";
+        UiData.traffic-others-text = "其余 8 项合计 14.2 MiB · 38 次连接";
+        UiData.traffic-page-label = "第 1 / 1 页";
+        UiData.traffic-chips = [{dimension: "group", label: "分组", value: "AI 分组"}];
+        UiData.traffic-rows = [
+            {row-id: "r1", app: "Claude.exe", group: "AI 分组", group-tone: 1, policy: "🇺🇸 美国专线 01", source: "主力订阅", host: "anthropic.com", total-text: "184 MiB", share-text: "43.0%", download-text: "172 MiB", upload-text: "12 MiB", connections-text: "124", selected: true},
+            {row-id: "r2", app: "chrome.exe", group: "Proxy → 自动选择", group-tone: 1, policy: "🇭🇰 香港 02", source: "主力订阅", host: "github.com", total-text: "126 MiB", share-text: "29.4%", download-text: "118 MiB", upload-text: "8.2 MiB", connections-text: "184", selected: false},
+            {row-id: "r3", app: "WeChat.exe", group: "DIRECT", group-tone: 2, policy: "DIRECT", source: "直连 / 系统", host: "qq.com", total-text: "72 MiB", share-text: "16.8%", download-text: "64 MiB", upload-text: "8.0 MiB", connections-text: "218", selected: false},
+            {row-id: "r4", app: "Code.exe", group: "Proxy → 自动选择", group-tone: 1, policy: "🇯🇵 日本 01", source: "备用订阅", host: "visualstudio.com", total-text: "31.8 MiB", share-text: "7.4%", download-text: "28.4 MiB", upload-text: "3.4 MiB", connections-text: "78", selected: false}
+        ];
+        UiData.traffic-detail-title = "流量聚合详情";
+        UiData.traffic-detail-app = "Claude.exe";
+        UiData.traffic-detail-app-raw = "Claude.exe";
+        UiData.traffic-detail-group = "AI 分组";
+        UiData.traffic-detail-group-raw = "AI 分组";
+        UiData.traffic-detail-policy = "🇺🇸 美国专线 01";
+        UiData.traffic-detail-policy-raw = "🇺🇸 美国专线 01";
+        UiData.traffic-detail-source = "主力订阅";
+        UiData.traffic-detail-source-raw = "sub-main";
+        UiData.traffic-detail-total = "184 MiB";
+        UiData.traffic-detail-download = "172 MiB";
+        UiData.traffic-detail-upload = "12 MiB";
+        UiData.traffic-detail-share = "43.0%";
+        UiData.traffic-detail-connections = "124";
+        UiData.traffic-detail-primary-title = "关联网站（Top 5）";
+        UiData.traffic-detail-secondary-title = "关联订阅（Top 5）";
+        UiData.traffic-detail-primary = [
+            {dimension: "host", key: "anthropic.com", label: "anthropic.com", subtitle: "主要 API 访问", total-text: "152 MiB", share-text: "82.6%", connections-text: "96 次"},
+            {dimension: "host", key: "claude.ai", label: "claude.ai", subtitle: "", total-text: "32 MiB", share-text: "17.4%", connections-text: "28 次"}
+        ];
+        UiData.traffic-detail-secondary = [
+            {dimension: "source", key: "sub-main", label: "主力订阅", subtitle: "", total-text: "184 MiB", share-text: "100%", connections-text: "124 次"}
         ];
         if root.preview-long-names {
             root.apply-long-names();

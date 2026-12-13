@@ -6,6 +6,9 @@ from PIL import Image, ImageDraw, ImageFilter
 
 MACOS_TRAY_SIZE = 44
 MACOS_TRAY_FRAMES = 8
+TRAY_STATUS_SIZE = 64
+WIN_OVERLAY_SIZE = 16
+MACOS_DOCK_SIZE = 256
 
 SOLID_CONCEPTS = {
     'app-blue-transparent.png': (0x33, 0x99, 0xFF),
@@ -202,14 +205,116 @@ def _render_monochrome_mask(size: int, *, stroke_w: float, tight_scale: float, s
     return mask.resize((size, size), Image.Resampling.LANCZOS)
 
 
-def _render_solid_icon(size: int, rgb: tuple[int, int, int]) -> Image.Image:
-    alpha = _render_monochrome_mask(size, stroke_w=4.1, tight_scale=1.22, ss=2)
+def _render_solid_icon(size: int, rgb: tuple[int, int, int], **mask_kwargs) -> Image.Image:
+    alpha = _render_monochrome_mask(size, stroke_w=4.1, tight_scale=1.22, ss=2, **mask_kwargs)
     icon = Image.new('RGBA', (size, size), rgb)
     icon.putalpha(alpha)
     return icon
 
 
-def _render_macos_app_icon(size: int = 1024) -> Image.Image:
+def _draw_ledge_segment(layer: Image.Image, x0: float, x1: float, y: float,
+                        stroke_w: float, tight_scale: float, rgba: tuple[int, int, int, int]):
+    size = layer.size[0]
+    scale = size / 100.0
+    draw = ImageDraw.Draw(layer)
+    def tx(x, yy):
+        return (((x - 50.0) * tight_scale + 50.0) * scale, ((yy - 50.0) * tight_scale + 50.0) * scale)
+    _draw_thick_curve(draw, [tx(x0, y), tx(x1, y)], stroke_w * tight_scale * scale, rgba)
+
+
+def _render_status_tray_icon(visual: int, size: int = TRAY_STATUS_SIZE) -> Image.Image:
+    """Render 64x64 colored RGBA cat icon for Windows and Linux system trays."""
+    if visual == 0:  # Idle: sleeping slate gray cat + bubble
+        return _render_solid_icon(
+            size, (0x8A, 0x94, 0xA6),
+            head_dy=4.4, head_sx=1.02, head_sy=0.96,
+            eye_mode='sleep', eye_dy=1.4, bubble=(82.0, 27.0, 2.5),
+        )
+    if visual == 1:  # Starting / Reloading: perky bouncing amber cat
+        return _render_solid_icon(
+            size, (0xF0, 0xA0, 0x20),
+            head_dy=-2.0, head_rot=2.5, eye_dx=3.0, eye_dy=-0.4, paw_l_dy=-1.3,
+        )
+    if visual == 2:  # LocalProxy: brand sky-blue cat + terracotta ledge highlight
+        icon = _render_solid_icon(size, (0x33, 0x99, 0xFF))
+        accent = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+        _draw_ledge_segment(accent, 41.5, 58.5, 68.3, 4.1, 1.22, (0xC6, 0x61, 0x3F, 255))
+        icon.alpha_composite(accent)
+        return icon
+    if visual == 3:  # SystemProxy / PAC: warm orange cat
+        return _render_solid_icon(size, (0xE0, 0x7A, 0x2F))
+    if visual == 4:  # Tun: raised alert emerald-green cat + tunnel pulse gap & bead
+        return _render_solid_icon(
+            size, (0x2B, 0x9B, 0x78),
+            head_dy=-1.5, ledge_gap=(43.5, 56.5),
+        )
+    if visual == 5:  # Guard: crouched focused terracotta cat + outer shield halo
+        alpha = _render_monochrome_mask(
+            size, stroke_w=4.3, tight_scale=1.10, ss=2,
+            head_dy=1.2, paw_l_dy=0.5, paw_r_dy=0.5,
+            eye_mode='focus', halo=(41.0, 2.5),
+        )
+        icon = Image.new('RGBA', (size, size), (0xC6, 0x61, 0x3F))
+        icon.putalpha(alpha)
+        return icon
+    # 6: Error: confused tilted danger-red cat + droopy ears + X eyes
+    return _render_solid_icon(
+        size, (0xE0, 0x4F, 0x5F),
+        head_rot=-7.5, head_dy=1.4, ear_droop=0.75, eye_mode='cross',
+    )
+
+
+def _render_win_overlay_icon(visual: int, size: int = WIN_OVERLAY_SIZE) -> Image.Image:
+    """Render 16x16 crisp Windows taskbar overlay badge."""
+    if visual == 0:
+        return Image.new('RGBA', (size, size), (0, 0, 0, 0))
+    ss = 4
+    S = size * ss
+    canvas = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(canvas)
+    pad = 4
+    if visual == 5:  # Guard: terracotta shield
+        shield = [
+            (S * 0.50, pad),
+            (S - pad - 2, S * 0.24),
+            (S - pad - 4, S * 0.56),
+            (S * 0.50, S - pad),
+            (pad + 4, S * 0.56),
+            (pad + 2, S * 0.24),
+        ]
+        draw.polygon(shield, fill=(0xC6, 0x61, 0x3F, 255), outline=(255, 255, 255, 245))
+        # Crisp white border stroke around shield
+        draw.line(shield + [shield[0]], fill=(255, 255, 255, 245), width=max(2, ss))
+        # Inner bright dot
+        r = S * 0.13
+        draw.ellipse((S * 0.5 - r, S * 0.44 - r, S * 0.5 + r, S * 0.44 + r), fill=(255, 255, 255, 255))
+        return canvas.resize((size, size), Image.Resampling.LANCZOS)
+
+    colors = {
+        1: (0xF0, 0xA0, 0x20, 255),  # Starting: amber
+        2: (0x33, 0x99, 0xFF, 255),  # LocalProxy: sky blue
+        3: (0xE0, 0x7A, 0x2F, 255),  # SystemProxy: warm orange
+        4: (0x2B, 0x9B, 0x78, 255),  # Tun: emerald green
+        6: (0xE0, 0x4F, 0x5F, 255),  # Error: danger red
+    }
+    fill = colors[visual]
+    draw.ellipse((pad, pad, S - pad, S - pad), fill=fill, outline=(255, 255, 255, 245), width=max(3, int(ss * 1.1)))
+    if visual == 1:
+        r = S * 0.13
+        draw.ellipse((S * 0.5 - r, S * 0.5 - r, S * 0.5 + r, S * 0.5 + r), fill=(255, 255, 255, 255))
+    elif visual == 4:
+        r = S * 0.16
+        draw.ellipse((S * 0.5 - r, S * 0.5 - r, S * 0.5 + r, S * 0.5 + r), outline=(255, 255, 255, 240), width=max(2, int(ss * 0.85)))
+    elif visual == 6:
+        m = S * 0.34
+        n = S * 0.66
+        w = max(3, int(ss * 1.1))
+        draw.line([(m, m), (n, n)], fill=(255, 255, 255, 255), width=w)
+        draw.line([(n, m), (m, n)], fill=(255, 255, 255, 255), width=w)
+    return canvas.resize((size, size), Image.Resampling.LANCZOS)
+
+
+def _render_macos_app_icon(size: int = 1024, *, status: int = 2) -> Image.Image:
     canvas = Image.new('RGBA', (size, size), (0, 0, 0, 0))
     # Subtle drop shadow behind macOS squircle
     shadow = Image.new('RGBA', (size, size), (0, 0, 0, 0))
@@ -217,36 +322,74 @@ def _render_macos_app_icon(size: int = 1024) -> Image.Image:
     pad = int(size * 100 / 1024)
     radius = int(size * 184 / 1024)
     sd.rounded_rectangle((pad, pad + 10, size - pad, size - pad + 10), radius=radius, fill=(20, 18, 16, 46))
-    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=int(size * 18 / 1024)))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=max(1, int(size * 18 / 1024))))
     canvas.alpha_composite(shadow)
 
     # Off-white rounded-square base card
     card = Image.new('RGBA', (size, size), (0, 0, 0, 0))
     cd = ImageDraw.Draw(card)
+    card_fill = (0xF3, 0xF2, 0xEE, 255) if status == 0 else (0xFA, 0xF9, 0xF6, 255)
     cd.rounded_rectangle(
         (pad, pad, size - pad, size - pad),
         radius=radius,
-        fill=(0xFA, 0xF9, 0xF6, 255),
+        fill=card_fill,
         outline=(0xE2, 0xDF, 0xD5, 255),
         width=max(2, int(size * 5 / 1024)),
     )
     canvas.alpha_composite(card)
 
-    # Charcoal cat mark inside squircle
-    alpha = _render_monochrome_mask(size, stroke_w=3.8, tight_scale=0.92, ss=2)
-    ink = Image.new('RGBA', (size, size), (0x1A, 0x1A, 0x18))
+    tight = 0.86 if status == 4 else 0.92
+    if status == 0:  # Idle: sleeping slate cat
+        alpha = _render_monochrome_mask(
+            size, stroke_w=3.8, tight_scale=tight, ss=2,
+            head_dy=4.4, head_sx=1.02, head_sy=0.96,
+            eye_mode='sleep', eye_dy=1.4, bubble=(82.0, 27.0, 2.4),
+        )
+        ink_rgb = (0x76, 0x7D, 0x8C)
+        accent_spec = None
+    elif status == 1:  # Starting: perky bounce + amber accent
+        alpha = _render_monochrome_mask(
+            size, stroke_w=3.8, tight_scale=tight, ss=2,
+            head_dy=-2.0, head_rot=2.5, eye_dx=3.0, eye_dy=-0.4, paw_l_dy=-1.3,
+        )
+        ink_rgb = (0x1A, 0x1A, 0x18)
+        accent_spec = (36.0, 64.0, (0xF0, 0xA0, 0x20, 255))
+    elif status == 3:  # Tun: raised poise + emerald tunnel ledge pulse
+        alpha = _render_monochrome_mask(
+            size, stroke_w=3.8, tight_scale=tight, ss=2,
+            head_dy=-1.5, ledge_gap=(43.5, 56.5),
+        )
+        ink_rgb = (0x1A, 0x1A, 0x18)
+        accent_spec = (44.0, 56.0, (0x2B, 0x9B, 0x78, 255))
+    elif status == 4:  # Guard: crouched focused cat + terracotta shield halo
+        alpha = _render_monochrome_mask(
+            size, stroke_w=3.9, tight_scale=tight, ss=2,
+            head_dy=1.2, paw_l_dy=0.5, paw_r_dy=0.5,
+            eye_mode='focus', halo=(41.5, 2.3),
+        )
+        ink_rgb = (0x1A, 0x1A, 0x18)
+        accent_spec = (41.5, 58.5, (0xC6, 0x61, 0x3F, 255))
+    elif status == 5:  # Error: tilted droopy cat + danger red accent
+        alpha = _render_monochrome_mask(
+            size, stroke_w=3.8, tight_scale=tight, ss=2,
+            head_rot=-7.5, head_dy=1.4, ear_droop=0.75, eye_mode='cross',
+        )
+        ink_rgb = (0xB4, 0x34, 0x43)
+        accent_spec = (35.0, 65.0, (0xE0, 0x4F, 0x5F, 255))
+    else:  # 2: Proxy (default app-macos.png icon)
+        alpha = _render_monochrome_mask(size, stroke_w=3.8, tight_scale=tight, ss=2)
+        ink_rgb = (0x1A, 0x1A, 0x18)
+        accent_spec = (41.5, 58.5, (0xC6, 0x61, 0x3F, 255))
+
+    ink = Image.new('RGBA', (size, size), ink_rgb)
     ink.putalpha(alpha)
     canvas.alpha_composite(ink)
 
-    # Terracotta accent center segment on ledge
-    accent_layer = Image.new('RGBA', (size, size), (0, 0, 0, 0))
-    ad = ImageDraw.Draw(accent_layer)
-    scale = size / 100.0
-    t = 0.92
-    def tx(x, y):
-        return (((x - 50.0) * t + 50.0) * scale, ((y - 50.0) * t + 50.0) * scale)
-    _draw_thick_curve(ad, [tx(41.5, 68.3), tx(58.5, 68.3)], 3.8 * t * scale, (0xC6, 0x61, 0x3F, 255))
-    canvas.alpha_composite(accent_layer)
+    if accent_spec is not None:
+        x0, x1, rgba = accent_spec
+        accent_layer = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+        _draw_ledge_segment(accent_layer, x0, x1, 68.3, 3.8, tight, rgba)
+        canvas.alpha_composite(accent_layer)
     return canvas
 
 
@@ -326,6 +469,29 @@ def generate_concepts_and_macos_assets(root: Path):
         _render_solid_icon(1024, rgb).save(concepts / filename, optimize=True)
 
     _render_macos_app_icon(1024).save(icons / 'app-macos.png', optimize=True)
+
+    dock_names = (
+        (0, 'dock-idle.png'),
+        (1, 'dock-starting.png'),
+        (2, 'dock-proxy.png'),
+        (3, 'dock-tun.png'),
+        (4, 'dock-guard.png'),
+        (5, 'dock-error.png'),
+    )
+    for status, filename in dock_names:
+        _render_macos_app_icon(MACOS_DOCK_SIZE, status=status).save(icons / filename, optimize=True)
+
+    tray_bytes = bytearray()
+    overlay_bytes = bytearray()
+    for visual in range(7):
+        tray_img = _render_status_tray_icon(visual, TRAY_STATUS_SIZE)
+        assert tray_img.size == (TRAY_STATUS_SIZE, TRAY_STATUS_SIZE)
+        tray_bytes.extend(tray_img.tobytes())
+        overlay_img = _render_win_overlay_icon(visual, WIN_OVERLAY_SIZE)
+        assert overlay_img.size == (WIN_OVERLAY_SIZE, WIN_OVERLAY_SIZE)
+        overlay_bytes.extend(overlay_img.tobytes())
+    (icons / 'status-tray-rgba.bin').write_bytes(bytes(tray_bytes))
+    (icons / 'win-overlay-rgba.bin').write_bytes(bytes(overlay_bytes))
 
     frames_bytes = bytearray()
     for status in range(6):

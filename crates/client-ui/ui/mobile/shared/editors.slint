@@ -2,7 +2,7 @@ import { Theme } from "../../theme/palette.slint";
 import { IpStatusText } from "../../components/ip-status.slint";
 import { MobileTypography } from "typography.slint";
 import { MobileData, MobileView, MobileActions, MobileIntent } from "state.slint";
-import { MText, MSmall, MHeading, MParagraph, MCard, MButton, MRow, MDivider, MField, MSelect, MScroll, ListView, MTag } from "controls.slint";
+import { MText, MSmall, MHeading, MParagraph, MCard, MButton, MRow, MDivider, MField, MSelect, MScroll, MSwitch, ListView, MTag } from "controls.slint";
 
 export component MobileFakeIp inherits VerticalLayout {
     property <bool> editable: MobileData.dns-override && !MobileData.protected && !MobileData.protection-pending && !MobileData.working;
@@ -152,4 +152,126 @@ export component MobileSiteResults inherits VerticalLayout {
         }
     }
     if MobileData.site-results.length == 0: MParagraph { text: @tr("没有符合筛选条件的结果。"); color: Theme.secondary; }
+}
+
+export component MobileSameIpMerge inherits MScroll {
+    content-key: "same-ip-merge";
+    property <bool> editable: !MobileData.working && !MobileData.protected && !MobileData.protection-pending;
+    VerticalLayout {
+        spacing: MobileTypography.gap;
+        padding-bottom: MobileTypography.padding;
+        if MobileData.protected: MSmall {
+            text: @tr("关闭 Claude 保护后可编辑。");
+            color: Theme.warning;
+            wrap: word-wrap;
+        }
+        MCard {
+            MSwitch {
+                title: @tr("合并同 IP 节点协议");
+                subtitle: @tr("保留优先级最高的协议节点，合并同地址兼容协议并自动重定向引用");
+                checked: MobileData.same-ip-merge;
+                enabled: root.editable;
+                toggled(value) => { MobileActions.request(MobileIntent.same-ip-merge, value ? "true" : "false", ""); }
+            }
+            MDivider { }
+            MSwitch {
+                title: @tr("同域名也参与合并");
+                subtitle: @tr("关闭后仅合并服务器地址为相同纯 IP 的节点");
+                checked: MobileData.same-ip-merge-domains;
+                enabled: root.editable;
+                toggled(value) => { MobileActions.request(MobileIntent.same-ip-merge-domains, value ? "true" : "false", ""); }
+            }
+        }
+        MCard {
+            MHeading { text: @tr("协议优先级"); }
+            MSmall {
+                text: @tr("同地址存在多个协议时优先保留排在前面的协议；同协议优先保留 Reality、其次 TLS。");
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: MobileTypography.small-gap;
+                MButton {
+                    geometry-key: "same-ip-priority-reset";
+                    text: @tr("恢复推荐顺序");
+                    compact: true; quiet: true;
+                    enabled: root.editable && !MobileData.same-ip-priority-recommended;
+                    clicked => { MobileActions.request(MobileIntent.same-ip-priority-reset, "", ""); }
+                }
+                MButton {
+                    geometry-key: "same-ip-priority-apply";
+                    text: @tr("应用顺序");
+                    compact: true; primary: true;
+                    enabled: root.editable && MobileData.same-ip-priority-dirty;
+                    clicked => { MobileActions.request(MobileIntent.same-ip-priority-apply, "", ""); }
+                }
+            }
+            for item[index] in MobileData.same-ip-protocol-priority: VerticalLayout {
+                spacing: MobileTypography.small-gap;
+                MDivider { }
+                HorizontalLayout {
+                    spacing: MobileTypography.small-gap;
+                    cross-axis-alignment: center;
+                    MTag { text: "#" + item.rank; tone: index == 0 ? 1 : 4; }
+                    MText { text: item.label; font-weight: 600; horizontal-stretch: 1; min-width: 0px; }
+                    MSmall { text: item.key; horizontal-stretch: 0; }
+                }
+                HorizontalLayout {
+                    spacing: MobileTypography.small-gap;
+                    MButton {
+                        geometry-key: "same-ip-top:" + item.key;
+                        text: @tr("置顶");
+                        compact: true; quiet: true;
+                        enabled: root.editable && index > 0;
+                        clicked => { MobileActions.request(MobileIntent.same-ip-priority-move, item.key, "top"); }
+                    }
+                    MButton {
+                        geometry-key: "same-ip-up:" + item.key;
+                        text: @tr("上移");
+                        compact: true; quiet: true;
+                        enabled: root.editable && index > 0;
+                        clicked => { MobileActions.request(MobileIntent.same-ip-priority-move, item.key, "up"); }
+                    }
+                    MButton {
+                        geometry-key: "same-ip-down:" + item.key;
+                        text: @tr("下移");
+                        compact: true; quiet: true;
+                        enabled: root.editable && index + 1 < MobileData.same-ip-protocol-priority.length;
+                        clicked => { MobileActions.request(MobileIntent.same-ip-priority-move, item.key, "down"); }
+                    }
+                }
+            }
+        }
+        MCard {
+            HorizontalLayout {
+                spacing: MobileTypography.small-gap;
+                cross-axis-alignment: center;
+                MHeading { text: @tr("当前订阅合并预览"); horizontal-stretch: 1; min-width: 0px; }
+                MButton {
+                    geometry-key: "same-ip-preview-refresh";
+                    text: @tr("刷新预览");
+                    compact: true; quiet: true;
+                    width: max(88px, self.natural-width + 12px);
+                    horizontal-stretch: 0;
+                    busy: MobileData.same-ip-preview-busy;
+                    enabled: !MobileData.same-ip-preview-busy;
+                    clicked => { MobileActions.request(MobileIntent.same-ip-preview-refresh, "", ""); }
+                }
+            }
+            if MobileData.same-ip-preview-status != "": MSmall {
+                text: MobileData.same-ip-preview-status;
+                wrap: word-wrap;
+            }
+            if MobileData.same-ip-preview-error != "": MParagraph {
+                text: MobileData.same-ip-preview-error;
+                color: Theme.danger;
+            }
+            for row[index] in MobileData.same-ip-preview-rows: VerticalLayout {
+                spacing: 4px;
+                MDivider { }
+                MText { text: row.address; font-weight: 600; wrap: word-wrap; }
+                MParagraph { text: row.kept; color: Theme.success; font-weight: 600; }
+                MSmall { text: row.removed; wrap: word-wrap; }
+            }
+        }
+    }
 }

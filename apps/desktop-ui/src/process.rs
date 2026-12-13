@@ -534,6 +534,36 @@ fn build_selector() -> slint::BackendSelector {
     selector
 }
 
+#[cfg(windows)]
+fn taskbar_visual_from_frame(frame: &wire::Frame) -> clash_desktop_shell::icons::TrayVisual {
+    clash_desktop_shell::icons::tray_visual_from_state(
+        frame.running,
+        frame.core_starting,
+        frame.core_reloading,
+        frame.proxy_system,
+        frame.proxy_tun,
+        frame.proxy_pac,
+        frame.protected || frame.protection_pending,
+        frame.retry_core || !frame.network_alert.is_empty() || frame.protection_health == 3,
+    )
+}
+
+#[cfg(windows)]
+fn taskbar_visual_from_ui(view: &UiData<'_>) -> clash_desktop_shell::icons::TrayVisual {
+    clash_desktop_shell::icons::tray_visual_from_state(
+        view.get_running(),
+        view.get_core_starting(),
+        view.get_core_reloading(),
+        view.get_proxy_system(),
+        view.get_proxy_tun(),
+        view.get_proxy_pac(),
+        view.get_protected() || view.get_protection_pending(),
+        view.get_retry_core()
+            || !view.get_network_alert().is_empty()
+            || view.get_protection_health() == 3,
+    )
+}
+
 fn appearance(frame: &wire::Frame, window: &AppWindow, root: Option<&std::path::Path>) {
     let theme = window.global::<Theme>();
     theme.set_appearance(frame.appearance);
@@ -634,6 +664,7 @@ pub fn run() -> anyhow::Result<()> {
         }
     });
     crate::motion::refresh(&window);
+    window.global::<Motion>().set_mascot_active(true);
     window.set_app_title(clash_client_core::WINDOW_TITLE.into());
     let mut models = ViewModels::default();
     models.attach(&window.global::<UiData>());
@@ -955,6 +986,11 @@ pub fn run() -> anyhow::Result<()> {
         if let Some(state) = &initial_view {
             view_state::restore(state, &window);
         }
+        #[cfg(windows)]
+        {
+            let view = window.global::<UiData>();
+            crate::taskbar::sync(&window, taskbar_visual_from_ui(&view));
+        }
         // The host must not resize/focus a window using provisional metrics
         // from before its native handle and DPI have been initialized.
         send(
@@ -995,6 +1031,8 @@ pub fn run() -> anyhow::Result<()> {
         }
     });
     let result = slint::run_event_loop_until_quit();
+    #[cfg(windows)]
+    crate::taskbar::clear();
     FRONTEND.with(|slot| {
         slot.borrow_mut().take();
     });
@@ -1060,6 +1098,8 @@ fn packet(bytes: &[u8]) {
                     );
                 }
                 appearance(&data, &front.window, front.theme_root.as_deref());
+                #[cfg(windows)]
+                crate::taskbar::sync(&front.window, taskbar_visual_from_frame(&data));
                 repaint::invalidate(front.window.window());
                 if view_ready && let Some(view) = front.pending_view.take() {
                     view_state::restore(&view, &front.window);
@@ -1068,6 +1108,8 @@ fn packet(bytes: &[u8]) {
             HostPacket::Command(command) => match command {
                 WindowCommand::Destroy => {
                     CLOSING.with(|slot| slot.set(true));
+                    #[cfg(windows)]
+                    crate::taskbar::clear();
                     front.window.global::<YamlDocument>().invoke_close();
                     let _ = front.window.hide();
                     let _ = slint::quit_event_loop();

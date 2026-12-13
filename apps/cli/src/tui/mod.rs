@@ -256,6 +256,7 @@ async fn save_profile(args: &Args, action: page_actions::PageAction) -> Result<R
         crate::commands::source_path(args, source)
     };
     let (remote, command) = if action == AddProfile {
+        backend::store(args)?.load_settings()?.require_mutable()?;
         let (name, source) = match args.positional.as_slice() {
             [source] => ("", source.as_str()),
             [name, source] => (name.as_str(), source.as_str()),

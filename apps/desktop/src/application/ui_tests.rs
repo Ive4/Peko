@@ -2919,6 +2919,7 @@ fn connection_sort_clicks_redraw_the_header_immediately_and_third_click_restores
                 selected_node: None,
                 scope: Scope::Connections,
                 start_requested: false,
+                stop_requested: false,
                 settings: app.settings.clone(),
                 profiles: None,
                 snapshot: Some(snapshot),
@@ -3469,6 +3470,7 @@ fn connection_detail_exposes_all_fields_and_copies_the_same_values() {
         selected_node: None,
         scope: Scope::Connections,
         start_requested: false,
+        stop_requested: false,
         settings: app.settings.clone(),
         profiles: None,
         snapshot: Some(Snapshot {
@@ -3683,6 +3685,143 @@ fn clicking_a_node_selects_it_but_its_latency_button_only_tests_it() {
         events.borrow().is_empty(),
         "a testing latency button must not re-dispatch delay or select the node"
     );
+    window.hide().unwrap();
+}
+
+#[test]
+fn node_card_footer_stays_aligned_across_delay_labels_and_views() {
+    use clash_client_ui::{GroupItem, NodeItem, NodePair};
+    let _surface = ui_testing::initialize(950, 700);
+    let app = fixture(Page::Proxies);
+    let window = AppWindow::new().unwrap();
+    let data = window.global::<UiData>();
+    let mut models = ViewModels::default();
+    models.attach(&data);
+    app.present_slint(&data, &mut models);
+    let specs = [
+        ("node-0", "Fallback", "290 ms", false),
+        ("node-1", "VLESS", "28 ms", false),
+        ("node-2", "Shadowsocks", "64 ms", false),
+        ("node-3", "AnyTLS", "超时", false),
+        ("node-4", "VLESS", "未测速", false),
+        ("node-5", "Trojan", "128 ms", false),
+        ("node-6", "Direct", "9999 ms", true),
+        ("node-7", "AnyTLS", "42 ms", false),
+        ("node-8", "Shadowsocks", "未测速", false),
+        ("node-9", "VLESS", "12 ms", false),
+    ];
+    let nodes: Vec<_> = specs
+        .iter()
+        .map(|(name, kind, delay, testing)| NodeItem {
+            group: "Proxy".into(),
+            name: (*name).into(),
+            kind: (*kind).into(),
+            delay: (*delay).into(),
+            testing: *testing,
+            valid: true,
+            ..Default::default()
+        })
+        .collect();
+    models.set_groups(vec![(
+        GroupItem {
+            id: "Proxy".into(),
+            title: "Proxy".into(),
+            expanded: true,
+            ..Default::default()
+        },
+        nodes
+            .chunks(2)
+            .map(|pair| NodePair {
+                left: pair[0].clone(),
+                right: pair.get(1).cloned().unwrap_or_default(),
+            })
+            .collect(),
+    )]);
+    window.show().unwrap();
+    track_targets(&window);
+    motion_frame(&window, 250);
+
+    let assert_grid_aligned = || {
+        let mut columns: Vec<Vec<&str>> = Vec::new();
+        for (name, _, _, _) in &specs {
+            let card = target_bounds(&format!("node:{name}"));
+            if let Some(column) = columns.iter_mut().find(|group| {
+                let anchor = target_bounds(&format!("node:{}", group[0]));
+                (card[0] - anchor[0]).abs() < 1.0
+            }) {
+                column.push(name);
+            } else {
+                columns.push(vec![name]);
+            }
+        }
+        assert!(
+            columns.iter().filter(|col| col.len() >= 2).count() >= 2,
+            "expected multiple multi-row columns at 950x700: {columns:?}"
+        );
+        for column in columns {
+            let base_card = target_bounds(&format!("node:{}", column[0]));
+            let base_kind = target_bounds(&format!("node-kind:{}", column[0]));
+            let base_detail = target_bounds(&format!("node-detail:{}", column[0]));
+            let base_delay = target_bounds(&format!("node-delay:{}", column[0]));
+            assert!(
+                (base_kind[0] - (base_card[0] + 10.)).abs() < 1.5,
+                "protocol label must align with compact card left padding: card={base_card:?} kind={base_kind:?}"
+            );
+            for name in &column[1..] {
+                let card = target_bounds(&format!("node:{name}"));
+                let kind = target_bounds(&format!("node-kind:{name}"));
+                let detail = target_bounds(&format!("node-detail:{name}"));
+                let delay = target_bounds(&format!("node-delay:{name}"));
+                assert!(
+                    (card[0] - base_card[0]).abs() < 1.,
+                    "{name}: expected same column as {}: {card:?} vs {base_card:?}",
+                    column[0]
+                );
+                assert!(
+                    (kind[0] - base_kind[0]).abs() < 1.,
+                    "{name}: protocol label drifted horizontally: {kind:?} vs {base_kind:?}"
+                );
+                assert!(
+                    (detail[0] - base_detail[0]).abs() < 1.
+                        && (detail[2] - base_detail[2]).abs() < 1.,
+                    "{name}: detail button shifted or resized with delay label: {detail:?} vs {base_detail:?}"
+                );
+                assert!(
+                    (delay[0] - base_delay[0]).abs() < 1. && (delay[2] - base_delay[2]).abs() < 1.,
+                    "{name}: delay slot shifted or resized across delay labels: {delay:?} vs {base_delay:?}"
+                );
+            }
+        }
+    };
+
+    assert_grid_aligned();
+
+    // Expanding details ("详情" -> "收起") must not shift the detail or delay columns.
+    click_target(&window, "node-detail:node-3");
+    motion_frame(&window, 0);
+    assert_grid_aligned();
+
+    // List view must also keep delay and detail columns aligned across different labels.
+    click_target(&window, "nodes-view");
+    motion_frame(&window, 250);
+    let base_list_delay = target_bounds("node-delay:node-0");
+    let base_list_detail = target_bounds("node-detail:node-0");
+    for name in ["node-3", "node-4", "node-6", "node-8"] {
+        let delay = target_bounds(&format!("node-delay:{name}"));
+        let detail = target_bounds(&format!("node-detail:{name}"));
+        assert!(
+            (delay[0] - base_list_delay[0]).abs() < 1.
+                && (delay[2] - base_list_delay[2]).abs() < 1.,
+            "{name}: list delay button misaligned: {delay:?} vs {base_list_delay:?}"
+        );
+        assert!(
+            (detail[0] - base_list_detail[0]).abs() < 1.
+                && (detail[2] - base_list_detail[2]).abs() < 1.,
+            "{name}: list detail button misaligned: {detail:?} vs {base_list_detail:?}"
+        );
+    }
+    click_target(&window, "nodes-view");
+    motion_frame(&window, 250);
     window.hide().unwrap();
 }
 
@@ -4630,6 +4769,7 @@ fn appearance_remains_interactive_while_geo_owns_the_engine_and_late_reply_canno
         selected_node: None,
         scope: Scope::Other,
         start_requested: false,
+        stop_requested: false,
         settings: old_settings,
         profiles: None,
         rule_document: None,
@@ -4840,6 +4980,7 @@ fn rule_editor_popups_deliver_type_and_policy_inside_a_modal() {
     let _ = app.ui_intent(event.0, &event.1, &event.2);
     app.present_slint(&data, &mut models);
     assert_eq!(data.get_rule_policy(), policy);
+    assert_eq!(data.get_tray_speed_supported(), !cfg!(windows));
     window.hide().unwrap();
 }
 
@@ -7138,6 +7279,7 @@ fn synchronized_reply(app: &App) -> Reply {
         selected_node: None,
         scope: app.page.scope(),
         start_requested: false,
+        stop_requested: false,
         settings: app.settings.clone(),
         profiles: Some(app.profiles.clone()),
         snapshot: Some(app.snapshot.clone()),
@@ -9040,6 +9182,221 @@ fn geo_source_and_fake_ip_filter_preset_intents_respect_state_and_protection() {
 }
 
 #[test]
+fn auto_switch_policy_intent_projects_options_and_respects_protection() {
+    use clash_client_core::config::AutoSwitchPolicy;
+    use clash_desktop_protocol::Intent;
+
+    ui_testing::initialize(950, 700);
+    let window = AppWindow::new().unwrap();
+    let data = window.global::<UiData>();
+    let mut models = ViewModels::default();
+    models.attach(&data);
+    let mut app = fixture(Page::Settings);
+    app.present_slint(&data, &mut models);
+
+    assert_eq!(data.get_auto_switch_policy_options().row_count(), 4);
+    assert_eq!(data.get_auto_switch_policy(), "均衡（推荐）");
+    assert!(!data.get_auto_switch_policy_hint().is_empty());
+
+    // Selecting current policy is a no-op even when busy.
+    app.busy = true;
+    let _ = app.intent(Intent::AutoSwitchPolicy, "均衡（推荐）", "");
+    assert!(app.queued_actions.is_empty());
+
+    // Selecting another policy queues Action::AutoSwitchPolicy.
+    let _ = app.intent(Intent::AutoSwitchPolicy, "稳健（少切换）", "");
+    assert!(matches!(
+        app.queued_actions.pop_front(),
+        Some(Action::AutoSwitchPolicy(AutoSwitchPolicy::Conservative))
+    ));
+
+    // Language switch updates projected labels and resolves English values.
+    app.settings.language = LanguagePreference::English;
+    app.presentation_language = Language::English;
+    app.present_slint(&data, &mut models);
+    assert_eq!(data.get_auto_switch_policy(), "Balanced (Recommended)");
+    let _ = app.intent(Intent::AutoSwitchPolicy, "Sensitive (Hedged)", "");
+    assert!(matches!(
+        app.queued_actions.pop_front(),
+        Some(Action::AutoSwitchPolicy(AutoSwitchPolicy::Sensitive))
+    ));
+
+    // Blocked when Claude protection is active.
+    app.settings.claude_protection = Some(Arc::new(
+        clash_of_rust::claude_check::protection::Protection::new(
+            app.settings.active_profile.clone().unwrap(),
+            "node".into(),
+            clash_of_rust::claude_check::protection::Previous {
+                mode: "rule".into(),
+                proxy_mode: ProxyMode::Off,
+                selectors: Default::default(),
+            },
+        ),
+    ));
+    let _ = app.intent(Intent::AutoSwitchPolicy, "Classic (Probe only)", "");
+    assert!(app.queued_actions.is_empty());
+}
+
+#[test]
+fn group_auto_switch_policy_projects_only_on_auto_groups_and_dispatches_overrides() {
+    use clash_client_core::config::AutoSwitchPolicy;
+    use clash_desktop_protocol::Intent;
+    use clash_of_rust::api::{Proxies, Proxy};
+
+    let _surface = ui_testing::initialize(950, 700);
+    let window = AppWindow::new().unwrap();
+    let data = window.global::<UiData>();
+    let mut models = ViewModels::default();
+    models.attach(&data);
+    let mut app = fixture(Page::Proxies);
+    app.snapshot.running = true;
+    app.snapshot.mode = "rule".into();
+    app.snapshot.proxies = Proxies {
+        proxies: BTreeMap::from([
+            (
+                "AutoTest".into(),
+                Proxy {
+                    kind: "Auto".into(),
+                    now: "node-a".into(),
+                    all: vec!["node-a".into()],
+                    ..Default::default()
+                },
+            ),
+            (
+                "Backup".into(),
+                Proxy {
+                    kind: "Fallback".into(),
+                    now: "node-a".into(),
+                    all: vec!["node-a".into()],
+                    ..Default::default()
+                },
+            ),
+            (
+                "LB".into(),
+                Proxy {
+                    kind: "LoadBalance".into(),
+                    now: "".into(),
+                    all: vec!["node-a".into()],
+                    ..Default::default()
+                },
+            ),
+            (
+                "Latency".into(),
+                Proxy {
+                    kind: "URLTest".into(),
+                    now: "node-a".into(),
+                    all: vec!["node-a".into()],
+                    ..Default::default()
+                },
+            ),
+            (
+                "Manual".into(),
+                Proxy {
+                    kind: "Selector".into(),
+                    now: "node-a".into(),
+                    all: vec!["node-a".into()],
+                    ..Default::default()
+                },
+            ),
+        ]),
+    };
+    app.settings
+        .set_group_auto_switch_policy("AutoTest", Some(AutoSwitchPolicy::Sensitive));
+    app.present_slint(&data, &mut models);
+
+    assert_eq!(data.get_group_auto_switch_policy_options().row_count(), 5);
+    assert_eq!(
+        data.get_group_auto_switch_policy_ids()
+            .iter()
+            .map(|id| id.to_string())
+            .collect::<Vec<_>>(),
+        ["", "balanced", "conservative", "sensitive", "classic"]
+    );
+    assert_eq!(
+        data.get_group_auto_switch_policy_options()
+            .row_data(0)
+            .unwrap(),
+        "跟随全局（均衡）"
+    );
+
+    let groups = data.get_groups();
+    let row = |id: &str| groups.iter().find(|group| group.id.as_str() == id).unwrap();
+    assert!(row("AutoTest").switch_policy_available);
+    assert_eq!(row("AutoTest").switch_policy, "sensitive");
+    assert_eq!(row("AutoTest").switch_policy_label, "灵敏");
+    assert!(row("Latency").switch_policy_available);
+    assert_eq!(row("Latency").switch_policy, "");
+    assert_eq!(row("Latency").switch_policy_label, "跟随全局");
+    assert!(row("Backup").switch_policy_available);
+    assert!(!row("LB").switch_policy_available);
+    assert!(!row("Manual").switch_policy_available);
+
+    // Selecting current effective policy is a no-op; empty or inherit resets an override.
+    app.busy = true;
+    let _ = app.intent(Intent::GroupAutoSwitchPolicy, "Latency", "");
+    assert!(app.queued_actions.is_empty());
+    let _ = app.intent(Intent::GroupAutoSwitchPolicy, "Latency", "conservative");
+    assert!(matches!(
+        app.queued_actions.pop_front(),
+        Some(Action::GroupAutoSwitchPolicy(ref group, Some(AutoSwitchPolicy::Conservative))) if group == "Latency"
+    ));
+    let _ = app.intent(Intent::GroupAutoSwitchPolicy, "AutoTest", "");
+    assert!(matches!(
+        app.queued_actions.pop_front(),
+        Some(Action::GroupAutoSwitchPolicy(ref group, None)) if group == "AutoTest"
+    ));
+
+    // Render ProxiesPage headlessly and click an automatic group's strategy popup.
+    let events = pointer_events(&window);
+    data.set_ready(true);
+    window.show().unwrap();
+    motion_frame(&window, 300);
+
+    TARGETS.with(|targets| {
+        let targets = targets.borrow();
+        assert!(targets.contains_key("group-switch-policy:AutoTest"));
+        assert!(targets.contains_key("group-switch-policy:Latency"));
+        assert!(targets.contains_key("group-switch-policy:Backup"));
+        assert!(!targets.contains_key("group-switch-policy:LB"));
+        assert!(!targets.contains_key("group-switch-policy:Manual"));
+        let popup = targets["popup:group-switch-policy:Latency"];
+        assert!(popup[0] >= 0.0 && popup[0] + popup[2] <= 950.0);
+    });
+
+    click_target(&window, "group-switch-policy:Latency");
+    motion_frame(&window, 300);
+    click_popup_target(
+        &window,
+        "group-switch-policy:Latency",
+        "option:group-switch-policy:Latency/2",
+    );
+    assert_eq!(
+        events.borrow().as_slice(),
+        &[(
+            clash_client_ui::Intent::GroupAutoSwitchPolicy,
+            "Latency".into(),
+            "conservative".into()
+        )]
+    );
+    window.hide().unwrap();
+
+    // Blocked when Claude protection is active.
+    app.settings.claude_protection = Some(Arc::new(
+        clash_of_rust::claude_check::protection::Protection::new(
+            app.settings.active_profile.clone().unwrap(),
+            "node".into(),
+            clash_of_rust::claude_check::protection::Previous {
+                mode: "rule".into(),
+                proxy_mode: ProxyMode::Off,
+                selectors: Default::default(),
+            },
+        ),
+    ));
+    let _ = app.intent(Intent::GroupAutoSwitchPolicy, "Latency", "classic");
+    assert!(app.queued_actions.is_empty());
+}
+
+#[test]
 fn local_backup_scope_is_visible_before_apply() {
     use clash_client_runtime::{config::backup::RestoreScope, engine::RestorePreview};
 
@@ -10581,4 +10938,380 @@ fn same_ip_merge_respects_claude_protection_lock_while_allowing_viewer() {
 
     let _ = app.ui_intent(Intent::SameIpMergeEditor, "false", "");
     assert!(!app.same_ip_merge_editor);
+}
+
+#[test]
+fn vpn_master_switch_decouples_from_proxy_toggles_and_preserves_saved_state() {
+    use clash_desktop_shell::tray;
+
+    ui_testing::initialize(950, 700);
+    let mut app = fixture(Page::Home);
+    app.settings
+        .set_proxy_selection(clash_client_core::model::ProxySelection {
+            system_proxy: true,
+            tun: true,
+            pac: false,
+        });
+    app.snapshot.running = true;
+    app.snapshot.system_proxy = false;
+    app.snapshot.tun = false;
+    app.snapshot.pac = false;
+
+    let window = AppWindow::new().unwrap();
+    let data = window.global::<UiData>();
+    let mut models = ViewModels::default();
+    models.attach(&data);
+    let events = pointer_events(&window);
+
+    // Running with all three proxy toggles off keeps VPN active and home-power stops VPN.
+    app.present_slint(&data, &mut models);
+    data.set_ready(true);
+    window.show().unwrap();
+    motion_frame(&window, 0);
+    assert!(data.get_ready() && data.get_running());
+    assert!(!data.get_proxy_system() && !data.get_proxy_tun() && !data.get_proxy_pac());
+
+    events.borrow_mut().clear();
+    click_target(&window, "home-power");
+    {
+        let recorded = events.borrow();
+        assert_eq!(recorded.len(), 1, "{recorded:?}");
+        assert_eq!(recorded[0].0, Intent::StopCore);
+    }
+
+    // Stopping via the VPN switch queues Action::Stop and never sets core_failure / retry_core.
+    app.busy = true;
+    let _ = app.ui_intent(Intent::StopCore, "", "");
+    assert!(matches!(app.queued_actions.back(), Some(Action::Stop)));
+    let mut stopped_snapshot = app.snapshot.clone();
+    stopped_snapshot.running = false;
+    let mut stop_reply = synchronized_reply(&app);
+    stop_reply.view_revision = app.view_revision;
+    stop_reply.running = false;
+    stop_reply.snapshot = Some(stopped_snapshot);
+    stop_reply.stop_requested = true;
+    stop_reply.notice = Ok("VPN stopped".into());
+    let _ = app.update(Message::Finished(Box::new(stop_reply)));
+    assert!(app.core_stopped_by_user);
+    assert!(!app.ready_to_retry());
+    assert!(!app.snapshot.running);
+
+    // When stopped, UI keeps saved proxy preferences projected so disabled toggles keep grey dots,
+    // while clicking home-power now dispatches Intent::StartCore.
+    app.present_slint(&data, &mut models);
+    data.set_ready(true);
+    assert!(!data.get_running());
+    assert!(!data.get_retry_core());
+    assert!(data.get_proxy_system() && data.get_proxy_tun() && !data.get_proxy_pac());
+
+    motion_frame(&window, 0);
+    events.borrow_mut().clear();
+    click_target(&window, "home-power");
+    {
+        let recorded = events.borrow();
+        assert_eq!(recorded.len(), 1, "{recorded:?}");
+        assert_eq!(recorded[0].0, Intent::StartCore);
+    }
+
+    app.busy = true;
+    let _ = app.ui_intent(Intent::StartCore, "", "");
+    assert!(matches!(app.queued_actions.back(), Some(Action::Start)));
+    assert!(!app.core_stopped_by_user);
+
+    // Tray ToggleVpn mirrors Start/Stop state cleanly.
+    app.queued_actions.clear();
+    app.snapshot.running = false;
+    let _ = app.update(Message::Tray(tray::Command::ToggleVpn));
+    assert!(matches!(app.queued_actions.back(), Some(Action::Start)));
+    app.snapshot.running = true;
+    let _ = app.update(Message::Tray(tray::Command::ToggleVpn));
+    assert!(matches!(app.queued_actions.back(), Some(Action::Stop)));
+
+    window.hide().unwrap();
+}
+
+#[test]
+fn top_right_status_cat_renders_and_animates_all_live_states_without_idle_leak() {
+    fn crop_bounds(frame: &[u8], bounds: [f32; 4]) -> Vec<u8> {
+        let x0 = (bounds[0].floor().max(0.0) as usize).min(950);
+        let y0 = (bounds[1].floor().max(0.0) as usize).min(700);
+        let x1 = ((bounds[0] + bounds[2]).ceil().max(0.0) as usize).min(950);
+        let y1 = ((bounds[1] + bounds[3]).ceil().max(0.0) as usize).min(700);
+        let mut out = Vec::with_capacity((x1 - x0) * (y1 - y0) * 4);
+        for y in y0..y1 {
+            let start = (y * 950 + x0) * 4;
+            let end = (y * 950 + x1) * 4;
+            out.extend_from_slice(&frame[start..end]);
+        }
+        out
+    }
+
+    ui_testing::initialize(950, 700);
+    let mut app = fixture(Page::Home);
+    let window = AppWindow::new().unwrap();
+    let data = window.global::<UiData>();
+    let mut models = ViewModels::default();
+    models.attach(&data);
+    track_targets(&window);
+    let motion = window.global::<clash_client_ui::Motion>();
+    motion.set_enabled(true);
+
+    app.present_slint(&data, &mut models);
+    window.show().unwrap();
+    motion_frame(&window, 250);
+
+    // Default headless Motion keeps mascot_active off so idle tests have zero live timers/animations.
+    assert!(motion.get_initialized());
+    assert!(!motion.get_mascot_active());
+    assert!(!window.window().has_active_animations());
+    assert!(slint::platform::duration_until_next_timer_update().is_none());
+
+    let status_bounds = target_bounds("core-status");
+    assert!(
+        status_bounds[0] > 700.0 && status_bounds[1] < 60.0,
+        "core-status cat should live in the top-right header next to close button: {status_bounds:?}"
+    );
+
+    // Enabling live mascot animation drives each status expression across timer ticks.
+    let mut capture_state =
+        |network_alert: &str, configure: &dyn Fn(&mut App)| -> (Vec<u8>, Vec<u8>) {
+            configure(&mut app);
+            app.present_slint(&data, &mut models);
+            data.set_network_alert(network_alert.into());
+            motion.set_mascot_active(false);
+            let _ = motion_frame(&window, 0);
+            motion.set_mascot_active(true);
+            let f0 = motion_frame(&window, 0);
+            let _ = motion_frame(&window, 360);
+            let _ = motion_frame(&window, 360);
+            let f3 = motion_frame(&window, 360);
+            (
+                crop_bounds(&f0, status_bounds),
+                crop_bounds(&f3, status_bounds),
+            )
+        };
+
+    let (idle0, idle3) = capture_state("", &|app| {
+        app.snapshot.running = false;
+        app.settings
+            .set_proxy_selection(clash_client_core::model::ProxySelection::off());
+        app.settings.claude_protection = None;
+    });
+    assert_ne!(idle0, idle3, "Idle sleeping cat must animate breath/bubble");
+
+    let (local0, local3) = capture_state("", &|app| {
+        app.snapshot.running = true;
+        app.snapshot.system_proxy = false;
+        app.snapshot.tun = false;
+        app.snapshot.pac = false;
+    });
+    assert_ne!(
+        local0, local3,
+        "Proxy (local port) cat must animate perk/glance"
+    );
+
+    let (proxy0, proxy3) = capture_state("", &|app| {
+        app.snapshot.system_proxy = true;
+    });
+    assert_ne!(proxy0, proxy3, "Proxy (system) cat must animate");
+
+    let (tun0, tun3) = capture_state("", &|app| {
+        app.snapshot.system_proxy = false;
+        app.snapshot.tun = true;
+    });
+    assert_ne!(tun0, tun3, "Tun cat must animate ledge packet bead");
+
+    let (guard0, guard3) = capture_state("", &|app| {
+        app.snapshot.tun = false;
+        app.settings.claude_protection =
+            Some(Arc::new(clash_client_core::protection::Protection::new(
+                "fixture".into(),
+                "node".into(),
+                clash_client_core::protection::Previous {
+                    mode: "rule".into(),
+                    proxy_mode: ProxyMode::Off,
+                    selectors: vec![],
+                },
+            )));
+    });
+    assert_ne!(guard0, guard3, "Guard cat must animate shield halo/eyes");
+
+    let (err0, err3) = capture_state("dns probe failed", &|app| {
+        app.settings.claude_protection = None;
+    });
+    assert_ne!(err0, err3, "Error tilted cat must shake across frames");
+
+    let rest_frames = [
+        ("idle", &idle0),
+        ("local", &local0),
+        ("proxy", &proxy0),
+        ("tun", &tun0),
+        ("guard", &guard0),
+        ("error", &err0),
+    ];
+    for (i, (name_a, frame_a)) in rest_frames.iter().enumerate() {
+        for (name_b, frame_b) in rest_frames.iter().skip(i + 1) {
+            assert_ne!(
+                frame_a, frame_b,
+                "status cats {name_a} and {name_b} must be visually distinct"
+            );
+        }
+    }
+
+    // Reduced-motion freezes the live mascot cleanly.
+    motion.set_reduced_motion(true);
+    let r0 = crop_bounds(&motion_frame(&window, 0), status_bounds);
+    let r1 = crop_bounds(&motion_frame(&window, 360), status_bounds);
+    assert_eq!(r0, r1, "reduced-motion must pause ambient cat animation");
+    window.hide().unwrap();
+}
+
+#[test]
+fn traffic_page_supports_dimensions_presets_filters_detail_drawer_and_protection() {
+    use clash_client_core::api::{
+        TrafficGroupBy, TrafficLedgerReport, TrafficLedgerRow, TrafficScope,
+    };
+    use clash_client_runtime::control::TrafficLedgerEnvelope;
+
+    let mut app = fixture(Page::Home);
+    // Home speed card navigates to Page::Traffic (index 12).
+    let _ = app.ui_intent(Intent::Navigate, "12", "");
+    assert_eq!(app.page, Page::Traffic);
+    assert!(!app.settings.traffic_stats_enabled);
+
+    let data = clash_desktop_protocol::UiData::default();
+    let mut models = clash_desktop_protocol::models::ViewModels::default();
+    app.present(&data, &mut models);
+    assert!(!data.get_traffic_enabled());
+    assert_eq!(data.get_traffic_rows().row_count(), 0);
+
+    // Populate enabled state with multi-dimension rows.
+    let mut labels = std::collections::BTreeMap::new();
+    labels.insert("sub-a".to_owned(), "MainSub".to_owned());
+    let sub_a_hash = {
+        use sha2::Digest;
+        clash_client_core::file_hash::hex(sha2::Sha256::digest(b"sub-a"))
+    };
+    app.settings.traffic_stats_enabled = true;
+    app.traffic.envelope = Some(TrafficLedgerEnvelope {
+        enabled: true,
+        record_hosts: true,
+        record_apps: true,
+        running: true,
+        core_v2: true,
+        db_size_bytes: 4096,
+        profile_labels: labels,
+        report: Some(TrafficLedgerReport {
+            enabled: true,
+            from: "2026-12-07".into(),
+            to: "2026-12-13".into(),
+            by: Some(TrafficGroupBy::App),
+            group_by: vec![
+                TrafficGroupBy::App,
+                TrafficGroupBy::Group,
+                TrafficGroupBy::Policy,
+            ],
+            upload: 2048,
+            download: 8192,
+            requests: 15,
+            proxy_upload: 1536,
+            proxy_download: 7168,
+            direct_upload: 512,
+            direct_download: 1024,
+            db_size_bytes: 4096,
+            others: None,
+            rows: vec![
+                TrafficLedgerRow {
+                    app: "chrome.exe".into(),
+                    group: "Proxy → Auto".into(),
+                    policy: format!("cor-sub-{}-Tokyo 01", &sub_a_hash[..8]),
+                    source: "sub-a".into(),
+                    download: 7168,
+                    upload: 1536,
+                    requests: 11,
+                    ..Default::default()
+                },
+                TrafficLedgerRow {
+                    app: "curl.exe".into(),
+                    group: "DIRECT".into(),
+                    policy: "DIRECT".into(),
+                    source: "".into(),
+                    download: 1024,
+                    upload: 512,
+                    requests: 4,
+                    ..Default::default()
+                },
+            ],
+        }),
+    });
+
+    app.present(&data, &mut models);
+    assert!(data.get_traffic_enabled());
+    assert_eq!(data.get_traffic_rows().row_count(), 2);
+
+    // Open detail drawer (modal == 24) and close with Escape/CancelConfirm.
+    let first_id = data
+        .get_traffic_rows()
+        .row_data(0)
+        .expect("first traffic row")
+        .row_id
+        .to_string();
+    let _ = app.ui_intent(Intent::TrafficOpenDetail, &first_id, "");
+    app.present(&data, &mut models);
+    assert_eq!(data.get_modal(), 24);
+    assert_eq!(data.get_traffic_detail_app(), "chrome.exe");
+    assert_eq!(data.get_traffic_detail_policy(), "Tokyo 01");
+    let _ = app.ui_intent(Intent::CancelConfirm, "", "");
+    app.present(&data, &mut models);
+    assert_eq!(data.get_modal(), 0);
+
+    // Search, sort, preset, filter chip add/remove.
+    let _ = app.ui_intent(Intent::TrafficSetSearch, "curl", "");
+    app.present(&data, &mut models);
+    assert_eq!(data.get_traffic_rows().row_count(), 1);
+    let _ = app.ui_intent(Intent::TrafficSetSearch, "", "");
+    let _ = app.ui_intent(Intent::TrafficAddFilter, "app", "chrome.exe");
+    let _ = app.ui_intent(Intent::TrafficSetScope, "1", "");
+    assert_eq!(app.traffic.scope, TrafficScope::Proxy);
+    let _ = app.ui_intent(Intent::TrafficApplyPreset, "2", "");
+    assert_eq!(
+        app.traffic.dimensions,
+        vec![TrafficGroupBy::Policy, TrafficGroupBy::Source]
+    );
+    app.present(&data, &mut models);
+    assert_eq!(data.get_traffic_chips().row_count(), 1);
+    let _ = app.ui_intent(Intent::TrafficRemoveFilter, "app", "");
+    assert!(!app.traffic.has_active_filters());
+
+    // Protection blocks mutations while allowing read-only traffic browsing.
+    app.settings.claude_protection =
+        Some(Arc::new(clash_client_core::protection::Protection::new(
+            "fixture".into(),
+            "node".into(),
+            clash_client_core::protection::Previous {
+                mode: "rule".into(),
+                proxy_mode: ProxyMode::Off,
+                selectors: vec![],
+            },
+        )));
+    let _ = app.ui_intent(Intent::TrafficToggleEnabled, "false", "");
+    assert!(app.settings.traffic_stats_enabled);
+    assert!(!app.working);
+    let _ = app.ui_intent(Intent::TrafficClearRequest, "", "");
+    assert!(app.confirmation.is_none());
+    let _ = app.update(Message::TrafficClearRequest);
+    assert!(app.confirmation.is_none());
+    assert!(app.notice_visible);
+    app.notice_visible = false;
+    let _ = app.ui_intent(Intent::TrafficToggleSettings, "", "");
+    assert!(app.traffic.settings_open);
+    let _ = app.ui_intent(Intent::TrafficApplyPreset, "0", "");
+    assert_eq!(
+        app.traffic.dimensions,
+        vec![
+            TrafficGroupBy::App,
+            TrafficGroupBy::Group,
+            TrafficGroupBy::Policy
+        ]
+    );
 }

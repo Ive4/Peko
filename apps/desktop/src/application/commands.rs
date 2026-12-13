@@ -15,6 +15,7 @@ pub(super) enum ProxyMethod {
 pub(super) enum Action {
     Refresh,
     Start,
+    Stop,
     SavePorts(u16),
     SaveRules(String, ProfileRules, Arc<ProfileRules>),
     LoadRules(String),
@@ -42,6 +43,8 @@ pub(super) enum Action {
     SameIpMerge(bool),
     SameIpMergeDomains(bool),
     SameIpProtocolPriority(Vec<String>),
+    AutoSwitchPolicy(clash_client_core::config::AutoSwitchPolicy),
+    GroupAutoSwitchPolicy(String, Option<clash_client_core::config::AutoSwitchPolicy>),
     ClaudeProtection(bool),
     Autostart(bool),
     DelayInterval(u32),
@@ -83,6 +86,9 @@ pub(super) enum Action {
     },
     ClearLogs,
     ExportLogs,
+    TrafficStatsEnabled(bool),
+    TrafficStatsRecordHosts(bool),
+    TrafficStatsRecordApps(bool),
 }
 
 impl Action {
@@ -142,6 +148,7 @@ pub(super) struct Reply {
     pub(super) selected_node: Option<String>,
     pub(super) scope: Scope,
     pub(super) start_requested: bool,
+    pub(super) stop_requested: bool,
     pub(super) settings: Settings,
     pub(super) profiles: Option<Vec<Profile>>,
     pub(super) snapshot: Option<Snapshot>,
@@ -215,6 +222,7 @@ pub(super) async fn execute(
         action,
         Action::RefreshTray
             | Action::Start
+            | Action::Stop
             | Action::ClaudeProtection(_)
             | Action::Activate(_)
             | Action::DeleteProfile(_)
@@ -224,6 +232,7 @@ pub(super) async fn execute(
             | Action::RestoreBackup { .. }
     );
     let start_requested = matches!(action, Action::Start);
+    let stop_requested = matches!(action, Action::Stop);
     let include_profiles = !matches!(action, Action::Refresh | Action::LoadRules(_));
     let rule_id = match &action {
         Action::LoadRules(id) | Action::SaveRules(id, _, _) => Some(id.clone()),
@@ -341,6 +350,7 @@ pub(super) async fn execute(
     if matches!(
         &action,
         Action::Start
+            | Action::Stop
             | Action::SavePorts(_)
             | Action::DnsOverride(_)
             | Action::FakeIp(_)
@@ -353,6 +363,10 @@ pub(super) async fn execute(
             | Action::SameIpMerge(_)
             | Action::SameIpMergeDomains(_)
             | Action::SameIpProtocolPriority(_)
+            | Action::AutoSwitchPolicy(_)
+            | Action::TrafficStatsEnabled(_)
+            | Action::TrafficStatsRecordHosts(_)
+            | Action::TrafficStatsRecordApps(_)
             | Action::ClaudeProtection(_)
             | Action::SaveRules(..)
             | Action::Activate(_)
@@ -375,6 +389,12 @@ pub(super) async fn execute(
                     engine.start_with_proxy_mode().await?;
                 }
                 Ok(messages::action_core_started(language).into())
+            }
+            Action::Stop => {
+                if engine.running() {
+                    engine.stop().await?;
+                }
+                Ok(messages::action_core_stopped(language).into())
             }
             Action::SavePorts(mixed) => {
                 engine.save_ports(mixed).await?;
@@ -600,6 +620,28 @@ pub(super) async fn execute(
                 engine.save_settings(settings).await?;
                 Ok(messages::action_same_ip_priority_saved(language).into())
             }
+            Action::AutoSwitchPolicy(auto_switch_policy) => {
+                let settings = Settings {
+                    auto_switch_policy,
+                    ..engine.settings.clone()
+                };
+                engine.save_settings(settings).await?;
+                Ok(messages::action_auto_switch_policy_saved(language).into())
+            }
+            Action::GroupAutoSwitchPolicy(group, policy) => {
+                let mut settings = engine.settings.clone();
+                if settings.set_group_auto_switch_policy(&group, policy) {
+                    engine.save_settings(settings).await?;
+                }
+                Ok(match policy {
+                    Some(policy) => messages::action_group_auto_switch_policy_saved(
+                        language,
+                        &group,
+                        policy.short_label(language),
+                    ),
+                    None => messages::action_group_auto_switch_policy_reset(language, &group),
+                })
+            }
             Action::ClaudeProtection(enabled) => {
                 engine.claude_protection(enabled).await?;
                 Ok(if enabled {
@@ -799,6 +841,35 @@ pub(super) async fn execute(
                 let path = engine.export_logs()?;
                 Ok(messages::action_logs_exported(language, path.display()))
             }
+            Action::TrafficStatsEnabled(traffic_stats_enabled) => {
+                let settings = Settings {
+                    traffic_stats_enabled,
+                    ..engine.settings.clone()
+                };
+                engine.save_settings(settings).await?;
+                Ok(if traffic_stats_enabled {
+                    messages::action_traffic_stats_enabled(language)
+                } else {
+                    messages::action_traffic_stats_disabled(language)
+                }
+                .into())
+            }
+            Action::TrafficStatsRecordHosts(traffic_stats_record_hosts) => {
+                let settings = Settings {
+                    traffic_stats_record_hosts,
+                    ..engine.settings.clone()
+                };
+                engine.save_settings(settings).await?;
+                Ok(messages::action_traffic_record_hosts_saved(language).into())
+            }
+            Action::TrafficStatsRecordApps(traffic_stats_record_apps) => {
+                let settings = Settings {
+                    traffic_stats_record_apps,
+                    ..engine.settings.clone()
+                };
+                engine.save_settings(settings).await?;
+                Ok(messages::action_traffic_record_apps_saved(language).into())
+            }
         }
     }
     .await;
@@ -910,6 +981,7 @@ pub(super) async fn execute(
         tray_nodes,
         scope,
         start_requested,
+        stop_requested,
         settings: engine.settings.clone(),
         profiles: (include_profiles || external_change).then(|| engine.profiles.clone()),
         snapshot,
@@ -973,6 +1045,7 @@ mod synchronization_tests {
             Action::SameIpMerge(true),
             Action::SameIpMergeDomains(true),
             Action::SameIpProtocolPriority(vec!["vless".into()]),
+            Action::AutoSwitchPolicy(clash_client_core::config::AutoSwitchPolicy::Conservative),
             Action::Import("fixture".into(), "https://example.test".into(), None),
             Action::EditProfile(
                 "fixture".into(),
@@ -990,10 +1063,14 @@ mod synchronization_tests {
             Action::BackupWebDavUrl(clash_client_core::config::DEFAULT_WEBDAV_BACKUP_URL.into()),
             Action::Mode("rule".into()),
             Action::ProxyMode(ProxyMode::Tun),
+            Action::Stop,
             Action::Select("GLOBAL".into(), "DIRECT".into()),
             Action::Close("fixture".into()),
             Action::CloseAll,
             Action::ClaudeProtection(true),
+            Action::TrafficStatsEnabled(true),
+            Action::TrafficStatsRecordHosts(false),
+            Action::TrafficStatsRecordApps(false),
         ] {
             assert!(!blocked.allowed_during_protection());
         }

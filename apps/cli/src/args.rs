@@ -1906,6 +1906,7 @@ fn setting_values(key: &str) -> &'static [&'static str] {
         | "merge_same_ip_protocols"
         | "merge_same_ip_match_domains" => &["false", "true"],
         "merge_same_ip_protocol_priority" => &["recommended"],
+        "auto_switch_policy" => &["balanced", "conservative", "sensitive", "classic"],
         "theme_mode" => &["system", "light", "dark"],
         "language" => LanguagePreference::TAGS,
         "accent_color" => &["teal", "blue", "purple", "rose", "amber", "slate"],

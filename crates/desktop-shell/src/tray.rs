@@ -24,6 +24,7 @@ pub const BACKGROUND_START_TIMEOUT: Duration =
 #[derive(Debug, Clone)]
 pub enum Command {
     Show,
+    ToggleVpn,
     Rule,
     Global,
     Direct,
@@ -33,6 +34,10 @@ pub enum Command {
     ProxyOff,
     RefreshNodes,
     Select(String, String),
+    #[cfg(windows)]
+    OpenCmd,
+    #[cfg(windows)]
+    OpenPwsh,
     Exit,
 }
 struct Events {
@@ -164,12 +169,14 @@ struct State {
     language: Language,
     mode: String,
     proxy: ProxySelection,
+    saved_proxy: ProxySelection,
     running: bool,
     starting: bool,
     reloading: bool,
     protected: bool,
     error: bool,
     nodes: Option<std::sync::Arc<Nodes>>,
+    #[cfg(not(windows))]
     speed: Option<(u64, u64)>,
 }
 
@@ -179,12 +186,14 @@ impl State {
             language,
             mode: String::new(),
             proxy: ProxySelection::off(),
+            saved_proxy: ProxySelection::off(),
             running: false,
             starting: false,
             reloading: false,
             protected: false,
             error: false,
             nodes: None,
+            #[cfg(not(windows))]
             speed: None,
         }
     }
@@ -200,14 +209,28 @@ impl State {
             self.error,
         )
     }
+
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    fn visual(&self) -> crate::icons::TrayVisual {
+        crate::icons::tray_visual_from_state(
+            self.running,
+            self.starting,
+            self.reloading,
+            self.proxy.system_proxy,
+            self.proxy.tun,
+            self.proxy.pac,
+            self.protected,
+            self.error,
+        )
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
-fn tray_icon(kind: crate::icons::Kind) -> Icon {
+fn tray_icon(visual: crate::icons::TrayVisual) -> Icon {
     Icon::from_rgba(
-        crate::icons::pixels(kind).to_vec(),
-        crate::icons::SIZE,
-        crate::icons::SIZE,
+        crate::icons::status_tray_pixels(visual).to_vec(),
+        crate::icons::TRAY_STATUS_SIZE,
+        crate::icons::TRAY_STATUS_SIZE,
     )
     .expect("committed tray icons must contain valid RGBA pixels")
 }
@@ -222,11 +245,11 @@ fn mac_tray_icon(status: crate::icons::Status, frame: usize) -> Icon {
     .expect("committed macOS tray frames must contain valid RGBA pixels")
 }
 
+#[cfg(not(windows))]
 fn update_title_and_tooltip(icon: &tray_icon::TrayIcon, state: &State) {
     let title = state
         .speed
         .map(|(up, down)| format!("↑ {}  ↓ {}", speed(up), speed(down)));
-    // Windows has no native tray title; its tooltip and menu show the rates.
     #[cfg(target_os = "macos")]
     icon.set_title(title.as_deref());
     #[cfg(target_os = "linux")]
@@ -238,14 +261,15 @@ fn update_title_and_tooltip(icon: &tray_icon::TrayIcon, state: &State) {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn update_icon(icon: &tray_icon::TrayIcon, kind: &mut crate::icons::Kind, state: &State) {
-    let next = crate::icons::tray_kind(state.proxy.uses_system_proxy(), state.proxy.tun);
-    if next != *kind {
+fn update_icon(icon: &tray_icon::TrayIcon, visual: &mut crate::icons::TrayVisual, state: &State) {
+    let next = state.visual();
+    if next != *visual {
         let result = icon.set_icon(Some(tray_icon(next)));
         if result.is_ok() {
-            *kind = next;
+            *visual = next;
         }
     }
+    #[cfg(not(windows))]
     update_title_and_tooltip(icon, state);
 }
 
@@ -261,6 +285,7 @@ fn update_mac_icon(
     update_title_and_tooltip(icon, state);
 }
 
+#[cfg(not(windows))]
 fn speed(value: u64) -> String {
     if value >= 1024 * 1024 {
         format!("{:.1}M/s", value as f64 / 1048576.0)
@@ -286,16 +311,21 @@ impl Guard {
         self.wake();
     }
     pub fn speed(&self, snapshot: &crate::engine::Snapshot, enabled: bool) {
-        let speed = enabled.then_some((snapshot.upload_rate, snapshot.download_rate));
-        if self.updates.send_if_modified(|state| {
-            if state.speed == speed {
-                false
-            } else {
-                state.speed = speed;
-                true
+        #[cfg(windows)]
+        let _ = (snapshot, enabled);
+        #[cfg(not(windows))]
+        {
+            let speed = enabled.then_some((snapshot.upload_rate, snapshot.download_rate));
+            if self.updates.send_if_modified(|state| {
+                if state.speed == speed {
+                    false
+                } else {
+                    state.speed = speed;
+                    true
+                }
+            }) {
+                self.wake();
             }
-        }) {
-            self.wake();
         }
     }
 
@@ -312,6 +342,20 @@ impl Guard {
                 state.reloading = reloading;
                 state.protected = protected;
                 state.error = error;
+                true
+            }
+        }) {
+            self.wake();
+        }
+    }
+
+    pub fn set_saved_proxy(&self, selection: ProxySelection) {
+        let selection = selection.normalized();
+        if self.updates.send_if_modified(|state| {
+            if state.saved_proxy == selection {
+                false
+            } else {
+                state.saved_proxy = selection;
                 true
             }
         }) {
@@ -364,6 +408,7 @@ impl Guard {
 struct Checks {
     language: Language,
     show: MenuItem,
+    vpn_toggle: MenuItem,
     routing_mode: Submenu,
     modes: [(CheckMenuItem, &'static str); 3],
     proxy_mode: Submenu,
@@ -375,7 +420,12 @@ struct Checks {
     node_items: Vec<CheckMenuItem>,
     last_nodes: Option<std::sync::Arc<Nodes>>,
     nodes_ready: bool,
+    #[cfg(not(windows))]
     traffic: MenuItem,
+    #[cfg(windows)]
+    open_cmd: MenuItem,
+    #[cfg(windows)]
+    open_pwsh: MenuItem,
     exit: MenuItem,
 }
 
@@ -401,19 +451,40 @@ impl Checks {
             self.tun.set_text(messages::tray_tun(language));
             self.pac.set_text(messages::tray_pac(language));
             self.off.set_text(messages::tray_off(language));
+            #[cfg(windows)]
+            {
+                self.open_cmd.set_text(messages::tray_open_cmd(language));
+                self.open_pwsh.set_text(messages::tray_open_pwsh(language));
+            }
             self.exit.set_text(messages::tray_close(language));
         }
+        self.vpn_toggle.set_text(if state.running {
+            messages::tray_stop_vpn(language)
+        } else {
+            messages::tray_start_vpn(language)
+        });
+        self.vpn_toggle
+            .set_enabled(!state.protected && !state.starting && !state.reloading);
         for (item, mode) in &self.modes {
             item.set_checked(state.running && state.mode == *mode);
             item.set_enabled(state.running);
         }
-        self.system_proxy.set_checked(state.proxy.system_proxy);
-        self.system_proxy.set_enabled(state.running);
-        self.tun.set_checked(state.proxy.tun);
-        self.tun.set_enabled(state.running);
-        self.pac.set_checked(state.proxy.pac);
-        self.pac.set_enabled(state.running);
-        self.off.set_checked(state.proxy.is_off());
+        let shown_proxy = if state.running {
+            state.proxy
+        } else {
+            state.saved_proxy
+        };
+        let proxy_enabled =
+            state.running && !state.protected && !state.starting && !state.reloading;
+        self.system_proxy.set_checked(shown_proxy.system_proxy);
+        self.system_proxy.set_enabled(proxy_enabled);
+        self.tun.set_checked(shown_proxy.tun);
+        self.tun.set_enabled(proxy_enabled);
+        self.pac.set_checked(shown_proxy.pac);
+        self.pac.set_enabled(proxy_enabled);
+        self.off.set_checked(state.running && state.proxy.is_off());
+        self.off.set_enabled(proxy_enabled);
+        #[cfg(not(windows))]
         self.traffic.set_text(state.speed.map_or_else(
             || messages::tray_speed_off(language).into(),
             |(up, down)| format!("↑ {}  ↓ {}", speed(up), speed(down)),
@@ -518,7 +589,7 @@ fn start(language: Language) -> anyhow::Result<Guard> {
         let created = create_native(events, language);
         match created {
             Ok((icon, mut checks)) => {
-                let mut icon_kind = crate::icons::Kind::App;
+                let mut icon_visual = crate::icons::TrayVisual::Idle;
                 #[cfg(windows)]
                 let ready = ready_tx.send(Ok(thread_id));
                 #[cfg(not(windows))]
@@ -533,7 +604,7 @@ fn start(language: Language) -> anyhow::Result<Guard> {
                     while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {
                         if update_rx.has_changed().unwrap_or(false) {
                             let state = update_rx.borrow_and_update().clone();
-                            update_icon(&icon, &mut icon_kind, &state);
+                            update_icon(&icon, &mut icon_visual, &state);
                             checks.update(state);
                         }
                         TranslateMessage(&message);
@@ -548,7 +619,7 @@ fn start(language: Language) -> anyhow::Result<Guard> {
                     match update_rx.has_changed() {
                         Ok(true) => {
                             let state = update_rx.borrow_and_update().clone();
-                            update_icon(&icon, &mut icon_kind, &state);
+                            update_icon(&icon, &mut icon_visual, &state);
                             checks.update(state);
                         }
                         Ok(false) => {}
@@ -634,6 +705,9 @@ fn create_native(
     let show = MenuItem::new(messages::tray_show(language), true, None);
     menu.append(&show)?;
     commands.push((show.id().clone(), Command::Show));
+    let vpn_toggle = MenuItem::new(messages::tray_start_vpn(language), true, None);
+    menu.append(&vpn_toggle)?;
+    commands.push((vpn_toggle.id().clone(), Command::ToggleVpn));
     let modes = Submenu::new(messages::tray_mode(language), true);
     let rule = CheckMenuItem::new(messages::tray_rule(language), false, false, None);
     let global = CheckMenuItem::new(messages::tray_global(language), false, false, None);
@@ -660,8 +734,22 @@ fn create_native(
     nodes.append(&refresh)?;
     menu.append(&nodes)?;
     commands.push((refresh.id().clone(), Command::RefreshNodes));
-    let traffic = MenuItem::new(messages::tray_speed_off(language), false, None);
-    menu.append(&traffic)?;
+    #[cfg(not(windows))]
+    let traffic = {
+        let traffic = MenuItem::new(messages::tray_speed_off(language), false, None);
+        menu.append(&traffic)?;
+        traffic
+    };
+    #[cfg(windows)]
+    let (open_cmd, open_pwsh) = {
+        let open_cmd = MenuItem::new(messages::tray_open_cmd(language), true, None);
+        let open_pwsh = MenuItem::new(messages::tray_open_pwsh(language), true, None);
+        menu.append(&open_cmd)?;
+        menu.append(&open_pwsh)?;
+        commands.push((open_cmd.id().clone(), Command::OpenCmd));
+        commands.push((open_pwsh.id().clone(), Command::OpenPwsh));
+        (open_cmd, open_pwsh)
+    };
     let exit = MenuItem::new(messages::tray_close(language), true, None);
     menu.append(&exit)?;
     commands.push((system_proxy.id().clone(), Command::SystemProxy));
@@ -672,6 +760,7 @@ fn create_native(
     let checks = Checks {
         language,
         show,
+        vpn_toggle,
         routing_mode: modes,
         modes: [(rule, "rule"), (global, "global"), (direct, "direct")],
         proxy_mode: proxy_modes,
@@ -683,7 +772,12 @@ fn create_native(
         node_items: Vec::new(),
         last_nodes: None,
         nodes_ready: false,
+        #[cfg(not(windows))]
         traffic,
+        #[cfg(windows)]
+        open_cmd,
+        #[cfg(windows)]
+        open_pwsh,
         exit,
     };
     let builder = TrayIconBuilder::new()
@@ -697,7 +791,7 @@ fn create_native(
     #[cfg(not(target_os = "macos"))]
     let builder = builder
         .with_title("Peko")
-        .with_icon(tray_icon(crate::icons::Kind::App));
+        .with_icon(tray_icon(crate::icons::TrayVisual::Idle));
     let icon = builder.build()?;
     #[cfg(target_os = "macos")]
     configure_mac_item(&icon);
@@ -967,6 +1061,58 @@ mod tests {
         assert_eq!(
             receiver.borrow_and_update().status(),
             crate::icons::Status::Error
+        );
+        assert_eq!(receiver.borrow().visual(), crate::icons::TrayVisual::Error);
+    }
+
+    #[test]
+    fn set_saved_proxy_and_visual_distinguish_local_port_and_system_proxy() {
+        let (updates, mut receiver) = watch::channel(State::new(Language::English));
+        let guard = Guard {
+            shutdown: None,
+            updates,
+            thread_id: 0,
+        };
+        let mut snapshot = crate::engine::Snapshot::default();
+        assert_eq!(receiver.borrow().visual(), crate::icons::TrayVisual::Idle);
+
+        let saved = ProxySelection::off().with_system_proxy(true).with_tun(true);
+        guard.set_saved_proxy(saved);
+        assert!(receiver.has_changed().unwrap());
+        assert_eq!(receiver.borrow_and_update().saved_proxy, saved);
+        assert_eq!(receiver.borrow().visual(), crate::icons::TrayVisual::Idle);
+
+        snapshot.running = true;
+        guard.update(&snapshot, Language::English);
+        assert!(receiver.has_changed().unwrap());
+        assert_eq!(
+            receiver.borrow_and_update().visual(),
+            crate::icons::TrayVisual::LocalProxy
+        );
+
+        snapshot.system_proxy = true;
+        guard.update(&snapshot, Language::English);
+        assert!(receiver.has_changed().unwrap());
+        assert_eq!(
+            receiver.borrow_and_update().visual(),
+            crate::icons::TrayVisual::SystemProxy
+        );
+
+        snapshot.system_proxy = false;
+        snapshot.pac = true;
+        guard.update(&snapshot, Language::English);
+        assert!(receiver.has_changed().unwrap());
+        assert_eq!(
+            receiver.borrow_and_update().visual(),
+            crate::icons::TrayVisual::SystemProxy
+        );
+
+        snapshot.tun = true;
+        guard.update(&snapshot, Language::English);
+        assert!(receiver.has_changed().unwrap());
+        assert_eq!(
+            receiver.borrow_and_update().visual(),
+            crate::icons::TrayVisual::Tun
         );
     }
 }

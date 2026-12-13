@@ -257,6 +257,21 @@ export component MobileProxies inherits PageSurface {
                     clicked => { MobileActions.request(MobileIntent.group-delay, group.id, ""); }
                 }
             }
+            if group.switch-policy-available: HorizontalLayout {
+                spacing: MobileTypography.small-gap;
+                cross-axis-alignment: center;
+                MSmall { text: @tr("切换策略"); horizontal-stretch: 0; }
+                MSelect {
+                    geometry-key: "group-switch-policy:" + group.id;
+                    keyed-options: MobileData.group-auto-switch-policy-options;
+                    value: group.switch-policy;
+                    value-label: group.switch-policy-label;
+                    enabled: MobileData.core-running && !MobileData.working && !MobileData.protected && !MobileData.protection-pending;
+                    selected(option-index, option-value) => {
+                        MobileActions.request(MobileIntent.group-auto-switch-policy, group.id, option-value);
+                    }
+                }
+            }
             group-body := Disclosure { expanded: group-card.expanded;
                 if group-body.mounted: VerticalLayout { spacing: 10px;
                     for pair in group.nodes: VerticalLayout { spacing: 10px;

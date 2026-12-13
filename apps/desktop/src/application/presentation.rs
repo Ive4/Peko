@@ -498,6 +498,33 @@ impl App {
                 }
             }
             let (display_title, _) = self.proxy_group_meta(group, language);
+            let switch_policy_available =
+                matches!(proxy.kind.as_str(), "URLTest" | "Auto" | "Fallback");
+            let group_override = switch_policy_available
+                .then(|| {
+                    self.settings
+                        .group_auto_switch_policies
+                        .get(group.as_str())
+                        .copied()
+                })
+                .flatten();
+            let switch_policy = group_override
+                .map_or("", clash_client_core::config::AutoSwitchPolicy::as_str)
+                .into();
+            let switch_policy_label = if switch_policy_available {
+                group_override
+                    .map_or_else(
+                        || {
+                            clash_client_core::config::AutoSwitchPolicy::inherit_short_label(
+                                language,
+                            )
+                        },
+                        |policy| policy.short_label(language),
+                    )
+                    .into()
+            } else {
+                SharedString::default()
+            };
             rows.push((
                 GroupItem {
                     id: group_name.clone(),
@@ -510,6 +537,9 @@ impl App {
                     health_available: matches!(proxy.kind.as_str(), "LoadBalance" | "Auto"),
                     auto_managed: proxy.kind != "Selector",
                     active_route: active_chain.iter().any(|name| *name == group.as_str()),
+                    switch_policy_available,
+                    switch_policy,
+                    switch_policy_label,
                     page: if expanded {
                         messages::proxy_group_page(
                             language,
@@ -813,6 +843,11 @@ impl App {
         );
         set!(get_autostart, set_autostart, self.autostart);
         set!(get_tray_speed, set_tray_speed, self.settings.tray_speed);
+        set!(
+            get_tray_speed_supported,
+            set_tray_speed_supported,
+            !cfg!(windows)
+        );
         text!(get_language, set_language, self.settings.language.tag());
         set!(
             get_update_prereleases,
@@ -873,6 +908,60 @@ impl App {
         );
         set!(get_ipv6, set_ipv6, self.settings.ipv6);
         set!(get_udp, set_udp, self.settings.udp);
+        set!(
+            get_auto_switch_policy_options,
+            set_auto_switch_policy_options,
+            strings(
+                data.get_auto_switch_policy_options(),
+                clash_client_core::config::AutoSwitchPolicy::ALL
+                    .iter()
+                    .map(|policy| policy.label(language).to_owned())
+                    .collect::<Vec<_>>()
+            )
+        );
+        text!(
+            get_auto_switch_policy,
+            set_auto_switch_policy,
+            self.settings.auto_switch_policy.label(language)
+        );
+        text!(
+            get_auto_switch_policy_hint,
+            set_auto_switch_policy_hint,
+            self.settings.auto_switch_policy.description(language)
+        );
+        set!(
+            get_group_auto_switch_policy_ids,
+            set_group_auto_switch_policy_ids,
+            strings(
+                data.get_group_auto_switch_policy_ids(),
+                std::iter::once(String::new())
+                    .chain(
+                        clash_client_core::config::AutoSwitchPolicy::ALL
+                            .iter()
+                            .map(|policy| policy.as_str().to_owned()),
+                    )
+                    .collect::<Vec<_>>()
+            )
+        );
+        set!(
+            get_group_auto_switch_policy_options,
+            set_group_auto_switch_policy_options,
+            strings(
+                data.get_group_auto_switch_policy_options(),
+                std::iter::once(
+                    clash_client_core::config::AutoSwitchPolicy::inherit_option_label(
+                        self.settings.auto_switch_policy,
+                        language,
+                    ),
+                )
+                .chain(
+                    clash_client_core::config::AutoSwitchPolicy::ALL
+                        .iter()
+                        .map(|policy| policy.label(language).to_owned()),
+                )
+                .collect::<Vec<_>>()
+            )
+        );
         set!(
             get_same_ip_merge,
             set_same_ip_merge,
@@ -1095,10 +1184,15 @@ impl App {
                 _ => 0,
             }
         );
+        let proxy_selection = if self.snapshot.running {
+            self.snapshot.proxy_selection()
+        } else {
+            self.settings.proxy_selection()
+        };
         set!(
             get_proxy_mode,
             set_proxy_mode,
-            match self.snapshot.proxy_mode() {
+            match proxy_selection.legacy_mode() {
                 ProxyMode::System => 0,
                 ProxyMode::Tun => 1,
                 ProxyMode::Off => 2,
@@ -1108,10 +1202,10 @@ impl App {
         set!(
             get_proxy_system,
             set_proxy_system,
-            self.snapshot.system_proxy
+            proxy_selection.system_proxy
         );
-        set!(get_proxy_tun, set_proxy_tun, self.snapshot.tun);
-        set!(get_proxy_pac, set_proxy_pac, self.snapshot.pac);
+        set!(get_proxy_tun, set_proxy_tun, proxy_selection.tun);
+        set!(get_proxy_pac, set_proxy_pac, proxy_selection.pac);
         text!(
             get_download_rate,
             set_download_rate,
@@ -1526,6 +1620,7 @@ impl App {
         self.present_application_rules(data);
         self.present_application_capture(data);
         self.present_doctor(data);
+        self.present_traffic(data);
         self.present_dialog(data);
     }
 
@@ -2632,6 +2727,9 @@ impl App {
         } else if self.import_plugins.is_some() {
             kind = 22;
             self.present_import_plugins(data, language);
+        } else if self.traffic.detail.is_some() {
+            kind = 24;
+            self.present_traffic_detail(data, language);
         } else if self.accent_open {
             kind = 12;
             data.set_modal_title(messages::accent_color_title(language).into());

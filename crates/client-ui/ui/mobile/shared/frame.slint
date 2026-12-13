@@ -123,7 +123,7 @@ export component MobileFrame inherits Rectangle {
     property <bool> detail-page: MobileView.detail > 0 && !MobileView.modal && !root.standalone-detail;
     property <bool> has-back: root.standalone-detail || (root.detail-page && !root.pane) || ((!root.expanded || root.grouped-tools) && MobileView.page >= 3 && MobileView.page <= 8);
     property <bool> report-detail: MobileView.detail == 1;
-    property <bool> pane: body.width >= 880px && root.detail-page && !root.report-detail && MobileView.detail != 2 && MobileView.detail != 3 && MobileView.detail != 23;
+    property <bool> pane: body.width >= 880px && root.detail-page && !root.report-detail && MobileView.detail != 2 && MobileView.detail != 3 && MobileView.detail != 23 && MobileView.detail != 24;
     property <bool> modal-notice: MobileView.notice-modal;
     property <string> rule-profile: MobileData.rule-profile;
     property <string> previous-rule-profile;
@@ -138,6 +138,7 @@ export component MobileFrame inherits Rectangle {
         : MobileView.detail == 1 ? ReportText.section-title(MobileView.claude-section)
         : MobileView.detail == 2 ? @tr("编辑规则")
         : MobileView.detail == 23 ? @tr("插件管理")
+        : MobileView.detail == 24 ? @tr("同 IP 协议合并")
         : MobileView.detail == 3 ? (MobileView.selected-id == "" ? @tr("导入订阅") : MobileData.edit-is-plugin && MobileData.edit-plugin-reauth-mode ? @tr("重新认证插件订阅") : @tr("编辑订阅"))
         : MobileView.detail == 5 ? @tr("连接详情")
         : MobileView.detail == 6 ? (MobileView.category == "all" ? @tr("全部检测结果") : IpStatusText.label(MobileView.category))

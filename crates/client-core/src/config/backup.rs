@@ -11,7 +11,7 @@ use anyhow::{Context, Result, anyhow, ensure};
 use reqwest::Url;
 use serde::{
     Deserialize, Deserializer, Serialize,
-    de::{self, SeqAccess, Visitor},
+    de::{self, MapAccess, SeqAccess, Visitor},
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -150,6 +150,17 @@ pub struct PortableSettings {
         skip_serializing_if = "crate::config::FakeIpFilterPreset::is_default"
     )]
     pub fake_ip_filter_preset: crate::config::FakeIpFilterPreset,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::config::AutoSwitchPolicy::is_default"
+    )]
+    pub auto_switch_policy: crate::config::AutoSwitchPolicy,
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "deserialize_bounded_map::<_, _, _, { crate::config::GROUP_AUTO_SWITCH_POLICY_LIMIT }>"
+    )]
+    pub group_auto_switch_policies: BTreeMap<String, crate::config::AutoSwitchPolicy>,
     pub subscription_update_interval_minutes: u32,
     #[serde(
         default,
@@ -166,6 +177,12 @@ pub struct PortableSettings {
         deserialize_with = "deserialize_bounded_vec::<_, _, { crate::config::same_ip_merge::MAX_PROTOCOL_PRIORITY_ENTRIES }>"
     )]
     pub merge_same_ip_protocol_priority: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub traffic_stats_enabled: bool,
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub traffic_stats_record_hosts: bool,
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub traffic_stats_record_apps: bool,
 }
 
 impl PortableSnapshot {
@@ -244,11 +261,16 @@ impl From<&Settings> for PortableSettings {
             pac_update_interval_minutes: settings.pac_update_interval_minutes,
             webdav_backup_url: settings.webdav_backup_url.clone(),
             fake_ip_filter_preset: settings.fake_ip_filter_preset,
+            auto_switch_policy: settings.auto_switch_policy,
+            group_auto_switch_policies: settings.group_auto_switch_policies.clone(),
             subscription_update_interval_minutes: settings.subscription_update_interval_minutes,
             subscription_group_conflict_policy: settings.subscription_group_conflict_policy,
             merge_same_ip_protocols: settings.merge_same_ip_protocols,
             merge_same_ip_match_domains: settings.merge_same_ip_match_domains,
             merge_same_ip_protocol_priority: settings.merge_same_ip_protocol_priority.clone(),
+            traffic_stats_enabled: settings.traffic_stats_enabled,
+            traffic_stats_record_hosts: settings.traffic_stats_record_hosts,
+            traffic_stats_record_apps: settings.traffic_stats_record_apps,
         }
     }
 }
@@ -281,6 +303,10 @@ impl PortableSettings {
             .webdav_backup_url
             .clone_from(&self.webdav_backup_url);
         settings.fake_ip_filter_preset = self.fake_ip_filter_preset;
+        settings.auto_switch_policy = self.auto_switch_policy;
+        settings
+            .group_auto_switch_policies
+            .clone_from(&self.group_auto_switch_policies);
         settings.subscription_update_interval_minutes = self.subscription_update_interval_minutes;
         settings.subscription_group_conflict_policy = self.subscription_group_conflict_policy;
         settings.merge_same_ip_protocols = self.merge_same_ip_protocols;
@@ -288,6 +314,9 @@ impl PortableSettings {
         settings
             .merge_same_ip_protocol_priority
             .clone_from(&self.merge_same_ip_protocol_priority);
+        settings.traffic_stats_enabled = self.traffic_stats_enabled;
+        settings.traffic_stats_record_hosts = self.traffic_stats_record_hosts;
+        settings.traffic_stats_record_apps = self.traffic_stats_record_apps;
     }
 
     fn validate(&self) -> Result<()> {
@@ -349,6 +378,40 @@ where
     }
 
     deserializer.deserialize_seq(BoundedVec::<T, LIMIT>(PhantomData))
+}
+
+fn deserialize_bounded_map<'de, D, K, V, const LIMIT: usize>(
+    deserializer: D,
+) -> Result<BTreeMap<K, V>, D::Error>
+where
+    D: Deserializer<'de>,
+    K: Deserialize<'de> + Ord,
+    V: Deserialize<'de>,
+{
+    struct BoundedMap<K, V, const LIMIT: usize>(PhantomData<(K, V)>);
+
+    impl<'de, K: Deserialize<'de> + Ord, V: Deserialize<'de>, const LIMIT: usize> Visitor<'de>
+        for BoundedMap<K, V, LIMIT>
+    {
+        type Value = BTreeMap<K, V>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(formatter, "a map of at most {LIMIT} entries")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut entries = BTreeMap::new();
+            while let Some((key, value)) = map.next_entry()? {
+                entries.insert(key, value);
+                if entries.len() > LIMIT {
+                    return Err(de::Error::invalid_length(entries.len(), &self));
+                }
+            }
+            Ok(entries)
+        }
+    }
+
+    deserializer.deserialize_map(BoundedMap::<K, V, LIMIT>(PhantomData))
 }
 
 // ProfileRules is also used by the settings store and control protocol.
@@ -1200,6 +1263,46 @@ mod tests {
                 "{key}"
             );
         }
+    }
+
+    #[test]
+    fn backup_round_trips_and_bounds_group_auto_switch_policies() {
+        let defaults = serde_json::to_value(PortableSettings::from(&Settings::default())).unwrap();
+        assert!(defaults.get("group_auto_switch_policies").is_none());
+
+        let mut settings = Settings::default();
+        settings.set_group_auto_switch_policy(
+            "AutoMain",
+            Some(crate::config::AutoSwitchPolicy::Conservative),
+        );
+        let portable = PortableSettings::from(&settings);
+        let encoded = serde_json::to_vec(&portable).unwrap();
+        let decoded: PortableSettings = serde_json::from_slice(&encoded).unwrap();
+        assert_eq!(
+            decoded.group_auto_switch_policies,
+            settings.group_auto_switch_policies
+        );
+        let mut restored = Settings::default();
+        decoded.apply_to(&mut restored);
+        assert_eq!(
+            restored.group_auto_switch_policies,
+            settings.group_auto_switch_policies
+        );
+
+        let oversized: BTreeMap<String, _> = (0..=crate::config::GROUP_AUTO_SWITCH_POLICY_LIMIT)
+            .map(|index| {
+                (
+                    format!("Group-{index}"),
+                    crate::config::AutoSwitchPolicy::Balanced,
+                )
+            })
+            .collect();
+        let mut malformed = defaults;
+        malformed["group_auto_switch_policies"] = json!(oversized);
+        assert!(
+            serde_json::from_slice::<PortableSettings>(&serde_json::to_vec(&malformed).unwrap())
+                .is_err()
+        );
     }
 
     fn read_rules_fixture(rules: &[u8]) -> Result<PortableSnapshot> {

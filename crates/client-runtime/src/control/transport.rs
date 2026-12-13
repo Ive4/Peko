@@ -153,6 +153,8 @@ impl Remote {
                 | Command::TrayNodes
                 | Command::RequestDiagnosticsSet { .. }
                 | Command::RequestDiagnosticsSetForView { .. }
+                | Command::TrafficLedgerQuery { .. }
+                | Command::TrafficLedgerClear
                 | Command::Close { .. }
                 | Command::Select { .. }
                 | Command::Mode { .. }
@@ -933,6 +935,7 @@ mod tests {
                 message: "err".into(),
             },
             Command::GroupHealth { group: "LB".into() },
+            Command::TrafficLedgerClear,
         ] {
             assert_eq!(remote.timeout_for(&fast), Duration::from_secs(5));
         }

@@ -90,7 +90,7 @@ impl<T: Clone> List<T> {
 }
 include!(concat!(env!("OUT_DIR"), "/contract.rs"));
 
-pub const PROTOCOL: u32 = 49;
+pub const PROTOCOL: u32 = 54;
 pub const LIMIT: usize = 8 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Size {
@@ -100,7 +100,7 @@ pub struct Size {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ViewState {
     pub page: i32,
-    pub scroll: [f32; 13],
+    pub scroll: [f32; 14],
     pub accent: Option<i32>,
     pub position: Option<(i32, i32)>,
     pub maximized: bool,
@@ -406,6 +406,37 @@ mod tests {
         );
         data.set_fake_ip_removed_defaults(2);
         data.set_same_ip_merge(true);
+        data.set_auto_switch_policy_options(
+            vec![
+                "均衡（推荐）".into(),
+                "稳健（少切换）".into(),
+                "灵敏（并发抢跑）".into(),
+                "传统（仅测速）".into(),
+            ]
+            .into(),
+        );
+        data.set_auto_switch_policy("稳健（少切换）".into());
+        data.set_auto_switch_policy_hint("尽量减少主动切线".into());
+        data.set_group_auto_switch_policy_options(
+            vec![
+                "跟随全局（稳健）".into(),
+                "均衡（推荐）".into(),
+                "稳健（少切换）".into(),
+                "灵敏（并发抢跑）".into(),
+                "传统（仅测速）".into(),
+            ]
+            .into(),
+        );
+        data.set_group_auto_switch_policy_ids(
+            vec![
+                "".into(),
+                "balanced".into(),
+                "conservative".into(),
+                "sensitive".into(),
+                "classic".into(),
+            ]
+            .into(),
+        );
         data.set_same_ip_merge_domains(false);
         data.set_same_ip_merge_editor(true);
         data.set_same_ip_merge_summary("VLESS → AnyTLS (推荐顺序)".into());
@@ -456,6 +487,9 @@ mod tests {
             GroupItem {
                 id: "Proxy".into(),
                 current: "🚀 🇯🇵 日本 01".into(),
+                switch_policy_available: true,
+                switch_policy: "conservative".into(),
+                switch_policy_label: "稳健".into(),
                 ..Default::default()
             },
             vec![NodePair {
@@ -560,6 +594,9 @@ mod tests {
         assert_eq!(decoded.node, "🚀 🇯🇵 日本 01");
         let group = decoded.groups.row_data(0).unwrap();
         assert_eq!(group.current, "🚀 🇯🇵 日本 01");
+        assert!(group.switch_policy_available);
+        assert_eq!(group.switch_policy, "conservative");
+        assert_eq!(group.switch_policy_label, "稳健");
         let node = group.nodes.row_data(0).unwrap().left;
         assert_eq!(node.name, "🇺🇸 美国 01");
         assert_eq!(decoded.logs.row_data(0).unwrap().message, "完整日志");
@@ -569,6 +606,11 @@ mod tests {
         assert_eq!(exclusion.source, "用户自定义、DNS 覆盖");
         assert_eq!(decoded.fake_ip_removed_defaults, 2);
         assert!(decoded.same_ip_merge);
+        assert_eq!(decoded.auto_switch_policy_options.row_count(), 4);
+        assert_eq!(decoded.auto_switch_policy, "稳健（少切换）");
+        assert_eq!(decoded.auto_switch_policy_hint, "尽量减少主动切线");
+        assert_eq!(decoded.group_auto_switch_policy_options.row_count(), 5);
+        assert_eq!(decoded.group_auto_switch_policy_ids.row_count(), 5);
         assert!(!decoded.same_ip_merge_domains);
         assert!(decoded.same_ip_merge_editor);
         assert_eq!(decoded.same_ip_merge_summary, "VLESS → AnyTLS (推荐顺序)");
@@ -583,6 +625,8 @@ mod tests {
         assert_eq!(preview_row.kept, "保留：HK VLESS");
         assert_eq!(preview_row.removed, "合并：HK SS");
         for intent in [
+            Intent::StartCore,
+            Intent::StopCore,
             Intent::SameIpMerge,
             Intent::SameIpMergeDomains,
             Intent::SameIpMergeEditor,
@@ -590,6 +634,8 @@ mod tests {
             Intent::SameIpPriorityReset,
             Intent::SameIpPriorityApply,
             Intent::SameIpMergePreviewRefresh,
+            Intent::AutoSwitchPolicy,
+            Intent::GroupAutoSwitchPolicy,
         ] {
             let encoded = encode(&UiEvent::Intent {
                 revision: 8,

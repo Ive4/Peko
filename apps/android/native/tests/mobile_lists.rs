@@ -21,7 +21,7 @@ slint::slint! {
     import { MobileFrame } from "../../../../crates/client-ui/ui/mobile/shared/frame.slint";
     import { MobileView } from "../../../../crates/client-ui/ui/mobile/shared/state.slint";
     import { MobileData } from "../../../../crates/client-ui/ui/mobile/shared/state.slint";
-    export { MobileData, ConnectionDetailSnapshot, ConnectionDetailStatus } from "../../../../crates/client-ui/ui/mobile/shared/state.slint";
+    export { MobileData, SelectOption, ConnectionDetailSnapshot, ConnectionDetailStatus } from "../../../../crates/client-ui/ui/mobile/shared/state.slint";
     export { DetailItem, LogItem } from "../../../../crates/client-ui/ui/models.slint";
     import { MobileProxies, MobileSubscriptions, MobileConnections, MobileRules, MobileNetwork, RulesRow, LogsRow } from "../../../../crates/client-ui/ui/mobile/shared/pages.slint";
     import { MobileModal } from "../../../../crates/client-ui/ui/mobile/shared/details.slint";
@@ -4021,6 +4021,163 @@ fn mobile_group_header_keeps_its_title_and_speed_test_reachable() {
             &(MobileIntent::GroupDelay, "test-group".into())
         );
     }
+    groups.hide().unwrap();
+}
+
+#[test]
+fn mobile_group_switch_policy_renders_only_for_auto_groups_and_dispatches() {
+    let (adapter, clock) = headless(320, 640);
+    let groups = MobileGroupsProbe::new().unwrap();
+    groups
+        .global::<MobileData>()
+        .set_group_auto_switch_policy_options(
+            Rc::new(slint::VecModel::from(vec![
+                SelectOption {
+                    id: "".into(),
+                    label: "Follow global (Balanced)".into(),
+                },
+                SelectOption {
+                    id: "balanced".into(),
+                    label: "Balanced (Recommended)".into(),
+                },
+                SelectOption {
+                    id: "conservative".into(),
+                    label: "Conservative (Stable)".into(),
+                },
+                SelectOption {
+                    id: "sensitive".into(),
+                    label: "Sensitive (Hedged)".into(),
+                },
+                SelectOption {
+                    id: "classic".into(),
+                    label: "Classic (Probe only)".into(),
+                },
+            ]))
+            .into(),
+        );
+    groups.set_core_running(true);
+    groups.set_groups(
+        Rc::new(slint::VecModel::from(vec![
+            GroupItem {
+                id: "Auto".into(),
+                title: "Auto".into(),
+                detail: "URLTest · 2 nodes".into(),
+                switch_policy_available: true,
+                switch_policy: "".into(),
+                switch_policy_label: "Follow global (Balanced)".into(),
+                ..Default::default()
+            },
+            GroupItem {
+                id: "Manual".into(),
+                title: "Manual".into(),
+                detail: "Selector · 2 nodes".into(),
+                switch_policy_available: false,
+                ..Default::default()
+            },
+        ]))
+        .into(),
+    );
+
+    let targets = Rc::new(RefCell::new(
+        std::collections::BTreeMap::<String, Vec<f32>>::new(),
+    ));
+    let measured = targets.clone();
+    groups
+        .global::<UiGeometry>()
+        .on_measured(move |key, bounds| {
+            measured
+                .borrow_mut()
+                .insert(key.to_string(), bounds.iter().collect::<Vec<f32>>());
+        });
+    groups.global::<UiGeometry>().set_enabled(true);
+
+    let events = Rc::new(RefCell::new(Vec::<(MobileIntent, String, String)>::new()));
+    let recorded = events.clone();
+    groups
+        .global::<MobileActions>()
+        .on_request(move |intent, a, b| {
+            recorded
+                .borrow_mut()
+                .push((intent, a.to_string(), b.to_string()));
+        });
+    groups.show().unwrap();
+
+    let render = |width: usize, height: usize| {
+        advance(&clock, Duration::from_millis(300));
+        frame(&adapter, width, height);
+        targets.borrow_mut().clear();
+        let geometry = groups.global::<UiGeometry>();
+        geometry.set_revision(geometry.get_revision().wrapping_add(1));
+        advance(&clock, Duration::ZERO);
+        frame(&adapter, width, height);
+    };
+
+    for (width, height, scale) in [(320u32, 640u32, 1.3f32), (393u32, 852u32, 1.0f32)] {
+        adapter.set_size(slint::PhysicalSize::new(width, height));
+        groups.set_text_scale(scale);
+        render(width as usize, height as usize);
+        let bounds = {
+            let targets = targets.borrow();
+            assert!(!targets.contains_key("group-switch-policy:Manual"));
+            targets["group-switch-policy:Auto"].clone()
+        };
+        assert!(bounds[2] >= 48.0 && bounds[3] >= 48.0, "{bounds:?}");
+        assert!(bounds[0] >= 0.0 && bounds[0] + bounds[2] <= width as f32 + 1.0);
+        assert!(bounds[1] >= 0.0 && bounds[1] + bounds[3] <= height as f32 + 1.0);
+    }
+
+    let trigger = targets.borrow()["group-switch-policy:Auto"].clone();
+    let trigger_pos =
+        LogicalPosition::new(trigger[0] + trigger[2] / 2.0, trigger[1] + trigger[3] / 2.0);
+    for event in [
+        WindowEvent::PointerPressed {
+            position: trigger_pos,
+            button: PointerEventButton::Left,
+        },
+        WindowEvent::PointerReleased {
+            position: trigger_pos,
+            button: PointerEventButton::Left,
+        },
+    ] {
+        groups.window().dispatch_event(event);
+        advance(&clock, Duration::from_millis(50));
+    }
+    render(393, 852);
+
+    let (popup, option) = {
+        let targets = targets.borrow();
+        (
+            targets["popup:group-switch-policy:Auto"].clone(),
+            targets["option:group-switch-policy:Auto/2"].clone(),
+        )
+    };
+    let popup_x = popup[0].clamp(0.0, (393.0 - popup[2]).max(0.0));
+    let popup_y = popup[1].clamp(0.0, (852.0 - popup[3]).max(0.0));
+    let option_pos = LogicalPosition::new(
+        popup_x + option[0] + option[2] / 2.0,
+        popup_y + option[1] + option[3] / 2.0,
+    );
+    for event in [
+        WindowEvent::PointerPressed {
+            position: option_pos,
+            button: PointerEventButton::Left,
+        },
+        WindowEvent::PointerReleased {
+            position: option_pos,
+            button: PointerEventButton::Left,
+        },
+    ] {
+        groups.window().dispatch_event(event);
+        advance(&clock, Duration::from_millis(50));
+    }
+    assert_eq!(
+        events.borrow().as_slice(),
+        &[(
+            MobileIntent::GroupAutoSwitchPolicy,
+            "Auto".into(),
+            "conservative".into()
+        )]
+    );
     groups.hide().unwrap();
 }
 

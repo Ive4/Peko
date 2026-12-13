@@ -19,6 +19,7 @@
 - [权限与更新信任边界](security-boundaries.md) · [内核备选评估](core-alternatives.md) · [主题与 Slint 扩展评估](ui-theme-extensions.md)
 - [跨平台应用代理设计与实施计划](superpowers/specs/2026-12-07-cross-platform-application-routing-design.md)
 - [FlClashX 功能设计与实施计划](superpowers/specs/2026-12-07-flclashx-feature-adoption.md)
+- [流量统计页面与分项统计设计](superpowers/specs/2026-12-13-traffic-statistics-design.md)
 
 ## 构建、缓存与发布
 

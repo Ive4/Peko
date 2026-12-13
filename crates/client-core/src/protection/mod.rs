@@ -596,23 +596,27 @@ pub fn apply(map: &mut Mapping, settings: &Settings) -> Result<()> {
         .as_sequence_mut()
         .ok_or_else(|| anyhow::anyhow!("订阅代理组格式无效"))?;
     for group in groups.iter_mut() {
-        let Some(selected) = group
-            .get("name")
-            .and_then(Value::as_str)
-            .and_then(|name| protection.locked_groups.get(name))
-        else {
-            continue;
-        };
         if !matches!(
             group.get("type").and_then(Value::as_str),
             Some("url-test" | "auto" | "fallback" | "load-balance")
         ) {
             continue;
         }
+        let group_name = group.get("name").and_then(Value::as_str).map(str::to_owned);
+        let selected = group_name
+            .as_deref()
+            .and_then(|name| protection.locked_groups.get(name))
+            .cloned();
         let group = group
             .as_mapping_mut()
             .ok_or_else(|| anyhow::anyhow!("自动组配置无效"))?;
-        lock_automatic_group(group, selected, &static_proxies);
+        if let Some(selected) = selected.as_deref() {
+            lock_automatic_group(group, selected, &static_proxies);
+        } else {
+            group.insert("type".into(), "select".into());
+            group.insert("interval".into(), 0.into());
+            group.insert("lazy".into(), true.into());
+        }
     }
     ensure!(
         !groups
@@ -1709,5 +1713,50 @@ mod tests {
             groups[0]["proxies"],
             yaml_serde::Value::Sequence(vec!["HK-01".into()])
         );
+    }
+
+    #[test]
+    fn unlocked_automatic_groups_are_also_converted_to_select_during_protection() {
+        let profile_id = uuid::Uuid::new_v4().to_string();
+        let mut settings = Settings {
+            active_profile: Some(profile_id.clone()),
+            ..Default::default()
+        };
+        settings.claude_protection = Some(std::sync::Arc::new(Protection::new(
+            profile_id,
+            "node-a".into(),
+            Previous {
+                mode: "rule".into(),
+                proxy_mode: ProxyMode::System,
+                selectors: Vec::new(),
+            },
+        )));
+        let mut map: Mapping = yaml_serde::from_str(
+            r#"
+dns:
+  enable: true
+tun:
+  enable: true
+proxies:
+  - {name: node-a, type: socks5, server: 127.0.0.1, port: 1080}
+proxy-groups:
+  - {name: IdleUrlTest, type: url-test, proxies: [node-a], url: https://www.gstatic.com/generate_204, interval: 300}
+  - {name: IdleAuto, type: auto, proxies: [node-a], url: https://www.gstatic.com/generate_204, interval: 300}
+rules:
+  - MATCH,IdleUrlTest
+"#,
+        )
+        .unwrap();
+        apply(&mut map, &settings).unwrap();
+        let groups = map[Value::from("proxy-groups")].as_sequence().unwrap();
+        for name in ["IdleUrlTest", "IdleAuto"] {
+            let idle = groups
+                .iter()
+                .find(|group| group.get("name").and_then(Value::as_str) == Some(name))
+                .unwrap();
+            assert_eq!(idle.get("type").and_then(Value::as_str), Some("select"));
+            assert_eq!(idle.get("interval").and_then(Value::as_i64), Some(0));
+            assert_eq!(idle.get("lazy").and_then(Value::as_bool), Some(true));
+        }
     }
 }

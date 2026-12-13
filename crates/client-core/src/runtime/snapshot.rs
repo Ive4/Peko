@@ -12,6 +12,7 @@ pub enum Scope {
     Rules,
     Logs,
     Claude,
+    Traffic,
     Other,
 }
 
@@ -86,6 +87,8 @@ impl Snapshot {
                 .connections
                 .truncate(crate::api::CONNECTION_PREVIEW_LIMIT);
             self.connections.connections.shrink_to_fit();
+        } else if scope == Scope::Traffic {
+            self.connections.connections = Vec::new();
         } else if scope != Scope::Connections {
             self.connections.connections = Vec::new();
             self.connections_sampled_at = None;
@@ -181,7 +184,13 @@ mod tests {
             claude_guard: Some(Default::default()),
             ..Default::default()
         };
-        for scope in [Scope::Home, Scope::Rules, Scope::Logs, Scope::Other] {
+        for scope in [
+            Scope::Home,
+            Scope::Rules,
+            Scope::Logs,
+            Scope::Traffic,
+            Scope::Other,
+        ] {
             snapshot.retain_scope(scope);
             assert!(snapshot.claude_guard.is_none());
             assert_eq!(snapshot.protection_status, status);

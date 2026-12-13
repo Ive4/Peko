@@ -1,11 +1,11 @@
 import { ControlAccess } from "components/control-access.slint";
 import { YamlDocument } from "components/yaml-document.slint";
-import { DetailItem, FakeIpExclusionItem, SameIpProtocolItem, SameIpMergePreviewItem, NodeItem, NodePair, GroupItem, LbGroupListItem, LbSourceCheckItem, LbMemberHealthItem, ProfileItem, ImportPluginItem, PluginFieldItem, ConnectionItem, RuleItem, ApplicationRuleItem, RunningProcessItem, ApplicationCaptureItem, LogItem, ReportItem, OverviewItem, CategoryItem, DoctorCategoryItem, DoctorCheckItem, DoctorFixItem } from "models.slint";
-export { DetailItem, FakeIpExclusionItem, SameIpProtocolItem, SameIpMergePreviewItem, NodeItem, NodePair, GroupItem, LbGroupListItem, LbSourceCheckItem, LbMemberHealthItem, ProfileItem, ImportPluginItem, PluginFieldItem, ConnectionItem, RuleItem, ApplicationRuleItem, RunningProcessItem, ApplicationCaptureItem, LogItem, ReportItem, OverviewItem, CategoryItem, DoctorCategoryItem, DoctorCheckItem, DoctorFixItem } from "models.slint";
+import { DetailItem, FakeIpExclusionItem, SameIpProtocolItem, SameIpMergePreviewItem, NodeItem, NodePair, GroupItem, LbGroupListItem, LbSourceCheckItem, LbMemberHealthItem, ProfileItem, ImportPluginItem, PluginFieldItem, ConnectionItem, RuleItem, ApplicationRuleItem, RunningProcessItem, ApplicationCaptureItem, LogItem, ReportItem, OverviewItem, CategoryItem, DoctorCategoryItem, DoctorCheckItem, DoctorFixItem, TrafficTableRow, TrafficChipItem, TrafficDetailItem } from "models.slint";
+export { DetailItem, FakeIpExclusionItem, SameIpProtocolItem, SameIpMergePreviewItem, NodeItem, NodePair, GroupItem, LbGroupListItem, LbSourceCheckItem, LbMemberHealthItem, ProfileItem, ImportPluginItem, PluginFieldItem, ConnectionItem, RuleItem, ApplicationRuleItem, RunningProcessItem, ApplicationCaptureItem, LogItem, ReportItem, OverviewItem, CategoryItem, DoctorCategoryItem, DoctorCheckItem, DoctorFixItem, TrafficTableRow, TrafficChipItem, TrafficDetailItem } from "models.slint";
 
 // Presentation values only. Rust owns validation, effects and saved settings.
 export enum Intent {
-    navigate, query, dismiss-notice, system-notification, restart-core, mode, proxy-mode, proxy-toggle,
+    navigate, query, dismiss-notice, system-notification, restart-core, start-core, stop-core, mode, proxy-mode, proxy-toggle,
     node-sort, toggle-group, group-delay, group-page, select-node, node-delay,
     list-page, connection-sort, connection-detail, close-connection, close-all,
     connection-view, connection-recording, connection-filter, connection-records-refresh,
@@ -35,6 +35,7 @@ export enum Intent {
     appearance, theme-choice, text-scale, accent-picker, accent-color, tray-speed, language, dns-override, fake-ip,
     fake-ip-editor, fake-ip-input, fake-ip-add, fake-ip-remove, fake-ip-restore-defaults, fake-ip-filter-preset, ipv6, udp,
     same-ip-merge, same-ip-merge-domains, same-ip-merge-editor, same-ip-priority-move, same-ip-priority-reset, same-ip-priority-apply, same-ip-merge-preview-refresh,
+    auto-switch-policy, group-auto-switch-policy,
     autostart, mixed-port, save-ports, window-width, window-height,
     reset-window, interval-input, save-interval, subscription-interval-input, save-subscription-interval, subscription-group-conflict, subscription-conflict-resolve, update-geo, geo-source,
     update-interval-input, save-update-interval, geo-interval-input, save-geo-interval, pac-interval-input, save-pac-interval,
@@ -66,6 +67,11 @@ export enum Intent {
     doctor-open, doctor-run, doctor-online, doctor-category, doctor-only-issues,
     doctor-toggle-item, doctor-fix-all, doctor-fix-preview, doctor-fix-one,
     doctor-jump, doctor-dismiss-fix,
+    traffic-refresh, traffic-toggle-enabled, traffic-toggle-hosts, traffic-toggle-apps,
+    traffic-toggle-settings, traffic-toggle-dim, traffic-apply-preset, traffic-set-range,
+    traffic-set-scope, traffic-set-search, traffic-set-sort, traffic-set-page,
+    traffic-add-filter, traffic-remove-filter, traffic-clear-filters, traffic-open-detail,
+    traffic-clear-request,
 }
 export struct Choice { id: string, label: string }
 export struct ConnectionRecordItem { id: string, host: string, detail: string, outcome: string, rule: string, policy: string, outbound: string }
@@ -120,6 +126,7 @@ export global UiData {
     in-out property <length> scroll-settings;
     in-out property <length> scroll-dialog;
     in-out property <length> scroll-navigation;
+    in-out property <length> scroll-traffic;
     in-out property <int> accent;
     in-out property <int> theme-pack-revision;
     in-out property <bool> theme-pack-enabled: true;
@@ -373,6 +380,7 @@ export global UiData {
     in-out property <bool> dark;
     in-out property <bool> autostart;
     in-out property <bool> tray-speed;
+    in-out property <bool> tray-speed-supported: true;
     in-out property <bool> update-prereleases;
     in-out property <bool> dns-override;
     in-out property <bool> fake-ip;
@@ -385,6 +393,11 @@ export global UiData {
     in-out property <string> fake-ip-filter-preset;
     in-out property <bool> ipv6;
     in-out property <bool> udp;
+    in-out property <[string]> auto-switch-policy-options;
+    in-out property <string> auto-switch-policy;
+    in-out property <string> auto-switch-policy-hint;
+    in-out property <[string]> group-auto-switch-policy-options;
+    in-out property <[string]> group-auto-switch-policy-ids;
     in-out property <bool> same-ip-merge;
     in-out property <bool> same-ip-merge-domains: true;
     in-out property <bool> same-ip-merge-editor;
@@ -526,4 +539,59 @@ export global UiData {
     in-out property <bool> doctor-fix-dry-run;
     in-out property <string> doctor-fix-summary;
     in-out property <[DoctorFixItem]> doctor-fix-items;
+    in-out property <bool> traffic-enabled;
+    in-out property <bool> traffic-record-hosts: true;
+    in-out property <bool> traffic-record-apps: true;
+    in-out property <bool> traffic-core-v2: true;
+    in-out property <bool> traffic-busy;
+    in-out property <bool> traffic-settings-open;
+    in-out property <string> traffic-error;
+    in-out property <string> traffic-db-size: "0 B";
+    in-out property <string> traffic-retention-label;
+    in-out property <bool> traffic-dim-app: true;
+    in-out property <bool> traffic-dim-group: true;
+    in-out property <bool> traffic-dim-policy: true;
+    in-out property <bool> traffic-dim-source;
+    in-out property <bool> traffic-dim-host;
+    in-out property <int> traffic-preset: 0;
+    in-out property <int> traffic-range: 0;
+    in-out property <int> traffic-scope: 0;
+    in-out property <int> traffic-sort: 0;
+    in-out property <string> traffic-search;
+    in-out property <string> traffic-total-text: "0 B";
+    in-out property <string> traffic-download-text: "0 B";
+    in-out property <string> traffic-upload-text: "0 B";
+    in-out property <string> traffic-proxy-text: "0 B";
+    in-out property <string> traffic-direct-text: "0 B";
+    in-out property <string> traffic-connections-text: "0";
+    in-out property <string> traffic-live-down-text: "0 B/s";
+    in-out property <string> traffic-live-up-text: "0 B/s";
+    in-out property <string> traffic-others-text;
+    in-out property <string> traffic-empty-hint;
+    in-out property <string> traffic-page-label;
+    in-out property <bool> traffic-page-prev;
+    in-out property <bool> traffic-page-next;
+    in-out property <[TrafficChipItem]> traffic-chips;
+    in-out property <[TrafficTableRow]> traffic-rows;
+    in-out property <string> traffic-detail-title;
+    in-out property <string> traffic-detail-app;
+    in-out property <string> traffic-detail-app-raw;
+    in-out property <string> traffic-detail-group;
+    in-out property <string> traffic-detail-group-raw;
+    in-out property <string> traffic-detail-policy;
+    in-out property <string> traffic-detail-policy-raw;
+    in-out property <string> traffic-detail-source;
+    in-out property <string> traffic-detail-source-raw;
+    in-out property <string> traffic-detail-host;
+    in-out property <string> traffic-detail-host-raw;
+    in-out property <string> traffic-detail-total;
+    in-out property <string> traffic-detail-download;
+    in-out property <string> traffic-detail-upload;
+    in-out property <string> traffic-detail-share;
+    in-out property <string> traffic-detail-connections;
+    in-out property <bool> traffic-detail-busy;
+    in-out property <string> traffic-detail-primary-title;
+    in-out property <string> traffic-detail-secondary-title;
+    in-out property <[TrafficDetailItem]> traffic-detail-primary;
+    in-out property <[TrafficDetailItem]> traffic-detail-secondary;
 }

@@ -967,3 +967,26 @@ fn same_ip_merge_settings_open_and_display_cleanly() {
         settings::open(&poll, "merge_same_ip_protocol_priority", SimplifiedChinese).unwrap();
     assert_eq!(priority_form.fields[1].value, "trojan, vless");
 }
+
+#[test]
+fn auto_switch_policy_setting_opens_and_displays_choices() {
+    let mut poll = demo_poll();
+    assert!(settings::KEYS.contains(&"auto_switch_policy"));
+    assert_eq!(
+        settings::category("auto_switch_policy", SimplifiedChinese),
+        "网络"
+    );
+    assert_eq!(
+        settings::display(&poll, "auto_switch_policy", SimplifiedChinese),
+        "均衡（推荐）"
+    );
+    let form = settings::open(&poll, "auto_switch_policy", SimplifiedChinese).unwrap();
+    assert_eq!(form.fields[1].choices.len(), 4);
+
+    poll.meta.settings.auto_switch_policy =
+        clash_client_core::config::AutoSwitchPolicy::Conservative;
+    assert_eq!(
+        settings::display(&poll, "auto_switch_policy", English),
+        "Conservative (Stable)"
+    );
+}

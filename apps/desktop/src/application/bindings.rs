@@ -660,7 +660,7 @@ impl DesktopHost {
             &message,
             Message::Finished(reply)
                 if reply.start_requested
-                    || matches!(reply.scope, Scope::Home | Scope::Proxies | Scope::Connections | Scope::Rules | Scope::Logs)
+                    || matches!(reply.scope, Scope::Home | Scope::Proxies | Scope::Connections | Scope::Rules | Scope::Logs | Scope::Traffic)
         );
         let page = self.app.page;
         let overview_busy = self.app.overview.busy();
@@ -849,6 +849,7 @@ impl DesktopHost {
                     for (_, sender) in std::mem::take(&mut self.pickers) {
                         let _ = sender.send(Err("界面进程已退出".into()));
                     }
+                    self.app.cancel_manual_delay_checks();
                     self.app.visible = false;
                     self.app.invalidate_connection_view();
                     self.app.window_opening = false;

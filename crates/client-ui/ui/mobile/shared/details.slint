@@ -6,7 +6,7 @@ import { DetailItem } from "../../models.slint";
 import { GeometryTarget } from "../../components/geometry.slint";
 import { YamlDocument } from "../../components/yaml-document.slint";
 import { MText, MSmall, MHeading, MParagraph, MCard, MButton, MRow, MDivider, MField, MSelect, MTag, MScroll, MCopyButton, MSwitch } from "controls.slint";
-import { MobileFakeIp, MobileRuleActions, MobileSiteResults } from "editors.slint";
+import { MobileFakeIp, MobileRuleActions, MobileSiteResults, MobileSameIpMerge } from "editors.slint";
 import { MobilePluginFieldsForm, MobileImportPluginsPage } from "import-plugins.slint";
 import { MobileReport } from "reports.slint";
 
@@ -122,6 +122,7 @@ export component MobileDetails inherits PageSurface {
     property <bool> supports-no-resolve: MobileView.rule-kind == "GEOIP" || MobileView.rule-kind == "IP-CIDR" || MobileView.rule-kind == "IP-CIDR6" || MobileView.rule-kind == "IP-ASN" || MobileView.rule-kind == "RULE-SET";
     property <string> rule-line: (MobileView.rule-kind == "MATCH" ? "MATCH," + MobileView.rule-policy : MobileView.rule-kind + "," + MobileView.rule-payload + "," + MobileView.rule-policy) + (root.supports-no-resolve && MobileView.rule-no-resolve ? ",no-resolve" : "");
     if MobileView.detail == 14: MobileFakeIp { }
+    if MobileView.detail == 24: MobileSameIpMerge { }
     if MobileView.detail == 15: MobileRuleActions { }
     if MobileView.detail == 6: MobileSiteResults { }
     if MobileView.detail == 23: MobileImportPluginsPage { }
@@ -134,7 +135,7 @@ export component MobileDetails inherits PageSurface {
                 status: root.legacy-matches ? ConnectionDetailStatus.available : ConnectionDetailStatus.unavailable,
                 rows: root.legacy-matches ? root.legacy-rows : [] };
     }
-    if MobileView.detail != 14 && MobileView.detail != 15 && MobileView.detail != 6 && MobileView.detail != 5 && MobileView.detail != 23: VerticalLayout { spacing: MobileTypography.gap;
+    if MobileView.detail != 14 && MobileView.detail != 24 && MobileView.detail != 15 && MobileView.detail != 6 && MobileView.detail != 5 && MobileView.detail != 23: VerticalLayout { spacing: MobileTypography.gap;
         details-scroll := MScroll {
             content-key: MobileView.detail + "/" + MobileView.selected-id + "/" + MobileView.category + "/" + MobileView.claude-section + "/" + MobileView.site-status + "/" + MobileView.log-message;
             property <[length]> viewport: [self.absolute-position.x, self.absolute-position.y, self.width, self.height];

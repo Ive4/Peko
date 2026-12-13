@@ -1,5 +1,6 @@
 import { Theme } from "../theme/palette.slint";
 import { Motion, CoreStartSpinner, CoreReloadSpinner } from "motion.slint";
+import { GeometryTarget, UiGeometry } from "geometry.slint";
 
 component PekoHeadPath inherits Path {
     viewbox-width: 100; viewbox-height: 100;
@@ -9,11 +10,25 @@ component PekoHeadPath inherits Path {
 
 export component BrandIcon inherits Rectangle {
     in property <int> status: 2;
+    in property <int> proxy-variant: 0;
+    in property <bool> ambient-motion: true;
     in property <color> cat-color: Theme.ink;
     in property <color> paw-fill: Theme.surface;
     width: 26px; height: 26px;
     horizontal-stretch: 0; vertical-stretch: 0;
     property <bool> animated-busy: !Theme.seasonal && (root.status == 1 || root.status == 6);
+    property <bool> mascot-running: !Theme.seasonal && root.ambient-motion && Motion.mascot-live && !root.animated-busy;
+    in-out property <int> anim-frame: 0;
+    changed status => { root.anim-frame = 0; }
+    changed mascot-running => { if !root.mascot-running { root.anim-frame = 0; } }
+    if root.mascot-running: Rectangle {
+        width: 0px; height: 0px;
+        Timer {
+            interval: 340ms;
+            running: true;
+            triggered => { root.anim-frame = mod(root.anim-frame + 1, 8); }
+        }
+    }
     property <color> ink-color: root.status == 0 ? Theme.muted : root.cat-color;
     property <color> ledge-color: root.status == 0 ? Theme.muted
         : root.status == 1 ? Theme.warning
@@ -23,11 +38,33 @@ export component BrandIcon inherits Rectangle {
         : root.status == 5 ? Theme.danger
         : root.ink-color;
     property <length> stroke-w: max(1.6px, root.width * 0.052);
+    property <length> breath-y: root.mascot-running && root.status == 0
+        ? ((root.anim-frame == 2 || root.anim-frame == 3 || root.anim-frame == 4) ? root.height * 0.018
+            : (root.anim-frame == 1 || root.anim-frame == 5) ? root.height * 0.009 : 0px)
+        : 0px;
+    property <length> perk-y: root.mascot-running
+        ? ((root.status == 2 && root.anim-frame >= 2 && root.anim-frame <= 4) ? -root.height * 0.014
+            : (root.status == 3 && root.anim-frame >= 2 && root.anim-frame <= 5) ? -root.height * 0.014
+            : 0px)
+        : 0px;
     property <length> head-offset-y: root.status == 0 ? root.height * 0.048
         : root.status == 3 ? -root.height * 0.014
         : root.status == 4 ? root.height * 0.014
         : 0px;
     property <length> paw-offset-y: root.status == 4 ? root.height * 0.006 : 0px;
+    property <length> eye-glance-x: root.mascot-running
+        ? (root.status == 2 && (root.anim-frame == 3 || root.anim-frame == 4) ? root.width * 0.022
+            : root.status == 4 && (root.anim-frame == 2 || root.anim-frame == 3) ? -root.width * 0.018
+            : root.status == 4 && (root.anim-frame == 4 || root.anim-frame == 5) ? root.width * 0.018
+            : 0px)
+        : 0px;
+    property <length> error-shake-x: root.mascot-running && root.status == 5
+        ? (root.anim-frame == 1 ? root.width * 0.028
+            : root.anim-frame == 2 ? -root.width * 0.028
+            : root.anim-frame == 3 ? root.width * 0.016
+            : 0px)
+        : 0px;
+    property <bool> eye-blinking: root.mascot-running && ((root.status == 2 && root.anim-frame == 6) || (root.status == 3 && root.anim-frame == 5));
     animate ink-color, ledge-color, head-offset-y, paw-offset-y {
         duration: Motion.control;
         enabled: Motion.active;
@@ -40,11 +77,22 @@ export component BrandIcon inherits Rectangle {
 
     // Shield halo for privacy / Claude guard mode.
     if !Theme.seasonal && root.status == 4: Rectangle {
+        property <float> halo-phase: root.anim-frame < 4 ? root.anim-frame / 3.0 : (7 - root.anim-frame) / 3.0;
         x: parent.width * 0.11; y: parent.height * 0.11;
         width: parent.width * 0.78; height: parent.height * 0.78;
         border-radius: self.width / 2;
-        border-width: max(1.2px, root.stroke-w * 0.55);
-        border-color: Theme.accent.with-alpha(0.35);
+        border-width: max(1.2px, root.stroke-w * (root.mascot-running ? (0.52 + 0.25 * self.halo-phase) : 0.55));
+        border-color: Theme.accent.with-alpha(root.mascot-running ? (0.28 + 0.20 * self.halo-phase) : 0.35);
+    }
+
+    // Floating sleep breath bubble when resting (status == 0).
+    if !Theme.seasonal && root.status == 0 && root.mascot-running && root.anim-frame >= 1 && root.anim-frame <= 6: Rectangle {
+        x: parent.width * (0.76 + 0.015 * (root.anim-frame - 1));
+        y: parent.height * (0.26 - 0.028 * (root.anim-frame - 1));
+        width: max(2px, parent.width * (root.anim-frame >= 4 ? 0.082 : 0.062));
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.muted.with-alpha(root.anim-frame >= 5 ? 0.45 : 0.85);
     }
 
     // Clipped head layer above the horizontal ledge line (y = 68.3%).
@@ -53,7 +101,7 @@ export component BrandIcon inherits Rectangle {
         clip: true;
 
         if root.status != 5: Rectangle {
-            x: 0px; y: root.head-offset-y;
+            x: 0px; y: root.head-offset-y + root.breath-y + root.perk-y;
             width: root.width; height: root.height;
             PekoHeadPath {
                 width: parent.width; height: parent.height;
@@ -68,30 +116,30 @@ export component BrandIcon inherits Rectangle {
                 commands: "M35.2 54.4 Q38.7 57.6 42.2 54.4 M57.8 54.4 Q61.3 57.6 64.8 54.4";
             }
             if root.status != 0: Rectangle {
-                x: parent.width * 0.387 - self.width / 2;
+                x: parent.width * 0.387 + root.eye-glance-x - self.width / 2;
                 y: parent.height * 0.536 - self.height / 2;
                 width: max(2.4px, parent.width * (root.status == 4 ? 0.068 : 0.065));
-                height: max(2.2px, parent.height * (root.status == 4 ? 0.056 : 0.065));
+                height: root.eye-blinking ? max(1.5px, parent.height * 0.022) : max(2.2px, parent.height * (root.status == 4 ? 0.056 : 0.065));
                 border-radius: self.width / 2;
                 background: root.ink-color;
             }
             if root.status != 0: Rectangle {
-                x: parent.width * 0.613 - self.width / 2;
+                x: parent.width * 0.613 + root.eye-glance-x - self.width / 2;
                 y: parent.height * 0.536 - self.height / 2;
                 width: max(2.4px, parent.width * (root.status == 4 ? 0.068 : 0.065));
-                height: max(2.2px, parent.height * (root.status == 4 ? 0.056 : 0.065));
+                height: root.eye-blinking ? max(1.5px, parent.height * 0.022) : max(2.2px, parent.height * (root.status == 4 ? 0.056 : 0.065));
                 border-radius: self.width / 2;
                 background: root.ink-color;
             }
-            if root.status == 4: Rectangle {
-                x: parent.width * 0.376 - self.width / 2;
+            if root.status == 4 && !root.eye-blinking: Rectangle {
+                x: parent.width * 0.376 + root.eye-glance-x - self.width / 2;
                 y: parent.height * 0.529 - self.height / 2;
                 width: max(1px, parent.width * 0.022); height: self.width;
                 border-radius: self.width / 2;
                 background: root.paw-fill;
             }
-            if root.status == 4: Rectangle {
-                x: parent.width * 0.602 - self.width / 2;
+            if root.status == 4 && !root.eye-blinking: Rectangle {
+                x: parent.width * 0.602 + root.eye-glance-x - self.width / 2;
                 y: parent.height * 0.529 - self.height / 2;
                 width: max(1px, parent.width * 0.022); height: self.width;
                 border-radius: self.width / 2;
@@ -100,7 +148,7 @@ export component BrandIcon inherits Rectangle {
         }
 
         if root.status == 5: Rectangle {
-            x: 0px; y: 0px; width: root.width; height: root.height;
+            x: root.error-shake-x; y: 0px; width: root.width; height: root.height;
             Path {
                 width: parent.width; height: parent.height;
                 viewbox-width: 100; viewbox-height: 100;
@@ -112,7 +160,8 @@ export component BrandIcon inherits Rectangle {
             Path {
                 width: parent.width; height: parent.height;
                 viewbox-width: 100; viewbox-height: 100;
-                stroke: Theme.danger; stroke-width: max(1.3px, root.stroke-w * 0.72);
+                stroke: Theme.danger;
+                stroke-width: max(1.3px, root.stroke-w * (root.mascot-running && mod(root.anim-frame, 2) == 1 ? 0.90 : 0.72));
                 stroke-line-cap: round;
                 commands: "M33.66 54.2 L40.17 59.19 M39.41 53.44 L34.42 59.95 M56.07 51.25 L62.58 56.24 M61.82 50.49 L56.83 57.0";
             }
@@ -125,6 +174,8 @@ export component BrandIcon inherits Rectangle {
         property <length> bob: -parent.height * 0.018 * abs(sin(self.phase * 2));
         property <length> eye-scan: parent.width * 0.032 * sin(self.phase);
         property <length> scan-x: parent.width * 0.24 * sin(self.phase);
+        property <length> paw-left-lift: -parent.height * 0.032 * max(0.0, sin(self.phase));
+        property <length> paw-right-lift: -parent.height * 0.032 * max(0.0, -sin(self.phase));
         x: 0px; y: 0px; width: parent.width; height: parent.height;
 
         Rectangle {
@@ -161,6 +212,26 @@ export component BrandIcon inherits Rectangle {
             border-radius: self.height / 2;
             background: root.status == 1 ? Theme.warning.brighter(0.35) : Theme.accent.brighter(0.35);
         }
+        Rectangle {
+            x: parent.width * 0.271 - root.stroke-w / 2;
+            y: parent.height * 0.624 - root.stroke-w / 2 + busy.paw-left-lift;
+            width: parent.width * 0.098 + root.stroke-w;
+            height: parent.height * 0.128 + root.stroke-w;
+            border-radius: self.width / 2;
+            border-width: root.stroke-w;
+            border-color: root.ink-color;
+            background: root.paw-fill;
+        }
+        Rectangle {
+            x: parent.width * 0.631 - root.stroke-w / 2;
+            y: parent.height * 0.624 - root.stroke-w / 2 + busy.paw-right-lift;
+            width: parent.width * 0.098 + root.stroke-w;
+            height: parent.height * 0.128 + root.stroke-w;
+            border-radius: self.width / 2;
+            border-width: root.stroke-w;
+            border-color: root.ink-color;
+            background: root.paw-fill;
+        }
     }
 
     // Horizontal ledge line.
@@ -173,17 +244,55 @@ export component BrandIcon inherits Rectangle {
         background: root.ledge-color;
     }
 
-    // Proxy mode center accent highlight on the ledge.
-    if !Theme.seasonal && root.status == 2: Rectangle {
+    // Proxy mode center accent highlight on the ledge (local-port / system / PAC / system+PAC).
+    if !Theme.seasonal && root.status == 2 && root.proxy-variant == 0: Rectangle {
+        x: parent.width * 0.46;
+        y: parent.height * 0.683 - root.stroke-w / 2;
+        width: parent.width * 0.08; height: root.stroke-w;
+        border-radius: self.height / 2;
+        background: Theme.muted;
+    }
+    if !Theme.seasonal && root.status == 2 && root.proxy-variant == 1: Rectangle {
         x: parent.width * 0.43;
         y: parent.height * 0.683 - root.stroke-w / 2;
         width: parent.width * 0.14; height: root.stroke-w;
         border-radius: self.height / 2;
         background: Theme.accent;
     }
+    if !Theme.seasonal && root.status == 2 && root.proxy-variant == 2: Rectangle {
+        x: parent.width * 0.43;
+        y: parent.height * 0.683 - root.stroke-w / 2;
+        width: parent.width * 0.14; height: root.stroke-w;
+        border-radius: self.height / 2;
+        background: Theme.success;
+    }
+    if !Theme.seasonal && root.status == 2 && root.proxy-variant == 3: Rectangle {
+        x: parent.width * 0.38;
+        y: parent.height * 0.683 - root.stroke-w / 2;
+        width: parent.width * 0.10; height: root.stroke-w;
+        border-radius: self.height / 2;
+        background: Theme.accent;
+    }
+    if !Theme.seasonal && root.status == 2 && root.proxy-variant == 3: Rectangle {
+        x: parent.width * 0.52;
+        y: parent.height * 0.683 - root.stroke-w / 2;
+        width: parent.width * 0.10; height: root.stroke-w;
+        border-radius: self.height / 2;
+        background: Theme.success;
+    }
 
-    // Two plump pill-shaped paws hooking over the ledge.
-    if !Theme.seasonal: Rectangle {
+    // Traveling packet bead along the ledge during live TUN mode.
+    if !Theme.seasonal && root.status == 3 && root.mascot-running: Rectangle {
+        x: parent.width * (0.17 + 0.62 * (root.anim-frame / 7)) - self.width / 2;
+        y: parent.height * 0.683 - self.height / 2;
+        width: max(2.4px, root.stroke-w * 1.45);
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.success.brighter(0.45);
+    }
+
+    // Two plump pill-shaped paws hooking over the ledge (stationary states).
+    if !Theme.seasonal && !root.animated-busy: Rectangle {
         x: parent.width * 0.271 - root.stroke-w / 2;
         y: parent.height * 0.624 - root.stroke-w / 2 + root.paw-offset-y;
         width: parent.width * 0.098 + root.stroke-w;
@@ -193,7 +302,7 @@ export component BrandIcon inherits Rectangle {
         border-color: root.ink-color;
         background: root.paw-fill;
     }
-    if !Theme.seasonal: Rectangle {
+    if !Theme.seasonal && !root.animated-busy: Rectangle {
         x: parent.width * 0.631 - root.stroke-w / 2;
         y: parent.height * 0.624 - root.stroke-w / 2 + root.paw-offset-y;
         width: parent.width * 0.098 + root.stroke-w;
@@ -244,7 +353,12 @@ export component ConnectionPower inherits Rectangle {
     in property <bool> reloading: false;
     in property <bool> enabled: true;
     in property <string> label;
+    in property <string> geometry-key;
     callback clicked();
+    if UiGeometry.enabled && root.geometry-key != "": GeometryTarget {
+        key: root.geometry-key;
+        bounds: [root.absolute-position.x, root.absolute-position.y, root.width, root.height];
+    }
     width: 56px; height: 56px;
     horizontal-stretch: 0; vertical-stretch: 0;
     border-radius: self.width / 2;

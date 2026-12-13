@@ -1664,6 +1664,149 @@ fn auto_managed_proxy_group_cards_block_select_node_while_preserving_delay() {
 }
 
 #[test]
+fn group_switch_policy_selector_renders_only_for_auto_groups_and_dispatches_selection() {
+    use clash_client_ui as desktop;
+
+    let (adapter, clock) = headless(950, 700);
+    let window = desktop::AppWindow::new().unwrap();
+    let data = window.global::<desktop::UiData>();
+    data.set_page(1);
+    data.set_ready(true);
+    data.set_running(true);
+    data.set_group_auto_switch_policy_options(
+        Rc::new(slint::VecModel::from(vec![
+            slint::SharedString::from("跟随全局（均衡）"),
+            slint::SharedString::from("均衡（推荐）"),
+            slint::SharedString::from("稳健（少切换）"),
+            slint::SharedString::from("灵敏（并发抢跑）"),
+            slint::SharedString::from("传统（仅测速）"),
+        ]))
+        .into(),
+    );
+    data.set_group_auto_switch_policy_ids(
+        Rc::new(slint::VecModel::from(vec![
+            slint::SharedString::from(""),
+            slint::SharedString::from("balanced"),
+            slint::SharedString::from("conservative"),
+            slint::SharedString::from("sensitive"),
+            slint::SharedString::from("classic"),
+        ]))
+        .into(),
+    );
+    data.set_groups(
+        Rc::new(slint::VecModel::from(vec![
+            desktop::GroupItem {
+                id: "Auto".into(),
+                title: "Auto".into(),
+                detail: "Auto · 2 个节点".into(),
+                switch_policy_available: true,
+                switch_policy: "".into(),
+                switch_policy_label: "跟随全局".into(),
+                ..Default::default()
+            },
+            desktop::GroupItem {
+                id: "Proxy".into(),
+                title: "Proxy".into(),
+                detail: "Selector · 2 个节点".into(),
+                switch_policy_available: false,
+                ..Default::default()
+            },
+        ]))
+        .into(),
+    );
+
+    let targets = Rc::new(RefCell::new(std::collections::BTreeMap::new()));
+    let measured = targets.clone();
+    let geometry = window.global::<desktop::UiGeometry>();
+    geometry.set_enabled(true);
+    geometry.on_measured(move |key, bounds| {
+        let bounds: Vec<f32> = bounds.iter().collect();
+        if let [x, y, width, height] = bounds.as_slice()
+            && *width > 0.0
+            && *height > 0.0
+        {
+            measured
+                .borrow_mut()
+                .insert(key.to_string(), [*x, *y, *width, *height]);
+        }
+    });
+    let events = Rc::new(RefCell::new(Vec::<(desktop::Intent, String, String)>::new()));
+    let sink = events.clone();
+    window
+        .global::<desktop::UiActions>()
+        .on_dispatch(move |intent, a, b| sink.borrow_mut().push((intent, a.into(), b.into())));
+
+    let render_and_measure = || {
+        advance(&clock, Duration::from_millis(300));
+        frame(&adapter, 950, 700);
+        targets.borrow_mut().clear();
+        geometry.set_revision(geometry.get_revision().wrapping_add(1));
+        frame(&adapter, 950, 700);
+    };
+
+    window.show().unwrap();
+    render_and_measure();
+
+    {
+        let targets = targets.borrow();
+        let selector = targets["group-switch-policy:Auto"];
+        assert!(selector[2] > 0.0 && selector[3] > 0.0);
+        assert!(!targets.contains_key("group-switch-policy:Proxy"));
+        let popup = targets["popup:group-switch-policy:Auto"];
+        assert!(
+            popup[0] >= 0.0 && popup[0] + popup[2] <= 950.0,
+            "popup clipped out of viewport: {popup:?}"
+        );
+    }
+
+    let click_pos = |position: LogicalPosition| {
+        for event in [
+            WindowEvent::PointerPressed {
+                position,
+                button: PointerEventButton::Left,
+            },
+            WindowEvent::PointerReleased {
+                position,
+                button: PointerEventButton::Left,
+            },
+        ] {
+            window.window().dispatch_event(event);
+        }
+    };
+
+    let trigger = targets.borrow()["group-switch-policy:Auto"];
+    click_pos(LogicalPosition::new(
+        trigger[0] + trigger[2] / 2.0,
+        trigger[1] + trigger[3] / 2.0,
+    ));
+    render_and_measure();
+
+    let (popup, option) = {
+        let targets = targets.borrow();
+        (
+            targets["popup:group-switch-policy:Auto"],
+            targets["option:group-switch-policy:Auto/2"],
+        )
+    };
+    let popup_x = popup[0].clamp(0.0, (950.0 - popup[2]).max(0.0));
+    let popup_y = popup[1].clamp(0.0, (700.0 - popup[3]).max(0.0));
+    click_pos(LogicalPosition::new(
+        popup_x + option[0] + option[2] / 2.0,
+        popup_y + option[1] + option[3] / 2.0,
+    ));
+
+    assert_eq!(
+        events.borrow().as_slice(),
+        &[(
+            desktop::Intent::GroupAutoSwitchPolicy,
+            "Auto".into(),
+            "conservative".into()
+        )]
+    );
+    window.hide().unwrap();
+}
+
+#[test]
 fn desktop_window_renders_subtle_outer_border_and_hides_it_when_maximized() {
     use clash_client_ui as desktop;
 

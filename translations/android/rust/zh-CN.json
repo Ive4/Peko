@@ -91,5 +91,15 @@
   "subscription_source_conflict": "请选择本地文件或输入订阅链接，两者只能选一个",
   "update_download_failed": "更新失败：{detail}",
   "vpn_disconnect_unconfirmed": "无法确认 VPN 已断开",
-  "wait_for_file_selection": "请等待文件选择完成"
+  "wait_for_file_selection": "请等待文件选择完成",
+  "same_ip_merge_saved": "同 IP 协议合并设置已保存并应用",
+  "same_ip_priority_saved": "同 IP 协议优先级已保存并应用",
+  "same_ip_summary_recommended": "推荐顺序：{top}",
+  "same_ip_summary_custom": "自定义顺序：{top}",
+  "same_ip_preview_summary": "发现 {groups} 组同地址，合并后 {before} → {after} 个节点",
+  "same_ip_preview_none": "当前订阅（共 {total} 个节点）未发现同地址兼容协议",
+  "same_ip_preview_builtin": "内置默认直连不参与同 IP 协议合并",
+  "same_ip_preview_no_profile": "请先选择或导入订阅",
+  "same_ip_preview_kept": "保留：{name}（{detail}）",
+  "same_ip_preview_removed": "合并：{nodes}"
 }

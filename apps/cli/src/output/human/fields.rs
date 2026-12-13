@@ -212,6 +212,13 @@ fn string_value(key: &str, value: &str, language: Language) -> String {
             messages::output_value_scope_current_user_logon(language)
         }
         ("effective", "next-login") => messages::output_value_effective_next_login(language),
+        ("auto_switch_policy", raw) => {
+            if let Some(policy) = clash_client_core::config::AutoSwitchPolicy::parse(raw) {
+                policy.label(language)
+            } else {
+                raw
+            }
+        }
         _ => value,
     };
     if matches!(
@@ -292,6 +299,7 @@ pub(super) fn label_in(key: &str, language: Language) -> &str {
             messages::output_label_merge_same_ip_protocol_priority(language)
         }
         "delay_interval_minutes" => messages::output_label_delay_interval_minutes(language),
+        "auto_switch_policy" => messages::output_label_auto_switch_policy(language),
         "subscription_update_interval_minutes" => {
             messages::output_label_subscription_update_interval_minutes(language)
         }

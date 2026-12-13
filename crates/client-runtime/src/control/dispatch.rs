@@ -247,6 +247,8 @@ async fn execute_inner(
             | Command::Delay { .. }
             | Command::GroupHealth { .. }
             | Command::GroupHealthRetest { .. }
+            | Command::TrafficLedgerQuery { .. }
+            | Command::TrafficLedgerClear
             | Command::GeoUpdate
             | Command::GeoUpdateSource { .. }
             | Command::FakeIpFilterPresetSet { .. } => {
@@ -294,10 +296,24 @@ fn dispatch_unlocked_queries<'a>(
                     start(&mut engine).await?;
                     engine.api.clone()
                 };
-                let result = match name.as_deref() {
-                    Some(name) if group => api.delay_group(name).await?,
-                    Some(name) => api.delay_node(name).await?,
-                    None => api.delay_all_nodes().await?,
+                let measure = async {
+                    match name.as_deref() {
+                        Some(name) if group => api.delay_group(name).await,
+                        Some(name) => api.delay_node(name).await,
+                        None => api.delay_all_nodes().await,
+                    }
+                };
+                let result = match disconnected.clone() {
+                    Some(mut rx) => tokio::select! {
+                        result = measure => result?,
+                        _ = async move {
+                            if *rx.borrow() {
+                                return;
+                            }
+                            let _ = rx.wait_for(|closed| *closed).await;
+                        } => anyhow::bail!("测速已取消"),
+                    },
+                    None => measure.await?,
                 };
                 if (name.is_none() || group)
                     && !result.is_empty()
@@ -350,6 +366,78 @@ fn dispatch_unlocked_queries<'a>(
             Command::FakeIpFilterPresetSet { preset } => {
                 Engine::set_fake_ip_filter_preset(shared, preset, disconnected).await?;
                 Ok(Value::Null.into())
+            }
+            Command::TrafficLedgerQuery { query } => {
+                let (
+                    api,
+                    running,
+                    enabled,
+                    record_hosts,
+                    record_apps,
+                    db_size_bytes,
+                    profile_labels,
+                ) = {
+                    let engine = shared.lock().await;
+                    (
+                        engine.api.clone(),
+                        engine.running(),
+                        engine.settings.traffic_stats_enabled,
+                        engine.settings.traffic_stats_record_hosts,
+                        engine.settings.traffic_stats_record_apps,
+                        engine.traffic_db_size_bytes(),
+                        engine.sync_traffic_profile_labels(),
+                    )
+                };
+                let (core_v2, report, db_size_bytes) = if running && enabled {
+                    let core_v2 = match api.version_capabilities().await {
+                        Ok(caps) => caps.capabilities.iter().any(|cap| {
+                            cap == clash_client_core::api::REQUIRED_TRAFFIC_LEDGER_V2_CAPABILITY
+                        }),
+                        Err(_) => false,
+                    };
+                    let report = api.traffic_ledger(&query).await?;
+                    let size = if report.db_size_bytes > 0 {
+                        report.db_size_bytes
+                    } else {
+                        db_size_bytes
+                    };
+                    (core_v2, Some(report), size)
+                } else {
+                    (true, None, db_size_bytes)
+                };
+                json_payload(crate::control::TrafficLedgerEnvelope {
+                    enabled,
+                    record_hosts,
+                    record_apps,
+                    running,
+                    core_v2,
+                    db_size_bytes,
+                    profile_labels,
+                    report,
+                })
+            }
+            Command::TrafficLedgerClear => {
+                let api = {
+                    let engine = shared.lock().await;
+                    engine.settings.require_mutable()?;
+                    if !engine.running() {
+                        engine.clear_traffic_ledger_offline()?;
+                        return json_payload(json!({
+                            "cleared": true,
+                            "db_size_bytes": engine.traffic_db_size_bytes(),
+                        }));
+                    }
+                    engine.api.clone()
+                };
+                api.clear_traffic_ledger().await?;
+                let db_size_bytes = {
+                    let engine = shared.lock().await;
+                    engine.traffic_db_size_bytes()
+                };
+                json_payload(json!({
+                    "cleared": true,
+                    "db_size_bytes": db_size_bytes,
+                }))
             }
             _ => unreachable!("unexpected command in dispatch_unlocked_queries"),
         }
@@ -907,6 +995,9 @@ async fn dispatch_locked_inner(
         Command::UpdateInstall => unreachable!("handled before locking the owner"),
         Command::UpdatePrepareTerminal => unreachable!("handled before locking the owner"),
         Command::UpdateSelected { .. } => unreachable!("handled before locking the owner"),
+        Command::TrafficLedgerQuery { .. } | Command::TrafficLedgerClear => {
+            unreachable!("handled before locking the owner")
+        }
         Command::UpdateCommitTerminal { directory } => {
             #[cfg(target_os = "linux")]
             {

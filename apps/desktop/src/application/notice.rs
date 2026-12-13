@@ -399,6 +399,7 @@ mod tests {
             selected_node: None,
             scope: Scope::Other,
             start_requested: false,
+            stop_requested: false,
             settings: Settings {
                 language,
                 ..app.settings.clone()

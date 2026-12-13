@@ -33,6 +33,7 @@ mod rule_library;
 mod rules;
 mod startup;
 mod support;
+mod traffic;
 #[cfg(test)]
 mod ui_testing;
 #[cfg(test)]
@@ -251,6 +252,8 @@ fn startup_store() -> anyhow::Result<Store> {
 }
 
 const PAGE_SIZE: usize = 60;
+const MAX_GROUP_DELAYS: usize = 4;
+const MAX_NODE_DELAYS: usize = 12;
 const GROUP_PAGE_SIZE: usize = 8;
 const GROUP_SEARCH_EXPANSION_LIMIT: usize = 4;
 
@@ -272,10 +275,11 @@ enum Page {
     Settings,
     ApplicationProxy,
     Doctor,
+    Traffic,
 }
 
 impl Page {
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 13] = [
         Self::Home,
         Self::Proxies,
         Self::Profiles,
@@ -288,6 +292,7 @@ impl Page {
         Self::Settings,
         Self::ApplicationProxy,
         Self::Doctor,
+        Self::Traffic,
     ];
     fn scope(self) -> Scope {
         match self {
@@ -297,6 +302,7 @@ impl Page {
             Self::Rules => Scope::Rules,
             Self::Logs => Scope::Logs,
             Self::Claude => Scope::Claude,
+            Self::Traffic => Scope::Traffic,
             _ => Scope::Other,
         }
     }
@@ -528,6 +534,26 @@ enum Message {
     DoctorDismissFix,
     DoctorLoaded(u64, Result<clash_client_core::doctor::DoctorReport, String>),
     DoctorFixDone(u64, Result<clash_client_core::doctor::FixReport, String>),
+    TrafficRefresh,
+    TrafficLoaded(
+        u64,
+        Result<clash_client_runtime::control::TrafficLedgerEnvelope, String>,
+    ),
+    TrafficToggleSettings,
+    TrafficToggleDim(clash_client_core::api::TrafficGroupBy),
+    TrafficApplyPreset(i32),
+    TrafficSetRange(i32),
+    TrafficSetScope(i32),
+    TrafficSetSearch(String),
+    TrafficSetSort(i32),
+    TrafficSetPage(String),
+    TrafficAddFilter(String, String),
+    TrafficRemoveFilter(String),
+    TrafficClearFilters,
+    TrafficOpenDetail(String),
+    TrafficDetailLoaded(u64, Result<traffic::DetailBreakdown, String>),
+    TrafficClearRequest,
+    TrafficCleared(Result<(), String>),
 }
 
 enum NetworkResult {
@@ -620,6 +646,7 @@ struct App {
     rule_library: rule_library::State,
     claude: claude_view::State,
     doctor: doctor::State,
+    traffic: traffic::State,
     profiles: Vec<Profile>,
     snapshot: Snapshot,
     network_watch: network_watch::Watch,
@@ -627,6 +654,7 @@ struct App {
     working: bool,
     subscription_busy: bool,
     core_activity: CoreActivity,
+    core_stopped_by_user: bool,
     subscription_reloads_core: bool,
     pub(super) yaml_reloading: bool,
     pub(super) profile_extension_reloading: bool,
@@ -653,6 +681,7 @@ struct App {
     connection_sort: ConnectionSort,
     connection_order: RefCell<Option<Vec<usize>>>,
     delay_generation: u64,
+    periodic_generation: u64,
     delay_aborters: BTreeMap<String, AbortHandle>,
     node_delay_aborters: BTreeMap<String, AbortHandle>,
     periodic_aborter: Option<AbortHandle>,
@@ -665,6 +694,8 @@ struct App {
     tray_close_requested: Option<desktop_runtime::window::Id>,
     #[cfg(target_os = "macos")]
     mac_reopen_ready: bool,
+    #[cfg(target_os = "macos")]
+    last_mac_dock_status: Option<clash_of_rust::icons::Status>,
     site_queue: VecDeque<String>,
     interval_input: String,
     subscription_interval_input: String,
@@ -910,6 +941,7 @@ impl App {
             rule_library: rule_library::State::default(),
             claude: claude_view::State::default(),
             doctor: doctor::State::default(),
+            traffic: traffic::State::default(),
             node_sort: settings.node_sort,
             interval_input: settings.delay_interval_minutes.to_string(),
             subscription_interval_input: settings.subscription_update_interval_minutes.to_string(),
@@ -979,6 +1011,7 @@ impl App {
             working: false,
             subscription_busy: false,
             core_activity: CoreActivity::Idle,
+            core_stopped_by_user: false,
             subscription_reloads_core: false,
             yaml_reloading: false,
             profile_extension_reloading: false,
@@ -1004,6 +1037,7 @@ impl App {
             connection_sort: ConnectionSort::default(),
             connection_order: RefCell::new(None),
             delay_generation: 0,
+            periodic_generation: 0,
             delay_aborters: BTreeMap::new(),
             node_delay_aborters: BTreeMap::new(),
             periodic_aborter: None,
@@ -1016,6 +1050,8 @@ impl App {
             tray_close_requested: None,
             #[cfg(target_os = "macos")]
             mac_reopen_ready: false,
+            #[cfg(target_os = "macos")]
+            last_mac_dock_status: None,
             site_queue: VecDeque::new(),
             site_results: vec![],
             site_category: CategoryFilter::All,
@@ -1048,6 +1084,7 @@ impl App {
 
     fn ready_to_retry(&self) -> bool {
         !self.snapshot.running
+            && !self.core_stopped_by_user
             && self.claude.protection_pending.is_none()
             && !self.busy
             && !self.working
@@ -1105,7 +1142,10 @@ impl App {
             | Action::SameIpMerge(_)
             | Action::SameIpMergeDomains(_)
             | Action::SameIpProtocolPriority(_)
-            | Action::SubscriptionGroupConflict(_) => active.is_some(),
+            | Action::SubscriptionGroupConflict(_)
+            | Action::TrafficStatsEnabled(_)
+            | Action::TrafficStatsRecordHosts(_)
+            | Action::TrafficStatsRecordApps(_) => active.is_some(),
             Action::RuleLibrary(command) => match command.as_ref() {
                 clash_of_rust::control::Command::RuleSetBindings { profile_id, .. }
                 | clash_of_rust::control::Command::RuleSetApplyScheme { profile_id, .. } => {
@@ -1440,6 +1480,9 @@ impl App {
                 self.sync_appearance();
             }
         }
+        if !self.exiting && matches!(action, Action::Start) {
+            self.core_stopped_by_user = false;
+        }
         if self.busy || self.exiting {
             if matches!(action, Action::Refresh) {
                 self.pending_refresh = true;
@@ -1454,6 +1497,7 @@ impl App {
         if matches!(
             action,
             Action::Start
+                | Action::Stop
                 | Action::SavePorts(..)
                 | Action::DnsOverride(_)
                 | Action::FakeIp(_)
@@ -1483,6 +1527,7 @@ impl App {
         if matches!(
             action,
             Action::Start
+                | Action::Stop
                 | Action::ProxyMode(_)
                 | Action::ToggleProxy(_)
                 | Action::ClaudeProtection(_)
@@ -1575,12 +1620,36 @@ impl App {
             let protected = self.settings.claude_protection.is_some()
                 || self.claude.protection_pending.is_some();
             let error = self.error
+                || self.core_failure.is_some()
                 || matches!(
                     self.snapshot.core_recovery,
                     Some(CoreRecoveryStatus::Failed(_))
                 );
             tray.set_activity(starting, reloading, protected, error);
+            tray.set_saved_proxy(self.settings.proxy_selection());
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn brand_status(&self) -> clash_of_rust::icons::Status {
+        let starting = self.core_starting();
+        let reloading = self.core_reloading();
+        let protected =
+            self.settings.claude_protection.is_some() || self.claude.protection_pending.is_some();
+        let error = self.error
+            || self.core_failure.is_some()
+            || matches!(
+                self.snapshot.core_recovery,
+                Some(CoreRecoveryStatus::Failed(_))
+            );
+        clash_of_rust::icons::status_from_state(
+            self.snapshot.running,
+            starting,
+            reloading,
+            self.snapshot.tun,
+            protected,
+            error,
+        )
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -1613,6 +1682,15 @@ impl App {
         );
         let task = self.update_message(message);
         self.sync_tray_activity();
+        #[cfg(target_os = "macos")]
+        let dock_status = {
+            let next = self.brand_status();
+            let changed = self.last_mac_dock_status != Some(next);
+            if changed {
+                self.last_mac_dock_status = Some(next);
+            }
+            (changed && !pump).then_some(next)
+        };
         self.trace_startup(startup_source);
         let task = if observe_network {
             Task::batch([task, self.observe_network()])
@@ -1627,12 +1705,25 @@ impl App {
         let task = self.schedule_notice(notice_revision, task);
         #[cfg(target_os = "macos")]
         if pump {
+            let status = self.brand_status();
+            self.last_mac_dock_status = Some(status);
             return Task::batch([
                 task,
-                desktop_runtime::native::call(|_| {
+                desktop_runtime::native::call(move |_| {
                     tray::pump();
+                    mac_desktop::sync_dock_icon(status);
                     Message::MacTrayPumped(mac_desktop::pump())
                 }),
+            ]);
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(status) = dock_status {
+            return Task::batch([
+                task,
+                desktop_runtime::native::call(move |_| {
+                    mac_desktop::sync_dock_icon(status);
+                })
+                .discard(),
             ]);
         }
         task
@@ -1836,6 +1927,7 @@ impl App {
                 if !self.ready_to_retry() {
                     return Task::none();
                 }
+                self.core_stopped_by_user = false;
                 self.queued_actions
                     .retain(|action| !matches!(action, Action::RequestDiagnostics { .. }));
                 self.update_connection_session(false, false, false);
@@ -1919,6 +2011,9 @@ impl App {
                         let start = self.dispatch(Action::Start);
                         if self.page == Page::Doctor && !self.doctor.busy && !self.doctor.fixing {
                             return Task::batch([start, self.run_doctor()]);
+                        }
+                        if self.page == Page::Traffic && !self.traffic.busy {
+                            return Task::batch([start, self.refresh_traffic()]);
                         }
                         return start;
                     }
@@ -2210,6 +2305,9 @@ impl App {
                         self.pac_request(clash_of_rust::control::Command::PacStatus),
                     ]);
                 }
+                if page != Page::Traffic {
+                    self.traffic.detail = None;
+                }
                 if page == Page::Doctor
                     && self.engine.is_some()
                     && !self.doctor.busy
@@ -2218,6 +2316,9 @@ impl App {
                         || self.doctor.report_language != Some(self.presentation_language))
                 {
                     return Task::batch([close_extension, refresh, self.run_doctor()]);
+                }
+                if page == Page::Traffic && self.engine.is_some() && !self.traffic.busy {
+                    return Task::batch([close_extension, refresh, self.refresh_traffic()]);
                 }
                 return Task::batch([close_extension, refresh]);
             }
@@ -2634,6 +2735,15 @@ impl App {
                 self.group_expansion.insert(group, expanded);
             }
             Message::NodeDelay(node) => {
+                if !self.snapshot.running
+                    || self.working
+                    || self.exiting
+                    || self.claude.protection_pending.is_some()
+                    || node.is_empty()
+                    || self.is_node_testing_direct(&node)
+                {
+                    return Task::none();
+                }
                 if self
                     .snapshot
                     .proxies
@@ -2641,23 +2751,17 @@ impl App {
                     .get(node.as_str())
                     .is_some_and(|proxy| {
                         matches!(proxy.kind.as_str(), "URLTest" | "Auto" | "Fallback")
+                            && !proxy.all.is_empty()
                     })
                 {
                     return self.update(Message::GroupDelay(node));
                 }
-                if !self.snapshot.running
-                    || self.working
-                    || self.periodic_testing
-                    || self.claude.protection_pending.is_some()
-                    || node.is_empty()
-                    || self.is_node_testing_direct(&node)
-                    || self.testing_nodes.len() >= 6
-                {
-                    return Task::none();
-                }
                 let Some(engine) = self.engine.clone() else {
                     return Task::none();
                 };
+                if !self.admit_manual_delay(false) {
+                    return Task::none();
+                }
                 self.testing_nodes.insert(node.clone());
                 self.node_delays.remove(&node);
                 self.proxy_order.get_mut().clear();
@@ -2711,16 +2815,19 @@ impl App {
             Message::GroupDelay(group) => {
                 if !self.snapshot.running
                     || self.working
-                    || self.periodic_testing
+                    || self.exiting
                     || self.claude.protection_pending.is_some()
-                    || self.testing_groups.len() >= 2
                     || self.testing_groups.contains_key(&group)
+                    || self.is_node_testing_direct(&group)
                 {
                     return Task::none();
                 }
                 let Some(engine) = self.engine.clone() else {
                     return Task::none();
                 };
+                if !self.admit_manual_delay(true) {
+                    return Task::none();
+                }
                 let targets =
                     clash_of_rust::api::delay_group_targets(&self.snapshot.proxies, &group);
                 for node in &targets {
@@ -2742,7 +2849,7 @@ impl App {
                                     let _ = tx.send((name.to_owned(), delay));
                                 })
                                 .await
-                                .map_err(|e| e.to_string())
+                                .map_err(|e| format!("{e:#}"))
                             },
                             registration,
                         );
@@ -2805,7 +2912,8 @@ impl App {
                 match result {
                     Ok(delays) => {
                         let good = delays.values().filter(|d| **d > 0).count();
-                        if good == 0 && !delays.is_empty() {
+                        let had_delays = !delays.is_empty();
+                        if good == 0 && had_delays {
                             self.show_unreachable_nodes(&group, delays.len());
                         } else {
                             let message = match self.presentation_language {
@@ -2821,6 +2929,7 @@ impl App {
                         self.node_delays.extend(delays);
                         self.proxy_order.get_mut().clear();
                         if good == 0
+                            && had_delays
                             && self.settings.claude_protection.is_none()
                             && !self.settings.proxy_selection().is_off()
                         {
@@ -3052,7 +3161,8 @@ impl App {
                     return Task::none();
                 };
                 self.periodic_testing = true;
-                let generation = self.delay_generation;
+                self.periodic_generation = self.periodic_generation.wrapping_add(1);
+                let generation = self.periodic_generation;
                 let (handle, registration) = AbortHandle::new_pair();
                 self.periodic_aborter = Some(handle);
                 return Task::perform(
@@ -3062,7 +3172,7 @@ impl App {
                                 let api = engine.lock().await.api.clone();
                                 api.delay_all_nodes()
                                     .await
-                                    .map_err(|error| error.to_string())
+                                    .map_err(|error| format!("{error:#}"))
                             },
                             registration,
                         )
@@ -3074,7 +3184,8 @@ impl App {
                 );
             }
             Message::PeriodicDone(generation, result) => {
-                if generation != self.delay_generation || self.periodic_aborter.take().is_none() {
+                if generation != self.periodic_generation || self.periodic_aborter.take().is_none()
+                {
                     return Task::none();
                 }
                 self.periodic_testing = false;
@@ -3215,6 +3326,19 @@ impl App {
                             .record("show_requested", serde_json::json!({"source":"tray_click"}));
                         return desktop_runtime::window::latest().map(Message::ShowWindow);
                     }
+                    tray::Command::ToggleVpn => {
+                        if self.snapshot.running
+                            && (self.settings.claude_protection.is_some()
+                                || self.claude.protection_pending.is_some())
+                        {
+                            return Task::none();
+                        }
+                        return self.dispatch(if self.snapshot.running {
+                            Action::Stop
+                        } else {
+                            Action::Start
+                        });
+                    }
                     tray::Command::Exit => return self.request_exit(),
                     tray::Command::Rule => return self.dispatch(Action::Mode("rule".into())),
                     tray::Command::Global => return self.dispatch(Action::Mode("global".into())),
@@ -3234,6 +3358,26 @@ impl App {
                     tray::Command::RefreshNodes => return self.dispatch(Action::RefreshTray),
                     tray::Command::Select(group, node) => {
                         return self.dispatch(Action::Select(group, node));
+                    }
+                    #[cfg(windows)]
+                    tray::Command::OpenCmd => {
+                        if let Err(error) = clash_client_runtime::platform::open_proxy_shell(
+                            clash_client_runtime::platform::ProxyShell::Cmd,
+                            self.settings.mixed_port,
+                        ) {
+                            self.show_notice(error.to_string(), true);
+                        }
+                        return Task::none();
+                    }
+                    #[cfg(windows)]
+                    tray::Command::OpenPwsh => {
+                        if let Err(error) = clash_client_runtime::platform::open_proxy_shell(
+                            clash_client_runtime::platform::ProxyShell::PowerShell,
+                            self.settings.mixed_port,
+                        ) {
+                            self.show_notice(error.to_string(), true);
+                        }
+                        return Task::none();
                     }
                 }
             }
@@ -3321,7 +3465,7 @@ impl App {
                     );
                     return desktop_runtime::window::latest().map(Message::ShowWindow);
                 }
-                if !self.visible && !self.settings.tray_speed {
+                if !self.visible && (cfg!(windows) || !self.settings.tray_speed) {
                     self.hidden_ticks = (self.hidden_ticks + 1) % 5;
                     if self.hidden_ticks != 0 {
                         return Task::none();
@@ -3690,11 +3834,26 @@ impl App {
                     || self.settings.merge_same_ip_protocol_priority
                         != reply.settings.merge_same_ip_protocol_priority
                     || self.settings.active_profile != reply.settings.active_profile;
+                let traffic_settings_changed = self.settings.traffic_stats_enabled
+                    != reply.settings.traffic_stats_enabled
+                    || self.settings.traffic_stats_record_hosts
+                        != reply.settings.traffic_stats_record_hosts
+                    || self.settings.traffic_stats_record_apps
+                        != reply.settings.traffic_stats_record_apps
+                    || self.snapshot.running != reply.running;
                 let priority_changed = self.settings.merge_same_ip_protocol_priority
                     != reply.settings.merge_same_ip_protocol_priority;
                 let draft_was_clean =
                     self.same_ip_priority_draft == self.settings.merge_same_ip_protocol_priority;
                 self.settings = reply.settings;
+                if !self.settings.traffic_stats_enabled {
+                    self.traffic.detail = None;
+                }
+                if self.settings.delay_interval_minutes == 0
+                    || self.settings.claude_protection.is_some()
+                {
+                    self.cancel_periodic_delay();
+                }
                 if priority_changed || draft_was_clean {
                     self.same_ip_priority_draft =
                         self.settings.merge_same_ip_protocol_priority.clone();
@@ -3784,12 +3943,19 @@ impl App {
                     }
                 };
                 if reply.running && recovery.is_none() {
+                    self.core_stopped_by_user = false;
                     if self.core_failure.is_some() && self.notice_critical {
                         self.dismiss_notice();
                         self.restore_update_failure();
                     }
                     self.core_failure = None;
+                } else if reply.running {
+                    self.core_stopped_by_user = false;
+                } else if reply.stop_requested && reply.notice.is_ok() {
+                    self.core_stopped_by_user = true;
+                    self.core_failure = None;
                 } else if core_failed {
+                    self.core_stopped_by_user = false;
                     self.core_failure = Some(match recovery {
                         Some(CoreRecoveryStatus::Failed(error)) => error.clone(),
                         _ => reply
@@ -3875,7 +4041,11 @@ impl App {
                     {
                         snapshot.rules = std::mem::take(&mut self.snapshot.rules);
                     }
-                    if snapshot.running && !matches!(reply.scope, Scope::Home | Scope::Connections)
+                    if snapshot.running
+                        && !matches!(
+                            reply.scope,
+                            Scope::Home | Scope::Connections | Scope::Traffic
+                        )
                     {
                         snapshot.connections = std::mem::take(&mut self.snapshot.connections);
                         snapshot.connections_sampled_at =
@@ -3985,6 +4155,15 @@ impl App {
                     } else {
                         Task::none()
                     };
+                let traffic_refresh = if (traffic_settings_changed || reply.profile_updated)
+                    && self.page == Page::Traffic
+                    && self.engine.is_some()
+                    && !self.traffic.busy
+                {
+                    self.refresh_traffic()
+                } else {
+                    Task::none()
+                };
                 return Task::batch([
                     update_task,
                     next_task,
@@ -3994,6 +4173,7 @@ impl App {
                     application_capture,
                     doctor_refresh,
                     same_ip_preview_refresh,
+                    traffic_refresh,
                 ]);
             }
             Message::NetworkTool(index) => {
@@ -4109,6 +4289,7 @@ impl App {
                     if let Some(handle) = self.window_state_debounce.take() {
                         handle.abort();
                     }
+                    self.cancel_manual_delay_checks();
                     self.snapshot.retain_scope(Scope::Other);
                     if !self.rule_state.dirty() && !self.rule_state.has_editor() {
                         self.rule_state.release_document();
@@ -4223,6 +4404,29 @@ impl App {
             Message::DoctorFixDone(generation, result) => {
                 return self.accept_doctor_fix(generation, result);
             }
+            Message::TrafficRefresh => return self.refresh_traffic(),
+            Message::TrafficLoaded(generation, result) => {
+                self.accept_traffic_reply(generation, result);
+            }
+            Message::TrafficToggleSettings => {
+                self.traffic.settings_open = !self.traffic.settings_open;
+            }
+            Message::TrafficToggleDim(dim) => return self.toggle_traffic_dim(dim),
+            Message::TrafficApplyPreset(preset) => return self.apply_traffic_preset(preset),
+            Message::TrafficSetRange(index) => return self.set_traffic_range(index),
+            Message::TrafficSetScope(index) => return self.set_traffic_scope(index),
+            Message::TrafficSetSearch(value) => self.set_traffic_search(value),
+            Message::TrafficSetSort(index) => self.set_traffic_sort(index),
+            Message::TrafficSetPage(action) => self.set_traffic_page(&action),
+            Message::TrafficAddFilter(dim, raw) => return self.add_traffic_filter(&dim, &raw),
+            Message::TrafficRemoveFilter(dim) => return self.remove_traffic_filter(&dim),
+            Message::TrafficClearFilters => return self.clear_traffic_filters(),
+            Message::TrafficOpenDetail(row_id) => return self.open_traffic_detail(&row_id),
+            Message::TrafficDetailLoaded(generation, result) => {
+                self.accept_traffic_detail(generation, result);
+            }
+            Message::TrafficClearRequest => return self.request_clear_traffic(),
+            Message::TrafficCleared(result) => return self.accept_traffic_cleared(result),
             Message::ExitFinished(result) => match result {
                 Ok(()) => {
                     #[cfg(target_os = "macos")]
@@ -4350,7 +4554,36 @@ impl App {
         task
     }
 
-    fn cancel_delay_checks(&mut self) {
+    /// Admits a manual check. Overlapping checks share the core's probe
+    /// permits and de-duplicate identical probes, so these caps only bound
+    /// queued work; a scheduled background run yields to the user's request.
+    fn admit_manual_delay(&mut self, group: bool) -> bool {
+        let full = if group {
+            self.testing_groups.len() >= MAX_GROUP_DELAYS
+        } else {
+            self.testing_nodes.len() >= MAX_NODE_DELAYS
+        };
+        if full {
+            let message = match self.presentation_language {
+                Language::SimplifiedChinese => "测速任务较多，请等待当前测速完成",
+                _ => "Several speed tests are running; wait for them to finish",
+            };
+            self.show_notice(message.into(), false);
+            return false;
+        }
+        self.cancel_periodic_delay();
+        true
+    }
+
+    fn cancel_periodic_delay(&mut self) {
+        self.periodic_generation = self.periodic_generation.wrapping_add(1);
+        if let Some(handle) = self.periodic_aborter.take() {
+            handle.abort();
+        }
+        self.periodic_testing = false;
+    }
+
+    pub(super) fn cancel_manual_delay_checks(&mut self) {
         self.delay_generation = self.delay_generation.wrapping_add(1);
         for (_, handle) in std::mem::take(&mut self.delay_aborters) {
             handle.abort();
@@ -4358,15 +4591,18 @@ impl App {
         for (_, handle) in std::mem::take(&mut self.node_delay_aborters) {
             handle.abort();
         }
-        if let Some(handle) = self.periodic_aborter.take() {
-            handle.abort();
-        }
+        self.testing_groups.clear();
+        self.testing_nodes.clear();
+        self.node_delays.clear();
+        self.proxy_order.get_mut().clear();
+    }
+
+    fn cancel_delay_checks(&mut self) {
+        self.cancel_manual_delay_checks();
+        self.cancel_periodic_delay();
         if let Some(handle) = self.recovery_aborter.take() {
             handle.abort();
         }
-        self.testing_groups.clear();
-        self.testing_nodes.clear();
-        self.periodic_testing = false;
     }
 
     fn cancel_site_checks(&mut self) {
@@ -5201,6 +5437,7 @@ mod async_state_tests {
             selected_node: None,
             scope: Scope::Home,
             start_requested: true,
+            stop_requested: false,
             settings: app.settings.clone(),
             profiles: None,
             rule_document: None,
@@ -5239,6 +5476,7 @@ mod async_state_tests {
             selected_node: None,
             scope: Scope::Other,
             start_requested: false,
+            stop_requested: false,
             settings: app.settings.clone(),
             profiles: None,
             rule_document: None,
@@ -5269,6 +5507,7 @@ mod async_state_tests {
             selected_node: None,
             scope: Scope::Home,
             start_requested: true,
+            stop_requested: false,
             settings: app.settings.clone(),
             profiles: None,
             rule_document: None,
@@ -5433,9 +5672,51 @@ mod async_state_tests {
         assert_eq!(app.node_delays.get("slow"), Some(&55));
     }
     #[test]
+    fn manual_delay_preempts_scheduled_run_and_reports_a_full_queue() {
+        let mut app = app();
+        let (periodic, _) = AbortHandle::new_pair();
+        let watched = periodic.clone();
+        app.periodic_aborter = Some(periodic);
+        app.periodic_testing = true;
+        let generation = app.periodic_generation;
+        assert!(app.admit_manual_delay(true));
+        assert!(watched.is_aborted());
+        assert!(!app.periodic_testing);
+        // Even if a fresh scheduled run starts right after preemption, the
+        // aborted run's late result cannot clear or overwrite the new run.
+        let (replacement, _) = AbortHandle::new_pair();
+        app.periodic_aborter = Some(replacement);
+        app.periodic_testing = true;
+        let _ = app.update(Message::PeriodicDone(
+            generation,
+            Ok(BTreeMap::from([("node".into(), 999)])),
+        ));
+        assert!(app.periodic_testing);
+        assert!(app.node_delays.is_empty());
+        app.cancel_periodic_delay();
+
+        for index in 0..MAX_GROUP_DELAYS {
+            app.testing_groups
+                .insert(format!("group-{index}"), BTreeSet::new());
+        }
+        app.notice.clear();
+        app.notice_visible = false;
+        let revision = app.notice_revision;
+        assert!(!app.admit_manual_delay(true));
+        // Non-error notices never open the desktop error banner in this fork.
+        assert!(!app.notice_visible);
+        assert_eq!(app.notice_revision, revision);
+        assert!(app.admit_manual_delay(false));
+        for index in 0..MAX_NODE_DELAYS {
+            app.testing_nodes.insert(format!("node-{index}"));
+        }
+        assert!(!app.admit_manual_delay(false));
+        assert!(!app.notice_visible);
+    }
+    #[test]
     fn late_periodic_result_cannot_replace_current_run() {
         let mut app = app();
-        let obsolete = app.delay_generation;
+        let obsolete = app.periodic_generation;
         app.cancel_delay_checks();
         let (handle, _) = AbortHandle::new_pair();
         app.periodic_aborter = Some(handle);
@@ -5447,11 +5728,28 @@ mod async_state_tests {
         assert!(app.periodic_testing);
         assert!(app.node_delays.is_empty());
         let _ = app.update(Message::PeriodicDone(
-            app.delay_generation,
+            app.periodic_generation,
             Ok(BTreeMap::from([("node".into(), 42)])),
         ));
         assert!(!app.periodic_testing);
         assert_eq!(app.node_delays["node"], 42);
+    }
+
+    #[test]
+    fn empty_group_delay_result_does_not_trigger_unreachable_recovery() {
+        let mut app = app();
+        app.settings.proxy_mode = ProxyMode::System;
+        let (handle, _) = AbortHandle::new_pair();
+        app.delay_aborters.insert("OnlyDirect".into(), handle);
+        app.testing_groups
+            .insert("OnlyDirect".into(), BTreeSet::new());
+        let _ = app.update(Message::GroupDelayDone(
+            app.delay_generation,
+            "OnlyDirect".into(),
+            Ok(BTreeMap::new()),
+        ));
+        assert!(app.recovery_aborter.is_none());
+        assert!(!app.notice_network_recovery);
     }
     #[test]
     fn cancelled_recovery_cannot_clear_a_new_task_or_override_its_notice() {

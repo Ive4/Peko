@@ -16,6 +16,8 @@ component NodeCard inherits ContentPanel {
     in property <bool> list-view;
     in property <bool> selectable: true;
     in property <bool> group-active: false;
+    in property <length> detail-width: 34px;
+    in property <length> delay-width: 58px * Theme.text-scale;
     callback detail-requested();
     preferred-width: 0px; min-width: 0px; horizontal-stretch: 1;
     vertical-padding: root.list-view ? 3px : 6px;
@@ -44,11 +46,11 @@ component NodeCard inherits ContentPanel {
                 : (root.selectable ? @tr("组内已选") : @tr("自动命中"));
             tone: root.group-active ? 0 : 4;
         }
-        ActionButton { geometry-key: "node-delay:" + root.node.name; text: root.node.delay; width: 68px; dense: true; compact: true; quiet: true; spinner: root.node.testing; text-color: Theme.tone-color(root.node.tone); enabled: UiData.running && !UiData.working && !root.node.testing;
+        ActionButton { geometry-key: "node-delay:" + root.node.name; text: root.node.delay; width: root.delay-width; dense: true; compact: true; quiet: true; spinner: root.node.testing; text-color: Theme.tone-color(root.node.tone); enabled: UiData.running && !UiData.working && !UiData.protection-pending && !root.node.testing;
             accessible-label: root.node.testing ? @tr("正在测速 {}", root.node.name) : @tr("测速 {}，{}", root.node.name, root.node.delay);
             clicked => { UiActions.dispatch(Intent.node-delay, root.node.name, ""); }
         }
-        ActionButton { geometry-key: "node-detail:" + root.node.name; text: root.detailed ? @tr("收起") : @tr("详情"); dense: true; compact: true; quiet: true; clicked => { root.detail-requested(); } }
+        ActionButton { geometry-key: "node-detail:" + root.node.name; text: root.detailed ? @tr("收起") : @tr("详情"); width: root.detail-width; dense: true; compact: true; quiet: true; clicked => { root.detail-requested(); } }
     }
     if !root.list-view: VerticalLayout { spacing: 3px;
         HorizontalLayout { cross-axis-alignment: center; spacing: 5px;
@@ -88,8 +90,8 @@ component NodeCard inherits ContentPanel {
                     width-limit: parent.width;
                 }
             }
-            detail-btn := ActionButton { geometry-key: "node-detail:" + root.node.name; text: root.detailed ? @tr("收起") : @tr("详情"); dense: true; compact: true; quiet: true; clicked => { root.detail-requested(); } }
-            ActionButton { geometry-key: "node-delay:" + root.node.name; text: root.node.delay; dense: true; compact: true; quiet: true; spinner: root.node.testing; text-color: Theme.tone-color(root.node.tone); enabled: UiData.running && !UiData.working && !root.node.testing;
+            detail-btn := ActionButton { geometry-key: "node-detail:" + root.node.name; text: root.detailed ? @tr("收起") : @tr("详情"); width: root.detail-width; dense: true; compact: true; quiet: true; clicked => { root.detail-requested(); } }
+            ActionButton { geometry-key: "node-delay:" + root.node.name; text: root.node.delay; width: root.delay-width; dense: true; compact: true; quiet: true; spinner: root.node.testing; text-color: Theme.tone-color(root.node.tone); enabled: UiData.running && !UiData.working && !UiData.protection-pending && !root.node.testing;
                 accessible-label: root.node.testing ? @tr("正在测速 {}", root.node.name) : @tr("测速 {}，{}", root.node.name, root.node.delay);
                 clicked => { UiActions.dispatch(Intent.node-delay, root.node.name, ""); }
             }
@@ -106,6 +108,13 @@ export component ProxiesPage inherits PageSurface {
     motion-enabled: Motion.layout-active;
     property <string> detail-group;
     property <string> detail-node;
+    detail-measure := Label { visible: false; font-size: 11.5px * Theme.text-scale; text: @tr("详情"); }
+    collapse-measure := Label { visible: false; font-size: 11.5px * Theme.text-scale; text: @tr("收起"); }
+    delay-measure := Label { visible: false; font-size: 11.5px * Theme.text-scale; text: "9999 ms"; }
+    untested-measure := Label { visible: false; font-size: 11.5px * Theme.text-scale; text: @tr("未测速"); }
+    property <length> node-detail-width: max(30px * Theme.text-scale, max(detail-measure.preferred-width, collapse-measure.preferred-width) + 10px);
+    property <length> node-delay-width: max(54px * Theme.text-scale, max(delay-measure.preferred-width, untested-measure.preferred-width) + 10px);
+    property <length> list-delay-width: max(68px * Theme.text-scale, max(delay-measure.preferred-width, untested-measure.preferred-width) + 12px);
     pager := PageTurn {
         context: list.content-key; viewport-top: list.absolute-position.y;
         scroll-y <=> list.content-y; bottom: min(0px, list.visible-height - list.content-height);
@@ -181,13 +190,36 @@ export component ProxiesPage inherits PageSurface {
                         }
                         TouchArea { mouse-cursor: pointer; clicked => { group-card.toggle(); } }
                     }
+                    if group.switch-policy-available: Select {
+                        geometry-key: "group-switch-policy:" + group.id;
+                        width: 124px * Theme.text-scale;
+                        horizontal-stretch: 0;
+                        compact: true;
+                        quiet: group.switch-policy == "";
+                        accented: group.switch-policy != "";
+                        align-popup-end: true;
+                        minimum-popup-width: 228px * Theme.text-scale;
+                        options: UiData.group-auto-switch-policy-options;
+                        value: group.switch-policy-label;
+                        selected-index: group.switch-policy == "balanced" ? 1
+                            : group.switch-policy == "conservative" ? 2
+                            : group.switch-policy == "sensitive" ? 3
+                            : group.switch-policy == "classic" ? 4
+                            : 0;
+                        enabled: UiData.running && !UiData.working && !UiData.protected && !UiData.protection-pending;
+                        selected(index, value) => {
+                            if index >= 0 && index < UiData.group-auto-switch-policy-ids.length {
+                                UiActions.dispatch(Intent.group-auto-switch-policy, group.id, UiData.group-auto-switch-policy-ids[index]);
+                            }
+                        }
+                    }
                     if group.health-available: ActionButton {
                         geometry-key: "group-health:" + group.id;
                         text: @tr("健康诊断"); compact: true; quiet: true;
                         enabled: UiData.running && !UiData.working;
                         clicked => { UiActions.dispatch(Intent.group-health-open, group.id, ""); }
                     }
-                    ActionButton { text: group.testing ? @tr("测速中…") : @tr("组测速"); compact: true; quiet: true; busy: group.testing; enabled: UiData.running && !UiData.working && !group.testing; clicked => { UiActions.dispatch(Intent.group-delay, group.id, ""); } }
+                    ActionButton { text: group.testing ? @tr("测速中…") : @tr("组测速"); compact: true; quiet: true; busy: group.testing; enabled: UiData.running && !UiData.working && !UiData.protection-pending && !group.testing; clicked => { UiActions.dispatch(Intent.group-delay, group.id, ""); } }
                 }
                 group-body := Disclosure { expanded: group-card.expanded;
                     if group-body.mounted: VerticalLayout {
@@ -208,6 +240,8 @@ export component ProxiesPage inherits PageSurface {
                                     width: grid.column-width; alignment: start;
                                     if row * grid.columns + column < grid.count: NodeCard {
                                         list-view: PageViews.nodes-list;
+                                        detail-width: root.node-detail-width;
+                                        delay-width: PageViews.nodes-list ? root.list-delay-width : root.node-delay-width;
                                         node: grid.node(row * grid.columns + column);
                                         selectable: !group.auto-managed;
                                         group-active: group.active-route;

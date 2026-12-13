@@ -103,6 +103,18 @@ pub struct CaptureState {
     pub capability: CaptureCapability,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrafficLedgerEnvelope {
+    pub enabled: bool,
+    pub record_hosts: bool,
+    pub record_apps: bool,
+    pub running: bool,
+    pub core_v2: bool,
+    pub db_size_bytes: u64,
+    pub profile_labels: std::collections::BTreeMap<String, String>,
+    pub report: Option<clash_client_core::api::TrafficLedgerReport>,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Poll {
     pub meta: Meta,
@@ -502,6 +514,10 @@ pub enum Command {
         #[serde(default)]
         request: clash_client_core::doctor::FixRequest,
     },
+    TrafficLedgerQuery {
+        query: clash_client_core::api::TrafficLedgerQuery,
+    },
+    TrafficLedgerClear,
 }
 
 /// Use the owner directly in the desktop process, or its authenticated control socket
@@ -645,6 +661,20 @@ pub async fn desktop_doctor_request<T: serde::de::DeserializeOwned + Send + 'sta
     desktop_json_request(shared, operation).await
 }
 
+pub async fn desktop_traffic_request<T: serde::de::DeserializeOwned + Send + 'static>(
+    shared: &std::sync::Arc<tokio::sync::Mutex<crate::engine::Engine>>,
+    operation: Command,
+) -> anyhow::Result<T> {
+    anyhow::ensure!(
+        matches!(
+            operation,
+            Command::TrafficLedgerQuery { .. } | Command::TrafficLedgerClear
+        ),
+        "not a traffic control operation"
+    );
+    desktop_json_request(shared, operation).await
+}
+
 impl Command {
     pub(crate) fn check_protection(&self, settings: &Settings) -> anyhow::Result<()> {
         match self {
@@ -692,7 +722,8 @@ impl Command {
             | Self::Autostart { enabled: None }
             | Self::Protect { enabled: false }
             | Self::DoctorRun { .. }
-            | Self::DoctorFix { .. } => Ok(()),
+            | Self::DoctorFix { .. }
+            | Self::TrafficLedgerQuery { .. } => Ok(()),
             Self::Stop
             | Self::Restart
             | Self::RecoverNetwork
@@ -753,7 +784,8 @@ impl Command {
             | Self::UpdateInstall
             | Self::UpdatePrepareTerminal
             | Self::UpdateSelected { .. }
-            | Self::UpdateCommitTerminal { .. } => settings.require_mutable(),
+            | Self::UpdateCommitTerminal { .. }
+            | Self::TrafficLedgerClear => settings.require_mutable(),
         }
     }
 }
@@ -1328,5 +1360,63 @@ mod tests {
         let dry: FixReport = desktop_doctor_request(&shared, decoded_fix).await.unwrap();
         assert!(dry.dry_run);
         assert!(stale.exists());
+    }
+
+    #[tokio::test]
+    async fn traffic_commands_respect_protection_and_query_or_clear_offline() {
+        use clash_client_core::api::{TrafficGroupBy, TrafficLedgerQuery};
+        use clash_client_core::claude_check::protection::{Previous, Protection};
+        use std::sync::Arc;
+        use tokio::sync::Mutex;
+
+        let directory = tempfile::tempdir().unwrap();
+        let store = crate::config::Store::at(directory.path().into()).unwrap();
+        let mut engine = crate::engine::test_support::fixture(store.clone());
+        let db_dir = engine.traffic_db_dir();
+        std::fs::create_dir_all(&db_dir).unwrap();
+        std::fs::write(db_dir.join("traffic.db"), b"sqlite-fixture").unwrap();
+        let profile_id = uuid::Uuid::new_v4().to_string();
+        engine.settings.active_profile = Some(profile_id.clone());
+        engine.settings.claude_protection = Some(Arc::new(Protection::new(
+            profile_id,
+            "node".into(),
+            Previous {
+                mode: "rule".into(),
+                proxy_mode: ProxyMode::Off,
+                selectors: Default::default(),
+            },
+        )));
+
+        let query_cmd = Command::TrafficLedgerQuery {
+            query: TrafficLedgerQuery {
+                group_by: vec![
+                    TrafficGroupBy::App,
+                    TrafficGroupBy::Group,
+                    TrafficGroupBy::Policy,
+                ],
+                ..TrafficLedgerQuery::default()
+            },
+        };
+        let clear_cmd = Command::TrafficLedgerClear;
+        assert!(query_cmd.check_protection(&engine.settings).is_ok());
+        assert!(clear_cmd.check_protection(&engine.settings).is_err());
+
+        let shared = Arc::new(Mutex::new(engine));
+        let env: TrafficLedgerEnvelope = desktop_traffic_request(&shared, query_cmd).await.unwrap();
+        assert!(!env.enabled);
+        assert_eq!(env.db_size_bytes, 14);
+        assert!(env.report.is_none());
+
+        assert!(
+            desktop_traffic_request::<Value>(&shared, clear_cmd.clone())
+                .await
+                .is_err()
+        );
+        {
+            shared.lock().await.settings.claude_protection = None;
+        }
+        let cleared: Value = desktop_traffic_request(&shared, clear_cmd).await.unwrap();
+        assert_eq!(cleared["cleared"], Value::Bool(true));
+        assert!(!db_dir.join("traffic.db").exists());
     }
 }

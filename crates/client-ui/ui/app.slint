@@ -1,4 +1,4 @@
-import { Motion, MotionScope, ProgressTrack, CoreStartSpinner, CoreReloadSpinner } from "components/motion.slint";
+import { Motion, MotionScope, ProgressTrack } from "components/motion.slint";
 import { DesktopNotice, DiagnosticActions } from "components/notice.slint";
 import { UiData, UiActions, Intent } from "state.slint";
 import { Theme } from "theme/palette.slint";
@@ -10,7 +10,7 @@ export { UiGeometry } from "components/geometry.slint";
 export { NetworkTools } from "components/network-tools.slint";
 export { IpStatusText } from "components/ip-status.slint";
 export { LanguageOptions } from "components/language-options.slint";
-export { UiData, UiActions, Intent, Choice, DetailItem, FakeIpExclusionItem, NodeItem, NodePair, GroupItem, ProfileItem, ImportPluginItem, PluginFieldItem, ConnectionItem, ConnectionRecordItem, DnsCacheItem, RuleItem, LogItem, ReportItem, OverviewItem, CategoryItem, DoctorCategoryItem, DoctorCheckItem, DoctorFixItem } from "state.slint";
+export { UiData, UiActions, Intent, Choice, DetailItem, FakeIpExclusionItem, NodeItem, NodePair, GroupItem, ProfileItem, ImportPluginItem, PluginFieldItem, ConnectionItem, ConnectionRecordItem, DnsCacheItem, RuleItem, LogItem, ReportItem, OverviewItem, CategoryItem, DoctorCategoryItem, DoctorCheckItem, DoctorFixItem, TrafficTableRow, TrafficChipItem, TrafficDetailItem } from "state.slint";
 import { PageScroll, Label, Caption, ContentPanel, Panel, ActionButton, Paragraph } from "components/controls.slint";
 import { NavigationItem } from "components/navigation.slint";
 import { BrandIcon, Wordmark } from "components/brand.slint";
@@ -18,11 +18,12 @@ import { WindowControl } from "components/window-control.slint";
 import { GeometryTarget, UiGeometry } from "components/geometry.slint";
 import { RuleShortcutsDialog } from "components/rule-shortcuts.slint";
 import { SeasonalGreeting } from "components/seasonal-greeting.slint";
-import { ProtectionBadge, ProtectionAlert } from "components/protection-status.slint";
+import { ProtectionAlert } from "components/protection-status.slint";
 import { HomePage } from "pages/home.slint";
 import { ProxiesPage } from "pages/proxies.slint";
 import { SubscriptionsPage } from "pages/subscriptions.slint";
 import { ConnectionsPage } from "pages/connections.slint";
+import { TrafficPage } from "pages/traffic.slint";
 import { RulesPage } from "pages/rules.slint";
 import { ApplicationProxyPage } from "pages/application-proxy.slint";
 import { LogsPage } from "pages/logs.slint";
@@ -106,7 +107,7 @@ export component AppWindow inherits Window {
     changed width => { root.sidebar-action-width = -1px; }
     callback sidebar-toggled();
     property <bool> error-active: UiData.notice != "" && UiData.notice-error;
-    property <bool> settings-header-navigation: content-area.width - 48px >= (580px + (UiData.protection-health > 0 ? 150px : 0px)) * Theme.text-scale;
+    property <bool> settings-header-navigation: content-area.width - 48px >= (610px + (UiData.protection-health > 0 ? 110px : 0px)) * Theme.text-scale;
     in-out property <int> settings-active-section: 0;
     in-out property <int> settings-navigation-request: -1;
     in-out property <bool> theme-manager-open;
@@ -124,10 +125,10 @@ export component AppWindow inherits Window {
         else { root.maximized = !root.maximized; }
     }
     changed accent => { Theme.accent-index = root.accent; }
-    property <[string]> titles: [@tr("首页"), @tr("代理"), @tr("订阅"), @tr("连接"), @tr("规则"), @tr("日志"), @tr("网络诊断"), @tr("IP 检测"), @tr("A÷检测"), @tr("设置"), @tr("nav" => "应用"), @tr("环境体检")];
+    property <[string]> titles: [@tr("首页"), @tr("代理"), @tr("订阅"), @tr("连接"), @tr("规则"), @tr("日志"), @tr("网络诊断"), @tr("IP 检测"), @tr("A÷检测"), @tr("设置"), @tr("nav" => "应用"), @tr("环境体检"), @tr("流量统计")];
     out property <string> page-title: root.titles[UiData.page];
-    property <[int]> sidebar-pages: [0, 1, 2, 4, 10, 3, 5, 11, 6, 7, 8];
-    property <[image]> icons: [@image-url("icons/home.svg"), @image-url("icons/proxies.svg"), @image-url("icons/subscriptions.svg"), @image-url("icons/connections.svg"), @image-url("icons/rules.svg"), @image-url("icons/logs.svg"), @image-url("icons/network.svg"), @image-url("icons/ip.svg"), @image-url("icons/ai.svg"), @image-url("icons/settings.svg"), @image-url("icons/split.svg"), @image-url("icons/shield-check.svg")];
+    property <[int]> sidebar-pages: [0, 1, 2, 4, 10, 3, 12, 5, 11, 6, 7, 8];
+    property <[image]> icons: [@image-url("icons/home.svg"), @image-url("icons/proxies.svg"), @image-url("icons/subscriptions.svg"), @image-url("icons/connections.svg"), @image-url("icons/rules.svg"), @image-url("icons/logs.svg"), @image-url("icons/network.svg"), @image-url("icons/ip.svg"), @image-url("icons/ai.svg"), @image-url("icons/settings.svg"), @image-url("icons/split.svg"), @image-url("icons/shield-check.svg"), @image-url("icons/chart-no-axes-combined.svg")];
     forward-focus: keys;
     keys := FocusScope {
         width: parent.width; height: parent.height;
@@ -180,82 +181,22 @@ export component AppWindow inherits Window {
                 spacing: 10px;
                 cross-axis-alignment: center;
                 alignment: root.compact-sidebar ? center : start;
-                core-status-light := Rectangle {
+                Rectangle {
                     width: 34px; height: 34px;
                     horizontal-stretch: 0; vertical-stretch: 0;
-                    accessible-role: text;
-                    accessible-label: "Peko · " + (UiData.core-starting ? (UiData.ready ? @tr("内核启动中") : @tr("正在初始化"))
-                        : UiData.core-reloading ? @tr("内核重新加载中")
-                        : UiData.running ? @tr("内核运行中")
-                        : UiData.ready ? @tr("内核未启动") : @tr("正在初始化"));
-                    if UiGeometry.enabled: GeometryTarget {
-                        key: "core-status";
-                        bounds: [core-status-light.absolute-position.x, core-status-light.absolute-position.y, core-status-light.width, core-status-light.height];
-                    }
                     Rectangle {
                         x: 1px; y: 1px; width: 32px; height: 32px;
                         border-radius: 10px;
-                        background: Theme.seasonal ? Theme.surface
-                            : UiData.core-starting ? Theme.warning-wash.with-alpha(Theme.dark ? 0.55 : 0.72)
-                            : UiData.core-reloading ? Theme.accent-wash.with-alpha(Theme.dark ? 0.55 : 0.72)
-                            : UiData.running ? Theme.success-wash.with-alpha(Theme.dark ? 0.55 : 0.72)
-                            : !UiData.ready ? Theme.warning-wash.with-alpha(Theme.dark ? 0.55 : 0.72)
-                            : Theme.inset;
+                        background: Theme.seasonal ? Theme.surface : Theme.inset;
                         border-width: 1px;
-                        border-color: UiData.core-starting ? Theme.warning.with-alpha(0.45)
-                            : UiData.core-reloading ? Theme.accent.with-alpha(0.45)
-                            : UiData.running ? Theme.success.with-alpha(Theme.dark ? 0.38 : 0.30)
-                            : !UiData.ready ? Theme.warning.with-alpha(0.36)
-                            : Theme.line;
-                        animate background, border-color { duration: Motion.control; enabled: Motion.active; }
+                        border-color: Theme.line;
+                        animate background, border-color { duration: Motion.appearance; enabled: Motion.active; }
                         BrandIcon {
                             x: 3px; y: 3px; width: 26px; height: 26px;
                             paw-fill: Theme.surface;
-                            status: UiData.core-starting ? 1
-                                : UiData.core-reloading ? 6
-                                : (UiData.retry-core || UiData.network-alert != "") ? 5
-                                : (UiData.protected || UiData.protection-pending) ? 4
-                                : UiData.running && UiData.proxy-tun ? 3
-                                : UiData.running ? 2
-                                : 0;
-                        }
-                    }
-                    if !UiData.core-starting && !UiData.core-reloading: Rectangle {
-                        x: 22px; y: 22px; width: 12px; height: 12px;
-                        border-radius: 6px;
-                        background: Theme.sidebar;
-                        animate background { duration: Motion.appearance; enabled: Motion.active; }
-                        Rectangle {
-                            x: 2px; y: 2px; width: 8px; height: 8px;
-                            border-radius: 4px;
-                            background: UiData.running ? Theme.success : !UiData.ready ? Theme.warning : transparent;
-                            border-width: !UiData.running && UiData.ready ? 1.8px : 0px;
-                            border-color: !UiData.running && UiData.ready ? Theme.muted : transparent;
-                            animate background, border-color { duration: Motion.control; enabled: Motion.active; }
-                        }
-                    }
-                    if UiData.core-starting: Rectangle {
-                        x: 19px; y: 19px; width: 15px; height: 15px;
-                        border-radius: 7.5px;
-                        background: Theme.sidebar;
-                        animate background { duration: Motion.appearance; enabled: Motion.active; }
-                        CoreStartSpinner {
-                            x: 2px; y: 2px;
-                            size: 11px;
-                            stroke-width: 1.6px;
-                            fill: Theme.warning;
-                        }
-                    }
-                    if !UiData.core-starting && UiData.core-reloading: Rectangle {
-                        x: 19px; y: 19px; width: 15px; height: 15px;
-                        border-radius: 7.5px;
-                        background: Theme.sidebar;
-                        animate background { duration: Motion.appearance; enabled: Motion.active; }
-                        CoreReloadSpinner {
-                            x: 2px; y: 2px;
-                            size: 11px;
-                            stroke-width: 1.6px;
-                            fill: Theme.accent;
+                            status: 2;
+                            proxy-variant: 1;
+                            ambient-motion: false;
                         }
                     }
                 }
@@ -382,6 +323,8 @@ export component AppWindow inherits Window {
                     }
                     if UiData.page == 2 && YamlDocument.mode == 0: ActionButton { text: @tr("打开目录"); quiet: true; compact: true; enabled: UiData.ready; clicked => { UiActions.dispatch(Intent.open-profiles, "", ""); } }
                     if UiData.page == 3 && UiData.connection-view == 0: ActionButton { text: @tr("关闭全部"); quiet: true; compact: true; danger: true; enabled: UiData.running && !UiData.working && !UiData.protected && !UiData.protection-pending; clicked => { UiActions.dispatch(Intent.close-all, "", ""); } }
+                    if UiData.page == 12 && UiData.traffic-enabled: ActionButton { text: @tr("统计设置"); quiet: true; compact: true; selected: UiData.traffic-settings-open; clicked => { UiActions.dispatch(Intent.traffic-toggle-settings, "", ""); } }
+                    if UiData.page == 12: ActionButton { text: @tr("刷新"); quiet: true; compact: true; spinner: UiData.traffic-busy; enabled: UiData.ready && !UiData.traffic-busy; clicked => { UiActions.dispatch(Intent.traffic-refresh, "", ""); } }
                     if UiData.page == 5: ActionButton { text: @tr("导出"); quiet: true; compact: true; enabled: UiData.ready && !UiData.working; clicked => { UiActions.dispatch(Intent.export-logs, "", ""); } }
                     if UiData.page == 5: ActionButton { text: @tr("清空"); quiet: true; compact: true; enabled: UiData.ready && !UiData.working; clicked => { UiActions.dispatch(Intent.clear-logs, "", ""); } }
                     if UiData.page == 7: ActionButton { text: UiData.sites-busy ? @tr("取消") : UiData.sites-started ? @tr("重测") : @tr("一键检测"); compact: true; enabled: UiData.running && !UiData.working; clicked => { UiActions.dispatch(UiData.sites-busy ? Intent.site-cancel : Intent.site-all, "", ""); } }
@@ -389,11 +332,6 @@ export component AppWindow inherits Window {
                     if UiData.page == 8: ActionButton { text: @tr("补充采样"); quiet: true; compact: true; clicked => { UiActions.dispatch(Intent.claude-guide, "supplement", ""); } }
                     if UiData.page == 11: ActionButton { text: @tr("导出诊断"); quiet: true; compact: true; enabled: !UiData.diagnosing; clicked => { UiActions.dispatch(Intent.export-diagnostics, "", ""); } }
                     if UiData.page == 11: ActionButton { geometry-key: "doctor-header-run"; text: @tr("重新体检"); compact: true; primary: true; spinner: UiData.doctor-busy; enabled: UiData.ready && !UiData.doctor-busy && !UiData.doctor-fixing && !UiData.exiting; clicked => { UiActions.dispatch(Intent.doctor-run, "", ""); } }
-                    if UiData.protection-health > 0: ProtectionBadge {
-                        health: UiData.protection-health;
-                        enabled: UiData.modal == 0 && !UiData.notice-modal;
-                        clicked => { root.navigate(8); }
-                    }
                     if UiData.page == 4 && YamlDocument.mode == 0: HorizontalLayout {
                         cross-axis-alignment: center; spacing: 4px; horizontal-stretch: 0;
                         if YamlDocument.available && UiData.global-override-enabled: ActionButton {
@@ -405,6 +343,91 @@ export component AppWindow inherits Window {
                             text: @tr("快捷规则"); compact: true; quiet: true;
                             enabled: !UiData.protected && !UiData.protection-pending && !UiData.working;
                             clicked => { root.rule-shortcuts-open = true; }
+                        }
+                    }
+                    core-status-light := Rectangle {
+                        property <int> status-code: UiData.core-starting ? 1
+                            : UiData.core-reloading ? 6
+                            : (UiData.retry-core || UiData.network-alert != "" || UiData.protection-health == 3) ? 5
+                            : (UiData.protected || UiData.protection-pending) ? 4
+                            : UiData.running && UiData.proxy-tun ? 3
+                            : UiData.running ? 2
+                            : 0;
+                        property <bool> interactive: UiData.modal == 0 && !UiData.notice-modal;
+                        width: 32px; height: 32px;
+                        horizontal-stretch: 0; vertical-stretch: 0;
+                        border-radius: 10px;
+                        background: Theme.seasonal ? Theme.surface
+                            : status-area.has-hover && self.interactive ? Theme.chrome-hover
+                            : self.status-code == 1 ? Theme.warning-wash.with-alpha(Theme.dark ? 0.55 : 0.72)
+                            : (self.status-code == 6 || self.status-code == 4) ? Theme.accent-wash.with-alpha(Theme.dark ? 0.55 : 0.72)
+                            : self.status-code == 5 ? Theme.danger-wash.with-alpha(Theme.dark ? 0.55 : 0.75)
+                            : self.status-code == 3 ? Theme.success-wash.with-alpha(Theme.dark ? 0.55 : 0.72)
+                            : self.status-code == 2 ? ((UiData.proxy-system || UiData.proxy-pac) ? Theme.success-wash.with-alpha(Theme.dark ? 0.45 : 0.62) : Theme.accent-wash.with-alpha(Theme.dark ? 0.45 : 0.62))
+                            : !UiData.ready ? Theme.warning-wash.with-alpha(Theme.dark ? 0.55 : 0.72)
+                            : Theme.inset;
+                        border-width: 1px;
+                        border-color: status-keys.has-focus && self.interactive ? Theme.ink
+                            : self.status-code == 1 ? Theme.warning.with-alpha(0.45)
+                            : (self.status-code == 6 || self.status-code == 4) ? Theme.accent.with-alpha(0.45)
+                            : self.status-code == 5 ? Theme.danger.with-alpha(0.55)
+                            : self.status-code == 3 ? Theme.success.with-alpha(Theme.dark ? 0.42 : 0.34)
+                            : self.status-code == 2 ? ((UiData.proxy-system || UiData.proxy-pac) ? Theme.success.with-alpha(Theme.dark ? 0.34 : 0.26) : Theme.accent.with-alpha(Theme.dark ? 0.34 : 0.26))
+                            : !UiData.ready ? Theme.warning.with-alpha(0.36)
+                            : Theme.line;
+                        animate background, border-color { duration: Motion.control; enabled: Motion.active; }
+                        accessible-role: button;
+                        accessible-label: "Peko · " + (UiData.core-starting ? (UiData.ready ? @tr("内核启动中") : @tr("正在初始化"))
+                            : UiData.core-reloading ? @tr("内核重新加载中")
+                            : (UiData.retry-core || UiData.network-alert != "" || UiData.protection-health == 3) ? @tr("网络状态异常")
+                            : UiData.running ? @tr("内核运行中")
+                            : UiData.ready ? @tr("内核已关闭") : @tr("正在初始化"));
+                        accessible-action-default => {
+                            if self.interactive {
+                                if UiData.protection-health > 0 || UiData.protected || UiData.protection-pending { root.navigate(8); }
+                                else { root.navigate(0); }
+                            }
+                        }
+                        forward-focus: status-keys;
+                        if UiGeometry.enabled: GeometryTarget {
+                            key: "core-status";
+                            bounds: [core-status-light.absolute-position.x, core-status-light.absolute-position.y, core-status-light.width, core-status-light.height];
+                        }
+                        BrandIcon {
+                            x: 3px; y: 3px; width: 26px; height: 26px;
+                            paw-fill: Theme.surface;
+                            status: parent.status-code;
+                            proxy-variant: (UiData.proxy-system && UiData.proxy-pac) ? 3
+                                : UiData.proxy-pac ? 2
+                                : UiData.proxy-system ? 1
+                                : 0;
+                        }
+                        if UiData.protection-health > 0: Rectangle {
+                            x: 23px; y: 3px; width: 6px; height: 6px;
+                            border-radius: 3px;
+                            background: UiData.protection-health == 3 ? Theme.danger
+                                : UiData.protection-health == 2 ? Theme.warning
+                                : Theme.success;
+                        }
+                        status-keys := FocusScope {
+                            enabled: core-status-light.interactive;
+                            key-pressed(event) => {
+                                if event.text == Key.Return || event.text == " " {
+                                    if UiData.protection-health > 0 || UiData.protected || UiData.protection-pending { root.navigate(8); }
+                                    else { root.navigate(0); }
+                                    return accept;
+                                }
+                                return reject;
+                            }
+                        }
+                        status-area := TouchArea {
+                            enabled: core-status-light.interactive;
+                            mouse-cursor: pointer;
+                            clicked => {
+                                status-keys.focus();
+                                if UiData.protection-health > 0 || UiData.protected || UiData.protection-pending { root.navigate(8); }
+                                else { root.navigate(0); }
+                            }
                         }
                     }
                     Rectangle {
@@ -454,6 +477,7 @@ export component AppWindow inherits Window {
                 if UiData.page == 1: ProxiesPage { }
                 if UiData.page == 2 && YamlDocument.mode == 0: SubscriptionsPage { }
                 if UiData.page == 3: ConnectionsPage { }
+                if UiData.page == 12: TrafficPage { }
                 if UiData.page == 4 && YamlDocument.mode == 0: RulesPage { }
                 if UiData.page == 10: ApplicationProxyPage { }
                 if YamlDocument.mode > 0: YamlDocumentPanel { }

@@ -62,6 +62,7 @@ pub(super) fn setting_title(key: &str, language: Language) -> &str {
         }
         "claude_protection" => messages::tui_setting_title_claude_protection(language),
         "delay_interval_minutes" => messages::tui_setting_title_delay_interval(language),
+        "auto_switch_policy" => messages::tui_setting_title_auto_switch_policy(language),
         "subscription_update_interval_minutes" => {
             messages::tui_setting_title_subscription_update_interval(language)
         }
@@ -383,6 +384,7 @@ pub(super) fn setting_value(
         "merge_same_ip_protocol_priority" => json!(settings.merge_same_ip_protocol_priority),
         "claude_protection" => json!(settings.claude_protection.is_some()),
         "delay_interval_minutes" => json!(settings.delay_interval_minutes),
+        "auto_switch_policy" => json!(settings.auto_switch_policy),
         "subscription_update_interval_minutes" => {
             json!(settings.subscription_update_interval_minutes)
         }

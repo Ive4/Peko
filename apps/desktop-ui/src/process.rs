@@ -610,7 +610,7 @@ pub fn run() -> anyhow::Result<()> {
         }
     });
     let window = AppWindow::new()?;
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     activation::apply_corner_metrics(&window, activation::corner_metrics(1.0, false));
     window
         .global::<Theme>()
@@ -720,15 +720,13 @@ pub fn run() -> anyhow::Result<()> {
                         #[cfg(windows)]
                         {
                             let dark = window.global::<Theme>().get_dark();
-                            let mut metrics = None;
                             let _ = native_window.with_winit_window(|native| {
-                                metrics = Some(activation::apply_window_corners(native));
                                 activation::apply_window_dark_mode(native, dark);
                             });
-                            if let Some(metrics) = metrics {
-                                activation::apply_corner_metrics(&window, metrics);
-                            }
+                            activation::sync_window_corners(&window);
                         }
+                        #[cfg(target_os = "macos")]
+                        activation::sync_window_corners(&window);
                         if let Some(theme) =
                             native_window.with_winit_window(|w| w.theme()).flatten()
                         {
@@ -762,12 +760,8 @@ pub fn run() -> anyhow::Result<()> {
                         .with_winit_window(|native| native.is_minimized().unwrap_or(false))
                         .unwrap_or(false);
                     if !minimized {
-                        #[cfg(windows)]
-                        if let Some(metrics) =
-                            native_window.with_winit_window(activation::apply_window_corners)
-                        {
-                            activation::apply_corner_metrics(&window, metrics);
-                        }
+                        #[cfg(any(windows, target_os = "macos"))]
+                        activation::sync_window_corners(&window);
                         let s = size.to_logical::<f32>(f64::from(native_window.scale_factor()));
                         repaint::resized(native_window, s.width, s.height);
                     }
@@ -788,12 +782,8 @@ pub fn run() -> anyhow::Result<()> {
                 }
                 WindowEvent::Moved(_) | WindowEvent::ThemeChanged(_) => geometry(&native, &window),
                 WindowEvent::ScaleFactorChanged { .. } => {
-                    #[cfg(windows)]
-                    if let Some(metrics) =
-                        native_window.with_winit_window(activation::apply_window_corners)
-                    {
-                        activation::apply_corner_metrics(&window, metrics);
-                    }
+                    #[cfg(any(windows, target_os = "macos"))]
+                    activation::sync_window_corners(&window);
                     geometry(&native, &window);
                     send(&native, UiEvent::Rescaled);
                 }
@@ -956,6 +946,11 @@ pub fn run() -> anyhow::Result<()> {
                     activation::apply_window_dark_mode(native, dark);
                 });
             }
+            #[cfg(target_os = "macos")]
+            if let Ok(native_handle) = window.window().winit_window().await {
+                drop(native_handle);
+                activation::sync_window_corners(&window);
+            }
         }
         if let Some(state) = &initial_view {
             view_state::restore(state, &window);
@@ -1106,7 +1101,11 @@ fn packet(bytes: &[u8]) {
                     }
                 }
                 WindowCommand::Minimize(value) => front.window.window().set_minimized(value),
-                WindowCommand::Maximize(value) => front.window.window().set_maximized(value),
+                WindowCommand::Maximize(value) => {
+                    front.window.window().set_maximized(value);
+                    #[cfg(target_os = "macos")]
+                    activation::sync_window_corners(&front.window);
+                }
                 WindowCommand::Resize(size) => front
                     .window
                     .window()

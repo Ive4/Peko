@@ -34,30 +34,57 @@ impl Engine {
                 engine.view_revision(),
             )
         };
-        if !job
-            .download(
-                async {
-                    tokio::time::timeout(
-                        Duration::from_secs(120),
-                        api.confirm_all_nodes_unreachable(),
-                    )
-                    .await
-                    .context("全部节点复测超时，已保留网络设置")?
-                },
-                &mut disconnected,
-            )
-            .await?
-        {
+        let is_current = |engine: &Self| -> Result<bool> {
+            Ok(engine.running()
+                && engine.network_core() == child
+                && engine.view_revision() == revision
+                && serde_json::to_value(&engine.settings)? == settings
+                && engine.settings.claude_protection.is_none())
+        };
+        if !confirm_unreachable_step(&mut job, &api, &mut disconnected).await? {
+            return Ok(None);
+        }
+        let refreshed = {
+            let mut engine = shared.lock().await;
+            job.ensure_current(&disconnected)?;
+            if !is_current(&engine)? {
+                return Ok(None);
+            }
+            if !engine.is_remote()
+                && engine
+                    .last_unreachable_refresh
+                    .is_none_or(|at| at.elapsed() >= Duration::from_secs(60))
+            {
+                engine.last_unreachable_refresh = Some(Instant::now());
+                append(
+                    &engine.logs,
+                    "[客户端] 全部节点不可达，正在尝试刷新内核网络与 DNS 缓存",
+                );
+                match engine.refresh_network().await {
+                    Ok(()) => true,
+                    Err(error) => {
+                        engine.record_failure(&format!(
+                            "全部节点不可达时刷新内核网络失败：{error:#}"
+                        ));
+                        false
+                    }
+                }
+            } else {
+                false
+            }
+        };
+        if refreshed && !confirm_unreachable_step(&mut job, &api, &mut disconnected).await? {
+            let engine = shared.lock().await;
+            job.ensure_current(&disconnected)?;
+            if !is_current(&engine)? {
+                return Ok(None);
+            }
+            append(&engine.logs, "[客户端] 刷新内核网络与 DNS 后节点已恢复可达");
             return Ok(None);
         }
         let engine = shared.lock().await;
         job.ensure_current(&disconnected)?;
-        if !engine.running()
-            || engine.network_core() != child
-            || engine.view_revision() != revision
-            || serde_json::to_value(&engine.settings)? != settings
-            || engine.settings.claude_protection.is_some()
-        {
+        if !is_current(&engine)? {
             return Ok(None);
         }
         let message = unreachable_notice(engine.settings.proxy_selection());
@@ -229,5 +256,176 @@ pub(crate) fn unreachable_notice(selection: ProxySelection) -> &'static str {
         "全部节点不可达，TUN 仍开启。请更换节点；更新失败后会自动尝试直连。"
     } else {
         "全部节点不可达，系统代理仍开启。请更换节点；更新失败后会自动尝试直连。"
+    }
+}
+
+async fn confirm_unreachable_step(
+    job: &mut super::downloads::UpdateJob,
+    api: &Api,
+    disconnected: &mut Option<tokio::sync::watch::Receiver<bool>>,
+) -> Result<bool> {
+    job.download(
+        async {
+            tokio::time::timeout(
+                Duration::from_secs(120),
+                api.confirm_all_nodes_unreachable(),
+            )
+            .await
+            .context("全部节点复测超时，已保留网络设置")?
+        },
+        disconnected,
+    )
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+    #[tokio::test]
+    async fn recover_unreachable_refreshes_network_then_respects_cooldown() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().to_path_buf()).unwrap();
+        let mut engine = test_support::fixture(store.clone());
+
+        let id = uuid::Uuid::new_v4().to_string();
+        let raw = "proxies:\n  - name: NodeA\n    type: ss\n    server: 198.51.100.1\n    port: 443\n    cipher: aes-128-gcm\n    password: secret\nproxy-groups:\n  - name: Proxy\n    type: select\n    proxies:\n      - NodeA\nrules:\n  - MATCH,Proxy\n";
+        std::fs::write(store.profile_path(&id).unwrap(), raw).unwrap();
+        engine.settings.active_profile = Some(id.clone());
+        engine.settings.proxy_mode = ProxyMode::Tun;
+
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        engine.settings.controller_port = listener.local_addr().unwrap().port();
+        engine.api = Api::new(&engine.settings).unwrap();
+        engine.test_desktop = Some(test_support::DesktopController {
+            qualified: true,
+            running: Some(true),
+            #[cfg(target_os = "linux")]
+            start: None,
+            system_proxy: Default::default(),
+            validate: |_| Ok(()),
+            validate_hook: None,
+        });
+
+        let payload = engine.profile_payload(raw, &engine.settings, &id).unwrap();
+        let yaml = live_yaml(payload.selected("rule", false), "rule", false).unwrap();
+        std::fs::write(store.runtime().join("config.yaml"), &yaml).unwrap();
+        engine.set_runtime_receipt(Some(RuntimeReceipt::new(
+            &yaml,
+            payload.receipt("rule", false),
+        )));
+
+        let recovered = Arc::new(AtomicBool::new(false));
+        let reloads = Arc::new(AtomicUsize::new(0));
+        let dns_flushes = Arc::new(AtomicUsize::new(0));
+        let connections_closed = Arc::new(AtomicUsize::new(0));
+
+        let server_recovered = recovered.clone();
+        let server_reloads = reloads.clone();
+        let server_flushes = dns_flushes.clone();
+        let server_closed = connections_closed.clone();
+        let server = tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                let recovered = server_recovered.clone();
+                let reloads = server_reloads.clone();
+                let dns_flushes = server_flushes.clone();
+                let connections_closed = server_closed.clone();
+                tokio::spawn(async move {
+                    let mut stream = BufReader::new(stream);
+                    let mut request_line = String::new();
+                    if stream.read_line(&mut request_line).await.unwrap_or(0) == 0 {
+                        return;
+                    }
+                    let mut content_length = 0usize;
+                    loop {
+                        let mut line = String::new();
+                        if stream.read_line(&mut line).await.unwrap_or(0) == 0
+                            || line.trim().is_empty()
+                        {
+                            break;
+                        }
+                        if let Some((name, value)) = line.split_once(':')
+                            && name.trim().eq_ignore_ascii_case("content-length")
+                        {
+                            content_length = value.trim().parse().unwrap_or(0);
+                        }
+                    }
+                    if content_length > 0 {
+                        let mut body = vec![0u8; content_length];
+                        let _ = stream.read_exact(&mut body).await;
+                    }
+
+                    let mut parts = request_line.split_whitespace();
+                    let method = parts.next().unwrap_or("");
+                    let target = parts.next().unwrap_or("");
+                    let path = target.split('?').next().unwrap_or(target);
+
+                    let (status, body) = match (method, path) {
+                        ("GET", "/version") => ("200 OK", "{\"version\":\"test\"}".to_owned()),
+                        ("GET", "/configs") => (
+                            "200 OK",
+                            "{\"mode\":\"rule\",\"tun\":{\"enable\":false}}".to_owned(),
+                        ),
+                        ("GET", "/proxies") => (
+                            "200 OK",
+                            "{\"proxies\":{\"Proxy\":{\"name\":\"Proxy\",\"type\":\"Selector\",\"now\":\"NodeA\",\"all\":[\"NodeA\"]},\"NodeA\":{\"name\":\"NodeA\",\"type\":\"Shadowsocks\",\"history\":[]}}}".to_owned(),
+                        ),
+                        ("GET", "/providers/proxies") => {
+                            ("200 OK", "{\"providers\":{}}".to_owned())
+                        }
+                        ("GET", p) if p.starts_with("/proxies/") && p.ends_with("/delay") => {
+                            let delay = if recovered.load(Ordering::Acquire) {
+                                42
+                            } else {
+                                0
+                            };
+                            ("200 OK", format!("{{\"delay\":{delay}}}"))
+                        }
+                        ("PUT", "/configs") => {
+                            reloads.fetch_add(1, Ordering::AcqRel);
+                            ("204 No Content", String::new())
+                        }
+                        ("PUT", p) if p.starts_with("/proxies/") => {
+                            ("204 No Content", String::new())
+                        }
+                        ("POST", "/cache/dns/flush") => {
+                            dns_flushes.fetch_add(1, Ordering::AcqRel);
+                            ("204 No Content", String::new())
+                        }
+                        ("DELETE", "/connections") => {
+                            connections_closed.fetch_add(1, Ordering::AcqRel);
+                            recovered.store(true, Ordering::Release);
+                            ("204 No Content", String::new())
+                        }
+                        _ => ("404 Not Found", "{}".to_owned()),
+                    };
+
+                    let response = format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = stream.into_inner().write_all(response.as_bytes()).await;
+                });
+            }
+        });
+
+        let shared = Arc::new(tokio::sync::Mutex::new(engine));
+        let first = Engine::recover_unreachable_shared(&shared).await.unwrap();
+        assert_eq!(first, None);
+        assert_eq!(reloads.load(Ordering::Acquire), 1);
+        assert_eq!(dns_flushes.load(Ordering::Acquire), 1);
+        assert_eq!(connections_closed.load(Ordering::Acquire), 1);
+
+        recovered.store(false, Ordering::Release);
+        let second = Engine::recover_unreachable_shared(&shared).await.unwrap();
+        assert!(second.is_some());
+        assert_eq!(reloads.load(Ordering::Acquire), 1);
+        assert_eq!(dns_flushes.load(Ordering::Acquire), 1);
+
+        server.abort();
     }
 }

@@ -329,6 +329,16 @@ export component SubscriptionsPage inherits PageSurface {
                         UiActions.dispatch(Intent.import-plugin-open, "", "");
                     }
                 }
+                MenuRow {
+                    text: @tr("同 IP 协议合并");
+                    hint: @tr("保留优先级最高的协议节点，合并同地址兼容协议并自动重定向引用");
+                    geometry-key: "profile-same-ip-merge";
+                    enabled: UiData.ready && !UiData.exiting;
+                    clicked => {
+                        root.close-menus();
+                        UiActions.dispatch(Intent.same-ip-merge-editor, "true", "");
+                    }
+                }
                 if YamlDocument.available: Divider { }
                 if YamlDocument.available: MenuRow {
                     text: @tr("全局覆写");

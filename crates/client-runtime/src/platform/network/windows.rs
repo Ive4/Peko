@@ -52,7 +52,9 @@ pub(super) fn read() -> Result<Routes> {
             ..Default::default()
         };
         let status = unsafe { GetIfEntry2(&mut interface) };
-        ensure!(status == 0, "读取默认路由接口失败：{status}");
+        if status != 0 {
+            continue;
+        }
         // Match the core's physical default-route selection. Its own TUN uses
         // split routes; a virtual/loopback default must not trigger a reload loop.
         if interface.OperStatus != 1 || matches!(interface.Type, 24 | 53) {
@@ -64,7 +66,9 @@ pub(super) fn read() -> Result<Routes> {
             ..Default::default()
         };
         let status = unsafe { GetIpInterfaceEntry(&mut ip) };
-        ensure!(status == 0, "读取默认路由优先级失败：{status}");
+        if status != 0 {
+            continue;
+        }
         if !ip.Connected {
             continue;
         }

@@ -35,6 +35,15 @@ impl Monitor {
             }),
             ..routes
         };
+        #[cfg(windows)]
+        let routes = Snapshot {
+            host: routes.host.or_else(|| {
+                self.baseline
+                    .as_ref()
+                    .and_then(|baseline| baseline.host.clone())
+            }),
+            ..routes
+        };
         if self.baseline.is_none() || routes.is_empty() {
             self.seed(Some(routes));
             return false;
@@ -72,10 +81,12 @@ pub(super) fn start(
     engine: Weak<Mutex<Engine>>,
     mut shutdown: watch::Receiver<bool>,
 ) -> tokio::task::JoinHandle<()> {
+    const UNRESPONSIVE_HEALTH_THRESHOLD: u32 = 3;
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(5));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut reported = false;
+        let mut health_failures: (Option<u32>, u32) = (None, 0);
         loop {
             tokio::select! {
                 _ = tick.tick() => {},
@@ -87,7 +98,7 @@ pub(super) fn start(
             let Some(shared) = engine.upgrade() else {
                 break;
             };
-            let pid = {
+            let (pid, probe) = {
                 let mut owner = shared.lock().await;
                 if *shutdown.borrow() {
                     break;
@@ -95,20 +106,58 @@ pub(super) fn start(
                 if let Err(error) = owner.maintain_core().await {
                     owner.record_failure(&format!("检查内核退出状态失败：{error:#}"));
                 }
-                owner.network_core()
+                (owner.network_core(), owner.controller_probe())
             };
             let Some(pid) = pid else {
                 reported = false;
+                health_failures = (None, 0);
                 continue;
             };
-            // Native reads and route-table allocation happen outside the owner lock.
-            let routes = tokio::task::spawn_blocking(network::recovery_snapshot).await;
+            // Native reads, route-table allocation, and controller health probes
+            // happen outside the owner lock.
+            let (routes, probe_ok) = tokio::join!(
+                tokio::task::spawn_blocking(network::recovery_snapshot),
+                async {
+                    match probe {
+                        Some((_, api)) => {
+                            Some(api.get::<serde_json::Value>("version").await.is_ok())
+                        }
+                        None => None,
+                    }
+                }
+            );
             if *shutdown.borrow() {
                 break;
+            }
+            if let Some(ok) = probe_ok {
+                if ok {
+                    health_failures = (Some(pid), 0);
+                } else {
+                    let count = if health_failures.0 == Some(pid) {
+                        health_failures.1.saturating_add(1)
+                    } else {
+                        1
+                    };
+                    health_failures = (Some(pid), count);
+                }
+            } else {
+                health_failures = (None, 0);
             }
             let mut owner = shared.lock().await;
             if owner.network_core() != Some(pid) {
                 continue; // Discard a sample captured for a previous core process.
+            }
+            if health_failures.0 == Some(pid)
+                && health_failures.1 >= UNRESPONSIVE_HEALTH_THRESHOLD
+                && owner
+                    .controller_probe()
+                    .is_some_and(|(current_pid, _)| current_pid == pid)
+            {
+                health_failures = (None, 0);
+                if let Err(error) = owner.recover_unresponsive_core().await {
+                    owner.record_failure(&format!("重启无响应内核失败：{error:#}"));
+                }
+                continue;
             }
             match routes {
                 Ok(Ok(routes)) => {
@@ -138,6 +187,8 @@ mod tests {
             }],
             #[cfg(target_os = "linux")]
             ipv6: None,
+            #[cfg(windows)]
+            host: None,
         }
     }
 
@@ -239,6 +290,32 @@ mod tests {
         }
         let mut unreadable = online("a");
         unreadable.ipv6 = None;
+        assert!(!monitor.observe(unreadable, now));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_host_address_and_dns_changes_refresh_once_after_stabilizing() {
+        use std::net::IpAddr;
+        let ip = |text: &str| text.parse::<IpAddr>().unwrap();
+        let snapshot = |addresses: Vec<IpAddr>, dns: Vec<IpAddr>| {
+            let mut s = online("a");
+            s.host = Some(network::HostInfo { addresses, dns });
+            s
+        };
+        let initial = snapshot(vec![ip("192.168.5.15")], vec![ip("114.114.114.114")]);
+        let dhcp_rotated = snapshot(vec![ip("192.168.5.42")], vec![ip("114.114.114.114")]);
+        let dns_changed = snapshot(vec![ip("192.168.5.42")], vec![ip("223.5.5.5")]);
+        let now = Instant::now();
+        let mut monitor = Monitor::default();
+        monitor.seed(Some(initial));
+        for next in [dhcp_rotated, dns_changed] {
+            assert!(!monitor.observe(next.clone(), now));
+            assert!(monitor.observe(next.clone(), now));
+            monitor.finish(true, now);
+            assert!(!monitor.observe(next, now));
+        }
+        let unreadable = online("a");
         assert!(!monitor.observe(unreadable, now));
     }
 }

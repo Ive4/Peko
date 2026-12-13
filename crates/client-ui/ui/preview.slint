@@ -88,6 +88,8 @@ export component Preview inherits AppWindow {
     }
     in-out property <bool> preview-fake-ip-editor;
     changed preview-fake-ip-editor => { UiData.fake-ip-editor = root.preview-fake-ip-editor; }
+    in-out property <bool> preview-same-ip-merge-editor;
+    changed preview-same-ip-merge-editor => { UiData.same-ip-merge-editor = root.preview-same-ip-merge-editor; }
     in-out property <bool> preview-dark <=> UiData.dark;
     in-out property <bool> preview-seasonal;
     in-out property <bool> preview-seasonal-unlocked;
@@ -297,6 +299,16 @@ export component Preview inherits AppWindow {
             {domain: "+.tailscale.com", source: "DNS 覆盖"}];
         UiData.fake-ip-removed-defaults = 2;
         UiData.fake-ip-input = "new.example.test";
+        UiData.same-ip-merge-editor = root.preview-same-ip-merge-editor;
+        UiData.same-ip-merge-summary = "推荐顺序：VLESS > AnyTLS > Hysteria2 > TUIC";
+        UiData.same-ip-protocol-priority = [
+            {key: "vless", label: "VLESS", rank: 1},
+            {key: "anytls", label: "AnyTLS", rank: 2},
+            {key: "hysteria2", label: "Hysteria2", rank: 3},
+            {key: "tuic", label: "TUIC", rank: 4}];
+        UiData.same-ip-preview-status = "发现 1 组同地址，合并后 3 → 1 个节点";
+        UiData.same-ip-preview-rows = [
+            {address: "203.0.113.10", kept: "保留：HK VLESS（VLESS · Reality · 443）", removed: "合并：HK Trojan (Trojan · TLS · 443) · HK SS (Shadowsocks · 8388)"}];
         UiData.ipv6 = true; UiData.udp = true;
         UiData.mixed-port = "7897";
         UiData.window-width = "950"; UiData.window-height = "700"; UiData.interval = "0"; UiData.subscription-interval = "360"; UiData.update-interval = "360"; UiData.geo-interval = "1440"; UiData.pac-interval = "360";

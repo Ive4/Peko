@@ -1758,7 +1758,12 @@ impl App {
                     Ok(Some(message)) => {
                         self.update_unreachable_notice(message);
                     }
-                    Ok(None) => {}
+                    Ok(None) => {
+                        if self.notice_visible && self.notice_network_recovery {
+                            self.dismiss_notice();
+                            self.restore_update_failure();
+                        }
+                    }
                     Err(error) => self.update_unreachable_notice(format!("节点复测失败：{error}")),
                 }
                 return self.dispatch(Action::Refresh);
@@ -2959,6 +2964,9 @@ impl App {
             }
             Message::SameIpMergeEditor(open) => {
                 if open {
+                    if self.page != Page::Settings {
+                        let _ = self.update(Message::Navigate(Page::Settings));
+                    }
                     self.fake_ip_editor = false;
                     self.same_ip_merge_editor = true;
                     self.same_ip_priority_draft =

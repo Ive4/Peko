@@ -2476,3 +2476,6 @@ msgstr "Keep the highest-priority protocol and redirect proxy groups and rules"
 msgid "协议优先级与合并预览"
 msgstr "Protocol priority & preview"
 
+msgid "节点合并"
+msgstr "Merge nodes"
+

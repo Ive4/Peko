@@ -261,6 +261,12 @@ export component SettingsPage inherits PageSurface {
     property <bool> dns-locked: !UiData.working && !UiData.update-busy && !UiData.protected && !UiData.protection-pending;
     property <bool> schedule-editable: !UiData.protected && !UiData.protection-pending;
     property <bool> schedule-saveable: !UiData.working && !UiData.protected && !UiData.protection-pending;
+    property <bool> same-ip-editor-open: UiData.same-ip-merge-editor;
+    changed same-ip-editor-open => {
+        if self.same-ip-editor-open {
+            root.go-to-section(1);
+        }
+    }
 
     if UiData.fake-ip-editor: FakeIpPage { }
     if !UiData.fake-ip-editor && UiData.same-ip-merge-editor: SameIpMergePage { }
@@ -812,7 +818,7 @@ export component SettingsPage inherits PageSurface {
                                 }
                             }
                         }
-                        RemoteBackupSettings { active: root.visible && !UiData.fake-ip-editor && root.active-section == 5; }
+                        RemoteBackupSettings { active: root.visible && !UiData.fake-ip-editor && !UiData.same-ip-merge-editor && root.active-section == 5; }
                     }
             }
         }

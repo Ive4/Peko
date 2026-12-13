@@ -22,6 +22,8 @@
   "core_recovery_failed": "The core exited unexpectedly ({status}) and is still unavailable after {attempts} automatic restart attempts. Latest failure: {detail}",
   "core_recovery_replacement_exit": "The replacement core exited unexpectedly ({status})",
   "core_recovery_succeeded": "The core restarted automatically. The controller and proxy mode are ready.",
+  "core_recovery_unresponsive": "The core control interface stopped responding; stopping and restarting the core",
+  "core_recovery_unresponsive_failed": "The core control interface stopped responding and is still unavailable after {attempts} automatic restart attempts. Latest failure: {detail}",
   "install_authorization_cancelled": "Installation authorization cancelled",
   "install_backend_not_stopped_suffix": "; existing background process not stopped",
   "install_cancelled": "Installation cancelled",

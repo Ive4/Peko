@@ -20,6 +20,17 @@ fn global(ip: IpAddr) -> bool {
     }
 }
 
+fn tidy_dns(raw: Vec<IpAddr>) -> Vec<IpAddr> {
+    let mut dns = Vec::new();
+    for ip in raw {
+        if global(ip) && !dns.contains(&ip) {
+            dns.push(ip);
+        }
+    }
+    dns.truncate(4);
+    dns
+}
+
 /// IPv4 first, then at most one IPv6; resolvers keep the system's own order.
 fn tidy(info: HostInfo) -> HostInfo {
     let mut seen = std::collections::HashSet::new();
@@ -32,14 +43,25 @@ fn tidy(info: HostInfo) -> HostInfo {
     if let Some(first) = addresses.iter().position(IpAddr::is_ipv6) {
         addresses.truncate(first + 1);
     }
-    let mut dns = Vec::new();
-    for ip in info.dns {
-        if global(ip) && !dns.contains(&ip) {
-            dns.push(ip);
-        }
+    HostInfo {
+        addresses,
+        dns: tidy_dns(info.dns),
     }
-    dns.truncate(4);
-    HostInfo { addresses, dns }
+}
+
+#[cfg(any(windows, test))]
+fn canonical_host_observation(info: HostInfo) -> HostInfo {
+    let mut addresses: Vec<_> = info
+        .addresses
+        .into_iter()
+        .filter(|ip| global(*ip))
+        .collect();
+    addresses.sort_unstable();
+    addresses.dedup();
+    HostInfo {
+        addresses,
+        dns: tidy_dns(info.dns),
+    }
 }
 
 #[cfg(any(unix, test))]
@@ -118,6 +140,19 @@ pub(super) fn read(routes: &Routes) -> Result<HostInfo> {
 
 #[cfg(windows)]
 pub(super) fn read(routes: &Routes) -> Result<HostInfo> {
+    Ok(tidy(read_windows(routes, false)?))
+}
+
+#[cfg(windows)]
+pub(super) fn observe(routes: &Routes) -> Result<HostInfo> {
+    if routes.is_empty() {
+        return Ok(HostInfo::default());
+    }
+    Ok(canonical_host_observation(read_windows(routes, true)?))
+}
+
+#[cfg(windows)]
+fn read_windows(routes: &Routes, preferred_only: bool) -> Result<HostInfo> {
     use std::{ffi::c_void, ptr};
     use windows_sys::Win32::{
         NetworkManagement::IpHelper::{GetAdaptersAddresses, IP_ADAPTER_ADDRESSES_LH},
@@ -125,6 +160,8 @@ pub(super) fn read(routes: &Routes) -> Result<HostInfo> {
     };
     const SKIP_ANYCAST_MULTICAST: u32 = 0x0002 | 0x0004;
     const ERROR_BUFFER_OVERFLOW: u32 = 111;
+    // IpDadStatePreferred (NL_DAD_STATE = 4) ignores tentative/deprecated addresses.
+    const IP_DAD_STATE_PREFERRED: i32 = 4;
     fn ip(socket: *const SOCKADDR) -> Option<IpAddr> {
         if socket.is_null() {
             return None;
@@ -177,7 +214,9 @@ pub(super) fn read(routes: &Routes) -> Result<HostInfo> {
         let mut unicast = entry.FirstUnicastAddress;
         while !unicast.is_null() {
             let item = unsafe { &*unicast };
-            info.addresses.extend(ip(item.Address.lpSockaddr));
+            if !preferred_only || item.DadState == IP_DAD_STATE_PREFERRED {
+                info.addresses.extend(ip(item.Address.lpSockaddr));
+            }
             unicast = item.Next;
         }
         let mut server = entry.FirstDnsServerAddress;
@@ -187,7 +226,7 @@ pub(super) fn read(routes: &Routes) -> Result<HostInfo> {
             server = item.Next;
         }
     }
-    Ok(tidy(info))
+    Ok(info)
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -237,5 +276,31 @@ mod tests {
             vec![ip("192.168.1.23"), ip("192.168.1.24"), ip("2408:8000::5")]
         );
         assert_eq!(info.dns, vec![ip("223.5.5.5")]);
+    }
+
+    #[test]
+    fn canonical_host_observation_sorts_addresses_and_preserves_dns_order() {
+        let ip = |text: &str| text.parse::<IpAddr>().unwrap();
+        let observed = canonical_host_observation(HostInfo {
+            addresses: vec![
+                ip("2408:8000::6"),
+                ip("192.168.1.24"),
+                ip("fe80::1"),
+                ip("192.168.1.23"),
+                ip("2408:8000::5"),
+                ip("192.168.1.24"),
+            ],
+            dns: vec![ip("223.5.5.5"), ip("119.29.29.29"), ip("223.5.5.5")],
+        });
+        assert_eq!(
+            observed.addresses,
+            vec![
+                ip("192.168.1.23"),
+                ip("192.168.1.24"),
+                ip("2408:8000::5"),
+                ip("2408:8000::6"),
+            ]
+        );
+        assert_eq!(observed.dns, vec![ip("223.5.5.5"), ip("119.29.29.29")]);
     }
 }

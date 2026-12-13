@@ -22,6 +22,8 @@
   "core_recovery_failed": "内核意外退出（{status}），自动恢复 {attempts} 次后仍不可用。最近一次失败：{detail}",
   "core_recovery_replacement_exit": "替换内核意外退出（{status}）",
   "core_recovery_succeeded": "内核已自动恢复，控制接口和代理模式已确认。",
+  "core_recovery_unresponsive": "内核控制接口连续无响应，正在停止并重启内核",
+  "core_recovery_unresponsive_failed": "内核控制接口连续无响应，自动恢复 {attempts} 次后仍不可用。最近一次失败：{detail}",
   "install_authorization_cancelled": "安装授权已取消",
   "install_backend_not_stopped_suffix": "；本次未停止原后台",
   "install_cancelled": "安装已取消",

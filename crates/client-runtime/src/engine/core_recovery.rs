@@ -16,7 +16,7 @@ enum Phase {
 }
 
 pub(super) struct Recovery {
-    initial_exit: ExitStatus,
+    initial_exit: Option<ExitStatus>,
     profile: Option<String>,
     proxy: ProxySelection,
     attempts: usize,
@@ -26,11 +26,21 @@ pub(super) struct Recovery {
 impl Recovery {
     fn new(status: ExitStatus, settings: &Settings, now: Instant) -> Self {
         Self {
-            initial_exit: status,
+            initial_exit: Some(status),
             profile: settings.active_profile.clone(),
             proxy: settings.proxy_selection(),
             attempts: 0,
             phase: Phase::Waiting(now + RETRY_DELAYS[0]),
+        }
+    }
+
+    fn unresponsive(settings: &Settings, now: Instant) -> Self {
+        Self {
+            initial_exit: None,
+            profile: settings.active_profile.clone(),
+            proxy: settings.proxy_selection(),
+            attempts: 0,
+            phase: Phase::Restarted(now + STABLE_UPTIME),
         }
     }
 
@@ -46,12 +56,10 @@ impl Recovery {
     }
 
     fn failure(&self, language: Language, error: &str) -> Phase {
-        Phase::Failed(messages::core_recovery_failed(
-            language,
-            self.attempts,
-            error,
-            self.initial_exit,
-        ))
+        Phase::Failed(match self.initial_exit {
+            Some(status) => messages::core_recovery_failed(language, self.attempts, error, status),
+            None => messages::core_recovery_unresponsive_failed(language, self.attempts, error),
+        })
     }
 
     pub(super) fn status(&self) -> Option<CoreRecoveryStatus> {
@@ -164,15 +172,62 @@ impl Engine {
         Ok(())
     }
 
+    pub(crate) fn controller_probe(&self) -> Option<(u32, Api)> {
+        if self.is_remote() || self.version.is_empty() || self.core_recovery.is_some() {
+            return None;
+        }
+        self.network_core().map(|pid| (pid, self.api.clone()))
+    }
+
+    pub(crate) async fn recover_unresponsive_core(&mut self) -> Result<()> {
+        if self.controller_probe().is_none() {
+            return Ok(());
+        }
+        let language = self.settings.language.resolve_desktop();
+        append(
+            &self.logs,
+            format!(
+                "[客户端] {}",
+                messages::core_recovery_unresponsive(language)
+            ),
+        );
+        self.stop_process().await?;
+        let mut recovery = Recovery::unresponsive(&self.settings, Instant::now());
+        recovery.attempts = 1;
+        match self.restart_after_exit().await {
+            Ok(()) => {
+                recovery.phase = Phase::Restarted(Instant::now() + STABLE_UPTIME);
+                append(
+                    &self.logs,
+                    format!("[客户端] {}", messages::core_recovery_succeeded(language)),
+                );
+            }
+            Err(error) => {
+                let failure = format!("{error:#}").replace(&self.settings.secret, "[密钥]");
+                self.record_failure(&messages::core_recovery_attempt_failed(
+                    language,
+                    recovery.attempts,
+                    &failure,
+                ));
+                if self.running() {
+                    recovery.phase = recovery.failure(language, &failure);
+                } else {
+                    recovery.failed_attempt(Instant::now(), language, &failure);
+                }
+            }
+        }
+        self.update_core_recovery(recovery).await;
+        Ok(())
+    }
+
     async fn restart_after_exit(&mut self) -> Result<()> {
         let mut trace = startup::Trace::new(&self.settings, true);
         let result = async {
             trace.stage("wait_for_crashed_core");
             #[cfg(windows)]
-            ensure!(
-                !self.windows_tun || self.windows_core_ports_released(),
-                "服务内核退出后端口仍被占用"
-            );
+            if self.windows_tun {
+                self.wait_for_windows_core_ports().await?;
+            }
             #[cfg(target_os = "macos")]
             if let Some(session) = &self.mac_tun
                 && session.is_available()
@@ -262,6 +317,19 @@ mod tests {
         };
         assert!(error.contains(&original.to_string()));
         assert!(error.contains("fixture last failure"));
+    }
+
+    #[test]
+    fn unresponsive_recovery_reports_unresponsive_message_at_the_limit() {
+        let now = Instant::now();
+        let mut recovery = Recovery::unresponsive(&Settings::default(), now);
+        recovery.attempts = 3;
+        recovery.failed_attempt(now, Language::English, "fixture unresponsive failure");
+        let Some(CoreRecoveryStatus::Failed(error)) = recovery.status() else {
+            panic!("unresponsive recovery must fail after exhausting retries");
+        };
+        assert!(error.contains("stopped responding"));
+        assert!(error.contains("fixture unresponsive failure"));
     }
 
     #[tokio::test]

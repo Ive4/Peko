@@ -1,6 +1,7 @@
 {
   "app": {
-    "signingConfigs": [],
+    "signingConfigs": [
+    ],
     "products": [
       {
         "name": "default",
@@ -10,13 +11,24 @@
         "targetSdkVersion": "26.0.0"
       }
     ],
-    "buildModeSet": [{ "name": "debug" }]
+    "buildModeSet": [
+      {
+        "name": "debug"
+      }
+    ]
   },
   "modules": [
     {
       "name": "entry",
       "srcPath": "./entry",
-      "targets": [{ "name": "default", "applyToProducts": ["default"] }]
+      "targets": [
+        {
+          "name": "default",
+          "applyToProducts": [
+            "default"
+          ]
+        }
+      ]
     }
   ]
 }

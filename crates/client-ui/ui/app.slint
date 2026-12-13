@@ -368,7 +368,7 @@ export component AppWindow inherits Window {
                             : YamlDocument.mode >= 2 ? @tr("订阅源码") : root.page-title;
                         font-size: Theme.heading-size; font-weight: 600; horizontal-stretch: 0;
                     }
-                    if UiData.page == 9 && !UiData.fake-ip-editor && !root.theme-manager-open && root.settings-header-navigation: SettingsNavigation {
+                    if UiData.page == 9 && !UiData.fake-ip-editor && !UiData.same-ip-merge-editor && !root.theme-manager-open && root.settings-header-navigation: SettingsNavigation {
                         active-section: root.settings-active-section;
                         chosen(index) => { root.settings-navigation-request = index; }
                     }

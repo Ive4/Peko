@@ -22,6 +22,8 @@ pub(crate) struct Snapshot {
     pub routes: Routes,
     #[cfg(target_os = "linux")]
     pub ipv6: Option<crate::platform::host_network::ipv6::Observation>,
+    #[cfg(windows)]
+    pub host: Option<HostInfo>,
 }
 
 impl Snapshot {
@@ -31,10 +33,13 @@ impl Snapshot {
 }
 
 pub(crate) fn recovery_snapshot() -> Result<Snapshot> {
+    let routes = snapshot()?;
     Ok(Snapshot {
-        routes: snapshot()?,
         #[cfg(target_os = "linux")]
         ipv6: crate::platform::host_network::ipv6::Observation::read().ok(),
+        #[cfg(windows)]
+        host: host::observe(&routes).ok(),
+        routes,
     })
 }
 

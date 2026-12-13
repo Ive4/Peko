@@ -67,6 +67,12 @@ pub fn display(message: &str, language: crate::config::Language) -> Cow<'_, str>
         "手动网络刷新完成；目标服务是否可用仍需检查" => {
             "Manual network refresh complete. Target service availability still needs to be checked."
         }
+        "全部节点不可达，正在尝试刷新内核网络与 DNS 缓存" => {
+            "All nodes unreachable; attempting to refresh core routes and DNS cache"
+        }
+        "刷新内核网络与 DNS 后节点已恢复可达" => {
+            "Nodes recovered reachability after refreshing core routes and DNS"
+        }
         _ => {
             if let Some(port) = body
                 .strip_prefix("等待端口 ")

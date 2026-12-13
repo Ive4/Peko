@@ -1648,6 +1648,16 @@ fn unreachable_notice_and_recheck_failure_follow_language() {
     app.presentation_language = Language::English;
     app.present_slint(&data, &mut models);
     assert!(data.get_notice().contains("Scheduled latency test"));
+
+    let (aborter, _) = AbortHandle::new_pair();
+    app.recovery_aborter = Some(aborter);
+    let _ = app.update(Message::UnreachableRecovered(
+        app.delay_generation,
+        Ok(None),
+    ));
+    app.present_slint(&data, &mut models);
+    assert!(!app.notice_visible);
+    assert!(data.get_notice().is_empty());
 }
 
 #[test]
@@ -10522,6 +10532,15 @@ fn same_ip_merge_editor_priority_draft_preview_and_memory_release() {
         data.get_same_ip_protocol_priority().row_count(),
         RECOMMENDED_PROTOCOL_PRIORITY.len()
     );
+
+    // Opening from Proxies or Profiles jumps directly to Settings with the merge editor open.
+    for start_page in [Page::Proxies, Page::Profiles] {
+        let mut cross_page = fixture(start_page);
+        let _ = cross_page.ui_intent(Intent::SameIpMergeEditor, "true", "");
+        assert_eq!(cross_page.page, Page::Settings);
+        assert!(cross_page.same_ip_merge_editor);
+        assert!(!cross_page.fake_ip_editor);
+    }
 
     let _ = app.ui_intent(Intent::Escape, "", "");
     assert!(!app.same_ip_merge_editor);

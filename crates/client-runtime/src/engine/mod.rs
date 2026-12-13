@@ -283,6 +283,7 @@ pub struct Engine {
     request_diagnostics: request_diagnostics::Session,
     last_diagnostic_log: Mutex<Option<(String, Instant, u32)>>,
     controller_timeouts: Mutex<VecDeque<ControllerTimeoutRecord>>,
+    last_unreachable_refresh: Option<Instant>,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -541,6 +542,7 @@ impl Engine {
             network_monitor: Default::default(),
             last_diagnostic_log: Default::default(),
             controller_timeouts: Default::default(),
+            last_unreachable_refresh: None,
         })
     }
 
@@ -1263,6 +1265,7 @@ impl Engine {
         }
         self.last_totals = None;
         self.version.clear();
+        self.last_unreachable_refresh = None;
         #[cfg(target_os = "linux")]
         let abnormal_exit = stopped.filter(|status| !status.success());
         #[cfg(not(target_os = "linux"))]

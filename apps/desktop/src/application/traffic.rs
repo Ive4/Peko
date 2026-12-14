@@ -1,8 +1,16 @@
 //! Desktop application state, query orchestration, and presentation for the Traffic Statistics page.
 use super::*;
+use peko::control::{
+    DesktopApplicationRulesChange as Change, DesktopApplicationRulesDocument as Document,
+    DesktopApplicationRulesStatus as Status,
+};
 use peko_client_core::api::{
     TrafficDateRange, TrafficGroupBy, TrafficLedgerQuery, TrafficLedgerReport, TrafficScope,
     display_policy_name,
+};
+use peko_client_core::{
+    application_rules::{LIMIT, Target, TargetKind},
+    desktop_application_rules::{GLOBAL_PROFILE_ID, MatchMode, Rule, validate},
 };
 use peko_client_runtime::control::{Command, TrafficLedgerEnvelope, desktop_traffic_request};
 use peko_desktop_protocol::{TrafficChipItem, TrafficDetailItem, TrafficTableRow, UiData};
@@ -68,11 +76,23 @@ pub(crate) struct TrafficDetailState {
     pub(crate) task: Option<AbortHandle>,
     pub(crate) breakdown: Option<DetailBreakdown>,
     pub(crate) error: Option<String>,
+    pub(crate) rule_profile: String,
+    pub(crate) rule_doc: Option<Document>,
+    pub(crate) rule_selected_target: Option<Target>,
+    pub(crate) rule_context: u64,
+    pub(crate) rule_loading: bool,
+    pub(crate) rule_saving: bool,
+    pub(crate) rule_saved: bool,
+    pub(crate) rule_error: Option<String>,
+    pub(crate) rule_task: Option<AbortHandle>,
 }
 
 impl Drop for TrafficDetailState {
     fn drop(&mut self) {
         if let Some(handle) = self.task.take() {
+            handle.abort();
+        }
+        if let Some(handle) = self.rule_task.take() {
             handle.abort();
         }
     }
@@ -977,6 +997,12 @@ impl App {
             .as_ref()
             .map_or(1, |detail| detail.generation.wrapping_add(1));
 
+        let rule_app = app_raw.as_deref().filter(|s| !s.is_empty());
+        let rule_profile = rule_app
+            .map(|app| self.traffic_detail_rule_profile(app))
+            .unwrap_or_default();
+        let rule_loading = rule_app.is_some() && self.engine.is_some();
+
         self.traffic.detail = Some(TrafficDetailState {
             row_id: row.row_id,
             app_raw: app_raw.clone(),
@@ -998,70 +1024,450 @@ impl App {
             task: None,
             breakdown: None,
             error: None,
+            rule_profile: rule_profile.clone(),
+            rule_doc: None,
+            rule_selected_target: None,
+            rule_context: 1,
+            rule_loading,
+            rule_saving: false,
+            rule_saved: false,
+            rule_error: None,
+            rule_task: None,
         });
 
-        let Some(first_dim) = primary_dim else {
-            return Task::none();
-        };
         let Some(engine) = self.engine.clone() else {
             return Task::none();
         };
-        let today = chrono::Local::now().date_naive();
-        let (from, to) = self.traffic.range.resolve_dates(today);
-        let scope = self.traffic.scope;
 
-        let build_query = |dim: TrafficGroupBy| TrafficLedgerQuery {
-            group_by: vec![dim],
-            from: Some(from.clone()),
-            to: Some(to.clone()),
-            app: app_raw.clone(),
-            group: group_raw.clone(),
-            policy: policy_raw.clone(),
-            source: source_raw.clone(),
-            host: host_raw.clone(),
-            interface: None,
-            traffic_scope: scope,
-            limit: Some(DETAIL_QUERY_LIMIT),
-        };
-        let first_query = build_query(first_dim);
-        let second_query = secondary_dim.map(build_query);
+        let mut tasks = Vec::new();
+        if rule_loading && !rule_profile.is_empty() {
+            tasks.push(self.start_traffic_detail_rule_load(
+                generation,
+                rule_profile,
+                engine.clone(),
+            ));
+        }
 
-        let (task, handle) = Task::perform(
-            async move {
-                let first_env = desktop_traffic_request::<TrafficLedgerEnvelope>(
-                    &engine,
-                    Command::TrafficLedgerQuery { query: first_query },
-                )
-                .await
-                .map_err(|error| format!("{error:#}"))?;
-                let mut profile_labels = first_env.profile_labels;
-                let secondary_report = if let Some(query) = second_query {
-                    let second_env = desktop_traffic_request::<TrafficLedgerEnvelope>(
+        if let Some(first_dim) = primary_dim {
+            let today = chrono::Local::now().date_naive();
+            let (from, to) = self.traffic.range.resolve_dates(today);
+            let scope = self.traffic.scope;
+
+            let build_query = |dim: TrafficGroupBy| TrafficLedgerQuery {
+                group_by: vec![dim],
+                from: Some(from.clone()),
+                to: Some(to.clone()),
+                app: app_raw.clone(),
+                group: group_raw.clone(),
+                policy: policy_raw.clone(),
+                source: source_raw.clone(),
+                host: host_raw.clone(),
+                interface: None,
+                traffic_scope: scope,
+                limit: Some(DETAIL_QUERY_LIMIT),
+            };
+            let first_query = build_query(first_dim);
+            let second_query = secondary_dim.map(build_query);
+
+            let (task, handle) = Task::perform(
+                async move {
+                    let first_env = desktop_traffic_request::<TrafficLedgerEnvelope>(
                         &engine,
-                        Command::TrafficLedgerQuery { query },
+                        Command::TrafficLedgerQuery { query: first_query },
                     )
                     .await
                     .map_err(|error| format!("{error:#}"))?;
-                    profile_labels.extend(second_env.profile_labels);
-                    second_env.report
-                } else {
-                    None
-                };
-                Ok(DetailBreakdown {
-                    primary_dim: Some(first_dim),
-                    primary_report: first_env.report,
-                    secondary_dim,
-                    secondary_report,
-                    profile_labels,
-                })
+                    let mut profile_labels = first_env.profile_labels;
+                    let secondary_report = if let Some(query) = second_query {
+                        let second_env = desktop_traffic_request::<TrafficLedgerEnvelope>(
+                            &engine,
+                            Command::TrafficLedgerQuery { query },
+                        )
+                        .await
+                        .map_err(|error| format!("{error:#}"))?;
+                        profile_labels.extend(second_env.profile_labels);
+                        second_env.report
+                    } else {
+                        None
+                    };
+                    Ok(DetailBreakdown {
+                        primary_dim: Some(first_dim),
+                        primary_report: first_env.report,
+                        secondary_dim,
+                        secondary_report,
+                        profile_labels,
+                    })
+                },
+                move |result| Message::TrafficDetailLoaded(generation, result),
+            )
+            .abortable();
+            if let Some(detail) = &mut self.traffic.detail {
+                detail.task = Some(handle);
+            }
+            tasks.push(task);
+        }
+
+        Task::batch(tasks)
+    }
+
+    fn traffic_detail_rule_profile(&self, app_raw: &str) -> String {
+        let global_has_match = self
+            .settings
+            .desktop_application_rules
+            .get(GLOBAL_PROFILE_ID)
+            .is_some_and(|rules| {
+                rules
+                    .iter()
+                    .any(|rule| application_rules_view::rule_matches_app(rule, app_raw))
+            });
+        if global_has_match {
+            return GLOBAL_PROFILE_ID.to_owned();
+        }
+        self.default_application_rules_profile()
+    }
+
+    fn start_traffic_detail_rule_load(
+        &mut self,
+        generation: u64,
+        profile: String,
+        engine: Arc<Mutex<Engine>>,
+    ) -> Task<Message> {
+        let (task, handle) = Task::perform(
+            async move {
+                let engine = engine.lock().await;
+                if !engine.supports_desktop_application_rules_document() {
+                    return Ok(None);
+                }
+                engine
+                    .desktop_application_rules_document(&profile)
+                    .await
+                    .map(Some)
+                    .map_err(|error| error.to_string())
             },
-            move |result| Message::TrafficDetailLoaded(generation, result),
+            move |result| Message::TrafficDetailRuleLoaded(generation, result),
         )
         .abortable();
         if let Some(detail) = &mut self.traffic.detail {
-            detail.task = Some(handle);
+            if let Some(prev) = detail.rule_task.replace(handle) {
+                prev.abort();
+            }
         }
         task
+    }
+
+    pub(super) fn accept_traffic_detail_rule(
+        &mut self,
+        generation: u64,
+        result: application_rules_view::ReadResult,
+    ) {
+        let language = self.presentation_language;
+        let Some(detail) = &mut self.traffic.detail else {
+            return;
+        };
+        if detail.generation != generation || self.exiting {
+            return;
+        }
+        detail.rule_loading = false;
+        detail.rule_task = None;
+        match result {
+            Ok(Some(doc)) if doc.profile == detail.rule_profile => {
+                let selected = detail
+                    .app_raw
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .and_then(|app_raw| {
+                        application_rules_view::find_matching_app_rule_index(&doc.rules, app_raw)
+                    })
+                    .map_or_else(
+                        || doc.default_target.clone(),
+                        |idx| doc.rules[idx].target.clone(),
+                    );
+                if detail
+                    .rule_doc
+                    .as_ref()
+                    .is_none_or(|prev| prev.targets != doc.targets)
+                {
+                    detail.rule_context = detail.rule_context.wrapping_add(1);
+                }
+                detail.rule_selected_target = Some(selected);
+                detail.rule_doc = Some(doc);
+                detail.rule_error = None;
+            }
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                detail.rule_doc = None;
+                detail.rule_selected_target = None;
+                detail.rule_error = Some(messages::application_rules_legacy(language).to_owned());
+            }
+            Err(error) => {
+                detail.rule_doc = None;
+                detail.rule_selected_target = None;
+                detail.rule_error = Some(error);
+            }
+        }
+    }
+
+    fn detail_rule_writable(&self, detail: &TrafficDetailState) -> bool {
+        !self.exiting
+            && !self.working
+            && !self.updates.busy()
+            && self.settings.claude_protection.is_none()
+            && self.claude.protection_pending.is_none()
+            && !detail.rule_loading
+            && !detail.rule_saving
+            && detail
+                .rule_doc
+                .as_ref()
+                .is_some_and(|doc| !matches!(doc.status, Status::Unqualified | Status::Protected))
+    }
+
+    fn can_save_detail_rule(&self, detail: &TrafficDetailState) -> bool {
+        if !self.detail_rule_writable(detail) {
+            return false;
+        }
+        let Some(doc) = &detail.rule_doc else {
+            return false;
+        };
+        let Some(selected) = &detail.rule_selected_target else {
+            return false;
+        };
+        let Some(app_raw) = detail.app_raw.as_deref().filter(|s| !s.is_empty()) else {
+            return false;
+        };
+        let existing = application_rules_view::find_matching_app_rule_index(&doc.rules, app_raw);
+        let baseline = existing.map_or(&doc.default_target, |idx| &doc.rules[idx].target);
+        if selected == baseline {
+            return false;
+        }
+        if existing.is_none() && doc.rules.len() >= LIMIT {
+            return false;
+        }
+        true
+    }
+
+    pub(super) fn select_traffic_detail_rule_target(&mut self, context: u64, index: usize) {
+        let Some(detail) = &self.traffic.detail else {
+            return;
+        };
+        if !self.detail_rule_writable(detail) || detail.rule_context != context {
+            return;
+        }
+        let Some(target) = detail
+            .rule_doc
+            .as_ref()
+            .and_then(|doc| doc.targets.get(index))
+            .cloned()
+        else {
+            return;
+        };
+        if let Some(detail) = &mut self.traffic.detail {
+            detail.rule_selected_target = Some(target);
+            detail.rule_saved = false;
+            detail.rule_error = None;
+        }
+    }
+
+    pub(super) fn save_traffic_detail_rule(&mut self) -> Task<Message> {
+        let lang = self.presentation_language;
+        let Some(detail) = &self.traffic.detail else {
+            return Task::none();
+        };
+        if !self.can_save_detail_rule(detail) {
+            return Task::none();
+        }
+        let Some(doc) = detail.rule_doc.clone() else {
+            return Task::none();
+        };
+        let Some(selected) = detail.rule_selected_target.clone() else {
+            return Task::none();
+        };
+        let Some(app_raw) = detail.app_raw.clone().filter(|s| !s.is_empty()) else {
+            return Task::none();
+        };
+        let mut next_rules = doc.rules.clone();
+        if let Some(idx) =
+            application_rules_view::find_matching_app_rule_index(&next_rules, &app_raw)
+        {
+            if selected.kind == TargetKind::Follow
+                && doc.default_target.kind == TargetKind::Follow
+                && next_rules[idx].match_mode == MatchMode::ProcessName
+                && next_rules[idx].group.is_none()
+            {
+                next_rules.remove(idx);
+            } else if let Some(group_id) = next_rules[idx].group.as_ref().map(|g| g.id.clone()) {
+                for rule in &mut next_rules {
+                    if rule.group.as_ref().is_some_and(|g| g.id == group_id) {
+                        rule.target = selected.clone();
+                    }
+                }
+            } else {
+                next_rules[idx].target = selected;
+            }
+        } else {
+            if next_rules.len() >= LIMIT {
+                if let Some(detail) = &mut self.traffic.detail {
+                    detail.rule_error = Some(messages::traffic_detail_rule_limit(lang).to_owned());
+                }
+                return Task::none();
+            }
+            next_rules.push(Rule {
+                image_path: app_raw,
+                match_mode: MatchMode::ProcessName,
+                match_directory: None,
+                target: selected,
+                reject_missing: true,
+                group: None,
+            });
+        }
+        if let Err(error) = validate(&next_rules) {
+            if let Some(detail) = &mut self.traffic.detail {
+                detail.rule_error = Some(error.to_string());
+            }
+            return Task::none();
+        }
+        let Some(engine) = self.engine.clone() else {
+            if let Some(detail) = &mut self.traffic.detail {
+                detail.rule_error = Some(messages::traffic_engine_unavailable(lang).to_owned());
+            }
+            return Task::none();
+        };
+        let change = Change {
+            profile: doc.profile.clone(),
+            expected_source_digest: doc.source_digest.clone(),
+            expected_rules_revision: doc.rules_revision.clone(),
+            rules: next_rules,
+            default_target: doc.default_target.clone(),
+            default_reject_missing: doc.default_reject_missing,
+        };
+        let generation = detail.generation;
+        if let Some(detail) = &mut self.traffic.detail {
+            detail.rule_saving = true;
+            detail.rule_saved = false;
+            detail.rule_error = None;
+        }
+        let (task, handle) = Task::perform(
+            async move {
+                let mut engine = engine.lock().await;
+                let profile = change.profile.clone();
+                let receipt = engine
+                    .save_desktop_application_rules(change)
+                    .await
+                    .map_err(|error| error.to_string())?;
+                let document = engine
+                    .desktop_application_rules_document(&profile)
+                    .await
+                    .ok();
+                Ok((receipt, document))
+            },
+            move |result| Message::TrafficDetailRuleSaved(generation, result),
+        )
+        .abortable();
+        if let Some(detail) = &mut self.traffic.detail {
+            if let Some(prev) = detail.rule_task.replace(handle) {
+                prev.abort();
+            }
+        }
+        task
+    }
+
+    pub(super) fn accept_traffic_detail_rule_saved(
+        &mut self,
+        generation: u64,
+        result: application_rules_view::SaveResult,
+    ) -> Task<Message> {
+        let lang = self.presentation_language;
+        let Some(detail) = &mut self.traffic.detail else {
+            return Task::none();
+        };
+        if detail.generation != generation || !detail.rule_saving || self.exiting {
+            return Task::none();
+        }
+        detail.rule_saving = false;
+        detail.rule_task = None;
+        match result {
+            Ok((Some(receipt), Some(doc)))
+                if detail.rule_doc.as_ref().is_some_and(|base| {
+                    receipt.profile == base.profile && receipt.source_digest == base.source_digest
+                }) && receipt.profile == doc.profile
+                    && receipt.source_digest == doc.source_digest
+                    && receipt.rules_revision == doc.rules_revision
+                    && receipt.rules == doc.rules
+                    && receipt.default_target == doc.default_target
+                    && receipt.default_reject_missing == doc.default_reject_missing =>
+            {
+                if detail
+                    .rule_doc
+                    .as_ref()
+                    .is_some_and(|prev| prev.targets != doc.targets)
+                {
+                    detail.rule_context = detail.rule_context.wrapping_add(1);
+                }
+                let selected = detail
+                    .app_raw
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .and_then(|app_raw| {
+                        application_rules_view::find_matching_app_rule_index(&doc.rules, app_raw)
+                    })
+                    .map_or_else(
+                        || doc.default_target.clone(),
+                        |idx| doc.rules[idx].target.clone(),
+                    );
+                detail.rule_selected_target = Some(selected);
+                detail.rule_doc = Some(doc);
+                detail.rule_saved = true;
+                detail.rule_error = None;
+                if receipt.rules.is_empty() {
+                    self.settings
+                        .desktop_application_rules
+                        .remove(&receipt.profile);
+                } else {
+                    self.settings
+                        .desktop_application_rules
+                        .insert(receipt.profile, Arc::new(receipt.rules));
+                }
+            }
+            Ok((_, observed)) => {
+                if let Some(doc) = observed.filter(|doc| doc.profile == detail.rule_profile) {
+                    if detail
+                        .rule_doc
+                        .as_ref()
+                        .is_some_and(|prev| prev.targets != doc.targets)
+                    {
+                        detail.rule_context = detail.rule_context.wrapping_add(1);
+                    }
+                    detail.rule_doc = Some(doc);
+                }
+                detail.rule_saved = false;
+                detail.rule_error =
+                    Some(messages::application_rules_save_unconfirmed(lang).to_owned());
+            }
+            Err(error) => {
+                let conflict = error.contains("已被另一客户端修改") || error.contains("订阅已刷新");
+                detail.rule_saved = false;
+                detail.rule_error = Some(error);
+                if conflict && let Some(engine) = self.engine.clone() {
+                    let profile = detail.rule_profile.clone();
+                    detail.rule_loading = true;
+                    return self.start_traffic_detail_rule_load(generation, profile, engine);
+                }
+            }
+        }
+        Task::none()
+    }
+
+    pub(super) fn route_traffic_detail_app(&mut self) -> Task<Message> {
+        let Some(app_raw) = self
+            .traffic
+            .detail
+            .as_ref()
+            .and_then(|detail| detail.app_raw.clone())
+            .filter(|s| !s.is_empty())
+        else {
+            return Task::none();
+        };
+        self.traffic.detail = None;
+        self.route_connection_app(app_raw)
     }
 
     pub(super) fn accept_traffic_detail(
@@ -1473,6 +1879,127 @@ impl App {
             data.get_traffic_detail_secondary(),
             secondary_items,
         ));
+
+        let app_raw = detail.app_raw.as_deref().filter(|s| !s.is_empty());
+        data.set_traffic_detail_rule_visible(app_raw.is_some());
+        if let Some(app_raw) = app_raw {
+            let scope_label = if detail.rule_profile == GLOBAL_PROFILE_ID {
+                messages::application_rules_global_scope(language).to_owned()
+            } else {
+                self.profiles
+                    .iter()
+                    .find(|profile| profile.id == detail.rule_profile)
+                    .map(|profile| profile.display_name(language).to_owned())
+                    .unwrap_or_default()
+            };
+            let existing = detail.rule_doc.as_ref().and_then(|doc| {
+                application_rules_view::find_matching_app_rule_index(&doc.rules, app_raw)
+                    .map(|idx| &doc.rules[idx])
+            });
+            let targets = detail
+                .rule_doc
+                .as_ref()
+                .map_or(&[][..], |doc| doc.targets.as_slice());
+            let target_options: Vec<peko_desktop_protocol::Text> = targets
+                .iter()
+                .map(|target| {
+                    application_rules_view::target_label(target, &self.profiles, language).into()
+                })
+                .collect();
+            let selected_index = detail
+                .rule_selected_target
+                .as_ref()
+                .and_then(|sel| targets.iter().position(|cand| sel.matches(cand)))
+                .map_or(-1, |idx| idx as i32);
+            let selected_label = if let Some(sel) = &detail.rule_selected_target {
+                let label = application_rules_view::target_label(sel, &self.profiles, language);
+                if targets.is_empty() || targets.iter().any(|cand| sel.matches(cand)) {
+                    label
+                } else {
+                    messages::application_rules_target_missing(language, &label)
+                }
+            } else {
+                String::new()
+            };
+            let current_text = if detail.rule_loading {
+                messages::traffic_detail_rule_loading(language).to_owned()
+            } else if let Some(rule) = existing {
+                messages::traffic_detail_rule_matched(
+                    language,
+                    application_rules_view::match_mode_label(rule.match_mode, language),
+                    &application_rules_view::target_label(&rule.target, &self.profiles, language),
+                )
+            } else if let Some(doc) = &detail.rule_doc {
+                if doc.default_target.kind == TargetKind::Follow {
+                    messages::traffic_detail_rule_unconfigured_follow(language).to_owned()
+                } else {
+                    messages::traffic_detail_rule_unconfigured_default(
+                        language,
+                        &application_rules_view::target_label(
+                            &doc.default_target,
+                            &self.profiles,
+                            language,
+                        ),
+                    )
+                }
+            } else {
+                String::new()
+            };
+            let group_name = existing
+                .and_then(|rule| rule.group.as_ref())
+                .map_or("", |group| group.name.as_str());
+            let (hint_text, hint_tone) = if detail.rule_doc.is_some() {
+                let (status, _, tone, _) = self.desktop_application_rules_status_summary(
+                    &detail.rule_profile,
+                    detail.rule_doc.as_ref(),
+                    detail.rule_loading,
+                    detail.rule_saving,
+                    true,
+                    false,
+                );
+                if tone == 2 { (status, 2) } else { ("", 4) }
+            } else if !detail.rule_loading && detail.rule_error.is_none() && self.engine.is_none() {
+                (messages::traffic_engine_unavailable(language), 4)
+            } else {
+                ("", 4)
+            };
+
+            data.set_traffic_detail_rule_busy(detail.rule_loading || detail.rule_saving);
+            data.set_traffic_detail_rule_writable(self.detail_rule_writable(detail));
+            data.set_traffic_detail_rule_can_save(self.can_save_detail_rule(detail));
+            data.set_traffic_detail_rule_saved(detail.rule_saved);
+            data.set_traffic_detail_rule_scope(scope_label.into());
+            data.set_traffic_detail_rule_current(current_text.into());
+            data.set_traffic_detail_rule_group(group_name.into());
+            data.set_traffic_detail_rule_context(detail.rule_context.to_string().into());
+            data.set_traffic_detail_rule_targets(presentation::model(
+                data.get_traffic_detail_rule_targets(),
+                target_options,
+            ));
+            data.set_traffic_detail_rule_selected_index(selected_index);
+            data.set_traffic_detail_rule_target_label(selected_label.into());
+            data.set_traffic_detail_rule_hint(hint_text.into());
+            data.set_traffic_detail_rule_hint_tone(hint_tone);
+            data.set_traffic_detail_rule_error(detail.rule_error.as_deref().unwrap_or("").into());
+        } else {
+            data.set_traffic_detail_rule_busy(false);
+            data.set_traffic_detail_rule_writable(false);
+            data.set_traffic_detail_rule_can_save(false);
+            data.set_traffic_detail_rule_saved(false);
+            data.set_traffic_detail_rule_scope("".into());
+            data.set_traffic_detail_rule_current("".into());
+            data.set_traffic_detail_rule_group("".into());
+            data.set_traffic_detail_rule_context("".into());
+            data.set_traffic_detail_rule_targets(presentation::model(
+                data.get_traffic_detail_rule_targets(),
+                Vec::new(),
+            ));
+            data.set_traffic_detail_rule_selected_index(-1);
+            data.set_traffic_detail_rule_target_label("".into());
+            data.set_traffic_detail_rule_hint("".into());
+            data.set_traffic_detail_rule_hint_tone(4);
+            data.set_traffic_detail_rule_error("".into());
+        }
     }
 }
 
@@ -1606,5 +2133,209 @@ mod tests {
         let first = data.get_traffic_rows().row_data(0).unwrap();
         assert_eq!(first.app, "chrome.exe");
         assert_eq!(first.policy, "Tokyo 01");
+    }
+
+    #[test]
+    fn traffic_detail_rule_adjustment_loads_selects_and_updates_presentation() {
+        use peko::control::{
+            DesktopApplicationRulesDocument as Document, DesktopApplicationRulesReceipt as Receipt,
+            DesktopApplicationRulesStatus as Status,
+        };
+
+        let mut app = ui_tests::fixture(Page::Traffic);
+        app.settings.traffic_stats_enabled = true;
+        app.traffic.envelope = Some(sample_envelope());
+        let data = UiData::default();
+        app.present_traffic(&data);
+
+        let chrome_row_id = data
+            .get_traffic_rows()
+            .row_data(0)
+            .unwrap()
+            .row_id
+            .to_string();
+        let _ = app.open_traffic_detail(&chrome_row_id);
+        let detail = app.traffic.detail.as_ref().expect("detail opened");
+        assert_eq!(detail.rule_profile, "fixture");
+        let generation = detail.generation;
+
+        let targets = peko_client_core::desktop_application_rules::targets(
+            "proxies: []\nproxy-groups:\n  - name: Proxy\n    type: select\n    proxies: [DIRECT]\nrules: ['MATCH,Proxy']\n",
+        )
+        .unwrap();
+        let doc = Document {
+            profile: "fixture".into(),
+            source_digest: "src-1".into(),
+            rules_revision: "r1".into(),
+            applied_rules_revision: Some("r1".into()),
+            rules: Vec::new(),
+            default_target: Target::default(),
+            default_reject_missing: true,
+            targets: targets.clone(),
+            status: Status::NoRules,
+        };
+        app.accept_traffic_detail_rule(generation, Ok(Some(doc)));
+        app.present_traffic_detail(&data, Language::SimplifiedChinese);
+
+        assert!(data.get_traffic_detail_rule_visible());
+        assert!(data.get_traffic_detail_rule_writable());
+        assert!(!data.get_traffic_detail_rule_can_save());
+        assert_eq!(
+            data.get_traffic_detail_rule_targets().row_count(),
+            targets.len()
+        );
+        assert_eq!(data.get_traffic_detail_rule_selected_index(), 0);
+
+        // Stale context is ignored.
+        let ctx = data.get_traffic_detail_rule_context().to_string();
+        let stale_ctx: u64 = ctx.parse::<u64>().unwrap() + 10;
+        app.select_traffic_detail_rule_target(stale_ctx, 1);
+        app.present_traffic_detail(&data, Language::SimplifiedChinese);
+        assert!(!data.get_traffic_detail_rule_can_save());
+
+        // Valid selection enables save; saving updates state on matching receipt.
+        let valid_ctx: u64 = ctx.parse().unwrap();
+        let proxy_idx = targets
+            .iter()
+            .position(|t| t.kind == TargetKind::Group && t.name == "Proxy")
+            .expect("Proxy target");
+        app.select_traffic_detail_rule_target(valid_ctx, proxy_idx);
+        app.present_traffic_detail(&data, Language::SimplifiedChinese);
+        assert!(data.get_traffic_detail_rule_can_save());
+        assert_eq!(
+            data.get_traffic_detail_rule_selected_index(),
+            proxy_idx as i32
+        );
+
+        let saved_rule = Rule {
+            image_path: "chrome.exe".into(),
+            match_mode: MatchMode::ProcessName,
+            match_directory: None,
+            target: targets[proxy_idx].clone(),
+            reject_missing: true,
+            group: None,
+        };
+        let saved_doc = Document {
+            profile: "fixture".into(),
+            source_digest: "src-1".into(),
+            rules_revision: "r2".into(),
+            applied_rules_revision: Some("r2".into()),
+            rules: vec![saved_rule.clone()],
+            default_target: Target::default(),
+            default_reject_missing: true,
+            targets: targets.clone(),
+            status: Status::Applied,
+        };
+        let receipt = Receipt {
+            profile: "fixture".into(),
+            source_digest: "src-1".into(),
+            rules_revision: "r2".into(),
+            rules: vec![saved_rule],
+            default_target: Target::default(),
+            default_reject_missing: true,
+        };
+        app.traffic.detail.as_mut().unwrap().rule_saving = true;
+        let _ =
+            app.accept_traffic_detail_rule_saved(generation, Ok((Some(receipt), Some(saved_doc))));
+        app.present_traffic_detail(&data, Language::SimplifiedChinese);
+
+        assert!(data.get_traffic_detail_rule_saved());
+        assert!(!data.get_traffic_detail_rule_can_save());
+        assert!(data.get_traffic_detail_rule_current().contains("Proxy"));
+
+        // Unknown app hides the adjustment panel.
+        let unknown_row_id = data
+            .get_traffic_rows()
+            .row_data(1)
+            .unwrap()
+            .row_id
+            .to_string();
+        let _ = app.open_traffic_detail(&unknown_row_id);
+        app.present_traffic_detail(&data, Language::SimplifiedChinese);
+        assert!(!data.get_traffic_detail_rule_visible());
+    }
+
+    #[test]
+    fn traffic_detail_route_app_closes_drawer_and_navigates_to_application_proxy() {
+        let mut app = ui_tests::fixture(Page::Traffic);
+        app.settings.traffic_stats_enabled = true;
+        app.traffic.envelope = Some(sample_envelope());
+        let data = UiData::default();
+        app.present_traffic(&data);
+
+        let chrome_row_id = data
+            .get_traffic_rows()
+            .row_data(0)
+            .unwrap()
+            .row_id
+            .to_string();
+        let _ = app.open_traffic_detail(&chrome_row_id);
+        assert!(app.traffic.detail.is_some());
+
+        let _ = app.intent(peko_desktop_protocol::Intent::TrafficDetailRouteApp, "", "");
+        assert!(app.traffic.detail.is_none());
+        assert_eq!(app.page, Page::ApplicationProxy);
+    }
+
+    #[test]
+    fn traffic_detail_rule_adjustment_respects_claude_protection() {
+        use peko::control::{
+            DesktopApplicationRulesDocument as Document, DesktopApplicationRulesStatus as Status,
+        };
+
+        let mut app = ui_tests::fixture(Page::Traffic);
+        app.settings.traffic_stats_enabled = true;
+        app.traffic.envelope = Some(sample_envelope());
+        let data = UiData::default();
+        app.present_traffic(&data);
+
+        let chrome_row_id = data
+            .get_traffic_rows()
+            .row_data(0)
+            .unwrap()
+            .row_id
+            .to_string();
+        let _ = app.open_traffic_detail(&chrome_row_id);
+        let generation = app.traffic.detail.as_ref().unwrap().generation;
+
+        let targets = peko_client_core::desktop_application_rules::targets(
+            "proxies: []\nproxy-groups:\n  - name: Proxy\n    type: select\n    proxies: [DIRECT]\nrules: ['MATCH,Proxy']\n",
+        )
+        .unwrap();
+        let doc = Document {
+            profile: "fixture".into(),
+            source_digest: "src-1".into(),
+            rules_revision: "r1".into(),
+            applied_rules_revision: Some("r1".into()),
+            rules: Vec::new(),
+            default_target: Target::default(),
+            default_reject_missing: true,
+            targets,
+            status: Status::NoRules,
+        };
+        app.accept_traffic_detail_rule(generation, Ok(Some(doc)));
+
+        app.settings.claude_protection =
+            Some(Arc::new(peko_client_core::protection::Protection::new(
+                "fixture".into(),
+                "node".into(),
+                peko_client_core::protection::Previous {
+                    mode: "rule".into(),
+                    proxy_mode: ProxyMode::Off,
+                    selectors: vec![],
+                },
+            )));
+        let ctx = app.traffic.detail.as_ref().unwrap().rule_context;
+        let _ = app.intent(
+            peko_desktop_protocol::Intent::TrafficDetailRuleTarget,
+            &format!("{ctx}:1"),
+            "",
+        );
+        app.present_traffic_detail(&data, Language::SimplifiedChinese);
+
+        assert!(!data.get_traffic_detail_rule_writable());
+        assert!(!data.get_traffic_detail_rule_can_save());
+        assert_eq!(data.get_traffic_detail_rule_selected_index(), 0);
+        assert_eq!(data.get_traffic_detail_rule_hint_tone(), 2);
     }
 }

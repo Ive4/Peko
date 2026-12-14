@@ -523,8 +523,8 @@ export component Toggle inherits Rectangle {
     vertical-stretch: 0;
     border-radius: 12px;
     border-width: 1px;
-    border-color: root.checked ? Theme.primary-edge : Theme.line;
-    background: root.checked ? Theme.primary-fill : Theme.dark ? #26262b : #d1d1d6;
+    border-color: root.checked ? Theme.success-edge : Theme.line;
+    background: root.checked ? Theme.success-fill : Theme.dark ? #26262b : #d1d1d6;
     animate background, border-color, opacity { duration: Motion.control; enabled: Motion.active; }
     opacity: root.enabled ? 1 : 0.5;
     Rectangle {

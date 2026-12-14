@@ -71,6 +71,7 @@ export enum Intent {
     traffic-toggle-settings, traffic-toggle-dim, traffic-apply-preset, traffic-set-range,
     traffic-set-scope, traffic-set-search, traffic-set-sort, traffic-set-page,
     traffic-add-filter, traffic-remove-filter, traffic-clear-filters, traffic-open-detail,
+    traffic-detail-rule-target, traffic-detail-rule-save, traffic-detail-route-app,
     traffic-clear-request,
     browser-extension-status, browser-extension-install, browser-extension-uninstall, browser-extension-open-dir,
 }
@@ -609,6 +610,21 @@ export global UiData {
     in-out property <string> traffic-detail-secondary-title;
     in-out property <[TrafficDetailItem]> traffic-detail-primary;
     in-out property <[TrafficDetailItem]> traffic-detail-secondary;
+    in-out property <bool> traffic-detail-rule-visible;
+    in-out property <bool> traffic-detail-rule-busy;
+    in-out property <bool> traffic-detail-rule-writable;
+    in-out property <bool> traffic-detail-rule-can-save;
+    in-out property <bool> traffic-detail-rule-saved;
+    in-out property <string> traffic-detail-rule-scope;
+    in-out property <string> traffic-detail-rule-current;
+    in-out property <string> traffic-detail-rule-group;
+    in-out property <string> traffic-detail-rule-context;
+    in-out property <[string]> traffic-detail-rule-targets;
+    in-out property <int> traffic-detail-rule-selected-index: -1;
+    in-out property <string> traffic-detail-rule-target-label;
+    in-out property <string> traffic-detail-rule-hint;
+    in-out property <int> traffic-detail-rule-hint-tone: 4;
+    in-out property <string> traffic-detail-rule-error;
     in-out property <bool> browser-ext-busy;
     in-out property <bool> browser-ext-installed;
     in-out property <bool> browser-ext-guide-open;

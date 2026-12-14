@@ -367,9 +367,9 @@ export component MSwitch inherits Rectangle {
     animate opacity { duration: Motion.control; enabled: Motion.active; }
     content := HorizontalLayout { spacing: MobileTypography.gap; cross-axis-alignment: center;
         if root.title != "" || root.subtitle != "": VerticalLayout { spacing: 6px; MText { text: root.title; wrap: word-wrap; } if root.subtitle != "": MSmall { text: root.subtitle; wrap: word-wrap; } }
-        Rectangle { width: 44px; height: 26px; horizontal-stretch: 0; border-radius: 13px; background: root.checked ? Theme.primary : Theme.dark ? #26262b : #d1d1d6;
-            animate background { duration: Motion.control; enabled: Motion.active; }
-            Rectangle { x: root.checked ? 21px : 3px; animate x { duration: Motion.control; easing: ease-out; enabled: Motion.active; } y: 3px; width: 20px; height: 20px; border-radius: 10px; background: #ffffff; }
+        Rectangle { width: 44px; height: 26px; horizontal-stretch: 0; border-radius: 13px; border-width: 1px; border-color: root.checked ? Theme.success-edge : Theme.line; background: root.checked ? Theme.success-fill : Theme.dark ? #26262b : #d1d1d6;
+            animate background, border-color { duration: Motion.control; enabled: Motion.active; }
+            Rectangle { x: root.checked ? 20px : 2px; animate x { duration: Motion.control; easing: ease-out; enabled: Motion.active; } y: 2px; width: 20px; height: 20px; border-radius: 10px; background: #ffffff; }
         }
     }
     TouchArea { enabled: root.enabled && !MobileView.modal && !MobileView.notice-modal; mouse-cursor: pointer; clicked => { root.toggled(!root.checked); } }

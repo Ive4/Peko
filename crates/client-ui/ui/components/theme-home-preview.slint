@@ -71,7 +71,7 @@ component HomePreview inherits Rectangle {
         Rectangle {
             width: parent.height * 0.46; height: self.width; border-radius: self.width / 2;
             x: parent.width - self.width - root.gap; y: parent.height * 0.15;
-            background: root.seasonal ? root.colors.primary : AccentPalette.primary(root.dark, Theme.accent-index);
+            background: root.seasonal ? root.colors.primary : root.dark ? #198749 : StandardColors.success(false);
             border-width: 1px; border-color: root.seasonal ? root.colors.trim : transparent;
             PowerGlyph {
                 width: parent.width * 0.56; height: self.width;

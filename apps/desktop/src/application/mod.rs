@@ -552,6 +552,14 @@ enum Message {
     TrafficClearFilters,
     TrafficOpenDetail(String),
     TrafficDetailLoaded(u64, Result<traffic::DetailBreakdown, String>),
+    TrafficDetailRuleLoaded(u64, application_rules_view::ReadResult),
+    TrafficDetailRuleSelect {
+        context: u64,
+        index: usize,
+    },
+    TrafficDetailRuleSave,
+    TrafficDetailRuleSaved(u64, application_rules_view::SaveResult),
+    TrafficDetailRouteApp,
     TrafficClearRequest,
     TrafficCleared(Result<(), String>),
     BrowserExtensionStatus,
@@ -4462,6 +4470,17 @@ impl App {
             Message::TrafficDetailLoaded(generation, result) => {
                 self.accept_traffic_detail(generation, result);
             }
+            Message::TrafficDetailRuleLoaded(generation, result) => {
+                self.accept_traffic_detail_rule(generation, result);
+            }
+            Message::TrafficDetailRuleSelect { context, index } => {
+                self.select_traffic_detail_rule_target(context, index);
+            }
+            Message::TrafficDetailRuleSave => return self.save_traffic_detail_rule(),
+            Message::TrafficDetailRuleSaved(generation, result) => {
+                return self.accept_traffic_detail_rule_saved(generation, result);
+            }
+            Message::TrafficDetailRouteApp => return self.route_traffic_detail_app(),
             Message::TrafficClearRequest => return self.request_clear_traffic(),
             Message::TrafficCleared(result) => return self.accept_traffic_cleared(result),
             Message::ExitFinished(result) => match result {

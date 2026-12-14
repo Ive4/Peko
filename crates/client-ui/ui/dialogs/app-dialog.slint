@@ -608,6 +608,101 @@ export component AppDialog inherits Rectangle {
                                 }
                             }
 
+                            if UiData.traffic-detail-rule-visible: ContentPanel {
+                                border-radius: 14px;
+                                horizontal-padding: 12px;
+                                vertical-padding: 10px;
+                                gap: 8px;
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    cross-axis-alignment: center;
+                                    Caption {
+                                        text: @tr("应用分流调整");
+                                        font-weight: 600;
+                                        color: Theme.secondary;
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        overflow: elide;
+                                        wrap: no-wrap;
+                                    }
+                                    if UiData.traffic-detail-rule-scope != "": Badge {
+                                        text: UiData.traffic-detail-rule-scope;
+                                        tone: 4;
+                                        compact: true;
+                                        width-limit: 120px;
+                                    }
+                                    ActionButton {
+                                        geometry-key: "traffic-detail-route-app";
+                                        dense: true;
+                                        quiet: true;
+                                        modal-control: true;
+                                        text: @tr("应用分流");
+                                        enabled: !UiData.exiting && UiData.traffic-detail-app-raw != "";
+                                        clicked => { UiActions.dispatch(Intent.traffic-detail-route-app, "", ""); }
+                                    }
+                                }
+                                if UiData.traffic-detail-rule-current != "": Caption {
+                                    text: UiData.traffic-detail-rule-current;
+                                    color: Theme.muted;
+                                    wrap: word-wrap;
+                                }
+                                if UiData.traffic-detail-rule-group != "": Caption {
+                                    text: @tr("所属规则分组「{}」，保存将同步调整同组应用", UiData.traffic-detail-rule-group);
+                                    color: Theme.warning;
+                                    wrap: word-wrap;
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    cross-axis-alignment: center;
+                                    Select {
+                                        geometry-key: "traffic-detail-rule-target";
+                                        popup-context: UiData.traffic-detail-rule-context;
+                                        modal-control: true;
+                                        compact: true;
+                                        horizontal-stretch: 1;
+                                        enabled: UiData.traffic-detail-rule-writable && UiData.traffic-detail-rule-targets.length > 0;
+                                        selected-index: UiData.traffic-detail-rule-selected-index;
+                                        options: UiData.traffic-detail-rule-targets;
+                                        value: UiData.traffic-detail-rule-target-label;
+                                        selected(index, _label) => {
+                                            UiActions.dispatch(
+                                                Intent.traffic-detail-rule-target,
+                                                UiData.traffic-detail-rule-context + ":" + index,
+                                                ""
+                                            );
+                                        }
+                                    }
+                                    ActionButton {
+                                        geometry-key: "traffic-detail-rule-save";
+                                        modal-control: true;
+                                        compact: true;
+                                        primary: true;
+                                        text: @tr("应用调整");
+                                        busy: UiData.traffic-detail-rule-busy;
+                                        enabled: UiData.traffic-detail-rule-can-save;
+                                        clicked => { UiActions.dispatch(Intent.traffic-detail-rule-save, "", ""); }
+                                    }
+                                }
+                                if UiData.traffic-detail-rule-saved: Caption {
+                                    text: @tr("已保存并应用分流调整");
+                                    color: Theme.success;
+                                    wrap: word-wrap;
+                                }
+                                if UiData.traffic-detail-rule-hint != "": Caption {
+                                    text: UiData.traffic-detail-rule-hint;
+                                    color: UiData.traffic-detail-rule-hint-tone == 1 ? Theme.success
+                                        : UiData.traffic-detail-rule-hint-tone == 2 ? Theme.warning
+                                        : UiData.traffic-detail-rule-hint-tone == 3 ? Theme.danger
+                                        : Theme.muted;
+                                    wrap: word-wrap;
+                                }
+                                if UiData.traffic-detail-rule-error != "": Caption {
+                                    text: UiData.traffic-detail-rule-error;
+                                    color: Theme.danger;
+                                    wrap: word-wrap;
+                                }
+                            }
+
                             if UiData.traffic-detail-busy: HorizontalLayout {
                                 padding-top: 8px;
                                 padding-bottom: 8px;

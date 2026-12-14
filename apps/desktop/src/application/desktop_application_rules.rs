@@ -421,7 +421,7 @@ impl App {
         }
     }
 
-    fn default_application_rules_profile(&self) -> String {
+    pub(super) fn default_application_rules_profile(&self) -> String {
         let has_global = self
             .settings
             .desktop_application_rules
@@ -1277,25 +1277,30 @@ impl App {
         data.set_modal_can_accept(self.application_rules_writable(editor) && editor.can_save());
     }
 
-    fn application_rules_status_detail<'a>(
+    pub(super) fn desktop_application_rules_status_summary<'a>(
         &self,
-        editor: &'a Editor,
+        profile: &str,
+        document: Option<&'a Document>,
+        loading: bool,
+        saving: bool,
+        confirmed: bool,
+        poll_unconfirmed: bool,
     ) -> (&'static str, &'a str, i32, &'static str) {
         let lang = self.presentation_language;
         if self.settings.claude_protection.is_some() || self.claude.protection_pending.is_some() {
             return (messages::application_rules_protected(lang), "", 2, "");
         }
-        if editor.profile.is_empty() {
+        if profile.is_empty() {
             return (messages::application_rules_no_profile(lang), "", 4, "");
         }
-        let Some(doc) = &editor.document else {
-            return if editor.loading.is_some() {
+        let Some(doc) = document else {
+            return if loading {
                 (messages::application_rules_loading(lang), "", 4, "")
             } else {
                 (messages::application_rules_read_only(lang), "", 4, "")
             };
         };
-        let is_global = editor.profile == GLOBAL_PROFILE_ID;
+        let is_global = profile == GLOBAL_PROFILE_ID;
         match doc.status {
             Status::Unqualified => (messages::application_rules_unqualified(lang), "", 2, ""),
             Status::Protected => (messages::application_rules_protected(lang), "", 2, ""),
@@ -1316,8 +1321,7 @@ impl App {
                 (messages::application_rules_stopped(lang), "", 2, "")
             }
             Status::Applied
-                if !is_global
-                    && self.settings.active_profile.as_deref() != Some(&editor.profile) =>
+                if !is_global && self.settings.active_profile.as_deref() != Some(profile) =>
             {
                 (messages::application_rules_inactive(lang), "", 2, "")
             }
@@ -1331,9 +1335,9 @@ impl App {
                 (messages::application_rules_rule_mode(lang), "", 2, "rule")
             }
             Status::Applied => {
-                if editor.confirmed
-                    && !self.application_rules.poll_unconfirmed
-                    && !editor.saving
+                if confirmed
+                    && !poll_unconfirmed
+                    && !saving
                     && doc.applied_rules_revision.as_ref() == Some(&doc.rules_revision)
                 {
                     return (
@@ -1352,9 +1356,47 @@ impl App {
             }
         }
     }
+
+    fn application_rules_status_detail<'a>(
+        &self,
+        editor: &'a Editor,
+    ) -> (&'static str, &'a str, i32, &'static str) {
+        self.desktop_application_rules_status_summary(
+            &editor.profile,
+            editor.document.as_ref(),
+            editor.loading.is_some(),
+            editor.saving,
+            editor.confirmed,
+            self.application_rules.poll_unconfirmed,
+        )
+    }
 }
 
-fn target_label(target: &Target, profiles: &[Profile], lang: Language) -> String {
+pub(super) fn rule_matches_app(rule: &Rule, app_raw: &str) -> bool {
+    rule.image_path.eq_ignore_ascii_case(app_raw)
+        || image_name(&rule.image_path).eq_ignore_ascii_case(app_raw)
+}
+
+pub(super) fn find_matching_app_rule_index(rules: &[Rule], app_raw: &str) -> Option<usize> {
+    rules
+        .iter()
+        .enumerate()
+        .filter(|(_, rule)| rule_matches_app(rule, app_raw))
+        .min_by_key(|(idx, rule)| {
+            let prio = match rule.match_mode {
+                MatchMode::ExactPath => (0u8, 0usize),
+                MatchMode::DirectoryImage => (
+                    1u8,
+                    usize::MAX - rule.match_directory.as_deref().map_or(0, str::len),
+                ),
+                MatchMode::ProcessName => (2u8, 0usize),
+            };
+            (prio, *idx)
+        })
+        .map(|(idx, _)| idx)
+}
+
+pub(super) fn target_label(target: &Target, profiles: &[Profile], lang: Language) -> String {
     let profile_display = (!target.profile_id.is_empty()).then(|| {
         profiles
             .iter()
@@ -1394,7 +1436,7 @@ fn target_label(target: &Target, profiles: &[Profile], lang: Language) -> String
     }
 }
 
-fn match_mode_label(mode: MatchMode, lang: Language) -> &'static str {
+pub(super) fn match_mode_label(mode: MatchMode, lang: Language) -> &'static str {
     match mode {
         MatchMode::ExactPath => messages::application_rules_mode_exact(lang),
         MatchMode::DirectoryImage => messages::application_rules_mode_directory(lang),

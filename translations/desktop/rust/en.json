@@ -416,6 +416,11 @@
   "traffic_empty_no_data": "No traffic recorded for this range yet. Traffic appears automatically once connections flow.",
   "traffic_detail_title": "Traffic Breakdown Detail",
   "traffic_detail_breakdown_title": "Related {dimension} breakdown",
+  "traffic_detail_rule_loading": "Loading application routing rule…",
+  "traffic_detail_rule_matched": "Current rule: {mode} → {target}",
+  "traffic_detail_rule_unconfigured_follow": "No app override configured; following subscription rules",
+  "traffic_detail_rule_unconfigured_default": "No app override configured; using default outbound: {target}",
+  "traffic_detail_rule_limit": "Application rule limit reached; manage rules on the Application Proxy page",
   "traffic_connections_count": "{count} conns",
   "action_log_level_saved": "Log level saved and applied"
 }

@@ -364,20 +364,20 @@ export component ConnectionPower inherits Rectangle {
     border-radius: self.width / 2;
     background: Theme.seasonal ? (root.connected ? Theme.pack-palette.primary-bottom : Theme.accent-wash)
         : root.starting ? Theme.warning-wash
-        : root.connected ? Theme.primary-fill
+        : root.connected ? Theme.success-fill
         : root.reloading ? Theme.accent-wash
         : Theme.glass-card;
     border-width: Theme.seasonal ? 2px : 1px;
     border-color: Theme.seasonal ? (keys.has-focus ? Theme.ink : root.connected ? Theme.trim : Theme.muted)
         : keys.has-focus ? Theme.ink
         : root.starting ? Theme.warning.with-alpha(0.42)
-        : root.connected ? Theme.primary-edge
+        : root.connected ? Theme.success-edge
         : root.reloading ? Theme.accent.with-alpha(0.42)
         : Theme.line;
     opacity: root.enabled || root.starting || root.reloading ? 1 : 0.45;
     drop-shadow-blur: root.connected ? 20px : root.starting || root.reloading ? 14px : 8px;
     drop-shadow-offset-y: root.connected ? 4px : 2px;
-    drop-shadow-color: root.connected ? Theme.primary.transparentize(0.64)
+    drop-shadow-color: root.connected ? (Theme.seasonal ? Theme.primary.transparentize(0.64) : Theme.success.transparentize(0.64))
         : root.starting ? Theme.warning.transparentize(0.74)
         : root.reloading ? Theme.accent.transparentize(0.74)
         : (Theme.dark ? transparent : #00000010);
@@ -401,7 +401,7 @@ export component ConnectionPower inherits Rectangle {
     if !root.starting && !root.reloading: PowerGlyph {
         width: parent.width * 0.42; height: self.width;
         x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
-        stroke: Theme.seasonal ? Theme.ink : root.connected ? #ffffff : Theme.secondary;
+        stroke: Theme.seasonal ? Theme.ink : root.connected ? Theme.success-ink : Theme.secondary;
     }
     if root.starting: PowerGlyph {
         property <angle> pulse-angle: Motion.active ? mod(animation-tick(), 1200ms) / 1200ms * 360deg : 90deg;
@@ -423,8 +423,8 @@ export component ConnectionPower inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         stroke-width: max(2px, self.size * 0.11);
-        fill: Theme.seasonal ? Theme.ink : root.connected ? #ffffff : Theme.accent;
-        track: (Theme.seasonal ? Theme.ink : root.connected ? #ffffff : Theme.accent).with-alpha(0.24);
+        fill: Theme.seasonal ? Theme.ink : root.connected ? Theme.success-ink : Theme.accent;
+        track: (Theme.seasonal ? Theme.ink : root.connected ? Theme.success-ink : Theme.accent).with-alpha(0.24);
     }
     keys := FocusScope {
         enabled: root.enabled;

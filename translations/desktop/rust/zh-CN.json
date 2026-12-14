@@ -416,6 +416,11 @@
   "traffic_empty_no_data": "所选时间范围内暂无流量记录，浏览网页或使用代理后将自动记录。",
   "traffic_detail_title": "流量明细详情",
   "traffic_detail_breakdown_title": "关联 {dimension} 明细",
+  "traffic_detail_rule_loading": "正在读取当前应用分流规则…",
+  "traffic_detail_rule_matched": "当前规则：{mode} → {target}",
+  "traffic_detail_rule_unconfigured_follow": "当前未单独配置，跟随订阅规则",
+  "traffic_detail_rule_unconfigured_default": "当前未单独配置，沿用默认出口：{target}",
+  "traffic_detail_rule_limit": "应用规则数量已达上限，请前往应用分流页面整理规则",
   "traffic_connections_count": "{count} 次连接",
   "action_log_level_saved": "日志级别已保存并应用"
 }

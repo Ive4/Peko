@@ -41,6 +41,7 @@ fn allowed_during_protection(intent: Intent, value: &str) -> bool {
             | Intent::ApplicationRulesRevert
             | Intent::ApplicationRulesRefresh
             | Intent::ConnectionRouteApp
+            | Intent::TrafficDetailRouteApp
             | Intent::ProxySubFilter
             | Intent::ApplicationCaptureOpen
             | Intent::ApplicationCaptureSearch
@@ -894,6 +895,17 @@ impl App {
             Intent::TrafficRemoveFilter => Message::TrafficRemoveFilter(a.into()),
             Intent::TrafficClearFilters => Message::TrafficClearFilters,
             Intent::TrafficOpenDetail => Message::TrafficOpenDetail(a.into()),
+            Intent::TrafficDetailRuleTarget => {
+                let Some((context, index)) = a.split_once(':') else {
+                    return Task::none();
+                };
+                let (Ok(context), Ok(index)) = (context.parse(), index.parse()) else {
+                    return Task::none();
+                };
+                Message::TrafficDetailRuleSelect { context, index }
+            }
+            Intent::TrafficDetailRuleSave => Message::TrafficDetailRuleSave,
+            Intent::TrafficDetailRouteApp => Message::TrafficDetailRouteApp,
             Intent::BrowserExtensionStatus => Message::BrowserExtensionStatus,
             Intent::BrowserExtensionInstall => Message::BrowserExtensionInstall,
             Intent::BrowserExtensionUninstall => Message::BrowserExtensionUninstall,

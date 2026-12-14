@@ -14,7 +14,7 @@
 | Windows | 安装完成页默认勾选「将 peko-cli 添加到 PATH」，重新打开终端后运行 `peko-cli`。旧版升级会自动添加，后续升级保留已选偏好。 |
 | macOS | 将应用拖入「应用程序」后打开一次，再开一个登录终端运行 `peko-cli`。 |
 
-Windows 将位于 Program Files 的安装目录附加到系统 PATH。卸载仅删除安装器添加的条目。安装到其他位置或未选此项时，使用实际安装目录中的 `peko-cli.exe`。
+Windows 将位于 Program Files 的安装目录附加到系统 PATH，安装到其他自定义目录时附加到当前用户 PATH（避免将用户可写目录暴露给系统级 PATH）。卸载仅删除安装器添加的条目。未勾选此项时，可从实际安装目录运行 `peko-cli.exe`。
 
 macOS 在 `/Applications` 或 `~/Applications` 中启动应用时，会静默为当前用户创建 `~/.local/share/peko/bin/peko-cli`，并在 zsh、bash、sh/ksh 或 fish 的启动文件追加一段 PATH 配置。已有的 `peko-cli` 优先。若应用启动时能读到绝对路径形式的 `ZDOTDIR` 或 `XDG_CONFIG_HOME`，会使用对应的 zsh 或 fish 配置目录。也可直接执行应用包内的 `Contents/MacOS/peko-cli`。移除应用时可同时删除该链接和以 `Peko CLI` 标记的配置段。
 

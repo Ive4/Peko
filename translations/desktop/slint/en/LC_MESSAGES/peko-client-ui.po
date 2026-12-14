@@ -2781,3 +2781,15 @@ msgstr "Copy folder path"
 msgid "打开插件目录"
 msgstr "Open folder"
 
+msgid "应用分流调整"
+msgstr "App Routing Adjustment"
+
+msgid "所属规则分组「{}」，保存将同步调整同组应用"
+msgstr "Part of rule group \"{}\". Saving updates all apps in this group."
+
+msgid "应用调整"
+msgstr "Apply"
+
+msgid "已保存并应用分流调整"
+msgstr "Routing adjustment saved and applied"
+

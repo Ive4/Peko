@@ -608,7 +608,10 @@ export component YamlDocumentPanel inherits PageSurface {
                 checked: YamlDocument.enabled; enabled: root.writable;
                 toggled(value) => { YamlDocument.enabled = value; }
             }
-            Caption { text: YamlDocument.enabled ? @tr("已启用") : @tr("已停用"); }
+            Caption {
+                text: YamlDocument.enabled ? @tr("已启用") : @tr("已停用");
+                color: YamlDocument.enabled ? Theme.success : Theme.secondary;
+            }
             ActionButton {
                 geometry-key: "yaml-validate"; text: @tr("校验"); enabled: root.writable;
                 compact: true; quiet: true; touch-height: root.touch-height; clicked => { YamlDocument.write(false); }

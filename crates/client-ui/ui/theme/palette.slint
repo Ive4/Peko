@@ -87,6 +87,9 @@ export global Theme {
     out property <color> primary-ink: seasonal ? ink : #ffffff;
     out property <color> success: seasonal ? pack-palette.success : StandardColors.success(dark);
     out property <color> success-wash: seasonal ? pack-palette.success-wash : dark ? #0b2316 : #e8f7ee;
+    out property <color> success-fill: seasonal ? pack-palette.success-wash : dark ? #198749 : StandardColors.success(false);
+    out property <color> success-edge: seasonal ? pack-palette.success : dark ? #22a85b : StandardColors.success(false);
+    out property <color> success-ink: seasonal ? pack-palette.success : #ffffff;
     out property <color> warning: dark ? #f5ba45 : #9e4f06;
     out property <color> warning-wash: dark ? #241b0a : #fef5e6;
     out property <color> danger: dark ? #ff6961 : #c82626;

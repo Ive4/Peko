@@ -1,8 +1,8 @@
-import { PageSurface, Motion } from "../components/motion.slint";
+import { PageSurface, Motion, CoreStartSpinner, CoreReloadSpinner } from "../components/motion.slint";
 import { UiData, UiActions, Intent } from "../state.slint";
 import { Theme } from "../theme/palette.slint";
 import { PostalLandscape } from "../theme/postal.slint";
-import { ConnectionPower } from "../components/brand.slint";
+import { PowerGlyph } from "../components/brand.slint";
 import { ControlAccess } from "../components/control-access.slint";
 import { GeometryTarget, UiGeometry } from "../components/geometry.slint";
 import { PageScroll, Label, Caption, Heading, ContentPanel, Panel, ActionButton, Badge, Divider, Select } from "../components/controls.slint";
@@ -145,14 +145,13 @@ component ProfileLink inherits Rectangle {
     }
     height: max(22px, root.font-size * 1.4 + 4px);
     min-width: 0px;
-    preferred-width: label.preferred-width + 12px;
-    max-width: label.preferred-width + 12px;
-    horizontal-stretch: 1;
+    preferred-width: label.preferred-width + 16px;
+    horizontal-stretch: 0;
     border-radius: 6px;
     border-width: 1px;
     border-color: root.interactive && root.keyboard-focus && key-scope.has-focus ? Theme.ink
-        : root.interactive && area.has-hover ? Theme.line : transparent;
-    background: root.interactive && area.has-hover ? Theme.chrome-hover : transparent;
+        : root.interactive && area.has-hover ? Theme.line : Theme.subtle-line;
+    background: root.interactive && area.has-hover ? Theme.chrome-hover : Theme.inset.with-alpha(0.5);
     animate background, border-color { duration: Motion.fast; enabled: Motion.active; }
     accessible-role: button;
     accessible-enabled: root.interactive;
@@ -160,7 +159,7 @@ component ProfileLink inherits Rectangle {
     accessible-action-default => { if root.interactive { root.clicked(); } }
     forward-focus: key-scope;
     label := Caption {
-        x: 6px; y: 0px; width: max(0px, parent.width - 12px); height: parent.height;
+        x: 8px; y: 0px; width: max(0px, parent.width - 16px); height: parent.height;
         text: root.text;
         font-size: root.font-size;
         color: root.interactive && area.has-hover ? Theme.ink : Theme.secondary;
@@ -196,6 +195,9 @@ component HeroNodeTitle inherits Rectangle {
     callback clicked();
     property <bool> interactive: root.enabled && !ControlAccess.modal-blocked() && !ControlAccess.notice-blocked();
     property <bool> keyboard-focus: false;
+    min-width: 0px;
+    preferred-width: 0px;
+    horizontal-stretch: 1;
     height: max(30px, node.preferred-height);
     border-radius: 6px;
     border-width: root.interactive && root.keyboard-focus && key-scope.has-focus ? 1px : 0px;
@@ -230,6 +232,312 @@ component HeroNodeTitle inherits Rectangle {
             root.keyboard-focus = false;
             key-scope.focus();
             root.clicked();
+        }
+    }
+}
+
+component HomePowerButton inherits Rectangle {
+    in property <bool> connected;
+    in property <bool> starting: false;
+    in property <bool> reloading: false;
+    in property <bool> enabled: true;
+    in property <string> label;
+    in property <string> geometry-key;
+    callback clicked();
+    property <bool> interactive: root.enabled && !ControlAccess.modal-blocked() && !ControlAccess.notice-blocked();
+    property <bool> keyboard-focus: false;
+    property <bool> pressed: root.interactive && area.pressed;
+    property <length> press-offset: root.pressed ? 1px : 0px;
+    property <color> fg: Theme.seasonal ? Theme.ink
+        : root.starting ? Theme.warning
+        : root.reloading ? Theme.accent
+        : root.connected ? Theme.success-ink
+        : Theme.primary-ink;
+    animate press-offset { duration: Motion.fast; easing: ease-out; enabled: Motion.active; }
+    if UiGeometry.enabled && root.geometry-key != "": GeometryTarget {
+        key: root.geometry-key;
+        bounds: [root.absolute-position.x, root.absolute-position.y, root.width, root.height];
+    }
+    height: max(38px, Theme.control-height + 2px);
+    width: max(96px * Theme.text-scale, button-content.preferred-width + 4px);
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: 11px;
+    background: Theme.seasonal
+        ? (root.connected ? Theme.pack-palette.primary-bottom : root.pressed ? Theme.chrome-active : Theme.accent-wash)
+        : root.starting ? Theme.warning-wash
+        : root.reloading ? Theme.accent-wash
+        : root.connected ? (root.pressed ? Theme.success-fill.darker(0.12) : root.interactive && area.has-hover ? Theme.success-fill.brighter(0.08) : Theme.success-fill)
+        : (root.pressed ? Theme.primary.darker(0.15) : root.interactive && area.has-hover ? Theme.primary.brighter(0.08) : Theme.primary-fill);
+    border-width: 1px;
+    border-color: root.interactive && root.keyboard-focus && keys.has-focus ? Theme.ink
+        : Theme.seasonal ? (root.connected ? Theme.trim : Theme.muted)
+        : root.starting ? Theme.warning.with-alpha(0.42)
+        : root.reloading ? Theme.accent.with-alpha(0.42)
+        : root.connected ? Theme.success-edge
+        : Theme.primary-edge;
+    opacity: root.enabled || root.starting || root.reloading ? 1 : 0.45;
+    drop-shadow-blur: Theme.seasonal || root.starting || root.reloading ? 0px : 12px;
+    drop-shadow-offset-y: Theme.seasonal || root.starting || root.reloading ? 0px : 2px;
+    drop-shadow-color: Theme.seasonal || root.starting || root.reloading ? transparent
+        : root.connected ? Theme.success.transparentize(0.68)
+        : Theme.primary.transparentize(0.70);
+    animate background, border-color, opacity { duration: Motion.control; enabled: Motion.active; }
+    accessible-role: button;
+    accessible-enabled: root.interactive;
+    accessible-label: root.label;
+    accessible-action-default => { if root.interactive { root.clicked(); } }
+    forward-focus: keys;
+    button-content := HorizontalLayout {
+        x: 0px; y: root.press-offset;
+        width: parent.width; height: parent.height;
+        padding-left: 14px; padding-right: 14px;
+        spacing: 6px;
+        alignment: center;
+        cross-axis-alignment: center;
+        if !root.starting && !root.reloading: PowerGlyph {
+            width: 15px * Theme.text-scale; height: self.width;
+            horizontal-stretch: 0; vertical-stretch: 0;
+            stroke: root.fg;
+        }
+        if root.starting: CoreStartSpinner {
+            size: 15px * Theme.text-scale;
+            show-core: false;
+            stroke-width: 1.8px;
+            fill: Theme.seasonal ? Theme.trim : Theme.warning;
+            track: (Theme.seasonal ? Theme.trim : Theme.warning).with-alpha(0.22);
+        }
+        if !root.starting && root.reloading: CoreReloadSpinner {
+            size: 15px * Theme.text-scale;
+            stroke-width: 1.8px;
+            fill: root.fg;
+            track: root.fg.with-alpha(0.24);
+        }
+        Label {
+            text: root.label;
+            font-size: Theme.detail-size;
+            font-weight: 600;
+            color: root.fg;
+            horizontal-stretch: 0;
+            wrap: no-wrap;
+        }
+    }
+    keys := FocusScope {
+        enabled: root.interactive;
+        focus-gained(reason) => { root.keyboard-focus = reason == FocusReason.tab-navigation; }
+        key-pressed(event) => {
+            root.keyboard-focus = true;
+            if event.text == Key.Return || event.text == " " { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    area := TouchArea {
+        enabled: root.interactive;
+        mouse-cursor: root.interactive ? pointer : default;
+        clicked => {
+            root.keyboard-focus = false;
+            keys.focus();
+            root.clicked();
+        }
+    }
+}
+
+component HeroMetaCell inherits Rectangle {
+    in property <string> title;
+    in property <string> value;
+    in property <brush> value-color: Theme.ink;
+    in property <bool> interactive: false;
+    callback clicked();
+    property <bool> active: root.interactive && !ControlAccess.modal-blocked() && !ControlAccess.notice-blocked();
+    property <bool> keyboard-focus: false;
+    min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+    height: meta-content.preferred-height;
+    background: root.active && area.has-hover ? Theme.chrome-hover : transparent;
+    border-width: root.active && root.keyboard-focus && key-scope.has-focus ? 1px : 0px;
+    border-color: Theme.ink;
+    animate background { duration: Motion.fast; enabled: Motion.active; }
+    accessible-role: button;
+    accessible-enabled: root.active;
+    accessible-label: root.title + " · " + root.value;
+    accessible-action-default => { if root.active { root.clicked(); } }
+    forward-focus: key-scope;
+    key-scope := FocusScope {
+        enabled: root.active;
+        focus-gained(reason) => { root.keyboard-focus = reason == FocusReason.tab-navigation; }
+        key-pressed(event) => {
+            root.keyboard-focus = true;
+            if event.text == "\n" || event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    area := TouchArea {
+        enabled: root.active;
+        mouse-cursor: root.active ? pointer : default;
+        clicked => {
+            root.keyboard-focus = false;
+            key-scope.focus();
+            root.clicked();
+        }
+    }
+    meta-content := VerticalLayout {
+        padding-left: 9px; padding-right: 9px; padding-top: 7px; padding-bottom: 7px;
+        spacing: 2px;
+        Caption { text: root.title; font-size: 11px * Theme.text-scale; color: Theme.muted; preferred-width: 0px; }
+        Label { text: root.value; font-size: 12.5px * Theme.text-scale; font-weight: 500; color: root.value-color; preferred-width: 0px; }
+    }
+}
+
+component HomeHeroPanel inherits Panel {
+    in property <bool> modal-free: true;
+    in property <bool> controls-enabled: true;
+    in property <bool> system-error: false;
+    in property <bool> tun-error: false;
+    in property <bool> pac-error: false;
+    in property <int> status-loading: 0;
+    in property <int> status-tone: 4;
+    in property <string> status-text;
+    in property <string> status-caption;
+    in property <string> power-label;
+    in property <bool> power-enabled: true;
+    in property <string> route-summary;
+    in property <string> mixed-port-text;
+    in property <bool> stacked-footer: false;
+    in property <length> mode-choice-width;
+    in property <length> proxy-bar-width;
+    in property <string> geometry-key;
+    in property <bool> stretch-hero: false;
+    out property <length> hero-preferred-height: hero-body.preferred-height;
+    if UiGeometry.enabled && root.geometry-key != "": GeometryTarget {
+        key: root.geometry-key;
+        bounds: [root.absolute-position.x, root.absolute-position.y, root.width, root.height];
+    }
+    border-radius: 14px;
+    border-color: Theme.seasonal ? Theme.trim : UiData.running ? Theme.success.with-alpha(0.32) : Theme.line;
+    clip: true;
+    hero-body := VerticalLayout {
+        spacing: 0px;
+        Rectangle {
+            min-height: connection.preferred-height;
+            preferred-height: connection.preferred-height;
+            vertical-stretch: root.stretch-hero ? 1 : 0;
+            background: transparent;
+            if Theme.seasonal: PostalLandscape {
+                x: parent.width * 0.27; width: parent.width - self.x; height: parent.height;
+                inline-art: true; connected: UiData.running;
+            }
+            connection := VerticalLayout {
+                x: 0px; y: 0px;
+                width: parent.width;
+                height: root.stretch-hero ? max(parent.height, self.preferred-height) : self.preferred-height;
+                padding-left: 16px; padding-right: 16px; padding-top: 14px; padding-bottom: 12px;
+                spacing: 10px;
+                HorizontalLayout {
+                    spacing: 6px; cross-axis-alignment: center; vertical-stretch: 0;
+                    Badge {
+                        text: root.status-text;
+                        tone: root.status-tone;
+                        loading-kind: root.status-loading;
+                    }
+                    ProfileLink {
+                        geometry-key: "home-profile-link";
+                        text: UiData.profile;
+                        enabled: root.modal-free;
+                        clicked => { UiActions.dispatch(Intent.navigate, "2", ""); }
+                    }
+                    Rectangle { min-width: 0px; horizontal-stretch: 1; }
+                }
+                HorizontalLayout {
+                    spacing: 12px; cross-axis-alignment: center; vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 4px; min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; alignment: center;
+                        HeroNodeTitle {
+                            text: UiData.node == "" ? @tr("选择一个节点") : UiData.node;
+                            font-size: 20.5px * Theme.text-scale;
+                            enabled: root.modal-free;
+                            clicked => { UiActions.dispatch(Intent.navigate, "1", ""); }
+                        }
+                        Caption {
+                            font-size: 12px * Theme.text-scale;
+                            text: root.status-caption;
+                            preferred-width: 0px;
+                        }
+                    }
+                    HomePowerButton {
+                        geometry-key: "home-power";
+                        connected: UiData.running;
+                        starting: UiData.core-starting;
+                        reloading: UiData.core-reloading;
+                        label: root.power-label;
+                        enabled: root.power-enabled;
+                        clicked => {
+                            if UiData.retry-core { UiActions.dispatch(Intent.restart-core, "", ""); }
+                            else if UiData.running { UiActions.dispatch(Intent.stop-core, "", ""); }
+                            else { UiActions.dispatch(Intent.start-core, "", ""); }
+                        }
+                    }
+                }
+                Rectangle {
+                    vertical-stretch: 0;
+                    height: strip-row.preferred-height;
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: Theme.subtle-line;
+                    background: Theme.seasonal ? Theme.surface.with-alpha(0.82) : Theme.inset.with-alpha(0.55);
+                    clip: true;
+                    strip-row := HorizontalLayout {
+                        spacing: 0px;
+                        HeroMetaCell {
+                            horizontal-stretch: 1;
+                            title: @tr("出站链路");
+                            value: UiData.running
+                                ? (UiData.home-node-route != "" ? UiData.home-node-route : root.route-summary)
+                                : @tr("内核未运行");
+                            value-color: UiData.running ? Theme.ink : Theme.muted;
+                            interactive: root.modal-free;
+                            clicked => { UiActions.dispatch(Intent.navigate, "1", ""); }
+                        }
+                        Rectangle { width: 1px; background: Theme.subtle-line; }
+                        HeroMetaCell {
+                            horizontal-stretch: 1;
+                            title: @tr("端口与协议");
+                            value: root.mixed-port-text
+                                + (UiData.fake-ip ? " · Fake-IP" : UiData.dns-override ? " · DNS" : "")
+                                + (UiData.ipv6 ? " · IPv6" : "");
+                            interactive: root.modal-free;
+                            clicked => { UiActions.dispatch(Intent.navigate, "9", ""); }
+                        }
+                    }
+                }
+            }
+        }
+        if !Theme.seasonal: Divider { vertical-stretch: 0; }
+        GridLayout {
+            vertical-stretch: 0;
+            padding: 9px; spacing: 8px;
+            ChoiceBar {
+                col: 0; row: 0;
+                options: [@tr("规则"), @tr("全局"), @tr("直连")];
+                selected: UiData.mode;
+                available-width: root.mode-choice-width;
+                enabled: root.controls-enabled;
+                chosen(index) => { UiActions.dispatch(Intent.mode, "" + index, ""); }
+            }
+            ProxyMethodBar {
+                col: root.stacked-footer ? 0 : 1;
+                row: root.stacked-footer ? 1 : 0;
+                available-width: root.proxy-bar-width;
+                system-active: UiData.proxy-system;
+                tun-active: UiData.proxy-tun;
+                pac-active: UiData.proxy-pac;
+                system-error: root.system-error;
+                tun-error: root.tun-error;
+                pac-error: root.pac-error;
+                enabled: root.controls-enabled;
+                toggled(method) => { UiActions.dispatch(Intent.proxy-toggle, method, ""); }
+            }
         }
     }
 }
@@ -412,106 +720,31 @@ export component HomePage inherits PageSurface {
             alignment: start; padding-top: 2px; padding-right: 4px; spacing: 10px;
             if root.split-hero: HorizontalLayout {
                 spacing: 10px;
-                left-panel := Panel {
+                left-panel := HomeHeroPanel {
                     min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
-                    height: max(hero-left.preferred-height, hero-right.preferred-height);
-                    if UiGeometry.enabled: GeometryTarget {
-                        key: "home-hero-left";
-                        bounds: [left-panel.absolute-position.x, left-panel.absolute-position.y, left-panel.width, left-panel.height];
-                    }
-                    border-radius: 14px;
-                    border-color: Theme.seasonal ? Theme.trim : UiData.running ? Theme.accent.with-alpha(0.28) : Theme.line;
-                    clip: true;
-                    hero-left := VerticalLayout {
-                        spacing: 0px;
-                        Rectangle {
-                            min-height: connection.preferred-height;
-                            preferred-height: connection.preferred-height;
-                            vertical-stretch: 1;
-                            background: transparent;
-                            if Theme.seasonal: PostalLandscape {
-                                x: parent.width * 0.27; width: parent.width - self.x; height: parent.height;
-                                inline-art: true; connected: UiData.running;
-                            }
-                            connection := HorizontalLayout {
-                                x: 0px; y: (parent.height - self.height) / 2;
-                                width: parent.width; height: self.preferred-height;
-                                padding-left: 16px; padding-right: 16px; padding-top: 16px; padding-bottom: 14px;
-                                spacing: 14px; cross-axis-alignment: center;
-                                VerticalLayout {
-                                    spacing: 6px; min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
-                                    HorizontalLayout {
-                                        spacing: 6px; cross-axis-alignment: center;
-                                        Badge {
-                                            text: root.status-text;
-                                            tone: root.status-tone;
-                                            loading-kind: root.status-loading;
-                                        }
-                                        ProfileLink {
-                                            geometry-key: "home-profile-link";
-                                            text: UiData.profile;
-                                            enabled: root.modal-free;
-                                            clicked => { UiActions.dispatch(Intent.navigate, "2", ""); }
-                                        }
-                                    }
-                                    HeroNodeTitle {
-                                        text: UiData.node == "" ? @tr("选择一个节点") : UiData.node;
-                                        font-size: 21px * Theme.text-scale;
-                                        enabled: root.modal-free;
-                                        clicked => { UiActions.dispatch(Intent.navigate, "1", ""); }
-                                    }
-                                    Caption {
-                                        font-size: 12px * Theme.text-scale;
-                                        text: root.status-caption;
-                                    }
-                                }
-                                ConnectionPower {
-                                    width: 46px; height: 46px;
-                                    geometry-key: "home-power";
-                                    connected: UiData.running;
-                                    starting: UiData.core-starting;
-                                    reloading: UiData.core-reloading;
-                                    label: root.power-label;
-                                    enabled: root.power-enabled;
-                                    clicked => {
-                                        if UiData.retry-core { UiActions.dispatch(Intent.restart-core, "", ""); }
-                                        else if UiData.running { UiActions.dispatch(Intent.stop-core, "", ""); }
-                                        else { UiActions.dispatch(Intent.start-core, "", ""); }
-                                    }
-                                }
-                            }
-                        }
-                        if !Theme.seasonal: Divider { vertical-stretch: 0; }
-                        GridLayout {
-                            vertical-stretch: 0;
-                            padding: 9px; spacing: 8px;
-                            ChoiceBar {
-                                col: 0; row: 0;
-                                options: [@tr("规则"), @tr("全局"), @tr("直连")];
-                                selected: UiData.mode;
-                                available-width: root.mode-choice-width;
-                                enabled: root.controls-enabled;
-                                chosen(index) => { UiActions.dispatch(Intent.mode, "" + index, ""); }
-                            }
-                            ProxyMethodBar {
-                                col: root.stacked-footer ? 0 : 1;
-                                row: root.stacked-footer ? 1 : 0;
-                                available-width: root.proxy-bar-width;
-                                system-active: UiData.proxy-system;
-                                tun-active: UiData.proxy-tun;
-                                pac-active: UiData.proxy-pac;
-                                system-error: root.system-error;
-                                tun-error: root.tun-error;
-                                pac-error: root.pac-error;
-                                enabled: root.controls-enabled;
-                                toggled(method) => { UiActions.dispatch(Intent.proxy-toggle, method, ""); }
-                            }
-                        }
-                    }
+                    height: max(self.hero-preferred-height, hero-right.preferred-height);
+                    geometry-key: "home-hero-left";
+                    stretch-hero: true;
+                    modal-free: root.modal-free;
+                    controls-enabled: root.controls-enabled;
+                    system-error: root.system-error;
+                    tun-error: root.tun-error;
+                    pac-error: root.pac-error;
+                    status-loading: root.status-loading;
+                    status-tone: root.status-tone;
+                    status-text: root.status-text;
+                    status-caption: root.status-caption;
+                    power-label: root.power-label;
+                    power-enabled: root.power-enabled;
+                    route-summary: root.route-summary;
+                    mixed-port-text: root.mixed-port-text;
+                    stacked-footer: root.stacked-footer;
+                    mode-choice-width: root.mode-choice-width;
+                    proxy-bar-width: root.proxy-bar-width;
                 }
                 right-panel := Panel {
                     min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
-                    height: max(hero-left.preferred-height, hero-right.preferred-height);
+                    height: max(left-panel.hero-preferred-height, hero-right.preferred-height);
                     if UiGeometry.enabled: GeometryTarget {
                         key: "home-hero-right";
                         bounds: [right-panel.absolute-position.x, right-panel.absolute-position.y, right-panel.width, right-panel.height];
@@ -523,90 +756,26 @@ export component HomePage inherits PageSurface {
             }
             if !root.split-hero: VerticalLayout {
                 spacing: 10px;
-                Panel {
-                    height: stack-hero.preferred-height; border-radius: 14px;
-                    border-color: Theme.seasonal ? Theme.trim : UiData.running ? Theme.accent.with-alpha(0.28) : Theme.line;
-                    clip: true;
-                    stack-hero := VerticalLayout {
-                        spacing: 0px;
-                        Rectangle {
-                            height: stack-conn.preferred-height;
-                            background: transparent;
-                            if Theme.seasonal: PostalLandscape {
-                                x: parent.width * 0.27; width: parent.width - self.x; height: parent.height;
-                                inline-art: true; connected: UiData.running;
-                            }
-                            stack-conn := HorizontalLayout {
-                                width: parent.width;
-                                padding: 14px; spacing: 14px; cross-axis-alignment: center;
-                                VerticalLayout {
-                                    spacing: 5px; min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
-                                    HorizontalLayout {
-                                        spacing: 6px; cross-axis-alignment: center;
-                                        Badge {
-                                            text: root.status-text;
-                                            tone: root.status-tone;
-                                            loading-kind: root.status-loading;
-                                        }
-                                        ProfileLink {
-                                            geometry-key: "home-profile-link";
-                                            text: UiData.profile;
-                                            enabled: root.modal-free;
-                                            clicked => { UiActions.dispatch(Intent.navigate, "2", ""); }
-                                        }
-                                    }
-                                    HeroNodeTitle {
-                                        text: UiData.node == "" ? @tr("选择一个节点") : UiData.node;
-                                        font-size: 20px * Theme.text-scale;
-                                        enabled: root.modal-free;
-                                        clicked => { UiActions.dispatch(Intent.navigate, "1", ""); }
-                                    }
-                                    Caption {
-                                        text: root.status-caption;
-                                    }
-                                }
-                                ConnectionPower {
-                                    width: 44px; height: 44px;
-                                    geometry-key: "home-power";
-                                    connected: UiData.running;
-                                    starting: UiData.core-starting;
-                                    reloading: UiData.core-reloading;
-                                    label: root.power-label;
-                                    enabled: root.power-enabled;
-                                    clicked => {
-                                        if UiData.retry-core { UiActions.dispatch(Intent.restart-core, "", ""); }
-                                        else if UiData.running { UiActions.dispatch(Intent.stop-core, "", ""); }
-                                        else { UiActions.dispatch(Intent.start-core, "", ""); }
-                                    }
-                                }
-                            }
-                        }
-                        if !Theme.seasonal: Divider { }
-                        GridLayout {
-                            padding: 9px; spacing: 8px;
-                            ChoiceBar {
-                                col: 0; row: 0;
-                                options: [@tr("规则"), @tr("全局"), @tr("直连")];
-                                selected: UiData.mode;
-                                available-width: root.mode-choice-width;
-                                enabled: root.controls-enabled;
-                                chosen(index) => { UiActions.dispatch(Intent.mode, "" + index, ""); }
-                            }
-                            ProxyMethodBar {
-                                col: root.stacked-footer ? 0 : 1;
-                                row: root.stacked-footer ? 1 : 0;
-                                available-width: root.proxy-bar-width;
-                                system-active: UiData.proxy-system;
-                                tun-active: UiData.proxy-tun;
-                                pac-active: UiData.proxy-pac;
-                                system-error: root.system-error;
-                                tun-error: root.tun-error;
-                                pac-error: root.pac-error;
-                                enabled: root.controls-enabled;
-                                toggled(method) => { UiActions.dispatch(Intent.proxy-toggle, method, ""); }
-                            }
-                        }
-                    }
+                stack-panel := HomeHeroPanel {
+                    height: self.hero-preferred-height;
+                    geometry-key: "home-hero-left";
+                    stretch-hero: false;
+                    modal-free: root.modal-free;
+                    controls-enabled: root.controls-enabled;
+                    system-error: root.system-error;
+                    tun-error: root.tun-error;
+                    pac-error: root.pac-error;
+                    status-loading: root.status-loading;
+                    status-tone: root.status-tone;
+                    status-text: root.status-text;
+                    status-caption: root.status-caption;
+                    power-label: root.power-label;
+                    power-enabled: root.power-enabled;
+                    route-summary: root.route-summary;
+                    mixed-port-text: root.mixed-port-text;
+                    stacked-footer: root.stacked-footer;
+                    mode-choice-width: root.mode-choice-width;
+                    proxy-bar-width: root.proxy-bar-width;
                 }
                 Panel {
                     height: stack-stats.preferred-height; border-radius: 14px; clip: true;

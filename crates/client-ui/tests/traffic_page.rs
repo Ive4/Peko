@@ -187,6 +187,23 @@ fn populate_sample_traffic_data(window: &peko_client_ui::AppWindow) {
     data.set_traffic_detail_share("43.0%".into());
     data.set_traffic_detail_down_fraction(0.935);
     data.set_traffic_detail_connections("124 次".into());
+    data.set_traffic_detail_rule_visible(true);
+    data.set_traffic_detail_rule_writable(true);
+    data.set_traffic_detail_rule_can_save(true);
+    data.set_traffic_detail_rule_scope("主力订阅".into());
+    data.set_traffic_detail_rule_current("当前规则：仅按进程名 → 策略组: AI 分组".into());
+    data.set_traffic_detail_rule_context("1".into());
+    data.set_traffic_detail_rule_targets(
+        Rc::new(slint::VecModel::from(vec![
+            "跟随订阅规则".into(),
+            "直连 (DIRECT)".into(),
+            "拦截 (REJECT)".into(),
+            "策略组: AI 分组".into(),
+        ]))
+        .into(),
+    );
+    data.set_traffic_detail_rule_selected_index(3);
+    data.set_traffic_detail_rule_target_label("策略组: AI 分组".into());
     data.set_traffic_detail_primary_title("关联网站（Top 5）".into());
     data.set_traffic_detail_secondary_title("关联订阅（Top 5）".into());
     data.set_traffic_detail_primary(
@@ -310,8 +327,60 @@ fn traffic_page_renders_across_sizes_themes_and_scales_with_valid_geometry() {
     window.global::<Theme>().set_appearance(1);
     window.global::<UiData>().set_modal(24);
     advance(&clock, Duration::from_millis(300));
+    targets.borrow_mut().clear();
+    geometry.set_revision(geometry.get_revision().wrapping_add(1));
     let drawer_px = frame(&adapter, 950, 700);
     maybe_dump_ppm("drawer-light", 950, 700, &drawer_px);
+    {
+        let recorded = targets.borrow();
+        for required in [
+            "traffic-detail-route-app",
+            "traffic-detail-rule-target",
+            "traffic-detail-rule-save",
+        ] {
+            let bounds = recorded
+                .get(required)
+                .unwrap_or_else(|| panic!("missing drawer geometry target {required} at 950x700"));
+            assert!(
+                bounds[2] > 20.0 && bounds[3] > 16.0,
+                "{required}: {bounds:?}"
+            );
+            assert!(
+                bounds[0] >= 0.0 && bounds[0] + bounds[2] <= 952.0,
+                "{required}: {bounds:?}"
+            );
+        }
+    }
+
+    adapter.set_size(slint::PhysicalSize::new(800, 450));
+    window.global::<UiData>().set_dark(true);
+    window.global::<Theme>().set_text_scale(1.5);
+    window.global::<Theme>().set_appearance(0);
+    advance(&clock, Duration::from_millis(250));
+    targets.borrow_mut().clear();
+    geometry.set_revision(geometry.get_revision().wrapping_add(1));
+    let drawer_narrow_px = frame(&adapter, 800, 450);
+    maybe_dump_ppm("drawer-narrow-dark-150", 800, 450, &drawer_narrow_px);
+    {
+        let recorded = targets.borrow();
+        for required in [
+            "traffic-detail-route-app",
+            "traffic-detail-rule-target",
+            "traffic-detail-rule-save",
+        ] {
+            let bounds = recorded.get(required).unwrap_or_else(|| {
+                panic!("missing drawer geometry target {required} at 800x450 scale=1.5")
+            });
+            assert!(
+                bounds[2] > 20.0 && bounds[3] > 16.0,
+                "{required}: {bounds:?}"
+            );
+            assert!(
+                bounds[0] >= 0.0 && bounds[0] + bounds[2] <= 802.0,
+                "{required}: {bounds:?}"
+            );
+        }
+    }
 
     window.global::<UiData>().set_modal(0);
     window.global::<UiData>().set_traffic_enabled(false);

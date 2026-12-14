@@ -1,7 +1,7 @@
 //! Explicit opt-in tests against the bundled Meow core.
 //! OS proxy/TUN smoke tests require scripts/test-proxy-modes.py on disposable CI.
 use peko::{
-    config::{Settings, Store},
+    config::{LogLevel, Settings, Store},
     engine::{Engine, Scope},
 };
 
@@ -542,6 +542,7 @@ async fn basic_system_proxy_and_tun() {
         .save_settings(&Settings {
             controller_port,
             mixed_port,
+            log_level: LogLevel::Debug,
             dns_override: false,
             ipv6: true,
             ..Default::default()

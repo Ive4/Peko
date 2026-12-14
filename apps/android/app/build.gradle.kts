@@ -6,11 +6,18 @@ val baseVersion = providers.fileContents(checkout.file("Cargo.toml")).asText.map
     Regex("""^version\s*=\s*"([^"]+)"\s*$""", RegexOption.MULTILINE)
         .find(workspace)?.groupValues?.get(1) ?: error("Missing Cargo workspace base version")
 }
-val forkRevision = providers.fileContents(checkout.file("crates/client-core/fork-revision.txt")).asText.map { text ->
-    text.trim().also { require(it.matches(Regex("0|[1-9][0-9]*"))) { "Invalid fork revision" } }
-}
+val forkRevisionFile = checkout.file("crates/client-core/fork-revision.txt")
 val appVersion = providers.gradleProperty("appVersion")
-    .orElse(baseVersion.zip(forkRevision) { base, revision -> if (base.contains("-")) base else "$base-f$revision" })
+    .orElse(baseVersion.map { base ->
+        val file = forkRevisionFile.asFile
+        if (base.contains("-") || !file.isFile) {
+            base
+        } else {
+            val rev = file.readText().trim()
+            require(rev.matches(Regex("0|[1-9][0-9]*"))) { "Invalid fork revision" }
+            "$base-f$rev"
+        }
+    })
     .get()
 val appVersionCode = providers.gradleProperty("appVersionCode").orElse("1000000").get().toInt()
 val selectedAbi = providers.gradleProperty("appAbi").orNull

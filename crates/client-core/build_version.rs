@@ -1,6 +1,6 @@
 pub fn resolve() -> String {
     println!("cargo:rerun-if-env-changed=PEKO_BUILD_VERSION");
-    println!("cargo:rerun-if-changed=../../crates/client-core/fork-revision.txt");
+    println!("cargo:rerun-if-changed=fork-revision.txt");
     if let Ok(version) = std::env::var("PEKO_BUILD_VERSION") {
         return version;
     }
@@ -13,17 +13,23 @@ pub fn resolve() -> String {
         );
         return base;
     }
-    let revision = include_str!("fork-revision.txt").trim();
+    assert!(
+        !base.contains('+'),
+        "Cargo workspace version must not include build metadata"
+    );
+    let revision_path = std::path::Path::new("fork-revision.txt");
+    if !revision_path.is_file() {
+        return base;
+    }
+    let revision =
+        std::fs::read_to_string(revision_path).expect("fork-revision.txt must be readable UTF-8");
+    let revision = revision.trim();
     assert!(
         revision == "0"
             || (!revision.is_empty()
                 && !revision.starts_with('0')
                 && revision.bytes().all(|byte| byte.is_ascii_digit())),
         "fork-revision.txt must contain a non-negative decimal revision without leading zeros"
-    );
-    assert!(
-        !base.contains('+'),
-        "Cargo workspace version must not include build metadata"
     );
     format!("{base}-f{revision}")
 }

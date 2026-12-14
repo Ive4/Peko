@@ -3,7 +3,7 @@
     "bundleName": "org.peko.harmonyos",
     "vendor": "Peko",
     "versionCode": 1000000,
-    "versionName": "1.0.0-beta1",
+    "versionName": "1.0.0",
     "label": "$string:app_name",
     "icon": "$media:app_icon"
   }

@@ -6,7 +6,7 @@
 
 | 系列 | 正式版文案 | 预发布文案 |
 | --- | --- | --- |
-| 1.0.0 | — | [1.0.0-beta1](1.0.0-beta1.md) |
+| 1.0.0 | [1.0.0](1.0.0.md) | [1.0.0-beta1](1.0.0-beta1.md) |
 | 0.7.6 | [0.7.6-f1](0.7.6-f1.md) · [0.7.6-f0](0.7.6-f0.md) | [dev.1 客户端交互与策略组链路](0.7.6-dev.1.client-interactions.md) |
 | 0.7.5 | [0.7.5](0.7.5.md) | [fix.1 更新查询](0.7.5-fix.1.update-check.md) · [fix.2 TUN DNS 端口补全](0.7.5-fix.2.dns-hijack.md) · [fix.3 终端操作与报告布局](0.7.5-fix.3.platform.md) · [fix.4 订阅 DNS 兼容](0.7.5-fix.4.dns-compat.md) |
 | 0.7.4 | [0.7.4](0.7.4.md) | [dev.1 YAML 覆写](0.7.4-dev.1.yaml-overrides.md) · [dev.2 终端同步](0.7.4-dev.2.terminal-sync.md) · [dev.3 终端编辑](0.7.4-dev.3.terminal-editor.md) |

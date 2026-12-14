@@ -5545,7 +5545,7 @@ dependencies = [
 
 [[package]]
 name = "peko"
-version = "1.0.0-beta1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -5586,7 +5586,7 @@ dependencies = [
 
 [[package]]
 name = "peko-android"
-version = "1.0.0-beta1"
+version = "1.0.0"
 dependencies = [
  "android_logger",
  "anyhow",
@@ -5618,7 +5618,7 @@ dependencies = [
 
 [[package]]
 name = "peko-cli"
-version = "1.0.0-beta1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -5638,7 +5638,7 @@ dependencies = [
 
 [[package]]
 name = "peko-client-core"
-version = "1.0.0-beta1"
+version = "1.0.0"
 dependencies = [
  "age",
  "anyhow",
@@ -5678,7 +5678,7 @@ dependencies = [
 
 [[package]]
 name = "peko-client-runtime"
-version = "1.0.0-beta1"
+version = "1.0.0"
 dependencies = [
  "age",
  "anyhow",
@@ -5711,7 +5711,7 @@ dependencies = [
 
 [[package]]
 name = "peko-client-ui"
-version = "1.0.0-beta1"
+version = "1.0.0"
 dependencies = [
  "i-slint-core",
  "slint",
@@ -5720,7 +5720,7 @@ dependencies = [
 
 [[package]]
 name = "peko-desktop-protocol"
-version = "1.0.0-beta1"
+version = "1.0.0"
 dependencies = [
  "postcard",
  "serde",
@@ -5728,7 +5728,7 @@ dependencies = [
 
 [[package]]
 name = "peko-desktop-shell"
-version = "1.0.0-beta1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -5752,7 +5752,7 @@ dependencies = [
 
 [[package]]
 name = "peko-desktop-ui"
-version = "1.0.0-beta1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "objc2 0.6.5",
@@ -5772,7 +5772,7 @@ dependencies = [
 
 [[package]]
 name = "peko-mobile-runtime"
-version = "1.0.0-beta1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "peko-client-core",
@@ -5788,7 +5788,7 @@ dependencies = [
 
 [[package]]
 name = "peko-tun-launcher"
-version = "1.0.0-beta1"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "chrono",

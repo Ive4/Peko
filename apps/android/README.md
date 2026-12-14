@@ -1,6 +1,6 @@
 # Android 宿主
 
-版本由根 [Cargo.toml](../../Cargo.toml) 的基础版本和 [维护号](../../crates/client-core/fork-revision.txt) 组合，遵循项目[版本规则](../../docs/development.md#版本管理)。最低安装版本 Android 8.0（API 26），提供 ARM64、ARMv7 和 x86_64 包。iOS 仅为宿主占位。
+版本由根 [Cargo.toml](../../Cargo.toml) 的基础版本与可选维护号文件 `crates/client-core/fork-revision.txt` 组合，遵循项目[版本规则](../../docs/development.md#版本管理)。最低安装版本 Android 8.0（API 26），提供 ARM64、ARMv7 和 x86_64 包。iOS 仅为宿主占位。
 
 ## 兼容性与验证范围
 

@@ -25,14 +25,14 @@
 
 Peko（原 Clash of Rust）是基于 **Rust + Slint + Meow-rs** 的原生代理客户端。桌面 GUI、TUI 和 `peko-cli` 命令行共用后台。Android 通过系统 VPN 使用同源 Meow 内核。
 
-下表列出 **0.7.5 正式版**的安装范围和实测环境。
+下表列出 **1.0.0 正式版**及各平台当前支持情况。
 
-| 平台 | 安装支持 | 实测环境 |
+| 平台 | 1.0.0 正式版发布状态 | 说明与实测环境 |
 | --- | --- | --- |
-| Windows | x64 / ARM64 | Windows Server 2025（x64）、Windows 11（x64 / ARM64） |
-| Linux | DEB、RPM（x64 / ARM64），Arch 原生包（x64） | Ubuntu 20.04+、Debian、Linux Mint、Pop!_OS、Zorin OS、Fedora、openSUSE、Arch Linux |
-| macOS | 14+，Intel / Apple Silicon | macOS 15.7.9（Intel）、26.7.2（Apple Silicon） |
-| Android | 8.0+，ARM64 / ARMv7 / x86_64 | Android 8.0 至 16（11 个 x86_64 模拟器版本） |
+| Windows | 已提供（x64 / ARM64） | Windows Server 2025（x64）；Windows 11（x64 / ARM64）待补充实机复验 |
+| macOS | 已提供（Apple Silicon / Intel x64） | macOS 14+，Actions 覆盖 Intel 与 Apple Silicon 基础验收 |
+| Linux | 本版未包含（可源码编译或使用 0.7.5） | Ubuntu 20.04+、Debian、Linux Mint、Pop!_OS、Zorin OS、Fedora、openSUSE、Arch Linux |
+| Android | 本版未包含（可源码编译或使用 0.7.5） | 8.0+，ARM64 / ARMv7 / x86_64 |
 
 [HarmonyOS H1 本地候选](apps/harmonyos/README.md)支持导入本地 Clash YAML 和配置 VPN 应用范围，分为全部应用、仅选中和排除选中。已验证 SDK 26 的 ARM64 未签名构建。普通开发签名安装、应用可见性和真机流量待验收。
 
@@ -40,13 +40,15 @@ Peko（原 Clash of Rust）是基于 **Rust + Slint + Meow-rs** 的原生代理�
 
 | 功能 | 能做什么 |
 | --- | --- |
-| 🖥️ 原生界面 | 简体中文与英文、深浅主题、强调色、宫格与列表，适配手机和平板。 |
+| 🖥️ 原生界面 | 简体中文与英文、深浅主题、强调色、宫格与列表、同 IP 节点合并与自动切换策略预设，适配手机和平板。 |
+| 📊 流量与分流 | 桌面端提供流量统计与分项视图，支持从流量详情直接管理按应用分流规则。 |
+| 🧩 浏览器扩展 | 桌面端与 `peko-cli` 支持注册 `org.peko.browser` 本地桥接，配合独立扩展 [Peko-Chrome-Plugin](https://github.com/Ive4/Peko-Chrome-Plugin) 实时查看与切换单站点分流规则。 |
 | ⌨️ 终端与命令行 | 可在 Windows、Linux、macOS 上通过 SSH 或命令无界面运行。TUI 支持键盘、鼠标点击和滚轮。 |
-| 📱 应用分流 | Android 可纳入或排除应用。Android 10+ 可为单个应用指定直连、策略组或节点。 |
+| 📱 移动端分流 | Android 可纳入或排除应用。Android 10+ 可为单个应用指定直连、策略组或节点。 |
 | 🌐 网络检测 | 检查出口 IP 及 GitHub、AI 和流媒体连通性，支持筛选、重测和导出报告。 |
 | 🛡️ Claude 保护 | 检查地区、DNS、WebRTC 和项目配置。开启保护后锁定节点和网络修改，启用 TUN、加密 DNS 与异常连接拦截，关闭后恢复设置。 |
 | 📦 内置资源与更新 | 当前源码构建内置 Meow-rs 与 Geo 数据。默认检查正式版，可选包含预发布。支持查看下载进度、取消及核对 SHA256。Android 安装需系统确认。 |
-| ⚙️ 日常使用 | 托盘切换节点和显示速度，支持后台自启动、单实例及窗口位置记忆。关窗释放界面进程，可在 DNS 覆盖中管理 Fake-IP 和排除项。 |
+| ⚙️ 日常使用 | 托盘切换节点、动态状态图标和显示速度，支持后台自启动、单实例及窗口位置记忆。关窗释放界面进程，可在 DNS 覆盖中管理 Fake-IP 和排除项。 |
 | 📝 订阅源码与覆写 | 查看订阅原始或运行 YAML。用全局覆写为各订阅共用规则集与前置、追加规则；桌面、Android、TUI 和 CLI 均可编辑。 |
 
 ## 界面预览
@@ -63,27 +65,17 @@ Peko（原 Clash of Rust）是基于 **Rust + Slint + Meow-rs** 的原生代理�
 
 ## 安装与使用
 
-下表提供 **0.7.5 正式版**安装包。`.sha256` 校验文件和其他版本见[下载页](https://ive4.github.io/Peko/download)及 [GitHub Releases](https://github.com/Ive4/Peko/releases)。
+下表提供 **1.0.0 正式版**（`mac-win` 范围）Windows 与 macOS 安装包。`.sha256` 校验文件及历史 Linux / Android 发布包见[下载页](https://ive4.github.io/Peko/download)及 [GitHub Releases](https://github.com/Ive4/Peko/releases)。
 
 | 平台 | 安装包与下载次数 |
 | --- | --- |
-| Windows | [![Windows Setup x64](docs/releases/badges/windows-x64.svg)][windows-x64] [![Windows x64 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v0.7.5/Clash-of-Rust-0.7.5-windows-x64-setup.exe?label=downloads&displayAssetName=false)][windows-x64]<br>[![Windows Setup ARM64](docs/releases/badges/windows-arm64.svg)][windows-arm64] [![Windows ARM64 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v0.7.5/Clash-of-Rust-0.7.5-windows-arm64-setup.exe?label=downloads&displayAssetName=false)][windows-arm64] |
-| Linux | [![Linux DEB x64](docs/releases/badges/linux-x64.svg)][linux-deb-x64] [![Linux DEB x64 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v0.7.5/Clash-of-Rust-0.7.5-linux-amd64.deb?label=downloads&displayAssetName=false)][linux-deb-x64]<br>[![Linux DEB ARM64](docs/releases/badges/linux-arm64.svg)][linux-deb-arm64] [![Linux DEB ARM64 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v0.7.5/Clash-of-Rust-0.7.5-linux-arm64.deb?label=downloads&displayAssetName=false)][linux-deb-arm64]<br>[![Linux RPM x64](docs/releases/badges/linux-rpm-x64.svg)][linux-rpm-x64] [![Linux RPM x64 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v0.7.5/Clash-of-Rust-0.7.5-linux-x86_64.rpm?label=downloads&displayAssetName=false)][linux-rpm-x64]<br>[![Linux RPM ARM64](docs/releases/badges/linux-rpm-arm64.svg)][linux-rpm-arm64] [![Linux RPM ARM64 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v0.7.5/Clash-of-Rust-0.7.5-linux-aarch64.rpm?label=downloads&displayAssetName=false)][linux-rpm-arm64]<br>[![Linux Arch pkg x64](docs/releases/badges/linux-arch-x64.svg)][linux-arch-x64] [![Linux Arch x64 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v0.7.5/Clash-of-Rust-0.7.5-linux-x86_64.pkg.tar.zst?label=downloads&displayAssetName=false)][linux-arch-x64] |
-| macOS | [![macOS DMG Apple Silicon](docs/releases/badges/macos-arm64.svg)][macos-arm64] [![macOS Apple Silicon downloads](https://img.shields.io/github/downloads/Ive4/Peko/v0.7.5/Clash-of-Rust-0.7.5-macos-arm64.dmg?label=downloads&displayAssetName=false)][macos-arm64]<br>[![macOS DMG Intel x64](docs/releases/badges/macos-x64.svg)][macos-x64] [![macOS Intel x64 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v0.7.5/Clash-of-Rust-0.7.5-macos-x64.dmg?label=downloads&displayAssetName=false)][macos-x64] |
-| Android | [![Android APK ARM64](docs/releases/badges/android-arm64.svg)][android-arm64] [![Android ARM64 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v0.7.5/Clash-of-Rust-0.7.5-android-arm64.apk?label=downloads&displayAssetName=false)][android-arm64] （多数手机和平板）<br>[![Android APK ARMv7](docs/releases/badges/android-armv7.svg)][android-armv7] [![Android ARMv7 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v0.7.5/Clash-of-Rust-0.7.5-android-armv7.apk?label=downloads&displayAssetName=false)][android-armv7]<br>[![Android APK x64](docs/releases/badges/android-x64.svg)][android-x64] [![Android x64 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v0.7.5/Clash-of-Rust-0.7.5-android-x64.apk?label=downloads&displayAssetName=false)][android-x64] |
+| Windows | [![Windows Setup x64](docs/releases/badges/windows-x64.svg)][windows-x64] [![Windows x64 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v1.0.0/Peko-1.0.0-windows-x64-setup.exe?label=downloads&displayAssetName=false)][windows-x64]<br>[![Windows Setup ARM64](docs/releases/badges/windows-arm64.svg)][windows-arm64] [![Windows ARM64 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v1.0.0/Peko-1.0.0-windows-arm64-setup.exe?label=downloads&displayAssetName=false)][windows-arm64] |
+| macOS | [![macOS DMG Apple Silicon](docs/releases/badges/macos-arm64.svg)][macos-arm64] [![macOS Apple Silicon downloads](https://img.shields.io/github/downloads/Ive4/Peko/v1.0.0/Peko-1.0.0-macos-arm64.dmg?label=downloads&displayAssetName=false)][macos-arm64]<br>[![macOS DMG Intel x64](docs/releases/badges/macos-x64.svg)][macos-x64] [![macOS Intel x64 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v1.0.0/Peko-1.0.0-macos-x64.dmg?label=downloads&displayAssetName=false)][macos-x64] |
 
-[windows-x64]: https://github.com/Ive4/Peko/releases/download/v0.7.5/Clash-of-Rust-0.7.5-windows-x64-setup.exe
-[windows-arm64]: https://github.com/Ive4/Peko/releases/download/v0.7.5/Clash-of-Rust-0.7.5-windows-arm64-setup.exe
-[linux-deb-x64]: https://github.com/Ive4/Peko/releases/download/v0.7.5/Clash-of-Rust-0.7.5-linux-amd64.deb
-[linux-deb-arm64]: https://github.com/Ive4/Peko/releases/download/v0.7.5/Clash-of-Rust-0.7.5-linux-arm64.deb
-[linux-rpm-x64]: https://github.com/Ive4/Peko/releases/download/v0.7.5/Clash-of-Rust-0.7.5-linux-x86_64.rpm
-[linux-rpm-arm64]: https://github.com/Ive4/Peko/releases/download/v0.7.5/Clash-of-Rust-0.7.5-linux-aarch64.rpm
-[linux-arch-x64]: https://github.com/Ive4/Peko/releases/download/v0.7.5/Clash-of-Rust-0.7.5-linux-x86_64.pkg.tar.zst
-[macos-arm64]: https://github.com/Ive4/Peko/releases/download/v0.7.5/Clash-of-Rust-0.7.5-macos-arm64.dmg
-[macos-x64]: https://github.com/Ive4/Peko/releases/download/v0.7.5/Clash-of-Rust-0.7.5-macos-x64.dmg
-[android-arm64]: https://github.com/Ive4/Peko/releases/download/v0.7.5/Clash-of-Rust-0.7.5-android-arm64.apk
-[android-armv7]: https://github.com/Ive4/Peko/releases/download/v0.7.5/Clash-of-Rust-0.7.5-android-armv7.apk
-[android-x64]: https://github.com/Ive4/Peko/releases/download/v0.7.5/Clash-of-Rust-0.7.5-android-x64.apk
+[windows-x64]: https://github.com/Ive4/Peko/releases/download/v1.0.0/Peko-1.0.0-windows-x64-setup.exe
+[windows-arm64]: https://github.com/Ive4/Peko/releases/download/v1.0.0/Peko-1.0.0-windows-arm64-setup.exe
+[macos-arm64]: https://github.com/Ive4/Peko/releases/download/v1.0.0/Peko-1.0.0-macos-arm64.dmg
+[macos-x64]: https://github.com/Ive4/Peko/releases/download/v1.0.0/Peko-1.0.0-macos-x64.dmg
 
 Windows 运行安装程序。Linux 按发行版选择 DEB、RPM 或 Arch 原生包，命令见[安装与校验](https://ive4.github.io/Peko/download#linux)。macOS 将 DMG 内的应用拖入「应用程序」。Android 安装 APK 后，在首次连接时允许 VPN 授权，可在系统快捷设置中添加开关磁贴。
 

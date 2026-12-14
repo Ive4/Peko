@@ -2045,7 +2045,7 @@ impl Engine {
             .clone_from(&self.settings.browser_site_rules);
         if self.remote.is_some() {
             self.remote_mutate(ControlCommand::Settings {
-                settings: settings.clone(),
+                settings: Box::new(settings.clone()),
                 expected: Some(serde_json::to_value(&self.settings)?),
             })
             .await?;

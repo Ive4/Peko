@@ -733,7 +733,7 @@ async fn application_capture_owner_fences_other_windows_and_crashed_sessions() {
     assert!(
         second
             .request::<Value>(Command::Settings {
-                settings: generic,
+                settings: Box::new(generic),
                 expected: None,
             })
             .await

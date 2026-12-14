@@ -513,6 +513,7 @@ enum Message {
     OverviewExit(u64, Result<ip_check::CheckResult, String>),
     OverviewService(u64, usize, Result<peko::overview::Status, String>),
     Window((desktop_runtime::window::Id, desktop_runtime::window::Event)),
+    #[cfg(windows)]
     SystemExit,
     ExitWindowState(Option<(desktop_runtime::Size, bool, Option<bool>)>),
     ExitFinished(Result<(), String>),
@@ -4351,6 +4352,7 @@ impl App {
                 self.tray_close_requested = None;
                 return self.request_exit();
             }
+            #[cfg(windows)]
             Message::SystemExit => {
                 self.system_exit_requested = true;
                 return self.exit();

@@ -96,12 +96,13 @@ fn host_channel() -> (HostProxy, HostEventReceiver) {
 fn is_critical_host_event(event: &HostEvent) -> bool {
     match event {
         HostEvent::Ui(_, UiEvent::Close(_)) => true,
+        #[cfg(windows)]
+        HostEvent::Message(message) if matches!(message.as_ref(), Message::SystemExit) => true,
         HostEvent::Message(message) => matches!(
             message.as_ref(),
             Message::ExitWindowState(_)
                 | Message::ExitFinished(_)
                 | Message::WindowStateSaved(_)
-                | Message::SystemExit
                 | Message::Tray(tray::Command::Exit)
         ),
         _ => false,

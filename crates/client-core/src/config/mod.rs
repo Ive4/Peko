@@ -3757,24 +3757,26 @@ mod bounded_profile_tests {
             "prepend-rules:\n  - DOMAIN-SUFFIX,github.com,Proxy\n",
         )
         .unwrap();
-        let mut settings = Settings::default();
-        settings.browser_site_rules = vec![
-            crate::rule_manager::CustomRule {
-                id: uuid::Uuid::new_v4().to_string(),
-                rule: "DOMAIN-SUFFIX,github.com,DIRECT".into(),
-                enabled: true,
-            },
-            crate::rule_manager::CustomRule {
-                id: uuid::Uuid::new_v4().to_string(),
-                rule: "DOMAIN-SUFFIX,only-sub.example,Proxy".into(),
-                enabled: true,
-            },
-            crate::rule_manager::CustomRule {
-                id: uuid::Uuid::new_v4().to_string(),
-                rule: "DOMAIN-SUFFIX,disabled.example,REJECT".into(),
-                enabled: false,
-            },
-        ];
+        let settings = Settings {
+            browser_site_rules: vec![
+                crate::rule_manager::CustomRule {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    rule: "DOMAIN-SUFFIX,github.com,DIRECT".into(),
+                    enabled: true,
+                },
+                crate::rule_manager::CustomRule {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    rule: "DOMAIN-SUFFIX,only-sub.example,Proxy".into(),
+                    enabled: true,
+                },
+                crate::rule_manager::CustomRule {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    rule: "DOMAIN-SUFFIX,disabled.example,REJECT".into(),
+                    enabled: false,
+                },
+            ],
+            ..Settings::default()
+        };
 
         let compiled: Value = yaml_serde::from_str(
             &runtime_config_with_extensions(

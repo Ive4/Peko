@@ -1147,10 +1147,10 @@ impl App {
             move |result| Message::TrafficDetailRuleLoaded(generation, result),
         )
         .abortable();
-        if let Some(detail) = &mut self.traffic.detail {
-            if let Some(prev) = detail.rule_task.replace(handle) {
-                prev.abort();
-            }
+        if let Some(detail) = &mut self.traffic.detail
+            && let Some(prev) = detail.rule_task.replace(handle)
+        {
+            prev.abort();
         }
         task
     }
@@ -1362,10 +1362,10 @@ impl App {
             move |result| Message::TrafficDetailRuleSaved(generation, result),
         )
         .abortable();
-        if let Some(detail) = &mut self.traffic.detail {
-            if let Some(prev) = detail.rule_task.replace(handle) {
-                prev.abort();
-            }
+        if let Some(detail) = &mut self.traffic.detail
+            && let Some(prev) = detail.rule_task.replace(handle)
+        {
+            prev.abort();
         }
         task
     }
@@ -1927,7 +1927,7 @@ impl App {
                 messages::traffic_detail_rule_matched(
                     language,
                     application_rules_view::match_mode_label(rule.match_mode, language),
-                    &application_rules_view::target_label(&rule.target, &self.profiles, language),
+                    application_rules_view::target_label(&rule.target, &self.profiles, language),
                 )
             } else if let Some(doc) = &detail.rule_doc {
                 if doc.default_target.kind == TargetKind::Follow {
@@ -1935,7 +1935,7 @@ impl App {
                 } else {
                     messages::traffic_detail_rule_unconfigured_default(
                         language,
-                        &application_rules_view::target_label(
+                        application_rules_view::target_label(
                             &doc.default_target,
                             &self.profiles,
                             language,

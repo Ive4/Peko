@@ -5791,8 +5791,10 @@ name = "peko-tun-launcher"
 version = "1.0.0-beta1"
 dependencies = [
  "anyhow",
+ "chrono",
  "libc",
  "peko-client-core",
+ "reqwest",
  "serde",
  "serde_json",
  "sha2 0.11.1",

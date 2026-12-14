@@ -753,7 +753,7 @@ async fn dispatch_locked_inner(
                 }
                 anyhow::ensure!(current == expected, "设置已被另一客户端修改，请刷新后重试");
             }
-            engine.save_settings(settings).await?;
+            engine.save_settings(*settings).await?;
         }
         Command::DesktopApplicationRulesDocument { profile } => {
             return json_payload(engine.desktop_application_rules_document(&profile).await?);

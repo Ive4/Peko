@@ -66,7 +66,7 @@ async fn profile_extension_survives_a_settings_write_from_an_older_client() {
     execute(
         &shared,
         Command::Settings {
-            settings: request.clone(),
+            settings: Box::new(request.clone()),
             expected: Some(expected),
         },
         Owner::Daemon,
@@ -332,7 +332,7 @@ async fn protected_display_patch_persists_without_starting_or_changing_protectio
     let error = execute(
         &shared,
         Command::Settings {
-            settings: mixed,
+            settings: Box::new(mixed),
             expected: None,
         },
         Owner::Daemon,
@@ -813,7 +813,7 @@ async fn desktop_application_rules_wire_defaults_and_general_settings_conflicts(
     let mut changed: Settings = serde_json::from_value(legacy_settings.clone()).unwrap();
     changed.text_scale = 125;
     let patch = Command::Settings {
-        settings: changed,
+        settings: Box::new(changed),
         expected: Some(legacy_settings),
     };
     execute(&shared, patch.clone(), Owner::Gui, None)

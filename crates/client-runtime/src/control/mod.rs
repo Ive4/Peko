@@ -196,7 +196,7 @@ pub enum Command {
     Shutdown,
     Quit,
     Settings {
-        settings: Settings,
+        settings: Box<Settings>,
         expected: Option<Value>,
     },
     RuleOverrides {
@@ -710,7 +710,7 @@ impl Command {
     pub(crate) fn check_protection(&self, settings: &Settings) -> anyhow::Result<()> {
         match self {
             Self::Settings { settings: next, .. } => {
-                let mut next = next.clone();
+                let mut next = (**next).clone();
                 next.desktop_application_rules
                     .clone_from(&settings.desktop_application_rules);
                 next.desktop_application_default_outbound
@@ -972,7 +972,7 @@ mod tests {
         next.text_scale = 125;
         assert!(
             Command::Settings {
-                settings: next.clone(),
+                settings: Box::new(next.clone()),
                 expected: None
             }
             .check_protection(&settings)
@@ -989,7 +989,7 @@ mod tests {
         );
         assert!(
             Command::Settings {
-                settings: next,
+                settings: Box::new(next),
                 expected: None
             }
             .check_protection(&settings)
@@ -1122,7 +1122,7 @@ mod tests {
                 expected: None,
             },
             Command::Settings {
-                settings: Settings::default(),
+                settings: Box::default(),
                 expected: None,
             },
             Command::Select {

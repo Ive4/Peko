@@ -63,9 +63,16 @@ def reference_installer(payload, directory):
     directory = directory.resolve()
     reference_payload = directory/'payload'
     shutil.copytree(payload, reference_payload)
-    shutil.copyfile(payload/'peko.exe', reference_payload/'clash-of-rust.exe')
-    (reference_payload/'peko.exe').unlink(missing_ok=True)
-    shutil.copyfile(payload/'resources/meow.exe', reference_payload/'resources/mihomo.exe')
+    for src, dst in (
+        ('peko.exe', 'clash-of-rust.exe'),
+        ('peko-desktop-ui.exe', 'clash-desktop-ui.exe'),
+        ('peko-cli.exe', 'cor.exe'),
+        ('peko-tun-launcher.exe', 'clash-tun-launcher.exe'),
+        ('resources/meow.exe', 'resources/mihomo.exe'),
+    ):
+        shutil.copyfile(payload/src, reference_payload/dst)
+        if src != 'resources/meow.exe':
+            (reference_payload/src).unlink(missing_ok=True)
     source = directory/'installer/reference.nsi'
     source.parent.mkdir(parents=True)
     source.write_bytes(reference_source())
@@ -454,12 +461,16 @@ def verify_write_failures(package, installed, payload, execute):
                     if expected_code is None:
                         continue
                     barrier = installed/relative
-                    if label == 'reference' and name == 'locked-owner':
-                        barrier = installed/'clash-of-rust.exe'
-                        shutil.copyfile(payload/'peko.exe', barrier)
-                    if label == 'reference' and name == 'locked-core':
-                        barrier = barrier.with_name('mihomo.exe')
-                        shutil.copyfile(payload/relative, barrier)
+                    legacy_targets = {
+                        'locked-owner': ('clash-of-rust.exe', 'peko.exe'),
+                        'locked-renderer': ('clash-desktop-ui.exe', 'peko-desktop-ui.exe'),
+                        'locked-cli': ('cor.exe', 'peko-cli.exe'),
+                        'locked-core': ('resources/mihomo.exe', 'resources/meow.exe'),
+                    }
+                    if label == 'reference' and name in legacy_targets:
+                        legacy_rel, source_rel = legacy_targets[name]
+                        barrier = installed/legacy_rel
+                        shutil.copyfile(payload/source_rel, barrier)
                     renderer.write_bytes(original+b'installer-rollback-probe')
                     (installer.parent/'installer-failure.json').unlink(missing_ok=True)
                     before = installed_hashes(installed)

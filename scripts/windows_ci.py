@@ -462,7 +462,7 @@ def _verify_installed_package(package, binary, root, installed, smoke):
                      encoding='utf-8', capture_output=True, timeout=15)
         assert file_version(binary) in result.stdout
         assert sha256(installed/'peko.exe') == sha256(binary)
-        assert not (installed/'peko.exe').exists()
+        assert not (installed/'clash-of-rust.exe').exists()
         assert sha256(installed/'peko-desktop-ui.exe') == sha256(binary.with_name('peko-desktop-ui.exe'))
         validate_resources(installed/'resources', 'windows')
         for name in ('LICENSE', 'SOURCE.md'):
@@ -497,7 +497,7 @@ def _verify_installed_package(package, binary, root, installed, smoke):
         if uninstaller.is_file():
             _installer_exit(uninstaller, ['/S', f'_?={installed}'], 0)
     assert not (installed/'peko.exe').exists()
-    assert not (installed/'peko.exe').exists()
+    assert not (installed/'clash-of-rust.exe').exists()
     assert not (installed/'peko-desktop-ui.exe').exists()
     assert not (installed/'peko-tun-launcher.exe').exists()
     assert machine_path() == (before, path_kind)

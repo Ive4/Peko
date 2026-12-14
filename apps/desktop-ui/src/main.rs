@@ -1,4 +1,4 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 fn main() -> anyhow::Result<()> {
-    clash_desktop_ui::run()
+    peko_desktop_ui::run()
 }

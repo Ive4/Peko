@@ -11,7 +11,7 @@ import time
 
 
 HOSTS = ('github.com', 'api.github.com', 'static.rust-lang.org', 'pypi.org')
-STATE = Path(os.environ.get('RUNNER_TEMP', 'target'))/'cor-runner-network'
+STATE = Path(os.environ.get('RUNNER_TEMP', 'target'))/'peko-runner-network'
 PROBE_SECONDS = 4
 
 

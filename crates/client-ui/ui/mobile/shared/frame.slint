@@ -165,6 +165,7 @@ export component MobileFrame inherits Rectangle {
             if (event.text == Key.Escape || event.text == Key.Back) && MobileView.notice != "" && MobileView.notice-error {
                 MobileView.notice = "";
                 MobileView.notice-reauth-profile = "";
+                MobileView.notice-update-actions = false;
                 return accept;
             }
             if event.text == Key.Escape && MobileView.rule-drag-id != "" {
@@ -419,6 +420,7 @@ export component MobileFrame inherits Rectangle {
                     if event.text == Key.Escape || event.text == Key.Back {
                         MobileView.notice = "";
                         MobileView.notice-reauth-profile = "";
+                        MobileView.notice-update-actions = false;
                         return accept;
                     }
                     return reject;
@@ -432,7 +434,7 @@ export component MobileFrame inherits Rectangle {
                 text: root.notice-text;
                 error: MobileView.notice-error;
                 available-height: root.usable-height * (MobileView.notice-modal ? 0.8 : MobileView.notice-error ? 0.65 : 0.4);
-                dismissed => { MobileView.notice = ""; MobileView.notice-reauth-profile = ""; }
+                dismissed => { MobileView.notice = ""; MobileView.notice-reauth-profile = ""; MobileView.notice-update-actions = false; }
             }
         }
     }

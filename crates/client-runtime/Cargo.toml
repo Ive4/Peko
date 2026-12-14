@@ -1,5 +1,5 @@
 [package]
-name = "clash-client-runtime"
+name = "peko-client-runtime"
 version.workspace = true
 edition.workspace = true
 description = "Shared desktop and command-line runtime with native network integration"
@@ -9,7 +9,7 @@ license.workspace = true
 pac-test-support = []
 
 [dependencies]
-clash-client-core = { path = "../client-core" }
+peko-client-core = { path = "../client-core" }
 anyhow = { workspace = true }
 chrono = { workspace = true }
 directories = { workspace = true }

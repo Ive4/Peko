@@ -142,6 +142,7 @@ def mobile_preview(args) -> None:
                       'preview-notice': args.notice, 'preview-notice-error': args.notice_error,
                       'preview-notice-critical': args.notice_critical,
                       'preview-notice-recover-network': args.notice_recover_network,
+                      'preview-notice-update-actions': args.notice_update_actions,
                       'preview-notice-elapsed': args.notice_elapsed,
                       'preview-rules-scroll': args.scroll_y,
                       'preview-home-scroll': args.scroll_y,
@@ -286,7 +287,7 @@ def overview(viewer: str, entries: list[dict], theme: str, output: Path,
         f'width: 1160px; height: {height}px; background: {background};',
         'default-font-family: "Source Han Sans CN";',
         f'Text {{ x: 16px; y: 14px; height: 32px; font-size: 22px; color: {ink}; '
-        f'text: "Clash of Rust · Slint {"深色" if theme == "dark" else "浅色"}页面总览"; }}',
+        f'text: "Peko · Slint {"深色" if theme == "dark" else "浅色"}页面总览"; }}',
     ]
     for index, entry in enumerate(selected):
         x, y = 16 + (index % 2) * 572, 60 + (index // 2) * row_height
@@ -313,7 +314,7 @@ def gallery(entries: list[dict], output: Path) -> None:
         )
     html = """<!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Clash of Rust · Slint 界面预览</title>
+<title>Peko · Slint 界面预览</title>
 <style>
 body{margin:0;background:#edf2f7;color:#0f172a;font:15px system-ui,sans-serif}
 header{position:sticky;top:0;background:#ffffffed;border-bottom:1px solid #cbd5e1;padding:16px 24px;z-index:1}
@@ -323,7 +324,7 @@ button.active{background:#0f766e;color:white;border-color:#0f766e}main{max-width
 article{margin-bottom:32px}h2{font-size:17px}img{display:block;width:100%;height:auto;border:1px solid #cbd5e1;border-radius:8px}
 [hidden]{display:none!important}
 </style>
-<header><h1>Clash of Rust · Slint 界面预览</h1>
+<header><h1>Peko · Slint 界面预览</h1>
 <p>以下均为 .slint 文件实际渲染截图，使用演示数据；点击图片查看原尺寸。</p>
 <button class="active" data-filter="all">全部</button> <button data-filter="light">浅色</button>
 <button data-filter="dark">深色</button></header><main>"""
@@ -393,6 +394,7 @@ def main() -> None:
     parser.add_argument("--notice-error", action="store_true", help="show a persistent error banner with diagnostic export actions")
     parser.add_argument("--notice-critical", action="store_true", help="show the error in a centered blocking dialog")
     parser.add_argument("--notice-recover-network", action="store_true", help="offer the failed-node recovery action")
+    parser.add_argument("--notice-update-actions", action="store_true", help="offer update fallback actions on notice banners")
     parser.add_argument("--core-stopped", action="store_true", help="preview an unavailable core and its recovery actions")
     parser.add_argument("--protection-state", choices=["off", "active", "checking", "error"], default="off",
                         help="preview the persistent protection indicator without network effects")
@@ -404,7 +406,7 @@ def main() -> None:
     parser.add_argument("--scroll-y", type=float, default=0, help="initial page scroll offset for checking content visibility")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    if args.notice_critical or args.notice_recover_network:
+    if args.notice_critical or args.notice_recover_network or args.notice_update_actions:
         args.notice_error = True
     if not args.viewer:
         parser.error("Install the official prebuilt Slint Viewer in a persistent directory, or pass --viewer PATH.")
@@ -474,6 +476,7 @@ def main() -> None:
                                            "preview-notice": args.notice, "preview-notice-error": args.notice_error, "preview-notice-elapsed": args.notice_elapsed,
                                            "preview-notice-critical": args.notice_critical,
                                            "preview-notice-recover-network": args.notice_recover_network,
+                                           "preview-notice-update-actions": args.notice_update_actions,
                                            "preview-core-running": not args.core_stopped,
                                            **protection_fixture(args.protection_state)}))
             image = output / f"{name}-{theme}.png"

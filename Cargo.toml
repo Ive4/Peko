@@ -1,7 +1,7 @@
 [workspace]
-members = ["crates/client-core", "crates/client-runtime", "apps/cli", "crates/client-ui", "crates/mobile-ffi", "apps/desktop", "apps/desktop-ui", "crates/desktop-shell", "crates/desktop-protocol", "apps/android/native"]
+members = ["crates/client-core", "crates/client-runtime", "apps/cli", "crates/client-ui", "crates/mobile-ffi", "apps/desktop", "apps/desktop-ui", "apps/tun-launcher", "crates/desktop-shell", "crates/desktop-protocol", "apps/android/native"]
 exclude = ["vendor/slint-android-activity", "vendor/winit"]
-default-members = ["apps/desktop", "apps/desktop-ui"]
+default-members = ["apps/desktop", "apps/desktop-ui", "apps/tun-launcher"]
 resolver = "3"
 
 [patch.crates-io]
@@ -42,27 +42,42 @@ debug = 1
 [profile.release]
 # Keep resident code compact, including shared runtime and rendering dependencies.
 opt-level = "s"
-lto = "off"
+lto = "thin"
 codegen-units = 16
 incremental = true
 strip = "symbols"
 
-[profile.release.package.clash-desktop-ui]
+[profile.release.package.peko]
 opt-level = "s"
 codegen-units = 1
 strip = "symbols"
 
-[profile.release.package.clash-client-ui]
+[profile.release.package.peko-cli]
 opt-level = "s"
 codegen-units = 1
 strip = "symbols"
 
-[profile.release.package.clash-desktop-protocol]
+[profile.release.package.peko-tun-launcher]
 opt-level = "s"
 codegen-units = 1
 strip = "symbols"
 
-[profile.release.package.clash-desktop-shell]
+[profile.release.package.peko-desktop-ui]
+opt-level = "s"
+codegen-units = 1
+strip = "symbols"
+
+[profile.release.package.peko-client-ui]
+opt-level = "s"
+codegen-units = 1
+strip = "symbols"
+
+[profile.release.package.peko-desktop-protocol]
+opt-level = "s"
+codegen-units = 1
+strip = "symbols"
+
+[profile.release.package.peko-desktop-shell]
 opt-level = "s"
 codegen-units = 1
 strip = "symbols"

@@ -4,7 +4,7 @@ use super::Routes;
 use anyhow::Result;
 use std::net::IpAddr;
 
-pub use clash_client_core::overview::HostInfo;
+pub use peko_client_core::overview::HostInfo;
 
 fn global(ip: IpAddr) -> bool {
     match ip {

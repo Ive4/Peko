@@ -1,6 +1,6 @@
 use crate::messages;
 use chrono::{DateTime, Local, Utc};
-use clash_client_core::config::Language;
+use peko_client_core::config::Language;
 use serde_json::Value;
 use std::borrow::Cow;
 
@@ -125,9 +125,9 @@ pub(super) fn scalar_in(key: &str, value: &Value, language: Language) -> String 
 fn string_value(key: &str, value: &str, language: Language) -> String {
     if key == "country" {
         let name = if language == Language::SimplifiedChinese {
-            clash_client_core::probe::country_name(value).map(Cow::Owned)
+            peko_client_core::probe::country_name(value).map(Cow::Owned)
         } else {
-            clash_client_core::countries::english_name(value).map(Cow::Borrowed)
+            peko_client_core::countries::english_name(value).map(Cow::Borrowed)
         };
         if let Some(name) = name {
             return clean(&messages::output_annotated_value(language, name, value));
@@ -142,9 +142,7 @@ fn string_value(key: &str, value: &str, language: Language) -> String {
             .to_string();
     }
     let translated = match (key, value) {
-        ("last_error", _) => {
-            clash_client_core::config::rule_sets::refresh_error_in(value, language)
-        }
+        ("last_error", _) => peko_client_core::config::rule_sets::refresh_error_in(value, language),
         ("mode" | "run_mode", "rule") => messages::output_column_rule(language),
         ("mode" | "run_mode", "global") => messages::output_value_mode_global(language),
         ("mode" | "run_mode", "direct") => messages::output_builtin_direct(language),
@@ -213,8 +211,15 @@ fn string_value(key: &str, value: &str, language: Language) -> String {
         }
         ("effective", "next-login") => messages::output_value_effective_next_login(language),
         ("auto_switch_policy", raw) => {
-            if let Some(policy) = clash_client_core::config::AutoSwitchPolicy::parse(raw) {
+            if let Some(policy) = peko_client_core::config::AutoSwitchPolicy::parse(raw) {
                 policy.label(language)
+            } else {
+                raw
+            }
+        }
+        ("log_level", raw) => {
+            if let Some(level) = peko_client_core::config::LogLevel::parse(raw) {
+                level.label(language)
             } else {
                 raw
             }
@@ -288,6 +293,7 @@ pub(super) fn label_in(key: &str, language: Language) -> &str {
         "accent_color" => messages::output_label_accent_color(language),
         "text_scale" => messages::output_label_text_scale(language),
         "tray_speed" => messages::output_label_tray_speed(language),
+        "log_level" => messages::output_label_log_level(language),
         "dns_override" => messages::output_label_dns_override(language),
         "ipv6" => "IPv6",
         "udp" => "UDP",

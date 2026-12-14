@@ -1,5 +1,5 @@
 use super::{Theme, ThemePackPalette};
-use clash_client_core::config::theme_pack::{self, Color, Pack, Palette};
+use peko_client_core::config::theme_pack::{self, Color, Pack, Palette};
 use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
 use std::path::Path;
 

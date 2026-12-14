@@ -1,9 +1,9 @@
 [package]
-name = "clash-client-core"
+name = "peko-client-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Shared configuration, rules and network diagnostics for Clash of Rust"
+description = "Shared configuration, rules and network diagnostics for Peko"
 
 [features]
 theme-packs = ["dep:resvg", "dep:roxmltree"]

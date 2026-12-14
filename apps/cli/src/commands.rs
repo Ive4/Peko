@@ -8,11 +8,11 @@ mod profiles;
 pub(crate) mod rules;
 use crate::{args::Args, backend, output};
 use anyhow::{Context, Result, bail, ensure};
-use clash_client_runtime::{
+pub(crate) use maintenance::install_selected_update;
+use peko_client_runtime::{
     control::{Command, Meta, Poll},
     engine::{PacSource, PacStatus, ProxyMode, Scope},
 };
-pub(crate) use maintenance::install_selected_update;
 pub(crate) use profiles::{read_age_key, source_path};
 use serde_json::{Value, json};
 
@@ -44,11 +44,11 @@ pub async fn execute(args: &Args) -> Result<()> {
         "run" => backend::run(args).await,
         "version" => output::emit(
             args,
-            json!({"version":clash_client_core::VERSION,"os":std::env::consts::OS,"arch":std::env::consts::ARCH}),
+            json!({"version":peko_client_core::VERSION,"os":std::env::consts::OS,"arch":std::env::consts::ARCH}),
         ),
         "guide" => output::emit(
             args,
-            json!(clash_client_core::support::gui_guide_url(args.language())),
+            json!(peko_client_core::support::gui_guide_url(args.language())),
         ),
         "agent guide" => crate::agent_guide::print(args),
         path if path.starts_with("backup ") => backup::execute(args).await,
@@ -204,7 +204,7 @@ async fn current_remote_snapshot(
     args: &Args,
     scope: Scope,
     header: bool,
-) -> Result<Option<(clash_client_runtime::control::Remote, Poll)>> {
+) -> Result<Option<(peko_client_runtime::control::Remote, Poll)>> {
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         let Some(remote) = backend::connect(args, false).await? else {
             return Ok(None);
@@ -281,8 +281,8 @@ async fn status(args: &Args) -> Result<()> {
 pub fn profile<'a>(
     meta: &'a Meta,
     requested: Option<&str>,
-    language: clash_client_core::config::Language,
-) -> Result<&'a clash_client_core::config::Profile> {
+    language: peko_client_core::config::Language,
+) -> Result<&'a peko_client_core::config::Profile> {
     let id = requested
         .or(meta.settings.active_profile.as_deref())
         .ok_or_else(|| {

@@ -116,14 +116,14 @@ class GitHub:
             # edge can retain an in-progress jobs snapshot after the run has
             # completed; never reuse that snapshot for a later validation.
             query = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
-            query.append(('_cor_fresh', str(time.time_ns())))
+            query.append(('_peko_fresh', str(time.time_ns())))
             url = urllib.parse.urlunparse(parsed._replace(query=urllib.parse.urlencode(query)))
         binary = isinstance(data, bytes)
         if isinstance(data, dict):
             data = json.dumps(data, ensure_ascii=False).encode('utf-8')
         headers = {
             'Accept': 'application/vnd.github+json',
-            'User-Agent': 'Clash-of-Rust-release',
+            'User-Agent': 'Peko-release',
             'Content-Type': 'application/octet-stream' if binary else 'application/json',
         }
         if public:
@@ -564,7 +564,7 @@ def publish(client, commit, tag, notes, files, source_branch='main', prerelease=
     if release:
         require(release['target_commitish'] == commit, 'Existing draft targets a different commit')
         require({a['name'] for a in release['assets']} <= set(files), 'Draft contains unexpected attachments')
-    title_prefix = 'Peko' if int(version.split('.', 1)[0]) >= 1 else 'Clash of Rust'
+    title_prefix = 'Peko' if int(version.split('.', 1)[0]) >= 1 else 'Peko'
     payload = {'tag_name': tag, 'target_commitish': commit, 'name': f'{title_prefix} {version}',
                'body': notes, 'draft': True, 'prerelease': preview, 'make_latest': 'false'}
     # GitHub enforces contents:write here for both personal and Actions tokens.

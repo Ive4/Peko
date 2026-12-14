@@ -109,12 +109,12 @@ pub(super) async fn wait_for_disconnect(disconnected: &mut Option<watch::Receive
 impl Engine {
     pub(crate) fn prepare_scheduled_subscription(
         &self,
-        schedule: &mut clash_client_core::subscription::schedule::Schedule,
+        schedule: &mut peko_client_core::subscription::schedule::Schedule,
         now: u64,
     ) -> Result<
         Option<(
             UpdateJob,
-            clash_client_core::subscription::schedule::PendingUpdate,
+            peko_client_core::subscription::schedule::PendingUpdate,
             Option<crate::network::DownloadPorts>,
         )>,
     > {
@@ -127,10 +127,8 @@ impl Engine {
         let Some(profile) = schedule.next(&self.settings, &self.profiles, now) else {
             return Ok(None);
         };
-        let pending = clash_client_core::subscription::schedule::PendingUpdate::capture(
-            profile,
-            &self.store,
-        )?;
+        let pending =
+            peko_client_core::subscription::schedule::PendingUpdate::capture(profile, &self.store)?;
         Ok(Some((
             job,
             pending,
@@ -214,7 +212,7 @@ impl Engine {
                 .find(|profile| profile.id == id)
                 .context("订阅不存在")?;
             engine.require_current_import(&id, &name, &source)?;
-            let pending = clash_client_core::subscription::schedule::PendingUpdate::capture(
+            let pending = peko_client_core::subscription::schedule::PendingUpdate::capture(
                 profile.clone(),
                 &engine.store,
             )?;
@@ -240,7 +238,7 @@ impl Engine {
                 pending.is_unchanged(&engine.settings, &engine.profiles, &engine.store)?,
                 "订阅在下载期间已改变，已保留现有配置"
             );
-            clash_client_core::config::detect_subscription_group_conflicts(
+            peko_client_core::config::detect_subscription_group_conflicts(
                 &download.raw,
                 &engine.settings,
                 &id,
@@ -296,7 +294,7 @@ impl Engine {
     pub async fn resolve_subscription_conflict_shared(
         shared: &Arc<tokio::sync::Mutex<Self>>,
         conflict: PendingSubscriptionConflict,
-        policy: clash_client_core::config::SubscriptionGroupConflictPolicy,
+        policy: peko_client_core::config::SubscriptionGroupConflictPolicy,
     ) -> Result<()> {
         let mut engine = shared.lock().await;
         engine.settings.require_mutable()?;
@@ -432,7 +430,7 @@ impl Engine {
                         engine.require_current_import(id, &name, &source)?;
                     }
                     Some(
-                        clash_client_core::subscription::schedule::PendingUpdate::capture(
+                        peko_client_core::subscription::schedule::PendingUpdate::capture(
                             profile.clone(),
                             &engine.store,
                         )?,
@@ -459,7 +457,7 @@ impl Engine {
                     Self::refresh_plugin_profile_shared(
                         shared,
                         existing_id,
-                        clash_client_core::import_plugins::PluginEvent::Refresh,
+                        peko_client_core::import_plugins::PluginEvent::Refresh,
                         disconnected,
                     )
                     .await?;
@@ -561,7 +559,7 @@ impl Engine {
                     engine.require_current_import(id, &name, &source)?;
                 }
                 Some(
-                    clash_client_core::subscription::schedule::PendingUpdate::capture(
+                    peko_client_core::subscription::schedule::PendingUpdate::capture(
                         profile.clone(),
                         &engine.store,
                     )?,
@@ -767,9 +765,9 @@ mod tests {
                 .await
                 .unwrap();
         });
-        let error = clash_client_core::subscription::download_routes(
+        let error = peko_client_core::subscription::download_routes(
             &url,
-            &clash_client_core::network::routes(None, None),
+            &peko_client_core::network::routes(None, None),
             None,
         )
         .await
@@ -1243,7 +1241,7 @@ mod tests {
             .await
         });
         ready.await.unwrap();
-        let mut schedule = clash_client_core::subscription::schedule::Schedule::default();
+        let mut schedule = peko_client_core::subscription::schedule::Schedule::default();
         {
             let owner = shared.lock().await;
             assert!(

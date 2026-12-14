@@ -1,17 +1,17 @@
 //! JNI entry used only by the isolated Android script service.
 
-use clash_client_core::config::{
-    PROFILE_LIMIT,
-    profile_extensions::{MAX_SCRIPT_BYTES, encode_script_config, evaluate},
-};
 use jni::{
     EnvUnowned,
     objects::{JByteArray, JClass},
     sys::jbyteArray,
 };
+use peko_client_core::config::{
+    PROFILE_LIMIT,
+    profile_extensions::{MAX_SCRIPT_BYTES, encode_script_config, evaluate},
+};
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_clashofrust_android_ProfileScriptService_nativeEvaluate(
+pub extern "system" fn Java_org_peko_android_ProfileScriptService_nativeEvaluate(
     mut unowned_env: EnvUnowned<'_>,
     _: JClass<'_>,
     source: JByteArray<'_>,

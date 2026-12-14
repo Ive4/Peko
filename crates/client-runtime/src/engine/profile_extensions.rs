@@ -7,7 +7,7 @@ use crate::{
     profile_script_worker,
 };
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use clash_client_core::config::profile_extensions::{
+use peko_client_core::config::profile_extensions::{
     AppliedProfileExtension, ExtensionDiff, MAX_SCRIPT_BYTES, ProfileExtension, ProviderSource,
     ScriptApproval, ScriptDraft, profile_extension_diff, validate_profile_extension_references,
 };
@@ -533,7 +533,7 @@ async fn complete_provider_sources(
     if let Some(custom) = &draft.custom {
         for (index, provider) in custom.providers.iter().enumerate() {
             if let ProviderSource::Https { url } = &provider.source {
-                let raw = clash_client_core::subscription::download_https_routes(
+                let raw = peko_client_core::subscription::download_https_routes(
                     url,
                     &available_routes(ports, "https"),
                 )
@@ -553,7 +553,7 @@ async fn complete_provider_sources(
 }
 
 fn hex(bytes: impl AsRef<[u8]>) -> String {
-    clash_client_core::file_hash::hex(bytes)
+    peko_client_core::file_hash::hex(bytes)
 }
 
 fn preview_digest(
@@ -624,7 +624,7 @@ async fn download_script(url: &Url, ports: Option<DownloadPorts>) -> Result<Stri
     for route in available_routes(ports, "https") {
         let attempt = async {
             let client = route
-                .apply(clash_client_core::network::client_builder())?
+                .apply(peko_client_core::network::client_builder())?
                 .https_only(true)
                 .referer(false)
                 .timeout(Duration::from_secs(15))
@@ -670,7 +670,7 @@ async fn download_script(url: &Url, ports: Option<DownloadPorts>) -> Result<Stri
 mod tests {
     use super::super::test_support;
     use crate::config::Store;
-    use clash_client_core::config::profile_extensions::{ScriptApproval, ScriptDraft};
+    use peko_client_core::config::profile_extensions::{ScriptApproval, ScriptDraft};
     use sha2::{Digest, Sha256};
     use uuid::Uuid;
 
@@ -763,7 +763,7 @@ mod tests {
             id,
             source: source.into(),
             origin: Some("https://example.test/routing.js".parse().unwrap()),
-            content_sha256: clash_client_core::file_hash::hex(Sha256::digest(source.as_bytes())),
+            content_sha256: peko_client_core::file_hash::hex(Sha256::digest(source.as_bytes())),
         }
     }
 

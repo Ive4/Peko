@@ -20,12 +20,12 @@ slint::slint! {
     import { PageSurface } from "../../../../crates/client-ui/ui/components/motion.slint";
     import { MobileFrame } from "../../../../crates/client-ui/ui/mobile/shared/frame.slint";
     import { MobileView } from "../../../../crates/client-ui/ui/mobile/shared/state.slint";
-    import { MobileData } from "../../../../crates/client-ui/ui/mobile/shared/state.slint";
+    import { MobileData, SelectOption } from "../../../../crates/client-ui/ui/mobile/shared/state.slint";
     export { MobileData, SelectOption, ConnectionDetailSnapshot, ConnectionDetailStatus } from "../../../../crates/client-ui/ui/mobile/shared/state.slint";
     export { DetailItem, LogItem } from "../../../../crates/client-ui/ui/models.slint";
     import { MobileProxies, MobileSubscriptions, MobileConnections, MobileRules, MobileNetwork, RulesRow, LogsRow } from "../../../../crates/client-ui/ui/mobile/shared/pages.slint";
     import { MobileModal } from "../../../../crates/client-ui/ui/mobile/shared/details.slint";
-    import { AppearanceSettings } from "../../../../crates/client-ui/ui/mobile/shared/settings.slint";
+    import { AppearanceSettings, LogLevelSettings } from "../../../../crates/client-ui/ui/mobile/shared/settings.slint";
     import { AndroidSurface } from "../../../../crates/client-ui/ui/mobile/android/app.slint";
     export { AndroidPreview } from "../../../../crates/client-ui/ui/mobile/android/preview.slint";
     import { AndroidApplications } from "../../../../crates/client-ui/ui/mobile/android/applications.slint";
@@ -253,6 +253,22 @@ slint::slint! {
         Rectangle {
             x: 12px; y: 12px; width: parent.width - 24px; height: parent.height - 24px;
             if root.opened: AppearanceSettings { width: parent.width; }
+        }
+    }
+
+    export component LogLevelSettingsProbe inherits Window {
+        preferred-width: 393px; preferred-height: 852px;
+        min-width: 0px; min-height: 0px;
+        in-out property <bool> working <=> MobileData.working;
+        in-out property <bool> protected <=> MobileData.protected;
+        in-out property <bool> protection-pending <=> MobileData.protection-pending;
+        in-out property <[SelectOption]> options <=> MobileData.core-log-level-options;
+        in-out property <string> value <=> MobileData.core-log-level;
+        in-out property <string> value-label <=> MobileData.core-log-level-label;
+        in-out property <string> hint <=> MobileData.core-log-level-hint;
+        Rectangle {
+            x: 12px; y: 12px; width: parent.width - 24px; height: parent.height - 24px;
+            LogLevelSettings { width: parent.width; }
         }
     }
 
@@ -4553,4 +4569,110 @@ fn mobile_appearance_settings_reopen_with_geometry_and_protection() {
             }
         }
     }
+}
+
+#[test]
+fn mobile_log_level_settings_selects_and_dispatches_intent() {
+    let (adapter, clock) = headless(393, 852);
+    let probe = LogLevelSettingsProbe::new().unwrap();
+    probe.set_options(
+        Rc::new(slint::VecModel::from(vec![
+            SelectOption {
+                id: "debug".into(),
+                label: "调试 (DEBUG)".into(),
+            },
+            SelectOption {
+                id: "info".into(),
+                label: "信息 (INFO)".into(),
+            },
+            SelectOption {
+                id: "warning".into(),
+                label: "警告 (WARN)".into(),
+            },
+            SelectOption {
+                id: "error".into(),
+                label: "错误 (ERROR)".into(),
+            },
+            SelectOption {
+                id: "silent".into(),
+                label: "静默 (SILENT)".into(),
+            },
+        ]))
+        .into(),
+    );
+    probe.set_value("warning".into());
+    probe.set_value_label("警告 (WARN)".into());
+    probe.set_hint("仅记录警告与错误日志（默认，兼顾性能与关键异常）".into());
+
+    let targets = Rc::new(RefCell::new(
+        std::collections::BTreeMap::<String, Vec<f32>>::new(),
+    ));
+    let observed = targets.clone();
+    probe
+        .global::<UiGeometry>()
+        .on_measured(move |key, bounds| {
+            observed
+                .borrow_mut()
+                .insert(key.to_string(), bounds.iter().collect());
+        });
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let recorded = events.clone();
+    probe
+        .global::<MobileActions>()
+        .on_request(move |intent, subject, _| {
+            recorded.borrow_mut().push((intent, subject.to_string()));
+        });
+    probe.global::<UiGeometry>().set_enabled(true);
+    probe.show().unwrap();
+    let render = || {
+        advance(&clock, Duration::from_millis(300));
+        frame(&adapter, 393, 852);
+        targets.borrow_mut().clear();
+        let geometry = probe.global::<UiGeometry>();
+        geometry.set_revision(geometry.get_revision().wrapping_add(1));
+        advance(&clock, Duration::ZERO);
+        frame(&adapter, 393, 852);
+    };
+    render();
+    let trigger = targets.borrow()["core-log-level"].clone();
+    let trigger_pos =
+        LogicalPosition::new(trigger[0] + trigger[2] / 2., trigger[1] + trigger[3] / 2.);
+    for event in [
+        WindowEvent::PointerPressed {
+            position: trigger_pos,
+            button: PointerEventButton::Left,
+        },
+        WindowEvent::PointerReleased {
+            position: trigger_pos,
+            button: PointerEventButton::Left,
+        },
+    ] {
+        probe.window().dispatch_event(event);
+        advance(&clock, Duration::from_millis(50));
+    }
+    render();
+    let popup = targets.borrow()["popup:core-log-level"].clone();
+    let choice = targets.borrow()["option:core-log-level/0"].clone();
+    let option_pos = LogicalPosition::new(
+        popup[0].clamp(0.0, (393.0 - popup[2]).max(0.0)) + choice[0] + choice[2] / 2.,
+        popup[1].clamp(0.0, (852.0 - popup[3]).max(0.0)) + choice[1] + choice[3] / 2.,
+    );
+    for event in [
+        WindowEvent::PointerPressed {
+            position: option_pos,
+            button: PointerEventButton::Left,
+        },
+        WindowEvent::PointerReleased {
+            position: option_pos,
+            button: PointerEventButton::Left,
+        },
+    ] {
+        probe.window().dispatch_event(event);
+        advance(&clock, Duration::from_millis(50));
+    }
+    assert_eq!(
+        events.borrow().as_slice(),
+        &[(MobileIntent::CoreLogLevel, "debug".to_string())]
+    );
+    probe.hide().unwrap();
 }

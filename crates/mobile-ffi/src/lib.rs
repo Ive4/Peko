@@ -1,6 +1,5 @@
 //! Platform-neutral mobile session. JNI, VpnService and Slint stay in their hosts.
 use anyhow::{Context, Result, ensure};
-pub use clash_client_core as core;
 use core::{
     api::{Api, Connections, Proxies},
     config::{
@@ -11,6 +10,7 @@ use core::{
     rule_manager::{CustomRule, Document, ProfileRules},
     subscription::{AgeKeyUpdate, AgeSecretKey, DownloadedSubscription, UNNAMED_NAME},
 };
+pub use peko_client_core as core;
 use serde_json::{Value, json};
 use std::{path::PathBuf, sync::Arc, time::Instant};
 
@@ -3565,7 +3565,7 @@ mod tests {
             }
         }
         let host = Recorder(Default::default());
-        host.notify("Clash of Rust", "喵!", true).unwrap();
+        host.notify("Peko", "喵!", true).unwrap();
         host.notify("Claude 保护", "异常连接已关闭", false).unwrap();
         assert!(host.notify("invalid\0title", "body", false).is_err());
         let requests = host.0.lock().unwrap();

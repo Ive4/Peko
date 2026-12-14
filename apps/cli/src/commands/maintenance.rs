@@ -1,6 +1,6 @@
 use super::*;
 use anyhow::Context;
-use clash_client_core::config::atomic_write;
+use peko_client_core::config::atomic_write;
 
 pub(super) async fn execute(args: &Args) -> Result<()> {
     match args.path.as_str() {
@@ -58,7 +58,7 @@ pub(super) async fn execute(args: &Args) -> Result<()> {
         "geo status" => output::emit(args, serde_json::to_value(backend::meta(args).await?.geo)?),
         "geo update" => {
             let command = if let Some(raw) = args.get("source") {
-                let source = clash_client_core::geodata::GeoSource::parse(raw).context(
+                let source = peko_client_core::geodata::GeoSource::parse(raw).context(
                     args.language()
                         .text("无效的 Geo 数据源", "Invalid Geo data source"),
                 )?;
@@ -71,7 +71,7 @@ pub(super) async fn execute(args: &Args) -> Result<()> {
         }
         "fake-ip preset" => {
             if let Some(raw) = args.positional.first() {
-                let preset = clash_client_core::config::FakeIpFilterPreset::parse(raw).context(
+                let preset = peko_client_core::config::FakeIpFilterPreset::parse(raw).context(
                     args.language()
                         .text("无效的 Fake-IP 过滤预设", "Invalid Fake-IP filter preset"),
                 )?;
@@ -223,7 +223,7 @@ pub(super) async fn authorize_tun(args: &Args) -> Result<()> {
 
 async fn update(args: &Args) -> Result<()> {
     if args.path == "update status" {
-        let status = clash_client_runtime::update::installation_status(&backend::data_root(args)?)?;
+        let status = peko_client_runtime::update::installation_status(&backend::data_root(args)?)?;
         return output::emit(
             args,
             match status {
@@ -241,7 +241,7 @@ async fn update(args: &Args) -> Result<()> {
             meta.settings.require_mutable()?;
             (
                 meta.running.then_some(meta.settings.download_ports()),
-                Some(clash_client_core::api::Api::new(&meta.settings)?),
+                Some(peko_client_core::api::Api::new(&meta.settings)?),
                 meta.settings.update_prereleases,
             )
         } else {
@@ -253,8 +253,21 @@ async fn update(args: &Args) -> Result<()> {
     if install {
         terminal_install_mode(args)?;
     }
-    let check =
-        clash_client_runtime::update::check_with_prereleases(port, include_prereleases).await?;
+    let check = match peko_client_runtime::update::check_with_prereleases(port, include_prereleases)
+        .await
+    {
+        Ok(check) => check,
+        Err(error) => {
+            if !args.flag("quiet") && !args.flag("json") && !args.flag("jsonl") {
+                let raw = format!("{error:#}");
+                eprintln!(
+                    "{}",
+                    peko_client_core::update::check_failure_guidance(&raw, args.language())
+                );
+            }
+            return Err(error);
+        }
+    };
     if args.path == "update check" {
         let mut result = match check.available {
             Some(update) => {
@@ -274,7 +287,7 @@ async fn update(args: &Args) -> Result<()> {
         };
         if check.preview_incomplete {
             result["preview_check_incomplete"] = json!(true);
-            result["warning"] = json!(clash_client_runtime::update::incomplete_preview(
+            result["warning"] = json!(peko_client_runtime::update::incomplete_preview(
                 args.language()
             ));
         }
@@ -286,7 +299,7 @@ async fn update(args: &Args) -> Result<()> {
     if preview_incomplete && (install || !args.flag("quiet")) {
         eprintln!(
             "{}",
-            clash_client_runtime::update::incomplete_preview(language)
+            peko_client_runtime::update::incomplete_preview(language)
         );
     }
     if install {
@@ -299,7 +312,7 @@ async fn update(args: &Args) -> Result<()> {
         )?,
     )?;
     let mut last_report: Option<std::time::Instant> = None;
-    let downloaded = clash_client_runtime::update::download(available, port, api, |value| {
+    let downloaded = peko_client_runtime::update::download(available, port, api, |value| {
         if !args.flag("quiet")
             && value.received > 0
             && (value.received == value.total
@@ -320,7 +333,7 @@ async fn update(args: &Args) -> Result<()> {
     tokio::task::spawn_blocking(move || -> Result<()> {
         let parent = destination_path.parent().context(invalid_path)?;
         std::fs::create_dir_all(parent)?;
-        clash_client_runtime::assets::atomic_copy(&source_path, &destination_path)
+        peko_client_runtime::assets::atomic_copy(&source_path, &destination_path)
     })
     .await
     .context("导出安装包任务意外中止")??;
@@ -347,7 +360,7 @@ async fn update(args: &Args) -> Result<()> {
 
 fn terminal_install_mode(args: &Args) -> Result<bool> {
     let terminal = cfg!(target_os = "linux")
-        && clash_client_runtime::control::gui_pid(&backend::store(args)?)?.is_none();
+        && peko_client_runtime::control::gui_pid(&backend::store(args)?)?.is_none();
     ensure!(
         !args.flag("no-start") || terminal,
         "{}",
@@ -361,11 +374,11 @@ fn terminal_install_mode(args: &Args) -> Result<bool> {
 
 pub(crate) async fn install_selected_update(
     args: &Args,
-    available: clash_client_runtime::update::Available,
+    available: peko_client_runtime::update::Available,
 ) -> Result<()> {
     let language = args.language();
     let settings = if let Some(remote) = backend::connect(args, false).await? {
-        let meta: clash_client_runtime::control::Meta = remote.request(Command::Meta).await?;
+        let meta: peko_client_runtime::control::Meta = remote.request(Command::Meta).await?;
         meta.settings
     } else {
         backend::store(args)?.load_settings()?
@@ -380,7 +393,7 @@ pub(crate) async fn install_selected_update(
         )
     );
     if let Some(hint) = available.package_manager.map(|manager| {
-        clash_client_runtime::update::package_manager_update_hint_in(manager, language)
+        peko_client_runtime::update::package_manager_update_hint_in(manager, language)
     }) {
         bail!("{hint}");
     }
@@ -422,7 +435,7 @@ pub(crate) async fn install_selected_update(
                 "Backend did not return the terminal installer directory",
             ))?);
         let result = tokio::task::spawn_blocking(move || {
-            clash_client_runtime::update::run_terminal_install(&directory)
+            peko_client_runtime::update::run_terminal_install(&directory)
         })
         .await??;
         if result.error {
@@ -437,8 +450,8 @@ pub(crate) async fn install_selected_update(
 }
 
 fn update_install_prompt(
-    available: &clash_client_runtime::update::Available,
-    language: clash_client_core::config::Language,
+    available: &peko_client_runtime::update::Available,
+    language: peko_client_core::config::Language,
 ) -> String {
     let channel = if available.preview {
         language.text("预发布版", "pre-release")
@@ -446,7 +459,7 @@ fn update_install_prompt(
         language.text("正式版", "release")
     };
     let prompt = match language {
-        clash_client_core::config::Language::SimplifiedChinese => {
+        peko_client_core::config::Language::SimplifiedChinese => {
             format!(
                 "下载并安装{channel} {}，停止当前内核和后台？",
                 available.version
@@ -463,7 +476,7 @@ fn update_install_prompt(
         format!(
             "{}\n{prompt}",
             language.text(
-                clash_client_core::update::channel::PRERELEASE_WARNING,
+                peko_client_core::update::channel::PRERELEASE_WARNING,
                 "Pre-releases may contain undiscovered bugs that cause crashes, network problems or configuration incompatibilities. Back up your configuration before installing.",
             )
         )
@@ -483,25 +496,25 @@ mod tests {
             ("0.7.1-fix.1.example", true),
             ("0.7.1", true),
         ] {
-            let available = clash_client_runtime::update::Available {
+            let available = peko_client_runtime::update::Available {
                 version: version.into(),
                 preview,
-                url: clash_client_runtime::update::RELEASES_URL.into(),
+                url: peko_client_runtime::update::RELEASES_URL.into(),
                 package: None,
                 package_manager: None,
             };
             let prompt = update_install_prompt(
                 &available,
-                clash_client_core::config::Language::SimplifiedChinese,
+                peko_client_core::config::Language::SimplifiedChinese,
             );
             assert!(prompt.contains(version));
             assert_eq!(
-                prompt.contains(clash_client_core::update::channel::PRERELEASE_WARNING),
+                prompt.contains(peko_client_core::update::channel::PRERELEASE_WARNING),
                 preview
             );
             assert_eq!(prompt.starts_with("下载并安装正式版"), !preview);
             let english =
-                update_install_prompt(&available, clash_client_core::config::Language::English);
+                update_install_prompt(&available, peko_client_core::config::Language::English);
             assert!(english.contains(version));
             assert_eq!(english.contains("Back up your configuration"), preview);
             assert!(english.contains("stopping the current core and backend"));

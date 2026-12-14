@@ -1,9 +1,9 @@
-pkgname=clash-of-rust
+pkgname=peko
 pkgver=@VERSION@
 pkgrel=1
 pkgdesc='Native desktop client for Meow-rs'
 arch=('x86_64')
-url='https://github.com/Ive4/Clash-of-Rust'
+url='https://github.com/Ive4/Peko'
 license=('GPL-3.0-only')
 depends=('glibc' 'gcc-libs' 'libxkbcommon-x11' 'libx11' 'libxcb' 'libxrandr' 'libxi'
          'libxcursor' 'libxinerama' 'wayland' 'fontconfig' 'freetype2'
@@ -19,5 +19,5 @@ package() {
     archive=$(ar t "$srcdir/candidate.deb" | awk '/^data\.tar([.]|$)/ {print}')
     [[ $archive =~ ^data\.tar(\.(xz|zst|gz))?$ ]] || return 1
     ar p "$srcdir/candidate.deb" "$archive" | bsdtar -xf - -C "$pkgdir"
-    printf 'pacman-release\n' > "$pkgdir/opt/clash-of-rust/package-manager"
+    printf 'pacman-release\n' > "$pkgdir/opt/peko/package-manager"
 }

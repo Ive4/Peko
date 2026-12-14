@@ -1,7 +1,7 @@
 pub fn resolve() -> String {
-    println!("cargo:rerun-if-env-changed=CLASH_OF_RUST_BUILD_VERSION");
+    println!("cargo:rerun-if-env-changed=PEKO_BUILD_VERSION");
     println!("cargo:rerun-if-changed=../../crates/client-core/fork-revision.txt");
-    if let Ok(version) = std::env::var("CLASH_OF_RUST_BUILD_VERSION") {
+    if let Ok(version) = std::env::var("PEKO_BUILD_VERSION") {
         return version;
     }
 
@@ -30,14 +30,11 @@ pub fn resolve() -> String {
 
 #[allow(dead_code)]
 pub fn resolve_meow() -> String {
-    println!("cargo:rerun-if-env-changed=CLASH_OF_RUST_MEOW_VERSION");
+    println!("cargo:rerun-if-env-changed=PEKO_MEOW_VERSION");
     println!("cargo:rerun-if-changed=../../.github/build-versions.json");
-    if let Ok(version) = std::env::var("CLASH_OF_RUST_MEOW_VERSION") {
+    if let Ok(version) = std::env::var("PEKO_MEOW_VERSION") {
         let version = version.trim();
-        assert!(
-            !version.is_empty(),
-            "CLASH_OF_RUST_MEOW_VERSION must not be empty"
-        );
+        assert!(!version.is_empty(), "PEKO_MEOW_VERSION must not be empty");
         return version.to_owned();
     }
 

@@ -1,6 +1,6 @@
 //! Nonmodal OS notifications, shared by the logo and Claude protection.
 use anyhow::{Context, Result, ensure};
-use clash_client_core::config::Language;
+use peko_client_core::config::Language;
 use std::borrow::Cow;
 
 const AUTHORIZATION_TIMEOUT: &str = "等待 macOS 通知授权超时";

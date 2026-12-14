@@ -22,7 +22,7 @@ fn main() {
             .all(|part| part <= u16::MAX.into()),
         "Windows version components must fit in 16 bits"
     );
-    println!("cargo:rustc-env=CLASH_OF_RUST_APP_VERSION={version}");
+    println!("cargo:rustc-env=PEKO_APP_VERSION={version}");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
@@ -30,6 +30,11 @@ fn main() {
         env::var("CARGO_CFG_TARGET_ENV").as_deref(),
         Ok("gnu"),
         "Build the Windows desktop with a GNU Rust toolchain"
+    );
+    assert_eq!(
+        env::var("CARGO_CFG_TARGET_ABI").as_deref(),
+        Ok("llvm"),
+        "Build the Windows desktop with the LLVM-MinGW (gnullvm) Rust toolchain"
     );
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let numeric = format!("{},{},{},0", parsed.major, parsed.minor, parsed.patch);
@@ -81,8 +86,5 @@ END
         .status()
         .expect("MinGW resource compiler unavailable. Add windres to PATH");
     assert!(status.success(), "Windows icon resource compilation failed");
-    println!(
-        "cargo:rustc-link-arg-bin=clash-of-rust={}",
-        resource.display()
-    );
+    println!("cargo:rustc-link-arg-bin=peko={}", resource.display());
 }

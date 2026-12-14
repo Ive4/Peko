@@ -1,13 +1,13 @@
 //! Bounded projections from application state to the declarative UI contract.
 use super::*;
-use clash_desktop_protocol::List as ModelRc;
-use clash_desktop_protocol::Text as SharedString;
-use clash_desktop_protocol::{
+use peko::api::{
+    Connection, ConnectionDiagnostic, ConnectionDns, ConnectionOutcome, RecordedConnection,
+};
+use peko_desktop_protocol::List as ModelRc;
+use peko_desktop_protocol::Text as SharedString;
+use peko_desktop_protocol::{
     models::{ViewModels, reconcile},
     *,
-};
-use clash_of_rust::api::{
-    Connection, ConnectionDiagnostic, ConnectionDns, ConnectionOutcome, RecordedConnection,
 };
 use std::borrow::Cow;
 
@@ -45,20 +45,20 @@ fn claude_report_item(entry: claude_view::Entry<'_>, tone: i32, language: Langua
     let (title, value) = entry.title_value(language);
     let country = match &entry {
         claude_view::Entry::Signal(_, signal)
-            if signal.group == clash_of_rust::claude_check::Group::Dns && !signal.ip.is_empty() =>
+            if signal.group == peko::claude_check::Group::Dns && !signal.ip.is_empty() =>
         {
             match language {
                 Language::SimplifiedChinese => {
-                    clash_of_rust::probe::country_name(&signal.country).unwrap_or_default()
+                    peko::probe::country_name(&signal.country).unwrap_or_default()
                 }
-                _ => clash_client_core::countries::english_name(&signal.country)
+                _ => peko_client_core::countries::english_name(&signal.country)
                     .unwrap_or_default()
                     .to_owned(),
             }
         }
         _ => String::new(),
     };
-    let (_, flag) = clash_of_rust::flags::label(&country);
+    let (_, flag) = peko::flags::label(&country);
     let (detail, source) = match entry {
         claude_view::Entry::Config(finding) => (
             finding.explanation_in(language),
@@ -77,7 +77,7 @@ fn claude_report_item(entry: claude_view::Entry<'_>, tone: i32, language: Langua
             messages::claude_live_blocking_source(language).into(),
         ),
         claude_view::Entry::Routes(routes) => (
-            clash_of_rust::claude_check::route_group_detail_in(&routes, language),
+            peko::claude_check::route_group_detail_in(&routes, language),
             messages::claude_core_connection_records(language).into(),
         ),
     };
@@ -230,10 +230,13 @@ fn connection_record_item(record: &RecordedConnection, language: Language) -> Co
 
 impl App {
     fn proxy_group_meta(&self, group_name: &str, language: Language) -> (Option<String>, String) {
-        if let Some(rest) = group_name.strip_prefix("cor-sub-") {
+        if let Some(rest) = group_name
+            .strip_prefix("peko-sub-")
+            .or_else(|| group_name.strip_prefix("cor-sub-"))
+        {
             use sha2::{Digest, Sha256};
             for profile in &self.profiles {
-                let hash = clash_client_core::file_hash::hex(Sha256::digest(profile.id.as_bytes()));
+                let hash = peko_client_core::file_hash::hex(Sha256::digest(profile.id.as_bytes()));
                 let hash8 = &hash[..8];
                 if let Some(after_hash) = rest.strip_prefix(hash8)
                     && let Some(mut inner) = after_hash.strip_prefix('-')
@@ -279,8 +282,8 @@ impl App {
                 seen_subs.insert(bucket);
             }
         }
-        let mut ids: Vec<clash_desktop_protocol::Text> = Vec::new();
-        let mut options: Vec<clash_desktop_protocol::Text> = Vec::new();
+        let mut ids: Vec<peko_desktop_protocol::Text> = Vec::new();
+        let mut options: Vec<peko_desktop_protocol::Text> = Vec::new();
         if has_secondary || has_lb {
             ids.push("".into());
             options.push(messages::proxy_sub_filter_all(language).into());
@@ -320,7 +323,7 @@ impl App {
         &self,
         query: &str,
         language: Language,
-    ) -> Vec<(&clash_of_rust::api::Text, &clash_of_rust::api::Proxy)> {
+    ) -> Vec<(&peko::api::Text, &peko::api::Proxy)> {
         let sub_filter = self.proxy_sub_filter.as_str();
         let mut groups: Vec<_> = self
             .snapshot
@@ -340,7 +343,7 @@ impl App {
                     || proxy.all.iter().any(|node| contains_query(node, query))
             })
             .collect();
-        clash_client_core::active_route::arrange_groups(
+        peko_client_core::active_route::arrange_groups(
             &mut groups,
             |(name, _)| name.as_str(),
             &self.snapshot.mode,
@@ -354,7 +357,7 @@ impl App {
     pub(super) fn proxy_group_expanded(&self, group_name: &str) -> bool {
         let language = self.presentation_language;
         let query = self.query.to_lowercase();
-        let active_chain = clash_client_core::active_route::active_chain_groups(
+        let active_chain = peko_client_core::active_route::active_chain_groups(
             self.snapshot.active_group.as_deref(),
             &self.snapshot.proxies,
         );
@@ -379,7 +382,7 @@ impl App {
                 .position(|(name, _)| name.as_str() == group_name)
                 .unwrap_or(usize::MAX)
         };
-        clash_client_core::active_route::group_expanded(
+        peko_client_core::active_route::group_expanded(
             group_name,
             &active_chain,
             &query,
@@ -393,7 +396,7 @@ impl App {
         let language = self.presentation_language;
         let query = self.query.to_lowercase();
         let groups = self.filtered_proxy_groups(&query, language);
-        let active_chain = clash_client_core::active_route::active_chain_groups(
+        let active_chain = peko_client_core::active_route::active_chain_groups(
             self.snapshot.active_group.as_deref(),
             &self.snapshot.proxies,
         );
@@ -414,7 +417,7 @@ impl App {
         orders.retain(|name, _| {
             visible.iter().enumerate().any(|(index, (group, _))| {
                 *group == name
-                    && clash_client_core::active_route::group_expanded(
+                    && peko_client_core::active_route::group_expanded(
                         name.as_str(),
                         &active_chain,
                         &query,
@@ -429,7 +432,7 @@ impl App {
         let unknown_kind = SharedString::from("");
         for (index, &(group, proxy)) in visible.iter().enumerate() {
             let group_name = SharedString::from(group.shared());
-            let expanded = clash_client_core::active_route::group_expanded(
+            let expanded = peko_client_core::active_route::group_expanded(
                 group.as_str(),
                 &active_chain,
                 &query,
@@ -509,13 +512,13 @@ impl App {
                 })
                 .flatten();
             let switch_policy = group_override
-                .map_or("", clash_client_core::config::AutoSwitchPolicy::as_str)
+                .map_or("", peko_client_core::config::AutoSwitchPolicy::as_str)
                 .into();
             let switch_policy_label = if switch_policy_available {
                 group_override
                     .map_or_else(
                         || {
-                            clash_client_core::config::AutoSwitchPolicy::inherit_short_label(
+                            peko_client_core::config::AutoSwitchPolicy::inherit_short_label(
                                 language,
                             )
                         },
@@ -742,12 +745,8 @@ impl App {
                 }
             }};
         }
-        text!(get_version, set_version, clash_of_rust::VERSION);
-        text!(
-            get_core_version,
-            set_core_version,
-            clash_of_rust::MEOW_VERSION
-        );
+        text!(get_version, set_version, peko::VERSION);
+        text!(get_core_version, set_core_version, peko::MEOW_VERSION);
         let (copy_revision, written) = self.copy_result.unwrap_or((0, true));
         set!(get_copy_failed, set_copy_failed, !written);
         set!(get_copy_revision, set_copy_revision, copy_revision);
@@ -801,7 +800,7 @@ impl App {
         set!(get_exiting, set_exiting, self.exiting);
         set!(get_dark, set_dark, self.dark);
         set!(get_accent, set_accent, self.settings.accent_color as i32);
-        let style = clash_client_core::config::appearance::Appearance::current(
+        let style = peko_client_core::config::appearance::Appearance::current(
             &self.settings,
             self.installation_root.as_deref(),
         );
@@ -850,6 +849,27 @@ impl App {
         );
         text!(get_language, set_language, self.settings.language.tag());
         set!(
+            get_core_log_level_options,
+            set_core_log_level_options,
+            strings(
+                data.get_core_log_level_options(),
+                peko_client_core::config::LogLevel::ALL
+                    .iter()
+                    .map(|level| level.label(language).to_owned())
+                    .collect::<Vec<_>>()
+            )
+        );
+        text!(
+            get_core_log_level,
+            set_core_log_level,
+            self.settings.log_level.label(language)
+        );
+        text!(
+            get_core_log_level_hint,
+            set_core_log_level_hint,
+            self.settings.log_level.description(language)
+        );
+        set!(
             get_update_prereleases,
             set_update_prereleases,
             self.settings.update_prereleases
@@ -895,7 +915,7 @@ impl App {
             set_fake_ip_filter_preset_options,
             strings(
                 data.get_fake_ip_filter_preset_options(),
-                clash_client_core::config::FakeIpFilterPreset::ALL
+                peko_client_core::config::FakeIpFilterPreset::ALL
                     .iter()
                     .map(|preset| preset.label(language).to_owned())
                     .collect::<Vec<_>>()
@@ -913,7 +933,7 @@ impl App {
             set_auto_switch_policy_options,
             strings(
                 data.get_auto_switch_policy_options(),
-                clash_client_core::config::AutoSwitchPolicy::ALL
+                peko_client_core::config::AutoSwitchPolicy::ALL
                     .iter()
                     .map(|policy| policy.label(language).to_owned())
                     .collect::<Vec<_>>()
@@ -936,7 +956,7 @@ impl App {
                 data.get_group_auto_switch_policy_ids(),
                 std::iter::once(String::new())
                     .chain(
-                        clash_client_core::config::AutoSwitchPolicy::ALL
+                        peko_client_core::config::AutoSwitchPolicy::ALL
                             .iter()
                             .map(|policy| policy.as_str().to_owned()),
                     )
@@ -949,13 +969,13 @@ impl App {
             strings(
                 data.get_group_auto_switch_policy_options(),
                 std::iter::once(
-                    clash_client_core::config::AutoSwitchPolicy::inherit_option_label(
+                    peko_client_core::config::AutoSwitchPolicy::inherit_option_label(
                         self.settings.auto_switch_policy,
                         language,
                     ),
                 )
                 .chain(
-                    clash_client_core::config::AutoSwitchPolicy::ALL
+                    peko_client_core::config::AutoSwitchPolicy::ALL
                         .iter()
                         .map(|policy| policy.label(language).to_owned()),
                 )
@@ -1124,6 +1144,11 @@ impl App {
             self.notice_network_recovery
         );
         set!(
+            get_notice_update_actions,
+            set_notice_update_actions,
+            self.notice_update_actions
+        );
+        set!(
             get_notice_critical,
             set_notice_critical,
             self.notice_critical
@@ -1160,15 +1185,16 @@ impl App {
                 &self.query
             }
         );
+        let active_profile = self
+            .profiles
+            .iter()
+            .find(|profile| self.settings.active_profile.as_deref() == Some(&profile.id));
         text!(
             get_profile,
             set_profile,
-            self.profiles
-                .iter()
-                .find(|profile| self.settings.active_profile.as_deref() == Some(&profile.id))
-                .map_or(messages::subscription_not_selected(language), |profile| {
-                    profile.display_name(language)
-                })
+            active_profile.map_or(messages::subscription_not_selected(language), |profile| {
+                profile.display_name(language)
+            })
         );
         text!(
             get_node,
@@ -1231,6 +1257,41 @@ impl App {
             set_download_total,
             bytes(self.snapshot.connections.download_total)
         );
+        let (home_node_delay, home_node_delay_tone, home_node_route) =
+            self.home_node_summary(language);
+        text!(get_home_node_delay, set_home_node_delay, home_node_delay);
+        set!(
+            get_home_node_delay_tone,
+            set_home_node_delay_tone,
+            home_node_delay_tone
+        );
+        text!(get_home_node_route, set_home_node_route, home_node_route);
+        let (home_profile_usage, home_profile_detail, home_profile_updated, home_profile_interval) =
+            home_profile_summary(
+                active_profile,
+                self.settings.subscription_update_interval_minutes,
+                language,
+            );
+        text!(
+            get_home_profile_usage,
+            set_home_profile_usage,
+            home_profile_usage
+        );
+        text!(
+            get_home_profile_detail,
+            set_home_profile_detail,
+            home_profile_detail
+        );
+        text!(
+            get_home_profile_updated,
+            set_home_profile_updated,
+            home_profile_updated
+        );
+        set!(
+            get_home_profile_update_interval,
+            set_home_profile_update_interval,
+            home_profile_interval
+        );
         text!(get_profile_name, set_profile_name, &self.profile_name);
         text!(get_profile_source, set_profile_source, &self.profile_source);
         data.set_import_age_key_reset(self.import_age_key_reset);
@@ -1254,7 +1315,7 @@ impl App {
             set_pac_can_refresh,
             status.is_some_and(|status| matches!(
                 status.source,
-                clash_of_rust::engine::PacSource::Subscription { .. }
+                peko::engine::PacSource::Subscription { .. }
             ))
         );
         text!(get_pac_url, set_pac_url, &pac.url);
@@ -1266,10 +1327,10 @@ impl App {
             .as_ref()
             .map(|preview| {
                 let decision = match preview.decision {
-                    clash_client_core::pac_rules::Decision::Direct => {
+                    peko_client_core::pac_rules::Decision::Direct => {
                         crate::messages::pac_preview_direct(language)
                     }
-                    clash_client_core::pac_rules::Decision::Proxy => {
+                    peko_client_core::pac_rules::Decision::Proxy => {
                         crate::messages::pac_preview_proxy(language)
                     }
                 };
@@ -1285,10 +1346,10 @@ impl App {
         text!(get_pac_result, set_pac_result, preview);
         let source = status
             .map(|status| match &status.source {
-                clash_of_rust::engine::PacSource::Builtin => {
+                peko::engine::PacSource::Builtin => {
                     crate::messages::pac_builtin_label(language).into()
                 }
-                clash_of_rust::engine::PacSource::Subscription { url, auto_update } => {
+                peko::engine::PacSource::Subscription { url, auto_update } => {
                     let auto = if *auto_update {
                         crate::messages::pac_auto_update_enabled(language)
                     } else {
@@ -1315,8 +1376,7 @@ impl App {
             .filter(|status| {
                 matches!(
                     status.effective,
-                    clash_of_rust::engine::PacEffective::Cached
-                        | clash_of_rust::engine::PacEffective::Active
+                    peko::engine::PacEffective::Cached | peko::engine::PacEffective::Active
                 )
             })
             .map(|status| messages::pac_rule_counts(language, status.exceptions, status.rules))
@@ -1335,7 +1395,7 @@ impl App {
         text!(
             get_pac_last_error,
             set_pac_last_error,
-            clash_of_rust::engine::localize_pac_error(last_error, language)
+            peko::engine::localize_pac_error(last_error, language)
         );
         text!(get_mixed_port, set_mixed_port, &self.mixed_port);
         text!(get_window_width, set_window_width, &self.window_width);
@@ -1362,14 +1422,14 @@ impl App {
         text!(
             get_geo_status,
             set_geo_status,
-            clash_client_core::geodata::localize_status(&self.geo_status, language)
+            peko_client_core::geodata::localize_status(&self.geo_status, language)
         );
         set!(
             get_subscription_group_conflict_options,
             set_subscription_group_conflict_options,
             strings(
                 data.get_subscription_group_conflict_options(),
-                clash_client_core::config::SubscriptionGroupConflictPolicy::ALL
+                peko_client_core::config::SubscriptionGroupConflictPolicy::ALL
                     .iter()
                     .map(|policy| policy.label(language).to_owned())
                     .collect::<Vec<_>>()
@@ -1387,7 +1447,7 @@ impl App {
             set_geo_source_options,
             strings(
                 data.get_geo_source_options(),
-                clash_client_core::geodata::GeoSource::ALL
+                peko_client_core::geodata::GeoSource::ALL
                     .iter()
                     .map(|source| source.label(language).to_owned())
                     .collect::<Vec<_>>()
@@ -1578,7 +1638,7 @@ impl App {
                 .rev()
                 .filter_map(|line| {
                     let level = logs::Level::of(line);
-                    let message = clash_client_core::runtime::logging::display(line, language);
+                    let message = peko_client_core::runtime::logging::display(line, language);
                     (self.log_level.is_none_or(|selected| selected == level)
                         && (contains_query(line, &query) || contains_query(&message, &query)))
                     .then(|| (line, message.into_owned(), level))
@@ -1678,7 +1738,7 @@ impl App {
             data.get_rule_policies(),
             document.map_or(&[][..], |doc| doc.policies.as_slice()),
         ));
-        let shortcuts: [_; clash_client_core::config::SUBSCRIPTION_RULES.len()] = [
+        let shortcuts: [_; peko_client_core::config::SUBSCRIPTION_RULES.len()] = [
             messages::shortcut_block_ads(language),
             messages::shortcut_private_domains(language),
             messages::shortcut_private_ips(language),
@@ -1809,13 +1869,12 @@ impl App {
             |exit| messages::site_exit_summary(language, &exit.summary, region_count),
         );
         data.set_site_summary(summary.into());
-        let (country, flag) =
-            clash_of_rust::flags::label(exit.map_or("", |exit| exit.country.as_str()));
+        let (country, flag) = peko::flags::label(exit.map_or("", |exit| exit.country.as_str()));
         data.set_site_exit_country(
             match language {
                 Language::SimplifiedChinese => country,
-                _ => clash_client_core::countries::country_code(country)
-                    .and_then(clash_client_core::countries::english_name)
+                _ => peko_client_core::countries::country_code(country)
+                    .and_then(peko_client_core::countries::english_name)
                     .unwrap_or(country),
             }
             .into(),
@@ -1856,8 +1915,7 @@ impl App {
                     let measured = result.and_then(|result| result.as_ref().ok());
                     let country =
                         measured.map_or("", |result| site_result_country(result, language));
-                    let flag = measured
-                        .and_then(|result| clash_of_rust::flags::flag_emoji(&result.country));
+                    let flag = measured.and_then(|result| peko::flags::flag_emoji(&result.country));
                     ReportItem {
                         country: String::new().into(),
                         flag: flag.clone().unwrap_or_default().into(),
@@ -1885,27 +1943,31 @@ impl App {
         );
     }
 
-    fn present_protection(&self, data: &UiData) {
-        data.set_global_override_enabled(self.settings.global_override_enabled);
-        data.set_protection_pending(self.claude.protection_pending.is_some());
-        let health = if self.claude.protection_pending.is_some() {
-            clash_client_core::protection::status::Status::observe(true, true, false, false, None)
+    pub(super) fn protection_health(&self) -> peko_client_core::protection::status::Status {
+        if self.claude.protection_pending.is_some() {
+            peko_client_core::protection::status::Status::observe(true, true, false, false, None)
         } else if self.settings.claude_protection.is_none() {
             Default::default()
         } else if !self.snapshot.running {
-            clash_client_core::protection::status::Status::observe(true, false, false, false, None)
+            peko_client_core::protection::status::Status::observe(true, false, false, false, None)
         } else {
             let mut status = self.snapshot.protection_status.clone();
-            if status.state == clash_client_core::protection::status::State::Off {
-                status = clash_client_core::protection::status::Status::observe(
+            if status.state == peko_client_core::protection::status::State::Off {
+                status = peko_client_core::protection::status::Status::observe(
                     true, false, true, true, None,
                 );
             }
             status
-        };
+        }
+    }
+
+    fn present_protection(&self, data: &UiData) {
+        data.set_global_override_enabled(self.settings.global_override_enabled);
+        data.set_protection_pending(self.claude.protection_pending.is_some());
+        let health = self.protection_health();
         data.set_protection_health(health.state as i32);
         data.set_protection_message(
-            clash_client_core::error_message::localize(&health.message, self.presentation_language)
+            peko_client_core::error_message::localize(&health.message, self.presentation_language)
                 .as_ref()
                 .into(),
         );
@@ -1976,18 +2038,18 @@ impl App {
             .into_iter()
             .filter(|entry| {
                 self.claude.results_filter.is_none_or(|index| {
-                    entry.section() == clash_of_rust::claude_check::REPORT_SECTIONS[index]
+                    entry.section() == peko::claude_check::REPORT_SECTIONS[index]
                 })
             })
             .collect();
         let summary = self.claude.results_filter.is_none();
         if summary {
-            clash_of_rust::claude_check::order_summary(&mut entries, |entry| {
+            peko::claude_check::order_summary(&mut entries, |entry| {
                 let signal = match entry {
                     claude_view::Entry::Signal(_, signal) => Some(*signal),
                     _ => None,
                 };
-                clash_of_rust::claude_check::summary_order(
+                peko::claude_check::summary_order(
                     signal,
                     self.claude.kind(entry) == claude_view::ResultKind::Risk,
                 )
@@ -2025,12 +2087,12 @@ impl App {
                         claude_view::Entry::Signal(_, signal) => Some(*signal),
                         _ => None,
                     };
-                    let priority = clash_of_rust::claude_check::summary_order(
+                    let priority = peko::claude_check::summary_order(
                         signal,
                         kind == claude_view::ResultKind::Risk,
                     );
                     let (title, value) = entry.title_value(language);
-                    clash_of_rust::claude_check::BlockRow {
+                    peko::claude_check::BlockRow {
                         section,
                         title,
                         value,
@@ -2044,7 +2106,7 @@ impl App {
             if summary {
                 let mut headers = Vec::new();
                 let mut items = Vec::new();
-                for block in clash_of_rust::claude_check::report_blocks_in(rows, language) {
+                for block in peko::claude_check::report_blocks_in(rows, language) {
                     let total = block.rows.len();
                     headers.push(ReportItem {
                         id: block.section.into(),
@@ -2265,7 +2327,7 @@ impl App {
             data.set_lb_preview_summary(preview_summary.into());
             data.set_lb_preview_ok(preview_ok);
             data.set_lb_error(
-                clash_client_core::error_message::localize(&editor.error, language)
+                peko_client_core::error_message::localize(&editor.error, language)
                     .as_ref()
                     .into(),
             );
@@ -2301,7 +2363,7 @@ impl App {
                 }
             }
             data.set_health_error(
-                clash_client_core::error_message::localize(&viewer.error, language)
+                peko_client_core::error_message::localize(&viewer.error, language)
                     .as_ref()
                     .into(),
             );
@@ -2432,7 +2494,7 @@ impl App {
                     .into(),
             );
             data.set_modal_error(
-                clash_client_core::error_message::localize(&editor.error, language)
+                peko_client_core::error_message::localize(&editor.error, language)
                     .as_ref()
                     .into(),
             );
@@ -2474,7 +2536,7 @@ impl App {
                     data.set_import_mode("plugin".into());
                     self.import_plugin_form.present(data, false);
                     data.set_modal_error(
-                        clash_client_core::error_message::localize(
+                        peko_client_core::error_message::localize(
                             &self.import_plugin_form.error,
                             language,
                         )
@@ -2542,7 +2604,7 @@ impl App {
             data.set_rule_enabled(editor.enabled);
             data.set_rule_no_resolve(editor.no_resolve);
             data.set_modal_error(
-                clash_client_core::error_message::localize(&editor.error, language)
+                peko_client_core::error_message::localize(&editor.error, language)
                     .as_ref()
                     .into(),
             );
@@ -2655,7 +2717,7 @@ impl App {
         } else if let Some(line) = &self.log_detail {
             kind = 13;
             data.set_modal_title(messages::log_details_title(language).into());
-            let message = clash_client_core::runtime::logging::display(line, language);
+            let message = peko_client_core::runtime::logging::display(line, language);
             data.set_modal_description(message.as_ref().into());
             data.set_modal_copy(message.as_ref().into());
         } else if let Some(index) = self.site_detail {
@@ -2666,7 +2728,7 @@ impl App {
                 match self.site_result(index) {
                     Some(outcome @ Ok(result)) => {
                         let country = site_result_country(result, language);
-                        let flag = clash_of_rust::flags::flag_emoji(&result.country);
+                        let flag = peko::flags::flag_emoji(&result.country);
                         data.set_modal_country(country.into());
                         data.set_modal_flagged(flag.is_some());
                         data.set_modal_flag(flag.unwrap_or_default().into());
@@ -2721,7 +2783,7 @@ impl App {
             );
             data.set_modal_can_accept(!self.subscription_busy && !self.working && !self.exiting);
             data.set_modal_accept(
-                clash_client_core::messages::subscription_group_conflict_prefer_local(language)
+                peko_client_core::messages::subscription_group_conflict_prefer_local(language)
                     .into(),
             );
         } else if self.import_plugins.is_some() {
@@ -2744,7 +2806,7 @@ impl App {
 
 fn present_lb_health(
     data: &UiData,
-    snap: &clash_client_core::api::GroupHealthSnapshot,
+    snap: &peko_client_core::api::GroupHealthSnapshot,
     language: Language,
 ) {
     let (status_label, tone) = match snap.group_status.as_str() {
@@ -2843,18 +2905,87 @@ fn profile_detail_summary(profile: &Profile, language: Language) -> String {
     if profile.is_local() {
         shared_messages::subscription_local_configuration(language).into()
     } else {
-        clash_client_core::subscription::summary(
-            profile.usage.as_deref(),
-            profile.updated,
-            language,
+        peko_client_core::subscription::summary(profile.usage.as_deref(), profile.updated, language)
+    }
+}
+
+impl App {
+    fn home_node_summary(&self, language: Language) -> (String, i32, String) {
+        if !self.snapshot.running {
+            return ("—".into(), 4, String::new());
+        }
+        let Some(node) = self.snapshot.active_node.as_deref() else {
+            return ("—".into(), 4, String::new());
+        };
+        let route = self
+            .snapshot
+            .active_route
+            .as_deref()
+            .filter(|chain| chain.len() > 1)
+            .map(|chain| chain[..chain.len() - 1].join(" → "))
+            .unwrap_or_default();
+        if peko_client_core::active_route::terminal(node) {
+            return ("—".into(), 4, route);
+        }
+        let delay = self.node_delay(node);
+        (
+            proxy_order::delay_label_in(delay, language),
+            proxy_order::delay_tone(delay),
+            route,
         )
     }
 }
 
+fn home_profile_summary(
+    profile: Option<&Profile>,
+    interval_minutes: u32,
+    language: Language,
+) -> (String, String, String, i32) {
+    let Some(profile) = profile else {
+        return ("—".into(), String::new(), "—".into(), -2);
+    };
+    let updated = peko_client_core::subscription::updated_timestamp(profile.updated)
+        .unwrap_or_else(|| "—".into());
+    if profile.is_local() {
+        return (
+            shared_messages::subscription_local_configuration(language).into(),
+            String::new(),
+            updated,
+            -1,
+        );
+    }
+    let parts = peko_client_core::subscription::summary_parts(
+        profile.usage.as_deref(),
+        profile.updated,
+        language,
+    );
+    let mut usage = None;
+    let mut expiry = None;
+    for part in parts {
+        match part {
+            peko_client_core::subscription::SummaryPart::Usage(text) if usage.is_none() => {
+                usage = Some(text);
+            }
+            peko_client_core::subscription::SummaryPart::Expiry { label, .. }
+                if expiry.is_none() =>
+            {
+                expiry = Some(label);
+            }
+            _ => {}
+        }
+    }
+    (
+        usage.unwrap_or_else(|| "—".into()),
+        expiry.unwrap_or_default(),
+        updated,
+        i32::try_from(interval_minutes).unwrap_or(i32::MAX),
+    )
+}
+
 fn present_auto_health(
     data: &UiData,
-    proxy: &clash_client_core::api::Proxy,
-    proxies: &clash_client_core::api::Proxies,
+    proxy: &peko_client_core::api::Proxy,
+    proxies: &peko_client_core::api::Proxies,
     language: Language,
 ) {
     let strategy = if !proxy.fixed.is_empty() {

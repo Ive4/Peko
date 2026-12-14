@@ -1,4 +1,4 @@
-use clash_client_core::desktop_application_rules::{
+use peko_client_core::desktop_application_rules::{
     absolute_directory_path, image_name, parent_directory,
 };
 use serde::{Deserialize, Serialize};

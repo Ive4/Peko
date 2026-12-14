@@ -1,9 +1,9 @@
 //! Native application owner. Slint runs only in a disposable child process.
 use super::*;
 use anyhow::Context;
-use clash_client_core::config::{documents, overrides};
-use clash_desktop_protocol::{self as wire, HostPacket, UiData, UiEvent, models::ViewModels};
 use futures_util::StreamExt;
+use peko_client_core::config::{documents, overrides};
+use peko_desktop_protocol::{self as wire, HostPacket, UiData, UiEvent, models::ViewModels};
 use runtime::native::Host as _;
 use runtime::{Size, native, window};
 use std::{
@@ -101,6 +101,7 @@ fn is_critical_host_event(event: &HostEvent) -> bool {
             Message::ExitWindowState(_)
                 | Message::ExitFinished(_)
                 | Message::WindowStateSaved(_)
+                | Message::SystemExit
                 | Message::Tray(tray::Command::Exit)
         ),
         _ => false,
@@ -394,7 +395,9 @@ fn launch_external_draft(
         text.len() <= overrides::EDIT_LIMIT,
         "全局覆写不能超过 128 KiB"
     );
-    let directory = tempfile::Builder::new().prefix("cor-override-").tempdir()?;
+    let directory = tempfile::Builder::new()
+        .prefix("peko-override-")
+        .tempdir()?;
     let path = directory.path().join("merge.yaml");
     std::fs::write(&path, text)?;
     anyhow::ensure!(!*cancellation.borrow(), "YAML 请求已取消");
@@ -528,6 +531,8 @@ pub(super) fn run(
     native::install(move |call| {
         let _ = native_proxy.send_event(HostEvent::Native(call));
     });
+    #[cfg(windows)]
+    let _windows_shutdown = windows_shutdown::Guard::install(proxy.clone());
     host.spawn(initial);
     host.spawn(interaction::theme_updates());
     let tick_proxy = proxy.clone();
@@ -594,15 +599,217 @@ pub(super) fn run(
         let _ = worker.block_on(async move {
             let mut engine = engine.lock().await;
             if !engine.is_remote() {
-                engine.stop().await?;
+                engine.stop_for_exit().await?;
             }
             Ok::<_, anyhow::Error>(())
         });
     }
     let saved_state = worker.block_on(host.app.window_state.save());
+    #[cfg(windows)]
+    _windows_shutdown.notify_finished();
     result?;
     saved_state?;
     Ok(())
+}
+
+#[cfg(windows)]
+mod windows_shutdown {
+    use super::{HostEvent, HostProxy, Message};
+    use std::{
+        sync::{Arc, Condvar, Mutex},
+        time::Duration,
+    };
+    use windows_sys::Win32::{
+        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+        UI::WindowsAndMessaging::{
+            CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, MSG,
+            PostMessageW, PostQuitMessage, RegisterClassExW, TranslateMessage, UnregisterClassW,
+            WM_CLOSE, WM_DESTROY, WM_ENDSESSION, WM_QUERYENDSESSION, WNDCLASSEXW, WS_OVERLAPPED,
+        },
+    };
+
+    #[derive(Clone)]
+    struct Signal {
+        proxy: HostProxy,
+        finished: Arc<(Mutex<bool>, Condvar)>,
+    }
+
+    static SIGNAL: Mutex<Option<Signal>> = Mutex::new(None);
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn SetConsoleCtrlHandler(
+            handler: Option<unsafe extern "system" fn(u32) -> i32>,
+            add: i32,
+        ) -> i32;
+    }
+
+    fn trigger_and_wait(wait: bool) {
+        let signal = SIGNAL.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let Some(signal) = signal else {
+            return;
+        };
+        let _ = signal
+            .proxy
+            .send_event(HostEvent::Message(Box::new(Message::SystemExit)));
+        if !wait {
+            return;
+        }
+        let (lock, condvar) = &*signal.finished;
+        let guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+        if !*guard {
+            let _ = condvar.wait_timeout_while(guard, Duration::from_secs(4), |done| !*done);
+        }
+    }
+
+    unsafe extern "system" fn console_handler(ctrl_type: u32) -> i32 {
+        // CTRL_C_EVENT=0, CTRL_BREAK_EVENT=1, CTRL_CLOSE_EVENT=2,
+        // CTRL_LOGOFF_EVENT=5, CTRL_SHUTDOWN_EVENT=6.
+        if matches!(ctrl_type, 0 | 1 | 2 | 5 | 6) {
+            trigger_and_wait(true);
+            return 1;
+        }
+        0
+    }
+
+    unsafe extern "system" fn wndproc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        match msg {
+            WM_QUERYENDSESSION => {
+                trigger_and_wait(false);
+                1
+            }
+            WM_ENDSESSION => {
+                if wparam != 0 {
+                    trigger_and_wait(true);
+                }
+                0
+            }
+            WM_CLOSE => {
+                // SAFETY: `hwnd` is the top-level watcher handle passed to this window proc.
+                unsafe { DestroyWindow(hwnd) };
+                0
+            }
+            WM_DESTROY => {
+                // SAFETY: Runs on the watcher thread when `hwnd` is destroyed.
+                unsafe { PostQuitMessage(0) };
+                0
+            }
+            // SAFETY: All other messages are forwarded unmodified to the default Win32 handler.
+            _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        }
+    }
+
+    pub(super) struct Guard {
+        hwnd: usize,
+        thread: Option<std::thread::JoinHandle<()>>,
+        finished: Arc<(Mutex<bool>, Condvar)>,
+        console_installed: bool,
+    }
+
+    impl Guard {
+        pub(super) fn install(proxy: HostProxy) -> Self {
+            let finished = Arc::new((Mutex::new(false), Condvar::new()));
+            *SIGNAL.lock().unwrap_or_else(|e| e.into_inner()) = Some(Signal {
+                proxy,
+                finished: Arc::clone(&finished),
+            });
+            // SAFETY: `console_handler` has `extern "system"` ABI matching `SetConsoleCtrlHandler`.
+            let console_installed = unsafe { SetConsoleCtrlHandler(Some(console_handler), 1) } != 0;
+            let (tx, rx) = std::sync::mpsc::sync_channel::<usize>(1);
+            let thread = std::thread::Builder::new()
+                .name("windows-session-watcher".into())
+                .spawn(move || {
+                    let class_name: Vec<u16> = "PekoSessionWatcher\0".encode_utf16().collect();
+                    // SAFETY: `WNDCLASSEXW` is a plain Win32 POD struct initialized before registration.
+                    let mut wc: WNDCLASSEXW = unsafe { std::mem::zeroed() };
+                    wc.cbSize = std::mem::size_of::<WNDCLASSEXW>() as u32;
+                    wc.lpfnWndProc = Some(wndproc);
+                    wc.lpszClassName = class_name.as_ptr();
+                    // SAFETY: `wc` is populated and `class_name` is NUL-terminated.
+                    let atom = unsafe { RegisterClassExW(&wc) };
+                    if atom == 0 {
+                        let _ = tx.send(0);
+                        return;
+                    }
+                    // Top-level zero-size hidden window so Windows delivers session-end broadcasts.
+                    // SAFETY: All string and window creation parameters are valid or null.
+                    let hwnd = unsafe {
+                        CreateWindowExW(
+                            0,
+                            class_name.as_ptr(),
+                            class_name.as_ptr(),
+                            WS_OVERLAPPED,
+                            0,
+                            0,
+                            0,
+                            0,
+                            std::ptr::null_mut(),
+                            std::ptr::null_mut(),
+                            std::ptr::null_mut(),
+                            std::ptr::null(),
+                        )
+                    };
+                    let _ = tx.send(hwnd.addr());
+                    if !hwnd.is_null() {
+                        // SAFETY: `MSG` is a plain Win32 POD struct zeroed before `GetMessageW`.
+                        let mut msg: MSG = unsafe { std::mem::zeroed() };
+                        // SAFETY: `msg` stays valid for each synchronous loop call on this thread.
+                        while unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) } > 0 {
+                            // SAFETY: `msg` was initialized by `GetMessageW`.
+                            unsafe {
+                                TranslateMessage(&msg);
+                                DispatchMessageW(&msg);
+                            }
+                        }
+                    }
+                    // SAFETY: No windows of `class_name` remain after the message loop exits.
+                    unsafe {
+                        UnregisterClassW(class_name.as_ptr(), std::ptr::null_mut());
+                    }
+                })
+                .ok();
+            let hwnd = thread.as_ref().and_then(|_| rx.recv().ok()).unwrap_or(0);
+            Self {
+                hwnd,
+                thread,
+                finished,
+                console_installed,
+            }
+        }
+
+        pub(super) fn notify_finished(&self) {
+            let (lock, condvar) = &*self.finished;
+            *lock.lock().unwrap_or_else(|e| e.into_inner()) = true;
+            condvar.notify_all();
+        }
+    }
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            self.notify_finished();
+            if self.console_installed {
+                // SAFETY: Balances the successful `SetConsoleCtrlHandler(..., 1)` in `install`.
+                unsafe {
+                    SetConsoleCtrlHandler(Some(console_handler), 0);
+                }
+            }
+            *SIGNAL.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            if self.hwnd != 0 {
+                // SAFETY: `self.hwnd` is a live window created on `self.thread`, closed via `WM_CLOSE`.
+                unsafe {
+                    PostMessageW(self.hwnd as HWND, WM_CLOSE, 0, 0);
+                }
+            }
+            if let Some(thread) = self.thread.take() {
+                let _ = thread.join();
+            }
+        }
+    }
 }
 fn size(value: wire::Size) -> Size {
     Size::new(value.width, value.height)
@@ -891,7 +1098,7 @@ impl DesktopHost {
                 metrics,
                 preserve_native_state,
             } => {
-                if protocol != wire::PROTOCOL || version != clash_of_rust::VERSION {
+                if protocol != wire::PROTOCOL || version != peko::VERSION {
                     self.app.visible = false;
                     self.app.invalidate_connection_view();
                     self.app
@@ -1311,20 +1518,15 @@ impl native::Host for DesktopHost {
                 .any(|path| path.extension().is_some_and(|s| s == "app"))
             {
                 let helpers = owner.parent().unwrap().join("../Helpers");
-                let peko = helpers.join("Peko UI.app/Contents/MacOS/clash-desktop-ui");
-                if peko.exists() {
-                    peko
-                } else {
-                    helpers.join("Clash of Rust UI.app/Contents/MacOS/clash-desktop-ui")
-                }
+                helpers.join("Peko UI.app/Contents/MacOS/peko-desktop-ui")
             } else {
-                owner.with_file_name("clash-desktop-ui")
+                owner.with_file_name("peko-desktop-ui")
             };
             #[cfg(not(target_os = "macos"))]
             let executable = owner.with_file_name(if cfg!(windows) {
-                "clash-desktop-ui.exe"
+                "peko-desktop-ui.exe"
             } else {
-                "clash-desktop-ui"
+                "peko-desktop-ui"
             });
             let mut command = tokio::process::Command::new(executable);
             command
@@ -1343,7 +1545,7 @@ impl native::Host for DesktopHost {
             let (frames, mut changes) = tokio::sync::watch::channel::<Option<Arc<[u8]>>>(None);
             let open = HostPacket::Open {
                 protocol: wire::PROTOCOL,
-                version: clash_of_rust::VERSION.into(),
+                version: peko::VERSION.into(),
                 language: self.app.presentation_language.tag().into(),
                 id: id.0,
                 size: wire_size(settings.size),
@@ -1523,9 +1725,9 @@ impl native::Host for DesktopHost {
     #[cfg(target_os = "macos")]
     fn pick_file(
         &mut self,
-        kind: clash_of_rust::file_dialog::Kind,
-    ) -> Result<clash_of_rust::file_dialog::Session, String> {
-        use clash_of_rust::file_dialog::Kind;
+        kind: peko::file_dialog::Kind,
+    ) -> Result<peko::file_dialog::Session, String> {
+        use peko::file_dialog::Kind;
         let Some(window) = self.window.as_ref().filter(|w| w.closing.is_none()) else {
             return Err("没有可用的界面窗口".into());
         };
@@ -1552,7 +1754,7 @@ impl native::Host for DesktopHost {
 }
 #[cfg(test)]
 pub(super) fn invalidate_window_for_test(window: &slint::Window) {
-    clash_desktop_ui::invalidate_window(window);
+    peko_desktop_ui::invalidate_window(window);
 }
 
 #[cfg(test)]

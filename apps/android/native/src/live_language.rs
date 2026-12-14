@@ -1,5 +1,5 @@
 use anyhow::Result;
-use clash_mobile_runtime::{
+use peko_mobile_runtime::{
     NativeHost, Session,
     core::config::{Language, LanguagePreference},
 };

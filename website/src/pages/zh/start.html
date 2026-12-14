@@ -27,8 +27,8 @@
     </section>
     <section id="tui">
       <h2>终端 TUI</h2>
-      <p>桌面安装包附带 <code>cor</code>，在交互终端中运行。<a href="cli.html#install">找不到 cor？</a></p>
-      <pre class="term" aria-label="打开终端界面">cor</pre>
+      <p>桌面安装包附带 <code>peko-cli</code>，在交互终端中运行。<a href="cli.html#install">找不到 peko-cli？</a></p>
+      <pre class="term" aria-label="打开终端界面">peko-cli</pre>
       <p>可按以下快捷键操作，也可点击页签、列表项和表单控件。</p>
       <ol class="steps">
         <li>按 <kbd>8</kbd> 进入“操作”，搜索 <code>profile add</code>，填写名称和订阅链接或本地文件路径，检查并确认执行。</li>
@@ -42,14 +42,14 @@
     </section>
     <section id="cli">
       <h2>命令行 CLI</h2>
-      <p>适合脚本、SSH 和 AI。先按<a href="cli.html#install">安装说明</a>找到 <code>cor</code>，将示例链接替换为自己的订阅。</p>
-      <pre class="term" aria-label="命令行首次连接">cor profile add home 'https://example.com/subscription'
-cor profile use home
-cor start
-cor node select
-cor proxy tun
-cor status</pre>
-      <p>交互选择支持文字筛选、编号和 <code>q</code> 取消。TUN 可能请求管理员授权；有桌面环境也可使用 <code>cor proxy system</code>。日常后台运行用 <code>start</code>。</p>
+      <p>适合脚本、SSH 和 AI。先按<a href="cli.html#install">安装说明</a>找到 <code>peko-cli</code>，将示例链接替换为自己的订阅。</p>
+      <pre class="term" aria-label="命令行首次连接">peko-cli profile add home 'https://example.com/subscription'
+peko-cli profile use home
+peko-cli start
+peko-cli node select
+peko-cli proxy tun
+peko-cli status</pre>
+      <p>交互选择支持文字筛选、编号和 <code>q</code> 取消。TUN 可能请求管理员授权；有桌面环境也可使用 <code>peko-cli proxy system</code>。日常后台运行用 <code>start</code>。</p>
       <p><a class="more" href="cli.html">查阅 CLI 功能手册 →</a></p>
     </section>
     <section id="help">

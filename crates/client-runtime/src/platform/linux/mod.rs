@@ -48,7 +48,7 @@ pub(super) fn startup_path() -> Result<std::path::PathBuf> {
         std::path::PathBuf::from(std::env::var_os("HOME").context("无法确定用户配置目录")?)
             .join(".config")
     };
-    Ok(base.join("autostart/clash-of-rust.desktop"))
+    Ok(base.join("autostart/peko.desktop"))
 }
 pub fn autostart_enabled() -> Result<bool> {
     Ok(startup_path()?.exists())

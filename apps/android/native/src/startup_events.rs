@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use clash_mobile_runtime::core::config::atomic_write;
+use peko_mobile_runtime::core::config::atomic_write;
 use serde_json::Value;
 use std::{
     collections::VecDeque,

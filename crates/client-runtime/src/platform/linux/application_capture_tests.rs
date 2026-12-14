@@ -17,30 +17,30 @@ pub(crate) fn application_capture_linux() {
             .ino(),
         executable.metadata().unwrap().ino()
     );
-    let alias = std::env::temp_dir().join(format!("cor-capture-alias-{}", Uuid::new_v4()));
+    let alias = std::env::temp_dir().join(format!("peko-capture-alias-{}", Uuid::new_v4()));
     symlink(&executable, &alias).unwrap();
     assert!(exact_application(&alias).is_err());
     fs::remove_file(&alias).unwrap();
     assert!(exact_application(Path::new("relative")).is_err());
 
-    if let Some(uid) = std::env::var_os("COR_D2_LINUX_GUEST_UID") {
+    if let Some(uid) = std::env::var_os("PEKO_D2_LINUX_GUEST_UID") {
         let uid = uid.to_str().unwrap().parse().unwrap();
         native_capture(uid);
     }
 }
 
 fn native_capture(uid: u32) {
-    let marker = Path::new("/etc/clash-of-rust-compatibility-vm");
+    let marker = Path::new("/etc/peko-compatibility-vm");
     let metadata = marker.metadata().unwrap();
     assert_eq!(metadata.uid(), 0);
     assert_eq!(metadata.mode() & 0o777, 0o444);
     assert_eq!(
         fs::read_to_string(marker).unwrap().trim(),
-        "clash-of-rust disposable compatibility guest v1"
+        "peko disposable compatibility guest v1"
     );
-    let lab_id = std::env::var("COR_D2_LINUX_GUEST_ID").expect("verified Noble guest ID");
+    let lab_id = std::env::var("PEKO_D2_LINUX_GUEST_ID").expect("verified Noble guest ID");
     assert!(lab_id.len() == 32 && lab_id.bytes().all(|byte| byte.is_ascii_hexdigit()));
-    let lab_marker = Path::new("/etc/cor-sdd-lab-id");
+    let lab_marker = Path::new("/etc/peko-sdd-lab-id");
     let metadata = lab_marker.metadata().unwrap();
     assert_eq!(metadata.uid(), 0);
     assert_eq!(metadata.mode() & 0o777, 0o444);
@@ -364,7 +364,7 @@ impl Drop for Peer {
 }
 
 fn assert_unix_wire_readiness() {
-    use clash_client_core::capture_wire::{
+    use peko_client_core::capture_wire::{
         ENV_UNIX_CAPTURE_PEER_PID, ENV_UNIX_CAPTURE_SOCKET, PROTO_TCP, decode_flow_header,
     };
 

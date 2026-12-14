@@ -100,7 +100,8 @@ def desktop_cargo_scope(source=ROOT):
     members = manifest.get('workspace', {}).get('members', [])
     desktop_and_shared = {
         'crates/client-core', 'crates/client-runtime', 'apps/cli', 'crates/client-ui',
-        'apps/desktop', 'apps/desktop-ui', 'crates/desktop-shell', 'crates/desktop-protocol',
+        'apps/desktop', 'apps/desktop-ui', 'apps/tun-launcher',
+        'crates/desktop-shell', 'crates/desktop-protocol',
     }
     scope = ['--workspace']
     for relative in members:
@@ -236,7 +237,7 @@ def opener(proxy=''):
 
 
 def read_json(url, proxy=''):
-    headers = {'User-Agent': 'Clash-of-Rust-build', 'Accept': 'application/vnd.github+json'}
+    headers = {'User-Agent': 'Peko-build', 'Accept': 'application/vnd.github+json'}
     target = urllib.parse.urlparse(url)
     token = os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN')
     if token and target.scheme == 'https' and target.netloc == 'api.github.com':
@@ -265,7 +266,7 @@ def download(url, destination, proxy='', digest=None, *, digest_algorithm='sha25
     partial = destination.with_name(destination.name+'.partial')
     for attempt in range(3):
         try:
-            headers = {'User-Agent': 'Clash-of-Rust-build'}
+            headers = {'User-Agent': 'Peko-build'}
             if re.fullmatch(r'https://api\.github\.com/repos/[^/]+/[^/]+/releases/assets/\d+', url):
                 headers['Accept'] = 'application/octet-stream'
                 if token := os.environ.get('GH_TOKEN'):

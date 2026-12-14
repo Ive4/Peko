@@ -1,6 +1,6 @@
 //! Showing a recreated window must wait for its native handle, then activate it.
 use crate::{repaint, view_state};
-use clash_client_ui::AppWindow;
+use peko_client_ui::AppWindow;
 use slint::{ComponentHandle, winit_030::WinitWindowAccessor};
 
 pub(super) async fn show(window: &AppWindow) -> Result<(), slint::PlatformError> {
@@ -13,7 +13,7 @@ pub(super) async fn show(window: &AppWindow) -> Result<(), slint::PlatformError>
         if crate::process::is_closing() {
             return Ok(());
         }
-        let dark = window.global::<clash_client_ui::Theme>().get_dark();
+        let dark = window.global::<peko_client_ui::Theme>().get_dark();
         window.window().with_winit_window(|native| {
             repaint::ensure_windows_subclass(native);
             apply_window_dark_mode(native, dark);
@@ -43,7 +43,7 @@ pub(super) async fn show(window: &AppWindow) -> Result<(), slint::PlatformError>
     window.window().set_minimized(false);
     view_state::ensure_reachable(window);
     #[cfg(windows)]
-    let dark = window.global::<clash_client_ui::Theme>().get_dark();
+    let dark = window.global::<peko_client_ui::Theme>().get_dark();
     #[cfg(windows)]
     let mut corner_metrics = None;
     #[cfg(target_os = "macos")]

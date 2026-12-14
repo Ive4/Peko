@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use clash_client_core::config::Language;
+use peko_client_core::config::Language;
 use std::io::{BufRead, IsTerminal, Write};
 
 pub(super) fn require_terminal(
@@ -11,8 +11,8 @@ pub(super) fn require_terminal(
         interactive && !machine_output,
         "{}",
         language.text(
-            "请提供 GROUP NODE；交互选择需要终端，JSON/脚本请使用 cor node select GROUP NODE",
-            "Pass GROUP NODE; interactive selection requires a terminal. For JSON or scripts, use cor node select GROUP NODE",
+            "请提供 GROUP NODE；交互选择需要终端，JSON/脚本请使用 peko-cli node select GROUP NODE",
+            "Pass GROUP NODE; interactive selection requires a terminal. For JSON or scripts, use peko-cli node select GROUP NODE",
         )
     );
     Ok(())
@@ -35,7 +35,7 @@ pub(super) async fn choose(
     let title = title.to_owned();
     let (sender, receiver) = tokio::sync::oneshot::channel();
     std::thread::Builder::new()
-        .name("cor-node-picker".into())
+        .name("peko-cli-node-picker".into())
         .spawn(move || {
             let result = pick(
                 &mut std::io::stdin().lock(),

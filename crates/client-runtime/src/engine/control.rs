@@ -171,19 +171,34 @@ impl Engine {
             .is_some_and(|signal| *signal.borrow())
     }
 
+    pub(crate) async fn stop_windows_service_if_idle(&self) -> Result<()> {
+        #[cfg(windows)]
+        tokio::task::spawn_blocking(platform::windows_service::stop_if_idle)
+            .await
+            .context("停止 Windows 网络助手任务失败")??;
+        Ok(())
+    }
+
+    pub async fn stop_for_exit(&mut self) -> Result<()> {
+        self.stop().await?;
+        self.stop_windows_service_if_idle().await
+    }
+
     pub async fn shutdown_owner(&mut self) -> Result<()> {
         if let Some(remote) = &self.remote {
             let result: Result<Value> = remote.request(ControlCommand::Quit).await;
-            if let Err(error) = result
-                && self.store.instance_lock().is_err()
-            {
-                return Err(error);
+            if let Err(error) = result {
+                if self.store.instance_lock().is_err() {
+                    return Err(error);
+                }
+                let _ = self.clear_system_proxy();
+                let _ = self.stop_windows_service_if_idle().await;
             }
             self.remote_running = false;
             self.capture.remote = None;
             return Ok(());
         }
-        self.stop().await
+        self.stop_for_exit().await
     }
 
     pub(crate) fn effective_profile(&self, raw: &str, id: &str) -> Result<String> {

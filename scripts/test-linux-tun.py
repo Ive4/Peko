@@ -37,7 +37,7 @@ def isolated_resolved():
     # or daemons from the host namespace are used or changed.
     run(['mount', '--make-rprivate', '/'])
     run(['mount', '-t', 'tmpfs', '-o', 'mode=0755', 'tmpfs', '/run'])
-    isolated_sysfs = Path('/run/cor-isolated-sysfs')
+    isolated_sysfs = Path('/run/peko-isolated-sysfs')
     isolated_sysfs.mkdir()
     run(['mount', '-t', 'sysfs', '-o', 'ro,nosuid,nodev,noexec', 'sysfs', isolated_sysfs])
     # Replace only the tagged network view. Overmounting all of /sys would hide
@@ -149,8 +149,8 @@ def isolated_uplink():
     exist only here; neither the host nor the Internet is involved.
     """
     from tun_dns_fixture import BOOTSTRAP, PUBLIC, NODE, WEBSITE
-    namespace = 'cor-upstream'
-    with tempfile.TemporaryDirectory(prefix='cor-upstream-') as temporary:
+    namespace = 'peko-upstream'
+    with tempfile.TemporaryDirectory(prefix='peko-upstream-') as temporary:
         directory = Path(temporary)
         directory.chmod(0o755)
         addresses = (*BOOTSTRAP, *PUBLIC)
@@ -331,17 +331,17 @@ def subscription_update_stdout(stdout, secret, directory):
 
 def root_cli_smoke():
     """Exercise the installed headless root path before granting user TUN access."""
-    cli = '/opt/clash-of-rust/cor'
-    launcher = '/opt/clash-of-rust/clash-tun-launcher'
+    cli = '/opt/peko/peko-cli'
+    launcher = '/opt/peko/peko-tun-launcher'
     rejected = subprocess.run([launcher, '-v'], capture_output=True, text=True, timeout=10)
     assert rejected.returncode != 0 and '不能以 root 运行' in rejected.stderr
     env = dict(os.environ)
     for key in ('DISPLAY', 'WAYLAND_DISPLAY', 'WAYLAND_SOCKET', 'DBUS_SESSION_BUS_ADDRESS'):
         env.pop(key, None)
     env['GSETTINGS_BACKEND'] = 'memory'
-    with tempfile.TemporaryDirectory(prefix='cor-root-cli-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='peko-root-cli-') as temporary:
         directory = Path(temporary)
-        env['CLASH_OF_RUST_DATA_DIR'] = str(directory/'data')
+        env['PEKO_DATA_DIR'] = str(directory/'data')
         command = [cli, '--lang=zh-CN', '--json', '--timeout', '30']
         secret = ''
         proxy_mode = 'tun'
@@ -358,9 +358,9 @@ def root_cli_smoke():
                     detail = subscription_update_stdout(output.stdout, secret, directory)
                     error = redact_root_smoke_output(output.stderr, secret, directory)[:4096]
                     raise AssertionError(
-                        f'root cor {arguments} exit={output.returncode} mode={proxy_mode} '
+                        f'root peko-cli {arguments} exit={output.returncode} mode={proxy_mode} '
                         f'monotonic_ns={started_ns}..{finished_ns}\nstderr: {error}\nstdout: {detail}')
-                assert output.returncode == 0, f'root cor {arguments}: {output.stderr}'
+                assert output.returncode == 0, f'root peko-cli {arguments}: {output.stderr}'
                 if arguments[:1] == ('logs',):
                     return [json.loads(line)['data'] for line in output.stdout.splitlines() if line]
                 return json.loads(output.stdout)['data']
@@ -425,10 +425,10 @@ def root_cli_smoke():
 
             assert http('127.0.0.1', mixed, 'http://203.0.113.20/auto-check') == b'protected-ok'
             invalid = directory/'invalid.yaml'
-            invalid.write_text('proxies: [{name: InvalidRootNode, type: COR_INVALID_PROXY_TYPE}]\n'
+            invalid.write_text('proxies: [{name: InvalidRootNode, type: PEKO_INVALID_PROXY_TYPE}]\n'
                                'rules: ["MATCH,DIRECT"]\n')
             error = invoke('profile', 'import', invalid, '--name', 'invalid', success=False)
-            assert 'Meow 配置校验失败' in error and 'COR_INVALID_PROXY_TYPE'.lower() in error.lower(), error
+            assert 'Meow 配置校验失败' in error and 'PEKO_INVALID_PROXY_TYPE'.lower() in error.lower(), error
             assert secret not in error, 'Validation errors exposed the controller secret'
 
             invoke('proxy', 'tun')
@@ -540,7 +540,7 @@ def root_cli_smoke():
                     raise
                 print('Root CLI stop failed:',
                       redact_root_smoke_output(str(error), secret, directory), flush=True)
-        assert not (directory/'data/control.json').exists(), 'Root daemon survived cor stop'
+        assert not (directory/'data/control.json').exists(), 'Root daemon survived peko-cli stop'
         links = json.loads(subprocess.check_output(['ip', '-json', 'link', 'show'], text=True))
         assert not any(link['ifname'] == 'CorRootTest' for link in links), 'Root TUN was not removed'
     print('PASS: installed root CLI validation, startup, proxy traffic, TUN, restart and cleanup', flush=True)
@@ -551,7 +551,7 @@ def isolated_accounts():
     """Account/sudo policy changes exist only in this private mount namespace."""
     import pwd
 
-    with tempfile.TemporaryDirectory(prefix='cor-account-matrix-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='peko-account-matrix-') as temporary:
         root = Path(temporary)
         root.chmod(0o755)
         identities = []
@@ -559,7 +559,7 @@ def isolated_accounts():
         for uid in range(60001, 60101):
             if uid in used:
                 continue
-            name = 'cor-matrix-'+str(len(identities))
+            name = 'peko-matrix-'+str(len(identities))
             home = root/name
             home.mkdir(mode=0o700)
             os.chown(home, uid, uid)
@@ -588,8 +588,8 @@ def isolated_accounts():
                 mounts.append(source)
             sudoers = root/'sudoers.d'
             shutil.copytree('/etc/sudoers.d', sudoers)
-            rule = sudoers/'cor-matrix'
-            rule.write_text(''.join(f'{user["name"]} ALL=(root) NOPASSWD: /opt/clash-of-rust/cor\n'
+            rule = sudoers/'peko-matrix'
+            rule.write_text(''.join(f'{user["name"]} ALL=(root) NOPASSWD: /opt/peko/peko-cli\n'
                                     for user in identities))
             rule.chmod(0o440)
             run(['visudo', '-cf', rule], stdout=subprocess.DEVNULL)
@@ -605,7 +605,7 @@ def isolated_accounts():
 
 def account_cli_matrix():
     """Exercise installed commands as a user, sudo caller, selected user and root."""
-    cli = '/opt/clash-of-rust/cor'
+    cli = '/opt/peko/peko-cli'
     catalogue = set(re.findall(r'command!\(\s*"([^"]+)"',
                               (Path(__file__).resolve().parents[1]/'apps/cli/src/args.rs').read_text()))
     with isolated_accounts() as (temporary, users):
@@ -613,7 +613,7 @@ def account_cli_matrix():
         root_home.mkdir(mode=0o700)
         base_env = dict(os.environ, HOME=str(root_home), USER='root', LOGNAME='root')
         for key in ('DISPLAY', 'WAYLAND_DISPLAY', 'WAYLAND_SOCKET', 'DBUS_SESSION_BUS_ADDRESS',
-                    'CLASH_OF_RUST_DATA_DIR', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME',
+                    'PEKO_DATA_DIR', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME',
                     'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'XDG_RUNTIME_DIR',
                     'SUDO_UID', 'SUDO_GID', 'SUDO_USER', 'SUDO_COMMAND'):
             base_env.pop(key, None)
@@ -651,7 +651,7 @@ def account_cli_matrix():
             return output
 
         def data(user):
-            return user['home']/'.local/share/clashofrust'
+            return user['home']/'.local/share/peko'
 
         def snapshot(user):
             directory = data(user)
@@ -665,7 +665,7 @@ def account_cli_matrix():
                 for path in sorted(catalogue):
                     for mode in ('root', 'user'):
                         output = invoke(user, mode, 'help', *path.split(), '--lang=zh-CN', json_output=False)
-                        assert '用法：cor ' in output.stdout
+                        assert '用法：peko-cli ' in output.stdout
                 assert not data(user).exists()
                 invoke(user, 'user', 'profile', 'list', '--all-users', success=False)
                 invoke(user, 'user', 'status', '--all-users', success=False)
@@ -699,7 +699,7 @@ def account_cli_matrix():
             same_name = [p for p in overview if p['name'] == 'Same name']
             assert {p['owner'] for p in same_name} == {alice['name'], bob['name']}
             assert snapshot(alice) == alice_before and snapshot(bob) == bob_before
-            assert not (root_home/'.local/share/clashofrust').exists(), 'Read-only inventory created a root backend'
+            assert not (root_home/'.local/share/peko').exists(), 'Read-only inventory created a root backend'
             filtered = invoke(None, 'root', 'profile', 'list', '--all-users', '--filter', bob['name'])
             assert filtered and all(p['owner'] == bob['name'] for p in filtered)
 
@@ -778,8 +778,8 @@ def account_cli_matrix():
             # Foreground mode also retains the selected account and cleans up
             # after SIGTERM; no extra graphical session is involved.
             process = subprocess.Popen([cli, '--user', alice['name'], 'run', '--no-core', '--quiet'],
-                                       env=dict(base_env, COR_MATRIX_ADMIN_TOKEN='synthetic-root-only',
-                                                CLASH_OF_RUST_DATA_DIR=str(root_home/'forbidden')),
+                                       env=dict(base_env, PEKO_MATRIX_ADMIN_TOKEN='synthetic-root-only',
+                                                PEKO_DATA_DIR=str(root_home/'forbidden')),
                                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                                        text=True, start_new_session=True)
             try:
@@ -794,7 +794,7 @@ def account_cli_matrix():
                         caught = next(line for line in status.splitlines() if line.startswith('SigCgt:'))
                         if int(caught.split()[1], 16) & (1 << (signal.SIGTERM - 1)):
                             environment = Path(f'/proc/{pid}/environ').read_bytes().split(b'\0')
-                            assert not any(v.startswith(b'COR_MATRIX_ADMIN_TOKEN=') for v in environment)
+                            assert not any(v.startswith(b'PEKO_MATRIX_ADMIN_TOKEN=') for v in environment)
                             assert b'HOME='+os.fsencode(alice['home']) in environment
                             break
                     time.sleep(0.05)
@@ -853,7 +853,7 @@ def main():
                 root_cli_smoke()
                 print('Checking the installed CLI across local accounts', flush=True)
                 account_cli_matrix()
-            run(['/opt/clash-of-rust/clash-of-rust', '--authorize-tun'])
+            run(['/opt/peko/peko', '--authorize-tun'])
             from proxy_benchmark import fixture
             with fixture(uid=user.pw_uid, gid=user.pw_gid,
                          benchmark=args.proxy_benchmark) as proxy_environment:
@@ -861,16 +861,16 @@ def main():
                 run([binary, args.test_case, '--exact',
                      '--ignored', '--test-threads=1', '--nocapture'],
                     env=dict(os.environ, CLASH_TUN_TEST_NAMESPACE='1', CLASH_PROXY_SMOKE='1',
-                             MEOW_TEST_RESOURCES='/opt/clash-of-rust/resources', MEOW_TEST_CLI='/opt/clash-of-rust/cor',
+                             MEOW_TEST_RESOURCES='/opt/peko/resources', MEOW_TEST_CLI='/opt/peko/peko-cli',
                              GSETTINGS_BACKEND='memory', SSL_CERT_FILE=str(ca_bundle),
                              CLASH_TUN_TEST_ARM_TCG='1' if arm_tcg else '0',
                              SSL_CERT_DIR='/etc/ssl/certs', **proxy_environment),
                     preexec_fn=ordinary_user, timeout=tun_timeout)
         return
 
-    core = '/opt/clash-of-rust/resources/meow'
-    launcher = '/opt/clash-of-rust/clash-tun-launcher'
-    dns_helper = '/opt/clash-of-rust/libexec/resolvectl'
+    core = '/opt/peko/resources/meow'
+    launcher = '/opt/peko/peko-tun-launcher'
+    dns_helper = '/opt/peko/libexec/resolvectl'
     def attribute(path):
         try:
             return os.getxattr(path, 'security.capability')

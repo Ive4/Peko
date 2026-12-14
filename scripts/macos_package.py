@@ -10,7 +10,7 @@ import time
 from build_support import ROOT, package_filename, run, sha256, validate_binary_arch, write_json
 
 APP_NAME = 'Peko.app'
-BUNDLE_ID = 'org.clashofrust.desktop'
+BUNDLE_ID = 'org.peko.desktop'
 UI_APP = Path('Contents/Helpers/Peko UI.app')
 UI_BUNDLE_ID = BUNDLE_ID+'.renderer'
 
@@ -43,16 +43,16 @@ def build_app(payload, destination, version, arch):
     binaries, resources = contents/'MacOS', contents/'Resources'
     binaries.mkdir(parents=True)
     resources.mkdir()
-    for name in ('clash-of-rust', 'clash-tun-launcher', 'cor'):
+    for name in ('peko', 'peko-tun-launcher', 'peko-cli'):
         validate_binary_arch(payload/name, 'macos', arch)
         shutil.copy2(payload/name, binaries/name)
         (binaries/name).chmod(0o755)
     shutil.copytree(payload/'resources', resources/'resources')
     shutil.copy2(payload/'LICENSE', resources/'LICENSE')
     info = {'CFBundleIdentifier': BUNDLE_ID, 'CFBundleName': 'Peko',
-            'CFBundleDisplayName': 'Peko', 'CFBundleExecutable': 'clash-of-rust',
+            'CFBundleDisplayName': 'Peko', 'CFBundleExecutable': 'peko',
             'CFBundlePackageType': 'APPL', 'CFBundleShortVersionString': version.split('-')[0],
-            'CFBundleVersion': version.split('-')[0], 'ClashOfRustVersion': version,
+            'CFBundleVersion': version.split('-')[0], 'PekoVersion': version,
             'CFBundleIconFile': 'AppIcon', 'LSMinimumSystemVersion': '14.0',
             'NSHighResolutionCapable': True, 'NSSupportsAutomaticGraphicsSwitching': True}
     (contents/'Info.plist').write_bytes(plistlib.dumps(info))
@@ -60,13 +60,13 @@ def build_app(payload, destination, version, arch):
     # Sharing the owner's bundle identity and changing activation policy later
     # can leave an additional Dock/recent-app entry after each relaunch.
     helper = destination/UI_APP
-    helper_binary = helper/'Contents/MacOS/clash-desktop-ui'
+    helper_binary = helper/'Contents/MacOS/peko-desktop-ui'
     helper_binary.parent.mkdir(parents=True)
-    validate_binary_arch(payload/'clash-desktop-ui','macos',arch)
-    shutil.copy2(payload/'clash-desktop-ui',helper_binary)
+    validate_binary_arch(payload/'peko-desktop-ui','macos',arch)
+    shutil.copy2(payload/'peko-desktop-ui',helper_binary)
     helper_binary.chmod(0o755)
     helper_info = {key:value for key,value in info.items() if key != 'CFBundleIconFile'}
-    helper_info.update(CFBundleIdentifier=UI_BUNDLE_ID,CFBundleExecutable='clash-desktop-ui',LSUIElement=True)
+    helper_info.update(CFBundleIdentifier=UI_BUNDLE_ID,CFBundleExecutable='peko-desktop-ui',LSUIElement=True)
     (helper/'Contents/Info.plist').write_bytes(plistlib.dumps(helper_info))
     iconset = destination.parent/'AppIcon.iconset'
     iconset.mkdir()
@@ -80,7 +80,7 @@ def build_app(payload, destination, version, arch):
     shutil.rmtree(iconset)
     identity = os.environ.get('MACOS_SIGNING_IDENTITY', '-')
     core_binary = resources/'resources/meow'
-    for binary in (core_binary, helper_binary, helper, binaries/'clash-tun-launcher', binaries/'cor', binaries/'clash-of-rust'):
+    for binary in (core_binary, helper_binary, helper, binaries/'peko-tun-launcher', binaries/'peko-cli', binaries/'peko'):
         command = ['/usr/bin/codesign', '--force', '--sign', identity]
         if identity != '-': command += ['--options', 'runtime', '--timestamp']
         run([*command, binary])

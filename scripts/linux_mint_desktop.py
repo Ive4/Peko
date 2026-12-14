@@ -14,8 +14,8 @@ from linux_gui import (ACTION, APP, cli, gtk_authorization_window, gui, output, 
 
 AUTH_RESULT = 'authorization.json'
 AUTH_LOG = 'authorization.log'
-PROBE_DIR = 'cor-desktop-probes'
-PASSWORD_FILE = '.cor-authorization-password'
+PROBE_DIR = 'peko-desktop-probes'
+PASSWORD_FILE = '.peko-authorization-password'
 CINNAMON_PROMPT = (
     '(()=>{for(let actor=global.stage.get_key_focus(); actor; actor=actor.get_parent()){'
     'if(actor.has_style_class_name && actor.has_style_class_name("prompt-dialog-password-entry")) '
@@ -41,13 +41,13 @@ def stage_authorization(home, user, password):
         source.write(password)
         source.flush()
         run(['sudo', 'install', '-o', user, '-g', user, '-m', '0600', source.name, home/PASSWORD_FILE])
-    entry = home/'.config/autostart/cor-authorization-probe.desktop'
+    entry = home/'.config/autostart/peko-authorization-probe.desktop'
     run(['sudo', '-u', user, 'tee', entry], text=True, stdout=subprocess.DEVNULL, input=(
         '[Desktop Entry]\nType=Application\nName=Compatibility authorization probe\n'
-        f'Exec=/usr/bin/env LC_ALL=C.UTF-8 /opt/cor-test-python/bin/python3 -B {probe}/linux_mint_desktop.py\n'))
+        f'Exec=/usr/bin/env LC_ALL=C.UTF-8 /opt/peko-test-python/bin/python3 -B {probe}/linux_mint_desktop.py\n'))
     capabilities, _ = tun_permissions()
     if capabilities:
-        run(['sudo', 'setcap', '-r', APP/'clash-tun-launcher'])
+        run(['sudo', 'setcap', '-r', APP/'peko-tun-launcher'])
     run(['sudo', 'chmod', '0755', APP/'libexec/resolvectl'])
 
 
@@ -137,11 +137,11 @@ def main():
     release = platform.freedesktop_os_release()
     display = 'WAYLAND_DISPLAY' if backend == 'wayland' else 'DISPLAY'
     if (os.geteuid() == 0 or release.get('ID') != 'linuxmint' or not os.environ.get(display)
-            or os.environ.get('COR_LINUX_GUEST') != 'true'):
+            or os.environ.get('PEKO_LINUX_GUEST') != 'true'):
         raise RuntimeError('The GUI checks require the disposable Mint desktop guest')
     report = Path.home()/f'gui-{backend}'
     report.mkdir(mode=0o700)
-    os.environ['COR_GUI_REPORT'] = str(report)
+    os.environ['PEKO_GUI_REPORT'] = str(report)
     result = gui(backend, report, lambda expression: cinnamon_eval(output, expression),
                  force_wayland=backend == 'wayland', verify_proxy=verify_system_proxy)
     write_json(report/'gui.json', result)

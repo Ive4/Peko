@@ -1,9 +1,9 @@
 use super::form::{self, Form};
 use super::input::Key;
 use anyhow::{Context, Result, ensure};
-use clash_client_core::config::{Language, LanguagePreference};
-use clash_client_core::proxy_order::{self, NodeSort};
-use clash_client_runtime::{
+use peko_client_core::config::{Language, LanguagePreference};
+use peko_client_core::proxy_order::{self, NodeSort};
+use peko_client_runtime::{
     control::{Meta, Owner, Poll},
     engine::{Scope, Snapshot},
 };
@@ -127,19 +127,19 @@ pub(super) enum Action {
     Select(Target),
     SetNodeSort(NodeSort),
     CheckNetwork(
-        clash_client_core::network_tools::Tool,
+        peko_client_core::network_tools::Tool,
         String,
-        clash_client_core::network_tools::Options,
+        peko_client_core::network_tools::Options,
     ),
     CancelNetwork,
     Execute(crate::args::Args),
     ApplySetting(crate::args::Args),
     SaveProfile(crate::args::Args, super::page_actions::PageAction),
-    SaveFakeIp(Box<clash_client_runtime::control::Command>),
-    SaveRules(Box<clash_client_runtime::control::Command>),
+    SaveFakeIp(Box<peko_client_runtime::control::Command>),
+    SaveRules(Box<peko_client_runtime::control::Command>),
     EditOverride,
     CheckUpdate,
-    InstallUpdate(Box<clash_client_runtime::update::Available>),
+    InstallUpdate(Box<peko_client_runtime::update::Available>),
     ScrollDetail(bool),
     ScrollNetwork(bool),
     ReviewForm,
@@ -160,9 +160,9 @@ pub(super) struct State {
     pub saving: bool,
     pub demo: bool,
     pub network_results: Vec<String>,
-    pub network_outcome: Option<Result<clash_client_core::network_tools::Report>>,
+    pub network_outcome: Option<Result<peko_client_core::network_tools::Report>>,
     pub network_tool: usize,
-    pub network_options: clash_client_core::network_tools::Options,
+    pub network_options: peko_client_core::network_tools::Options,
     pub form: Option<Form>,
     pub fake_ip: Option<super::fake_ip::Editor>,
     pub execution: Option<crate::args::Args>,
@@ -291,7 +291,7 @@ impl State {
         self.execution = None;
     }
 
-    pub fn network_report(&self) -> Option<&clash_client_core::network_tools::Report> {
+    pub fn network_report(&self) -> Option<&peko_client_core::network_tools::Report> {
         self.network_outcome.as_ref()?.as_ref().ok()
     }
 
@@ -419,7 +419,7 @@ impl State {
                             .map(|(name, _)| name.as_str())
                             .filter(|name| name.to_lowercase().contains(&query))
                             .collect();
-                        clash_client_core::active_route::arrange_groups(
+                        peko_client_core::active_route::arrange_groups(
                             &mut groups,
                             |name| *name,
                             &poll.snapshot.mode,
@@ -437,7 +437,7 @@ impl State {
                 .connections
                 .iter()
                 .filter(|connection| {
-                    clash_client_core::connection::matches_query(connection, &query)
+                    peko_client_core::connection::matches_query(connection, &query)
                 })
                 .map(|connection| connection.id.as_ref())
                 .collect(),
@@ -739,7 +739,7 @@ impl State {
             Key::Char('o') if self.page == Page::Network => {
                 self.message = None;
                 self.form = Some(super::network::editor(
-                    clash_client_core::network_tools::Tool::ALL[self.network_tool],
+                    peko_client_core::network_tools::Tool::ALL[self.network_tool],
                     &self.query,
                     &self.network_options,
                     self.language,
@@ -783,7 +783,7 @@ impl State {
                 }
             }
             Key::Left | Key::Right | Key::Char('[' | ']') if self.page == Page::Network => {
-                let count = clash_client_core::network_tools::Tool::ALL.len();
+                let count = peko_client_core::network_tools::Tool::ALL.len();
                 self.network_tool = if matches!(key, Key::Right | Key::Char(']')) {
                     (self.network_tool + 1) % count
                 } else {
@@ -879,7 +879,7 @@ impl State {
                 self.message = None;
                 if self.demo {
                     if self.network_tool != 0 {
-                        let tool = clash_client_core::network_tools::Tool::ALL[self.network_tool];
+                        let tool = peko_client_core::network_tools::Tool::ALL[self.network_tool];
                         self.network_results = vec![
                             format!(
                                 "{} · {}",
@@ -915,7 +915,7 @@ impl State {
                     ];
                 } else {
                     return Action::CheckNetwork(
-                        clash_client_core::network_tools::Tool::ALL[self.network_tool],
+                        peko_client_core::network_tools::Tool::ALL[self.network_tool],
                         self.query.clone(),
                         self.network_options.clone(),
                     );
@@ -1062,7 +1062,7 @@ pub(super) fn demo_poll() -> Poll {
             controller_timeouts: Vec::new(),
             settings: Default::default(),
             profiles: Vec::new(),
-            geo: clash_client_runtime::assets::GeoManifest {
+            geo: peko_client_runtime::assets::GeoManifest {
                 version: "demo".into(),
                 updated: 0,
                 installed_at: None,
@@ -1070,7 +1070,7 @@ pub(super) fn demo_poll() -> Poll {
                 files: Vec::new(),
             },
             running: true,
-            version: clash_client_core::VERSION.into(),
+            version: peko_client_core::VERSION.into(),
             owner: Owner::Daemon,
             executable: Default::default(),
         },

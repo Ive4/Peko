@@ -12,7 +12,7 @@ pub enum Kind {
     Executable,
 }
 
-const BACKUP_NAME: &str = "clash-of-rust-backup.zip";
+const BACKUP_NAME: &str = "peko-backup.zip";
 
 #[cfg(target_os = "macos")]
 pub type Session = tokio::sync::oneshot::Receiver<Result<Option<PathBuf>, String>>;
@@ -48,7 +48,7 @@ pub fn begin(language: Language, kind: Kind) -> Result<Session, String> {
     let window = app
         .windows()
         .iter()
-        .find(|w| w.title().to_string().starts_with("Clash of Rust"))
+        .find(|w| w.title().to_string().starts_with("Peko"))
         .map(|w| w.retain())
         .ok_or(messages::file_dialog_missing_window(language))?;
     let (sender, receiver) = tokio::sync::oneshot::channel();
@@ -165,7 +165,7 @@ pub async fn choose(language: Language, kind: Kind) -> Result<Option<PathBuf>, S
         use futures_util::StreamExt;
         use zbus::{OwnedObjectPath, OwnedVariant, Proxy, Variant};
         let connection = zbus::Connection::session().await?;
-        let token = format!("clash{}", uuid::Uuid::new_v4().simple());
+        let token = format!("peko{}", uuid::Uuid::new_v4().simple());
         let sender = connection
             .unique_name()
             .ok_or_else(|| anyhow::anyhow!(messages::file_dialog_no_session(language)))?

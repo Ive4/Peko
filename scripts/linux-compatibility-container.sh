@@ -89,11 +89,11 @@ case "$ID" in
         ;;
 esac
 
-cp /etc/resolv.conf /tmp/cor-container-resolv.conf
+cp /etc/resolv.conf /tmp/peko-container-resolv.conf
 umount /etc/resolv.conf
-cp --remove-destination /tmp/cor-container-resolv.conf /etc/resolv.conf
-groupadd -o -g "$gid" cor-ci
-useradd -m -u "$uid" -g cor-ci cor-ci
-printf 'cor-ci ALL=(ALL) NOPASSWD:ALL\n' > /etc/sudoers.d/cor-ci
-chmod 0440 /etc/sudoers.d/cor-ci
-exec runuser -u cor-ci -- "$@"
+cp --remove-destination /tmp/peko-container-resolv.conf /etc/resolv.conf
+groupadd -o -g "$gid" peko-ci
+useradd -m -u "$uid" -g peko-ci peko-ci
+printf 'peko-ci ALL=(ALL) NOPASSWD:ALL\n' > /etc/sudoers.d/peko-ci
+chmod 0440 /etc/sudoers.d/peko-ci
+exec runuser -u peko-ci -- "$@"

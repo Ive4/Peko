@@ -31,8 +31,14 @@ mod scm;
 mod security;
 #[allow(unused_imports)]
 pub(crate) use rundown::pending as pending_capture_rundown;
-const NAME: &str = "ClashOfRust.Network";
+const NAME: &str = "Peko.Network";
 static STOP: AtomicBool = AtomicBool::new(false);
+static STOP_WHEN_IDLE: AtomicBool = AtomicBool::new(false);
+
+fn process_exited(handle: &security::Handle) -> bool {
+    // SAFETY: Callers own the process handle for the duration of this query.
+    unsafe { WaitForSingleObject(handle.raw(), 0) == 0 }
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -48,6 +54,8 @@ struct Request {
     capture_rundown: Option<uuid::Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reserve_config_digest: Option<[u8; 32]>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    stop_when_idle: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -123,12 +131,12 @@ pub(crate) fn diagnose(resources: Option<&Path>) -> ServiceDiagnostic {
     let Ok(root) = installed_directory() else {
         return diag;
     };
-    let installed = root.join("clash-tun-launcher.exe");
+    let installed = root.join("peko-tun-launcher.exe");
     diag.installed_launcher = installed.is_file();
     diag.installed_core_valid = Some(runtime::verify_core(&root).is_ok());
     if let Some(res) = resources {
         diag.bundle_matches = Some(runtime::matches_bundle(&root, res));
-        let source = res.with_file_name("clash-tun-launcher.exe");
+        let source = res.with_file_name("peko-tun-launcher.exe");
         if diag.installed_launcher && source.is_file() {
             diag.launcher_matches = Some(
                 crate::file_hash::hash_file(&source)
@@ -145,7 +153,7 @@ pub(crate) fn diagnose(resources: Option<&Path>) -> ServiceDiagnostic {
 /// exceptional install/repair path elevates only the fixed helper executable.
 pub fn ensure_available(source: &Path, interactive: bool) -> Result<()> {
     let root = installed_directory()?;
-    let installed = root.join("clash-tun-launcher.exe");
+    let installed = root.join("peko-tun-launcher.exe");
     let resources = source
         .parent()
         .context("无法定位 Windows 网络助手安装资源")?
@@ -205,7 +213,7 @@ pub fn command() -> Result<tokio::process::Command> {
 
 fn helper_command(entry: &str) -> Result<tokio::process::Command> {
     let mut command =
-        tokio::process::Command::new(installed_directory()?.join("clash-tun-launcher.exe"));
+        tokio::process::Command::new(installed_directory()?.join("peko-tun-launcher.exe"));
     command
         .arg(entry)
         .kill_on_drop(true)
@@ -272,7 +280,7 @@ fn lease(
     ensure!(
         security::image(&process)?.canonicalize()?
             == installed_directory()?
-                .join("clash-tun-launcher.exe")
+                .join("peko-tun-launcher.exe")
                 .canonicalize()?,
         "只有已安装的桥接程序可以启动内核"
     );
@@ -283,6 +291,21 @@ fn lease(
     );
     let mut request: Request = pipe.read(Duration::from_secs(5))?;
     ensure!(request.protocol == 1, "网络助手协议不兼容，请修复安装");
+    if request.stop_when_idle {
+        ensure!(
+            request.capture.is_none()
+                && !request.reserve_capture
+                && request.capture_rundown.is_none()
+                && request.reserve_config_digest.is_none(),
+            "Invalid Windows service stop request"
+        );
+        STOP_WHEN_IDLE.store(true, Ordering::SeqCst);
+        return pipe.write(&Event {
+            exit: Some(0),
+            ..Default::default()
+        });
+    }
+    STOP_WHEN_IDLE.store(false, Ordering::SeqCst);
     if let Some(generation) = request.capture_rundown {
         ensure!(
             request.capture.is_none()
@@ -417,10 +440,7 @@ fn lease(
     let errors = std::thread::spawn(move || lines(error, sender));
     let result = (|| -> Result<()> {
         loop {
-            if STOP.load(Ordering::SeqCst)
-                || unsafe { WaitForSingleObject(owner.raw(), 0) } == 0
-                || unsafe { WaitForSingleObject(process.raw(), 0) } == 0
-            {
+            if STOP.load(Ordering::SeqCst) || process_exited(&owner) || process_exited(&process) {
                 break;
             }
             if let Some(worker) = &mut capture {
@@ -463,6 +483,9 @@ fn lease(
             let mut event = receiver
                 .recv_timeout(Duration::from_millis(200))
                 .unwrap_or_default();
+            if STOP.load(Ordering::SeqCst) || process_exited(&owner) || process_exited(&process) {
+                break;
+            }
             event.capture = capture.as_ref().map(capture::Worker::state);
             event.capture_diagnostics = capture.as_ref().map(capture::Worker::diagnostics);
             pipe.write(&event)?;
@@ -480,6 +503,7 @@ fn lease(
 }
 
 fn serve() -> Result<()> {
+    STOP_WHEN_IDLE.store(false, Ordering::SeqCst);
     let active = Arc::new(AtomicUsize::new(0));
     let core = Arc::new(Mutex::new(()));
     let capture_writer = Arc::new(Mutex::new(()));
@@ -495,8 +519,8 @@ fn serve() -> Result<()> {
             .reap();
         if active.load(Ordering::SeqCst) > 0 || reserved {
             idle = Instant::now();
-        }
-        if idle.elapsed() > Duration::from_secs(15) {
+        } else if STOP_WHEN_IDLE.load(Ordering::SeqCst) || idle.elapsed() > Duration::from_secs(15)
+        {
             break;
         }
         if active.load(Ordering::SeqCst) < 3 && pipe.connected()? {
@@ -520,24 +544,106 @@ fn serve() -> Result<()> {
         std::thread::sleep(Duration::from_millis(50));
     }
     STOP.store(true, Ordering::SeqCst);
+    STOP_WHEN_IDLE.store(false, Ordering::SeqCst);
     for worker in workers {
         let _ = worker.join();
     }
     Ok(())
 }
 
-fn service_pipe() -> Result<pipe::Pipe> {
-    // The service can be exiting its idle grace period. Retry a fresh SCM
-    // start after a failed connection instead of requiring another UAC grant.
-    scm::start()?;
-    let pipe = pipe::Pipe::client()?;
+fn verify_service_pipe(pipe: pipe::Pipe) -> Result<pipe::Pipe> {
     let mut server_pid = 0;
+    // SAFETY: `pipe` owns a live named-pipe client handle and `server_pid` is writable.
     ensure!(
         unsafe { GetNamedPipeServerProcessId(pipe.0.raw(), &mut server_pid) } != 0
             && server_pid == scm::server_pid()?,
         "网络助手身份验证失败"
     );
     Ok(pipe)
+}
+
+fn service_pipe() -> Result<pipe::Pipe> {
+    // The service can be exiting its idle grace period. Retry a fresh SCM
+    // start after a failed connection instead of requiring another UAC grant.
+    scm::start()?;
+    verify_service_pipe(pipe::Pipe::client()?)
+}
+
+fn running_service_pipe() -> Result<pipe::Pipe> {
+    use windows_sys::Win32::System::Services::SERVICE_STOPPED;
+
+    let pipe = pipe::Pipe::client_with_timeout(Duration::from_secs(2), || {
+        matches!(scm::query_state(), Ok(None | Some(SERVICE_STOPPED)))
+    })?;
+    verify_service_pipe(pipe)
+}
+
+fn stop_service_if_idle() -> Result<i32> {
+    use windows_sys::Win32::System::Services::SERVICE_STOPPED;
+
+    if matches!(scm::query_state(), Ok(None | Some(SERVICE_STOPPED))) {
+        return Ok(0);
+    }
+    let mut pipe = match running_service_pipe() {
+        Ok(pipe) => pipe,
+        Err(_) if matches!(scm::query_state(), Ok(None | Some(SERVICE_STOPPED))) => return Ok(0),
+        Err(error) => return Err(error),
+    };
+    pipe.write(&Request {
+        protocol: 1,
+        directory: PathBuf::new(),
+        config: PathBuf::new(),
+        capture: None,
+        reserve_capture: false,
+        capture_rundown: None,
+        reserve_config_digest: None,
+        stop_when_idle: true,
+    })?;
+    let event: Event = pipe.read(Duration::from_secs(5))?;
+    if let Some(error) = event.error {
+        bail!("{error}");
+    }
+    ensure!(event.exit == Some(0), "Windows 网络助手未确认空闲停止");
+    Ok(0)
+}
+
+/// Request the demand-start service to exit immediately once no lease or
+/// reservation remains active. Never starts a stopped service.
+pub fn stop_if_idle() -> Result<()> {
+    use std::os::windows::process::CommandExt;
+    use windows_sys::Win32::System::Services::SERVICE_STOPPED;
+
+    let Some(state) = scm::query_state().ok().flatten() else {
+        return Ok(());
+    };
+    if state == SERVICE_STOPPED {
+        return Ok(());
+    }
+    let Ok(installed) = installed_directory() else {
+        return Ok(());
+    };
+    let helper = installed.join("peko-tun-launcher.exe");
+    if !helper.is_file() {
+        return Ok(());
+    }
+    let status = std::process::Command::new(helper)
+        .arg("--windows-service-stop-if-idle")
+        .creation_flags(0x08000000)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    if status.is_ok_and(|status| status.success()) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            match scm::query_state() {
+                Ok(None | Some(SERVICE_STOPPED)) => break,
+                Ok(Some(_)) => std::thread::sleep(Duration::from_millis(25)),
+                Err(_) => break,
+            }
+        }
+    }
+    Ok(())
 }
 
 fn bridge(args: &[std::ffi::OsString], capture_request: Option<capture::Request>) -> Result<i32> {
@@ -568,6 +674,7 @@ fn bridge(args: &[std::ffi::OsString], capture_request: Option<capture::Request>
         reserve_capture: false,
         capture_rundown: None,
         reserve_config_digest: None,
+        stop_when_idle: false,
     })?;
     let stdout = std::io::stdout();
     let mut stdout = stdout.lock();
@@ -616,6 +723,7 @@ fn reserve_capture(request: capture::Reserve) -> Result<i32> {
         reserve_capture: true,
         capture_rundown: None,
         reserve_config_digest: Some(request.config_digest),
+        stop_when_idle: false,
     })?;
     let event: Event = pipe.read(Duration::from_secs(10))?;
     let reserved = event.capture == Some((generation, capture::RESERVED));
@@ -658,6 +766,7 @@ fn capture_rundown(generation: uuid::Uuid) -> Result<i32> {
         reserve_capture: false,
         capture_rundown: Some(generation),
         reserve_config_digest: None,
+        stop_when_idle: false,
     })?;
     let event: Event = pipe.read(Duration::from_secs(10))?;
     ensure!(
@@ -678,6 +787,9 @@ pub fn helper_main() -> Result<i32> {
         Some("--windows-service-stop") if args.len() == 1 => {
             ensure!(security::administrator()?, "停止服务需要管理员权限");
             scm::stop()?;
+        }
+        Some("--windows-service-stop-if-idle") if args.len() == 1 => {
+            return stop_service_if_idle();
         }
         Some("--windows-service") if args.len() == 1 => scm::dispatch()?,
         Some("--windows-bridge") => return bridge(&args[1..], None),
@@ -723,5 +835,25 @@ mod tests {
     #[test]
     fn protocol_has_no_executable_or_shell_command_parameters() {
         assert!(serde_json::from_str::<Request>(r#"{"protocol":1,"directory":"C:\\data","config":"C:\\data\\config.yaml","executable":"cmd.exe"}"#).is_err());
+    }
+
+    #[test]
+    fn protocol_defaults_and_roundtrips_stop_when_idle() {
+        let legacy: Request = serde_json::from_str(
+            r#"{"protocol":1,"directory":"C:\\data","config":"C:\\data\\config.yaml"}"#,
+        )
+        .unwrap();
+        assert!(!legacy.stop_when_idle);
+
+        let stop: Request = serde_json::from_str(
+            r#"{"protocol":1,"directory":"","config":"","stop_when_idle":true}"#,
+        )
+        .unwrap();
+        assert!(stop.stop_when_idle);
+        assert!(
+            serde_json::to_string(&stop)
+                .unwrap()
+                .contains("stop_when_idle")
+        );
     }
 }

@@ -4,8 +4,8 @@ use crate::{
     engine::{Engine, downloads::SubscriptionImport},
 };
 use anyhow::Result;
-use clash_client_core::api::HistoryQuery;
-use clash_client_core::subscription::AgeKeyUpdate;
+use peko_client_core::api::HistoryQuery;
+use peko_client_core::subscription::AgeKeyUpdate;
 use serde_json::json;
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -333,7 +333,7 @@ fn dispatch_unlocked_queries<'a>(
                     let engine = shared.lock().await;
                     if !engine.running() {
                         return json_payload(
-                            Option::<clash_client_core::api::GroupHealthSnapshot>::None,
+                            Option::<peko_client_core::api::GroupHealthSnapshot>::None,
                         );
                     }
                     engine.api.clone()
@@ -391,7 +391,7 @@ fn dispatch_unlocked_queries<'a>(
                 let (core_v2, report, db_size_bytes) = if running && enabled {
                     let core_v2 = match api.version_capabilities().await {
                         Ok(caps) => caps.capabilities.iter().any(|cap| {
-                            cap == clash_client_core::api::REQUIRED_TRAFFIC_LEDGER_V2_CAPABILITY
+                            cap == peko_client_core::api::REQUIRED_TRAFFIC_LEDGER_V2_CAPABILITY
                         }),
                         Err(_) => false,
                     };
@@ -711,11 +711,18 @@ async fn dispatch_locked_inner(
         Command::Shutdown => {
             engine.stop().await?;
             let shutdown = owner == Owner::Daemon && super::gui_pid(&engine.store)?.is_none();
+            if shutdown {
+                engine.stop_windows_service_if_idle().await?;
+            }
             return Ok(json!({"shutdown": shutdown}).into());
         }
         Command::Quit => {
             engine.stop().await?;
-            return Ok(json!({"shutdown":owner==Owner::Daemon}).into());
+            let shutdown = owner == Owner::Daemon;
+            if shutdown {
+                engine.stop_windows_service_if_idle().await?;
+            }
+            return Ok(json!({"shutdown": shutdown}).into());
         }
         Command::Settings { settings, expected } => {
             if let Some(mut expected) = expected {
@@ -1106,7 +1113,7 @@ async fn install_update(
         |port, prereleases, api| async move {
             let available = crate::update::check_with_prereleases(port, prereleases)
                 .await?
-                .require_available(clash_client_core::config::Language::SimplifiedChinese)?;
+                .require_available(peko_client_core::config::Language::SimplifiedChinese)?;
             available.require_selected(expected.as_ref())?;
             crate::update::download(available, port, Some(api), |_| {}).await
         },

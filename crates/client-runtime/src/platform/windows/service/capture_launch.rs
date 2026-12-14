@@ -1,6 +1,6 @@
 use super::{Event, capture, helper_command};
 use anyhow::{Context, Result, ensure};
-use clash_client_core::application_scope::Scope;
+use peko_client_core::application_scope::Scope;
 use sha2::{Digest, Sha256};
 use std::{
     io::Write,

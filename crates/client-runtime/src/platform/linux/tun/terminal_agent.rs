@@ -138,11 +138,11 @@ mod tests {
     fn process_identity_uses_start_time_even_when_the_name_contains_parentheses() {
         let fields = std::iter::repeat_n("0", 18).collect::<Vec<_>>().join(" ");
         assert_eq!(
-            subject(&format!("123 (cor ) (test)) S {fields} 456 0"), 123).unwrap(),
+            subject(&format!("123 (peko-cli ) (test)) S {fields} 456 0"), 123).unwrap(),
             "123,456"
         );
-        assert!(subject("123 (cor) S 0", 123).is_err());
-        assert!(subject(&format!("123 (cor) S {fields} invalid"), 123).is_err());
+        assert!(subject("123 (peko-cli) S 0", 123).is_err());
+        assert!(subject(&format!("123 (peko-cli) S {fields} invalid"), 123).is_err());
     }
 
     #[test]
@@ -183,7 +183,7 @@ mod tests {
     fn missing_or_unready_agents_fail_before_requesting_authorization() {
         assert!(
             TerminalAgent::spawn(
-                Command::new("/missing-cor-test-agent"),
+                Command::new("/missing-peko-test-agent"),
                 Duration::from_secs(1)
             )
             .is_err()

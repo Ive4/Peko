@@ -1,6 +1,6 @@
 use super::super::security::Descriptor;
 use anyhow::{Context, Result, ensure};
-use clash_client_core::application_scope::{Scope, ScopeMode};
+use peko_client_core::application_scope::{Scope, ScopeMode};
 use std::{
     ffi::c_void,
     fs::{File, OpenOptions},

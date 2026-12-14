@@ -157,7 +157,7 @@ def verify(directory, invoke, api, http):
         owner_pid = endpoint['pid']
         assert endpoint['owner'] == 'daemon' and owner_pid > 1 and owner_pid != os.getpid()
         environment = Path(f'/proc/{owner_pid}/environ').read_bytes().split(b'\0')
-        assert os.fsencode(f'CLASH_OF_RUST_DATA_DIR={directory/"data"}') in environment
+        assert os.fsencode(f'PEKO_DATA_DIR={directory/"data"}') in environment
         previous = json.loads(settings_path.read_text())
         os.kill(owner_pid, signal.SIGTERM)
         deadline = time.monotonic()+35

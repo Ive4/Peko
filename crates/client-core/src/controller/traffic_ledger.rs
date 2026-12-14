@@ -276,7 +276,7 @@ pub struct TrafficLedgerReport {
     pub rows: Vec<TrafficLedgerRow>,
 }
 
-/// Strip internal `cor-sub-<hash>-` namespace prefix for user-facing display.
+/// Strip internal `peko-sub-<hash>-` namespace prefix for user-facing display.
 pub fn display_policy_name<'a>(policy: &'a str, source: &str) -> &'a str {
     strip_secondary_prefix(policy, source)
 }

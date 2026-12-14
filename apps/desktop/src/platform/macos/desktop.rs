@@ -1,6 +1,5 @@
 //! Dock reopen support. Slint/winit's existing delegate retains all lifecycle duties.
 use crate::messages;
-use clash_of_rust::config::Language;
 use objc2::{
     AnyThread, Encode, ffi,
     runtime::{AnyObject, Bool, Imp, Sel},
@@ -8,6 +7,7 @@ use objc2::{
 };
 use objc2_app_kit::{NSApplication, NSApplicationTerminateReply, NSImage};
 use objc2_foundation::{MainThreadMarker, NSData, NSObjectProtocol};
+use peko::config::Language;
 use std::cell::Cell;
 use std::sync::{
     OnceLock,
@@ -167,15 +167,15 @@ pub(crate) fn pump() -> Result<Events, DockFailure> {
 }
 
 thread_local! {
-    static LAST_DOCK_STATUS: Cell<Option<clash_of_rust::icons::Status>> = const { Cell::new(None) };
+    static LAST_DOCK_STATUS: Cell<Option<peko::icons::Status>> = const { Cell::new(None) };
 }
 
-pub(crate) fn sync_dock_icon(status: clash_of_rust::icons::Status) {
+pub(crate) fn sync_dock_icon(status: peko::icons::Status) {
     let mtm = MainThreadMarker::new().expect("Dock icon updates must run on the main thread");
     if LAST_DOCK_STATUS.with(|slot| slot.get() == Some(status)) {
         return;
     }
-    let data = NSData::with_bytes(clash_of_rust::icons::macos_dock_png(status));
+    let data = NSData::with_bytes(peko::icons::macos_dock_png(status));
     if let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) {
         let app = NSApplication::sharedApplication(mtm);
         // SAFETY: Called on AppKit's main thread with a valid initialized NSImage

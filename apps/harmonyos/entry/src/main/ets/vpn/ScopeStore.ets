@@ -1,5 +1,5 @@
 import { deviceInfo } from '@kit.BasicServicesKit';
-import native from 'libcor_harmony.so';
+import native from 'libpeko_harmony.so';
 import { ApplicationDirectory, Scope, ScopeCandidate, ScopeMode, collectScopeEvidence } from './ApplicationScope';
 
 export enum ScopeIssue {

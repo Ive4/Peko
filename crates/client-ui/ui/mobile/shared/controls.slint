@@ -465,10 +465,12 @@ export component MNotice inherits Rectangle {
     property <bool> can-recover: MobileView.notice-recover-network && MobileData.vpn-connected && !MobileData.protected && !MobileData.protection-pending;
     property <bool> can-restart: MobileView.notice-modal && !MobileData.core-running && !MobileData.protection-pending;
     property <bool> can-reauth: MobileView.notice-reauth-profile != "" && !MobileData.protected && !MobileData.protection-pending;
+    property <bool> can-release: MobileView.notice-update-actions && !MobileView.notice-modal;
     property <bool> has-recovery: root.can-restart || root.can-recover;
     property <int> recovery-count: root.has-recovery ? 1 : 0;
     property <int> reauth-index: root.can-reauth ? 2 + root.recovery-count : -1;
-    property <int> action-count: 3 + root.recovery-count + (root.can-reauth ? 1 : 0);
+    property <int> release-index: root.can-release ? 2 + root.recovery-count + (root.can-reauth ? 1 : 0) : -1;
+    property <int> action-count: 3 + root.recovery-count + (root.can-reauth ? 1 : 0) + (root.can-release ? 1 : 0);
     property <length> horizontal-padding: (MobileView.notice-modal ? 16px : 12px) * MobileTypography.density;
     property <length> vertical-padding: (root.error ? MobileView.notice-modal ? 14px : 12px : 10px) * MobileTypography.density;
     property <length> gap: 6px * MobileTypography.density;
@@ -527,12 +529,14 @@ export component MNotice inherits Rectangle {
                 geometry-key: index == 0 ? "preview-notice-export-diagnostics"
                     : index == 2 && root.has-recovery ? "notice-retry-core"
                     : index == root.reauth-index ? "notice-reauth"
+                    : index == root.release-index ? "notice-open-release"
                     : "";
                 text: index == root.action-count - 1 ? @tr("关闭")
                     : index == 0 ? @tr("导出诊断")
                     : index == 1 ? @tr("新建 Issue")
                     : index == 2 && root.has-recovery ? (root.can-restart ? @tr("重试启动") : @tr("关闭代理"))
-                    : @tr("重新认证");
+                    : index == root.reauth-index ? @tr("重新认证")
+                    : @tr("查看 Release");
                 enabled: (index != 2 || !root.has-recovery || !MobileData.working)
                     && (index != root.reauth-index || (!MobileData.working && !MobileData.profile-busy));
                 clicked => {
@@ -540,6 +544,9 @@ export component MNotice inherits Rectangle {
                     else if index == root.reauth-index {
                         MobileActions.request(MobileIntent.import-plugin-reauth, MobileView.notice-reauth-profile, "open");
                         root.dismissed();
+                    }
+                    else if index == root.release-index {
+                        MobileActions.request(MobileIntent.open-release, "", "");
                     }
                     else { MobileActions.request(index == 0 ? MobileIntent.export-diagnostics : index == 1 ? MobileIntent.report-issue : root.can-restart ? MobileIntent.restart-core : MobileIntent.disconnect, index == 2 ? "" : root.text, ""); }
                 }

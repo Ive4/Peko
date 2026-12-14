@@ -36,7 +36,7 @@ pub fn initialize(width: u32, height: u32) -> Rc<MinimalSoftwareWindow> {
         }
     });
     if slint::select_bundled_translation("").is_err() {
-        let window = clash_client_ui::AppWindow::new().expect("load desktop translations");
+        let window = peko_client_ui::AppWindow::new().expect("load desktop translations");
         slint::select_bundled_translation("").expect("select Chinese test language");
         drop(window);
     }

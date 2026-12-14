@@ -68,7 +68,7 @@ class Gallery:
         terminal.capture(self.directory, name)
         self.frames.append(dict(file=name+'.json', page=page, title=title,
                                 columns=size[0], rows=size[1], demo=demo, note=note))
-        self.path.write_text(json.dumps(dict(source='actual-cor-pty',
+        self.path.write_text(json.dumps(dict(source='actual-peko-pty',
                                              commit=self.commit,
                                              run_id=os.environ.get('GITHUB_RUN_ID'),
                                              frames=self.frames), ensure_ascii=False, indent=2))
@@ -134,7 +134,7 @@ class Gallery:
                 if frame['page'] != page:
                     continue
                 payload = json.loads((self.directory/frame['file']).read_text())
-                if payload['source'] != 'actual-cor-pty':
+                if payload['source'] != 'actual-peko-pty':
                     raise RuntimeError('Desktop gallery contains a synthetic terminal frame')
                 lines = '\n'.join(
                     f'<span class="{html.escape(line["tone"])}">{html.escape(line["text"])}</span>'
@@ -155,7 +155,7 @@ class Gallery:
         source = html.escape(manifest['commit'] or '未声明；不能据此认定源码版本')
         document = '''<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Clash of Rust · 桌面终端完整验收</title>
+<title>Peko · 桌面终端完整验收</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#10151c;color:#dee7ef;font:16px/1.6 system-ui,sans-serif}
 header,main,nav{max-width:1500px;margin:auto;padding:20px 30px}header p{margin:8px 0;color:#afbdcd}
@@ -168,7 +168,7 @@ pre span{display:inline}.accent{color:#79dfac}.selected{color:#10151c;background
 .muted{color:#94a3b5}.warning{color:#ffb46b}button,input{font:inherit;padding:7px 12px;margin:5px}
 input{width:320px;max-width:100%}.tools{display:flex;flex-wrap:wrap;align-items:center}
 </style><header><h1>桌面终端 · 完整预览</h1>
-<p>主尺寸 120 × 40，另含 100 × 30 主页面。所有画面由实际 cor 程序经 PTY 捕获，
+<p>主尺寸 120 × 40，另含 100 × 30 主页面。所有画面由实际 peko-cli 程序经 PTY 捕获，
 每页列出当前操作，表单包含后续字段和提交入口。点击条目展开终端原文。</p>
 <p>演示数据用于安全检查导航、表单与确认入口；隔离后台帧另行标注。
 系统授权、安装、真实代理切换的执行结果不能由这些画面代替。</p>
@@ -227,7 +227,7 @@ def review_operation(terminal, gallery, path):
     settle(terminal)
     gallery.capture(terminal, '操作', path+' · 校验或执行确认',
                     note='必填项为空时展示校验拒绝；本帧不代表执行成功。')
-    if '执行 cor '+path not in terminal.text():
+    if '执行 peko-cli '+path not in terminal.text():
         rule_set_id = '11111111-1111-4111-8111-111111111111'
         examples = {
             'profile import': {'--name': '演示订阅'},
@@ -237,8 +237,8 @@ def review_operation(terminal, gallery, path):
             'connection close': {'ID': 'preview-id'},
             'pac set': {'URL': 'https://example.test/pac-rules'},
             'pac test': {'TARGET': 'https://example.test/'},
-            'logs export': {'--output': '/tmp/cor-preview-only.json'},
-            'update download': {'--output': '/tmp/cor-preview-only.json'},
+            'logs export': {'--output': '/tmp/peko-preview-only.json'},
+            'update download': {'--output': '/tmp/peko-preview-only.json'},
             'rule add': {"'TYPE,VALUE,POLICY'": 'DOMAIN-SUFFIX,example.test,DIRECT'},
             'rule edit': {"'TYPE,VALUE,POLICY'": 'DOMAIN-SUFFIX,example.test,DIRECT'},
             'rule move': {'POSITION': '1'},
@@ -276,7 +276,7 @@ def review_operation(terminal, gallery, path):
         else:
             raise RuntimeError('Operation fields did not reach the confirmation action: '+path)
         terminal.send(b'\r')
-        terminal.wait('执行 cor '+path)
+        terminal.wait('执行 peko-cli '+path)
         gallery.capture(terminal, '操作', path+' · 演示参数与执行确认',
                         note='参数均为虚构输入；仅通过 CLI 参数校验并展示确认，未执行业务操作。')
     terminal.send(ESCAPE)
@@ -318,10 +318,10 @@ def verify_desktop(console, command, report):
             terminal.send(b'\r')
             settle(terminal)
             if path is not None:
-                terminal.wait('cor '+path if path == 'stop' else '设置 · '+label)
+                terminal.wait('peko-cli '+path if path == 'stop' else '设置 · '+label)
                 gallery.editor(terminal, '首页', label+' · 直接操作')
                 terminal.send(b'\r')
-                terminal.wait('执行 cor '+path if path == 'stop' else '保存'+label+'为')
+                terminal.wait('执行 peko-cli '+path if path == 'stop' else '保存'+label+'为')
                 gallery.capture(terminal, '首页', label+' · 确认与取消')
                 terminal.send(ESCAPE)
                 settle(terminal)
@@ -358,10 +358,10 @@ def verify_desktop(console, command, report):
         terminal.wait('连接详情')
         gallery.capture(terminal, '连接', '连接详情 · 域名、嗅探、规则与策略链')
         terminal.send(b'd')
-        terminal.wait('cor connection')
+        terminal.wait('peko-cli connection')
         gallery.editor(terminal, '连接', '补充解析 · 命令表单')
         terminal.send(b'\r')
-        terminal.wait('执行 cor connection')
+        terminal.wait('执行 peko-cli connection')
         gallery.capture(terminal, '连接', '补充解析 · 确认与取消')
         terminal.send(ESCAPE)
         settle(terminal)
@@ -451,7 +451,7 @@ def verify_desktop(console, command, report):
             else:
                 raise RuntimeError('Cannot locate the exact TUI operation: '+path)
             terminal.send(b'\r')
-            terminal.wait('cor '+path+' ·')
+            terminal.wait('peko-cli '+path+' ·')
             gallery.editor(terminal, '操作', path+' · '+description)
             review_operation(terminal, gallery, path)
     gallery.render()

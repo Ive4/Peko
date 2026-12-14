@@ -1,6 +1,6 @@
 use crate::messages;
 use anyhow::{Context, ensure};
-use clash_mobile_runtime::{Session, core::config::Language};
+use peko_mobile_runtime::{Session, core::config::Language};
 use serde_json::Value;
 use std::str::FromStr;
 
@@ -38,7 +38,7 @@ pub(crate) fn save_ipv6(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clash_mobile_runtime::NativeHost;
+    use peko_mobile_runtime::NativeHost;
     use serde_json::json;
     use std::sync::{Arc, Mutex};
 

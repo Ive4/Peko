@@ -736,8 +736,8 @@ pub fn localize_diagnostic(message: &str, language: Language) -> Cow<'_, str> {
         "无法确定应用数据目录" => "Could not determine the application data directory",
         "本机控制端点文件无效" => "Invalid local control endpoint file",
         "本机控制端点文件过大" => "Local control endpoint file is too large",
-        "本机控制协议不兼容，请升级客户端或退出旧版 GUI／cor 后台后重试" => {
-            "Incompatible local control protocol. Update the client or quit the older GUI or cor backend, then try again"
+        "本机控制协议不兼容，请升级客户端或退出旧版 GUI／peko-cli 后台后重试" => {
+            "Incompatible local control protocol. Update the client or quit the older GUI or peko-cli backend, then try again"
         }
         "等待后台退出时读取控制端点失败" => {
             "Could not read the control endpoint while waiting for the backend to exit"

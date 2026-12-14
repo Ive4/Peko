@@ -1,7 +1,7 @@
 //! Source-level gate for the separately built transparent proxy candidate.
 
 use anyhow::{Result, ensure};
-use clash_client_core::capture_wire::{
+use peko_client_core::capture_wire::{
     UNIX_CAPTURE_WIRE_CONTRACT, UnixTransportContract, encode_flow_header,
 };
 use std::os::{fd::AsRawFd, unix::net::UnixStream};
@@ -54,7 +54,7 @@ pub(crate) fn encode_transparent_flow(
 
 #[cfg(test)]
 pub(crate) fn assert_unqualified() {
-    use clash_client_core::capture_wire::{
+    use peko_client_core::capture_wire::{
         ENV_UNIX_CAPTURE_PEER_PID, ENV_UNIX_CAPTURE_SOCKET, PROTO_TCP, decode_flow_header,
         encode_activate, encode_control_hello,
     };

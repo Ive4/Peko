@@ -140,48 +140,48 @@ def cleanup_gui(process, controller_port, label, primary_error=None):
 
 def verify_cli_path(app, env, home, process):
     profile = home/'.zprofile'
-    marker = '# >>> Clash of Rust cor >>>'
-    link = home/'.local/share/clash-of-rust/bin/cor'
+    marker = '# >>> Peko peko-cli >>>'
+    link = home/'.local/share/peko/bin/peko-cli'
     deadline = time.monotonic()+10
     while time.monotonic() < deadline:
         if process.poll() is not None:
-            raise RuntimeError(f'GUI exited before configuring cor PATH: {process.returncode}')
+            raise RuntimeError(f'GUI exited before configuring peko-cli PATH: {process.returncode}')
         if profile.is_file() and marker in profile.read_text(encoding='utf-8').splitlines():
             break
         time.sleep(.1)
     else:
-        raise RuntimeError('The installed app did not configure cor PATH')
+        raise RuntimeError('The installed app did not configure peko-cli PATH')
     if profile.read_text(encoding='utf-8').splitlines().count(marker) != 1:
-        raise RuntimeError('The zsh profile contains duplicate cor configuration')
-    if not link.is_symlink() or link.resolve(strict=True) != (app/'Contents/MacOS/cor').resolve(strict=True):
-        raise RuntimeError('The cor link does not point to the installed app')
+        raise RuntimeError('The zsh profile contains duplicate peko-cli configuration')
+    if not link.is_symlink() or link.resolve(strict=True) != (app/'Contents/MacOS/peko-cli').resolve(strict=True):
+        raise RuntimeError('The peko-cli link does not point to the installed app')
 
     def login_shell(command):
         return run(['/bin/zsh', '-lc', command], env=env, capture_output=True,
                    encoding='utf-8', timeout=15).stdout.strip()
 
-    if login_shell('command -v cor') != str(link):
-        raise RuntimeError('A new zsh login shell did not resolve the installed cor link')
-    guide = json.loads(login_shell('cor agent guide --lang=en --json'))['data']
+    if login_shell('command -v peko-cli') != str(link):
+        raise RuntimeError('A new zsh login shell did not resolve the installed peko-cli link')
+    guide = json.loads(login_shell('peko-cli agent guide --lang=en --json'))['data']
     if not guide['markdown'].startswith('# Peko'):
-        raise RuntimeError('The installed cor did not return the English agent guide')
-    status = json.loads(login_shell('cor status --json'))['data']
+        raise RuntimeError('The installed peko-cli did not return the English agent guide')
+    status = json.loads(login_shell('peko-cli status --json'))['data']
     if status['running'] is not True:
-        raise RuntimeError('The installed cor cannot see the running desktop backend')
-    report = json.loads(login_shell('cor diagnose --offline --json'))['data']
+        raise RuntimeError('The installed peko-cli cannot see the running desktop backend')
+    report = json.loads(login_shell('peko-cli diagnose --offline --json'))['data']
     resources = report['resources'].get('Ok')
     expected_resources = (app/'Contents/Resources/resources').resolve(strict=True)
     if resources is None or Path(resources).resolve(strict=True) != expected_resources:
-        raise RuntimeError('The installed cor cannot find bundled resources through PATH')
+        raise RuntimeError('The installed peko-cli cannot find bundled resources through PATH')
     return {'shell': 'zsh', 'bundled_resources': True, 'desktop_backend': True}
 
 
 def gui_smoke(app, label, cli_home, verify_windows):
     # Private data directory avoids existing profiles and proxy journals.
     with tempfile.TemporaryDirectory(prefix='clash-gui-') as temporary:
-        env = dict(os.environ, CLASH_OF_RUST_DATA_DIR=temporary,
+        env = dict(os.environ, PEKO_DATA_DIR=temporary,
                    HOME=str(cli_home), ZDOTDIR=str(cli_home), SHELL='/bin/zsh')
-        binary = app/'Contents/MacOS/clash-of-rust'
+        binary = app/'Contents/MacOS/peko'
         with (REPORT/(label+'-gui.log')).open('w') as log:
             process = subprocess.Popen([binary], env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
             version = None
@@ -200,7 +200,7 @@ def gui_smoke(app, label, cli_home, verify_windows):
                         break
                     except (OSError, KeyError, StopIteration, json.JSONDecodeError): time.sleep(.2)
                 if not version: raise RuntimeError('GUI did not start a healthy core within 45 seconds')
-                suite('Installed cor on the shell PATH', lambda: verify_cli_path(app, env, cli_home, process))
+                suite('Installed peko-cli on the shell PATH', lambda: verify_cli_path(app, env, cli_home, process))
                 if not verify_windows:
                     return {'core': version}
                 # Core readiness alone cannot prove that a GUI window was created.
@@ -236,7 +236,7 @@ let policies = Dictionary(uniqueKeysWithValues: pids.compactMap { pid -> (String
     return (String(pid), app.activationPolicy.rawValue)
 })
 let apps = NSWorkspace.shared.runningApplications.filter {
-    !$0.isTerminated && ($0.bundleIdentifier == "org.clashofrust.desktop" || $0.bundleIdentifier == "org.clashofrust.desktop.renderer")
+    !$0.isTerminated && ($0.bundleIdentifier == "org.peko.desktop" || $0.bundleIdentifier == "org.peko.desktop.renderer")
 }.map { ["pid": Int($0.processIdentifier), "bundle": $0.bundleIdentifier ?? "", "policy": $0.activationPolicy.rawValue] as [String: Any] }
 let domain = UserDefaults.standard.persistentDomain(forName: "com.apple.dock") ?? [:]
 let tiles = ["persistent-apps", "recent-apps"].flatMap { domain[$0] as? [[String: Any]] ?? [] }
@@ -244,7 +244,7 @@ let helperTiles = tiles.filter {
     let tile = $0["tile-data"] as? [String: Any] ?? [:]
     let file = tile["file-data"] as? [String: Any] ?? [:]
     let path = (file["_CFURLString"] as? String ?? "").removingPercentEncoding ?? ""
-    return tile["bundle-identifier"] as? String == "org.clashofrust.desktop.renderer" || path.contains("Peko UI.app") || path.contains("Clash of Rust UI.app")
+    return tile["bundle-identifier"] as? String == "org.peko.desktop.renderer" || path.contains("Peko UI.app") || path.contains("Peko UI.app")
 }.count
 let result: [String: Any] = ["windows": matching, "candidates": candidates, "screens": screens,
     "activation": policies, "applications": apps, "helper_dock_entries": helperTiles]
@@ -260,15 +260,15 @@ FileHandle.standardOutput.write(data)
                     write_json(REPORT/(label+'-windows.json'), result)
                     return result, owned
                 result, owned = wait_for_window(inspect_window, process, label)
-                renderers = {pid for pid,command in owned.items() if Path(command).name == 'clash-desktop-ui'}
+                renderers = {pid for pid,command in owned.items() if Path(command).name == 'peko-desktop-ui'}
                 cores = {pid for pid,command in owned.items() if Path(command).name == 'meow'}
                 if len(renderers) != 1: raise RuntimeError('Installed GUI must have exactly one renderer process')
                 if not cores: raise RuntimeError('Installed GUI has no owned core process')
                 def verify_identity(result, renderers):
                     if result['activation'].get(str(process.pid)) != 0:
                         raise RuntimeError('Resident owner must retain the regular Dock application identity')
-                    owners = {a['pid'] for a in result['applications'] if a['bundle']=='org.clashofrust.desktop'}
-                    helpers = {a['pid'] for a in result['applications'] if a['bundle']=='org.clashofrust.desktop.renderer'}
+                    owners = {a['pid'] for a in result['applications'] if a['bundle']=='org.peko.desktop'}
+                    helpers = {a['pid'] for a in result['applications'] if a['bundle']=='org.peko.desktop.renderer'}
                     if owners != {process.pid} or helpers != renderers:
                         raise RuntimeError('Renderer reused the owner identity or a stale application registration survived')
                     if any(result['activation'].get(str(pid)) != 1 for pid in renderers):
@@ -292,14 +292,14 @@ FileHandle.standardOutput.write(data)
                     deadline = time.monotonic()+30
                     while time.monotonic() < deadline:
                         current = descendants(process)
-                        renderers = {pid for pid,command in current.items() if Path(command).name == 'clash-desktop-ui'}
+                        renderers = {pid for pid,command in current.items() if Path(command).name == 'peko-desktop-ui'}
                         if renderers: break
                         if process.poll() is not None: raise RuntimeError('Owner exited while reopening GUI')
                         time.sleep(.2)
                     else: raise RuntimeError('LaunchServices did not restore the renderer')
                     restored, current = wait_for_window(
                         inspect_window, process, f'{label}-reopened-{cycle}')
-                    renderers = {pid for pid,command in current.items() if Path(command).name == 'clash-desktop-ui'}
+                    renderers = {pid for pid,command in current.items() if Path(command).name == 'peko-desktop-ui'}
                     verify_identity(restored,renderers)
                     if cores != {pid for pid,command in current.items() if Path(command).name == 'meow'}:
                         raise RuntimeError('Core restarted after the renderer exited')
@@ -314,7 +314,7 @@ FileHandle.standardOutput.write(data)
                 try: owned = descendants(process)
                 except Exception: owned = {}
                 for pid, command in owned.items():
-                    if Path(command).name not in ('clash-of-rust', 'clash-desktop-ui'):
+                    if Path(command).name not in ('peko', 'peko-desktop-ui'):
                         continue
                     try: logged(f'{label}-thread-sample-{pid}', ['/usr/bin/sample', str(pid), '2'], timeout=10)
                     except Exception as sample_error:
@@ -336,7 +336,7 @@ FileHandle.standardOutput.write(data)
 def startup_backtrace(binary, label):
     """Capture native startup faults that occur before macOS writes an .ips file."""
     with tempfile.TemporaryDirectory(prefix='clash-startup-trace-') as directory:
-        env = dict(os.environ, CLASH_OF_RUST_DATA_DIR=directory, RUST_BACKTRACE='full')
+        env = dict(os.environ, PEKO_DATA_DIR=directory, RUST_BACKTRACE='full')
         command = ['/usr/bin/lldb', '--batch', '-o', 'settings set target.disable-aslr false',
                    '-o', 'run', '-k', 'thread backtrace all', '-k', 'register read',
                    '-o', 'quit', '--', str(binary)]
@@ -371,14 +371,14 @@ def installed_package_tests(package, manifest, build):
     with mounted(package) as volume:
         app = volume/APP_NAME
         info = plistlib.loads((app/'Contents/Info.plist').read_bytes())
-        if (info['CFBundleIdentifier'], info['ClashOfRustVersion'], info['LSMinimumSystemVersion']) != (BUNDLE_ID, manifest['version'], '14.0'):
+        if (info['CFBundleIdentifier'], info['PekoVersion'], info['LSMinimumSystemVersion']) != (BUNDLE_ID, manifest['version'], '14.0'):
             raise ValueError('Installed app metadata differs from CI')
-        for name in ('clash-of-rust', 'clash-tun-launcher', 'cor'):
+        for name in ('peko', 'peko-tun-launcher', 'peko-cli'):
             validate_binary_arch(app/'Contents/MacOS'/name, 'macos', manifest['arch'])
         helper_info = plistlib.loads((app/UI_APP/'Contents/Info.plist').read_bytes())
         if helper_info['CFBundleIdentifier'] != UI_BUNDLE_ID or helper_info.get('LSUIElement') is not True:
             raise ValueError('Renderer must have a unique agent application identity before launch')
-        validate_binary_arch(app/UI_APP/'Contents/MacOS/clash-desktop-ui','macos',manifest['arch'])
+        validate_binary_arch(app/UI_APP/'Contents/MacOS/peko-desktop-ui','macos',manifest['arch'])
         resources = app/'Contents/Resources/resources'
         validate_binary_arch(resources/'meow', 'macos', manifest['arch'])
         validate_resources(resources, 'macos')
@@ -419,16 +419,16 @@ def diagnostics(arch):
                 'interfaces': ['/sbin/ifconfig'],
                 'session': ['/bin/launchctl', 'print', f'gui/{os.getuid()}'],
                 'processes': ['/bin/ps', '-axo', 'pid,ppid,uid,stat,comm'],
-                'unified-log': ['/usr/bin/log', 'show', '--last', '15m', '--style', 'compact', '--predicate', 'process == "clash-of-rust" OR process == "clash-desktop-ui" OR process == "clash-tun-launcher" OR process == "meow"']}
+                'unified-log': ['/usr/bin/log', 'show', '--last', '15m', '--style', 'compact', '--predicate', 'process == "peko" OR process == "peko-desktop-ui" OR process == "peko-tun-launcher" OR process == "meow"']}
     for name, command in commands.items():
         try: logged('diagnostic-'+name, command, timeout=30)
         except Exception as error: (REPORT/(name+'-collection-error.txt')).write_text(str(error))
     for crash_dir in (Path.home()/'Library/Logs/DiagnosticReports', Path('/Library/Logs/DiagnosticReports')):
         for path in crash_dir.glob('*'):
-            if path.name.startswith(('clash', 'meow')) and path.is_file():
+            if path.name.lower().startswith(('peko', 'clash', 'meow')) and path.is_file():
                 try: shutil.copy2(path, REPORT/path.name)
                 except OSError: pass
-    for pid in subprocess.check_output(['/usr/bin/pgrep', '-x', 'clash-of-rust'], text=True).split() if subprocess.run(['/usr/bin/pgrep', '-x', 'clash-of-rust'], capture_output=True).returncode == 0 else []:
+    for pid in subprocess.check_output(['/usr/bin/pgrep', '-x', 'peko'], text=True).split() if subprocess.run(['/usr/bin/pgrep', '-x', 'peko'], capture_output=True).returncode == 0 else []:
         try: logged('thread-sample-'+pid, ['/usr/bin/sample', pid, '2'], timeout=10)
         except Exception: pass
     report_path = REPORT/'report.json'

@@ -1,7 +1,7 @@
 //! Real Win32 renderer lifecycle; no Engine, TUN, user configuration or screenshots.
 #![cfg(windows)]
 
-use clash_desktop_protocol::{self as wire, HostPacket, UiEvent, ViewState, WindowCommand};
+use peko_desktop_protocol::{self as wire, HostPacket, UiEvent, ViewState, WindowCommand};
 use std::{
     io,
     process::{Child, ChildStdin, Command, Stdio},
@@ -30,7 +30,7 @@ impl Renderer {
         Self::open_with(view, true)
     }
     fn open_with(view: ViewState, view_ready: bool) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_clash-desktop-ui"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_peko-desktop-ui"))
             .arg("--desktop-renderer")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -56,7 +56,7 @@ impl Renderer {
         };
         renderer.send(HostPacket::Open {
             protocol: wire::PROTOCOL,
-            version: clash_client_core::VERSION.into(),
+            version: peko_client_core::VERSION.into(),
             language: "en".into(),
             id: 1,
             size: wire::Size {
@@ -142,8 +142,7 @@ fn find_window(pid: u32) -> HWND {
         if pid == search.pid {
             let mut title = [0u16; 128];
             let length = unsafe { GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as i32) };
-            if String::from_utf16_lossy(&title[..length as usize])
-                == clash_client_core::WINDOW_TITLE
+            if String::from_utf16_lossy(&title[..length as usize]) == peko_client_core::WINDOW_TITLE
             {
                 search.hwnd = hwnd;
                 return 0;
@@ -195,7 +194,7 @@ fn assert_visible_and_responsive(hwnd: HWND, maximized: bool) {
 
 #[test]
 fn renderer_rejects_the_old_protocol_before_initializing_a_window() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_clash-desktop-ui"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_peko-desktop-ui"))
         .arg("--desktop-renderer")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -204,7 +203,7 @@ fn renderer_rejects_the_old_protocol_before_initializing_a_window() {
         .unwrap();
     let packet = HostPacket::Open {
         protocol: 28,
-        version: clash_client_core::VERSION.into(),
+        version: peko_client_core::VERSION.into(),
         language: "en".into(),
         id: 1,
         size: wire::Size {
@@ -435,7 +434,7 @@ fn frameless_window_suppresses_native_caption_paint_across_transitions() {
         dark: true,
         ..Default::default()
     };
-    let mut child = Command::new(env!("CARGO_BIN_EXE_clash-desktop-ui"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_peko-desktop-ui"))
         .arg("--desktop-renderer")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -461,7 +460,7 @@ fn frameless_window_suppresses_native_caption_paint_across_transitions() {
     };
     renderer.send(HostPacket::Open {
         protocol: wire::PROTOCOL,
-        version: clash_client_core::VERSION.into(),
+        version: peko_client_core::VERSION.into(),
         language: "en".into(),
         id: 1,
         size: wire::Size {
@@ -495,10 +494,10 @@ fn frameless_window_suppresses_native_caption_paint_across_transitions() {
             SendMessageW(hwnd, WM_NCMOUSEMOVE, hit, 0);
             assert_no_native_caption_strip(hwnd, label);
         }
-        let title: Vec<u16> = "Clash of Rust\0".encode_utf16().collect();
+        let title: Vec<u16> = "Peko\0".encode_utf16().collect();
         SetWindowTextW(hwnd, title.as_ptr());
         assert_no_native_caption_strip(hwnd, "SetWindowTextW same");
-        let title2: Vec<u16> = "Clash of Rust!\0".encode_utf16().collect();
+        let title2: Vec<u16> = "Peko!\0".encode_utf16().collect();
         SetWindowTextW(hwnd, title2.as_ptr());
         assert_no_native_caption_strip(hwnd, "SetWindowTextW diff");
         SendMessageW(hwnd, WM_SETICON, 0, 0);

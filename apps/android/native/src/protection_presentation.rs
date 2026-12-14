@@ -1,4 +1,4 @@
-use clash_mobile_runtime::core::{config::Language, error_message, protection::status::Status};
+use peko_mobile_runtime::core::{config::Language, error_message, protection::status::Status};
 use serde_json::Value;
 
 pub(crate) struct PendingVpnRestoration {
@@ -55,7 +55,7 @@ pub(crate) fn authorization_failure(result: &Value) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clash_mobile_runtime::core::{claude_check::guard::Snapshot, protection::status::State};
+    use peko_mobile_runtime::core::{claude_check::guard::Snapshot, protection::status::State};
     use serde_json::json;
 
     #[test]

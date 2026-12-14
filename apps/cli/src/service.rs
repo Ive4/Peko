@@ -8,9 +8,7 @@ use serde_json::json;
 use std::path::PathBuf;
 mod status;
 
-pub(crate) fn lock_for_change(
-    store: &clash_client_runtime::config::Store,
-) -> Result<std::fs::File> {
+pub(crate) fn lock_for_change(store: &peko_client_runtime::config::Store) -> Result<std::fs::File> {
     let lock = store.protection_transition_lock()?;
     store.load_settings()?.require_mutable()?;
     Ok(lock)
@@ -25,7 +23,7 @@ pub async fn execute(args: &Args) -> Result<()> {
             _ => None,
         };
         let resources = args.get("resources").map(backend::absolute).transpose()?;
-        let enabled = clash_client_runtime::platform::headless_startup(
+        let enabled = peko_client_runtime::platform::headless_startup(
             &backend::data_root(args)?,
             resources.as_deref(),
             enabled,
@@ -88,16 +86,16 @@ fn apply_unix_service(path: &std::path::Path, text: &str, install: bool) -> Resu
         "已有不同配置的 CLI 登录服务，请先从原数据目录移除它"
     );
     if install {
-        clash_client_core::config::atomic_write(path, text.as_bytes())?;
+        peko_client_core::config::atomic_write(path, text.as_bytes())?;
         #[cfg(target_os = "linux")]
         {
             system(&["--user", "daemon-reload"])?;
-            system(&["--user", "enable", "clash-of-rust-cli.service"])?;
+            system(&["--user", "enable", "peko-cli.service"])?;
         }
     } else {
         #[cfg(target_os = "linux")]
         if existing.is_some() {
-            system(&["--user", "disable", "clash-of-rust-cli.service"])?;
+            system(&["--user", "disable", "peko-cli.service"])?;
         }
         if path.exists() {
             std::fs::remove_file(path)?;
@@ -123,15 +121,12 @@ fn definition(args: &Args) -> Result<(PathBuf, String)> {
     #[cfg(target_os = "linux")]
     {
         let resources = args.get("resources").map(backend::absolute).transpose()?;
-        let service = clash_client_runtime::platform::cli_service::definition(
+        let service = peko_client_runtime::platform::cli_service::definition(
             &exe,
             &data,
             resources.as_deref(),
         )?;
-        Ok((
-            clash_client_runtime::platform::cli_service::path()?,
-            service,
-        ))
+        Ok((peko_client_runtime::platform::cli_service::path()?, service))
     }
     #[cfg(target_os = "macos")]
     {
@@ -164,9 +159,9 @@ fn definition(args: &Args) -> Result<(PathBuf, String)> {
             .map(|s| format!("<string>{}</string>", xml(s)))
             .collect::<String>();
         Ok((
-            PathBuf::from(home).join("Library/LaunchAgents/org.clash-of-rust.cli.plist"),
+            PathBuf::from(home).join("Library/LaunchAgents/org.peko.cli.plist"),
             format!(
-                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>Label</key><string>org.clash-of-rust.cli</string><key>ProgramArguments</key><array>{arguments}</array><key>RunAtLoad</key><true/><key>ProcessType</key><string>Background</string></dict></plist>\n"
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>Label</key><string>org.peko.cli</string><key>ProgramArguments</key><array>{arguments}</array><key>RunAtLoad</key><true/><key>ProcessType</key><string>Background</string></dict></plist>\n"
             ),
         ))
     }
@@ -175,8 +170,8 @@ fn definition(args: &Args) -> Result<(PathBuf, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clash_client_core::claude_check::protection::{Previous, Protection};
-    use clash_client_runtime::{config::Store, engine::ProxyMode};
+    use peko_client_core::claude_check::protection::{Previous, Protection};
+    use peko_client_runtime::{config::Store, engine::ProxyMode};
     use std::sync::Arc;
 
     #[test]

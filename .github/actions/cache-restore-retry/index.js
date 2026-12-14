@@ -75,7 +75,7 @@ async function restore(run, clean, wait, now, maxAttempts = MAX_ATTEMPTS, deadli
 
 function runChild(entry, inputs, lookup) {
   return new Promise((resolve, reject) => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "cor-cache-retry-"));
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "peko-cache-retry-"));
     const output = path.join(directory, "output");
     fs.writeFileSync(output, "");
     const environment = {
@@ -135,7 +135,7 @@ async function clean(scope) {
     });
   } else {
     if (scope !== "maven") throw new Error("Unknown cache cleanup scope");
-    const modules = path.join(temporary, "cor-android-gradle", "caches", "modules-2");
+    const modules = path.join(temporary, "peko-android-gradle", "caches", "modules-2");
     fs.rmSync(modules, { recursive: true, force: true, maxRetries: 3 });
   }
 }

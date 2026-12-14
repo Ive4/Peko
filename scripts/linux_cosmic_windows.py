@@ -7,8 +7,8 @@ import tempfile
 from build_support import download, run
 from linux_gui import output
 
-PROBE = Path('/usr/local/bin/cor-cosmic-window-probe')
-TITLE = 'Clash of Rust'
+PROBE = Path('/usr/local/bin/peko-cosmic-window-probe')
+TITLE = 'Peko'
 PROTOCOLS = '8e84152fedf350d2756a2c1c90e07313acb9cdf6'
 COSMIC_XML = {
     'cosmic-toplevel-info-unstable-v1.xml': 'f1e9db30d1b69b7e9db1ff5401b1ae9bb13a13b089ad02c05c9163182fa83d91',
@@ -23,7 +23,7 @@ def prepare():
                 for name in ('ext-foreign-toplevel-list', 'ext-workspace')]
     source = Path(__file__).resolve().with_name('wayland-window-count.c')
     base_url = f'https://raw.githubusercontent.com/pop-os/cosmic-protocols/{PROTOCOLS}/unstable'
-    with tempfile.TemporaryDirectory(prefix='cor-cosmic-window-probe-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='peko-cosmic-window-probe-') as temporary:
         directory = Path(temporary)
         protocols = list(standard)
         for name, digest in COSMIC_XML.items():

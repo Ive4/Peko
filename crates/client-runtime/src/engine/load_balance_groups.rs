@@ -1,9 +1,9 @@
 //! Runtime lifecycle for cross-subscription load-balance groups, capability probing, and source hot-refresh.
 use super::*;
-use clash_client_core::api::{
+use peko_client_core::api::{
     GroupHealthSnapshot, REQUIRED_CROSS_SUB_LB_CAPABILITIES, VersionCapabilities,
 };
-use clash_client_core::config::load_balance_groups::{
+use peko_client_core::config::load_balance_groups::{
     CrossSubLoadBalanceGroup, GroupPreview, LB_SOURCE_DIR, SourceSnapshot, extract_source_snapshot,
     preview_group_with_policy, referencing_groups, source_provider_key, source_snapshot_relpath,
     validate_profile_groups,
@@ -58,7 +58,7 @@ fn extract_source_snapshot_for_settings(
             return None;
         }
         let mut map = parse_profile(text).ok()?;
-        let removed = clash_client_core::config::same_ip_merge::apply(
+        let removed = peko_client_core::config::same_ip_merge::apply(
             &mut map,
             settings.merge_same_ip_match_domains,
             &settings.merge_same_ip_protocol_priority,
@@ -406,7 +406,7 @@ impl Engine {
 mod tests {
     use super::*;
     use crate::engine::test_support::fixture;
-    use clash_client_core::config::load_balance_groups::LbStrategy;
+    use peko_client_core::config::load_balance_groups::LbStrategy;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use uuid::Uuid;
 

@@ -141,7 +141,7 @@ if (document.getElementById('clash-region-start')) {
         status.textContent = '正在回传并查询地区信息…';
         const response = await fetch(root + 'report', { method: 'POST', credentials: 'omit', headers: { 'X-Clash-Diagnostic': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
         if (!response.ok) throw new Error();
-        status.textContent = '检测报告已回传到 Clash of Rust。你可以关闭此页面。'; progress.value = 4;
+        status.textContent = '检测报告已回传到 Peko。你可以关闭此页面。'; progress.value = 4;
     };
     const run = async () => {
         if (start.disabled) return;

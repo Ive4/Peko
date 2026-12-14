@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Peko
+Comment=Native desktop client for Meow-rs
+Comment[zh_CN]=基于 Meow-rs 的原生桌面客户端
+Exec=/usr/bin/peko
+Icon=peko
+StartupWMClass=peko
+Terminal=false
+Categories=Network;

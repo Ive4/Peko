@@ -24,7 +24,6 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-use clash_mobile_runtime::{NativeHost, Session, Snapshot, core};
 use core::{api, config, model::contains_query, proxy_order, rule_manager};
 use futures_util::{StreamExt, stream};
 use jni::{
@@ -34,6 +33,7 @@ use jni::{
     strings::JNIStr,
     vm::JavaVM,
 };
+use peko_mobile_runtime::{NativeHost, Session, Snapshot, core};
 use serde_json::{Value, json};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::{
@@ -204,12 +204,12 @@ impl NativeHost for AndroidHost {
             let response = env.cast_local::<JString>(response)?.try_to_string(env)?;
             Ok(serde_json::from_str(&response)?)
         })?;
-        clash_mobile_runtime::native_response(result)
+        peko_mobile_runtime::native_response(result)
     }
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_clashofrust_android_AppLanguage_nativeResolve(
+pub extern "system" fn Java_org_peko_android_AppLanguage_nativeResolve(
     mut unowned_env: EnvUnowned<'_>,
     _: JClass<'_>,
     preference: JString<'_>,
@@ -228,7 +228,7 @@ pub extern "system" fn Java_org_clashofrust_android_AppLanguage_nativeResolve(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_clashofrust_android_CoreBridge_nativePrepareGeo(
+pub extern "system" fn Java_org_peko_android_CoreBridge_nativePrepareGeo(
     mut unowned_env: EnvUnowned<'_>,
     _: JClass<'_>,
     resources: JString<'_>,
@@ -256,7 +256,7 @@ pub extern "system" fn Java_org_clashofrust_android_CoreBridge_nativePrepareGeo(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_clashofrust_android_CoreBridge_nativeColdRuntime(
+pub extern "system" fn Java_org_peko_android_CoreBridge_nativeColdRuntime(
     mut unowned_env: EnvUnowned<'_>,
     _: JClass<'_>,
     root: JString<'_>,
@@ -271,7 +271,7 @@ pub extern "system" fn Java_org_clashofrust_android_CoreBridge_nativeColdRuntime
             ) {
                 Ok((raw, settings)) => json!({
                     "config":raw,
-                    "ipv6":clash_mobile_runtime::effective_ipv6(&settings),
+                    "ipv6":peko_mobile_runtime::effective_ipv6(&settings),
                     "protected":settings.claude_protection.is_some(),
                 }),
                 Err(error) => json!({"error":format!("{error:#}")}),
@@ -282,7 +282,7 @@ pub extern "system" fn Java_org_clashofrust_android_CoreBridge_nativeColdRuntime
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_clashofrust_android_MainActivity_nativeEvent(
+pub extern "system" fn Java_org_peko_android_MainActivity_nativeEvent(
     mut unowned_env: EnvUnowned<'_>,
     _: JClass<'_>,
     text: JString<'_>,
@@ -304,7 +304,7 @@ pub extern "system" fn Java_org_clashofrust_android_MainActivity_nativeEvent(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_clashofrust_android_MainActivity_nativeDiagnostics(
+pub extern "system" fn Java_org_peko_android_MainActivity_nativeDiagnostics(
     mut unowned_env: EnvUnowned<'_>,
     _: JClass<'_>,
 ) -> jni::sys::jstring {
@@ -406,7 +406,7 @@ struct State {
     session: Session,
     presentation_language: config::Language,
     application_policies: application_policies::Editor,
-    overview: clash_mobile_runtime::overview::Monitor,
+    overview: peko_mobile_runtime::overview::Monitor,
     overview_epoch: u64,
     page: i32,
     query: String,
@@ -475,7 +475,7 @@ struct State {
     update_path: PathBuf,
     update_generation: u64,
     update_confirmation: Option<core::update::channel::Consent>,
-    subscription_conflict: Option<clash_mobile_runtime::PendingMobileSubscriptionConflict>,
+    subscription_conflict: Option<peko_mobile_runtime::PendingMobileSubscriptionConflict>,
     profile_picker: ProfilePicker,
     theme_picker: Option<i32>,
     rule_set_picker: Option<rule_sets::Pick>,
@@ -489,6 +489,8 @@ struct State {
     same_ip_merge: crate::same_ip_merge::MobileSameIpMergeState,
     notice_reauth_profile: Option<String>,
     notice_reauth_clear: bool,
+    notice_update_actions: bool,
+    notice_release_url: Option<String>,
 }
 
 #[unsafe(no_mangle)]
@@ -502,7 +504,7 @@ fn android_main(app: slint::android::AndroidApp) {
     android_logger::init_once(
         android_logger::Config::default()
             .with_max_level(log::LevelFilter::Info)
-            .with_tag("ClashOfRust"),
+            .with_tag("Peko"),
     );
     if let Err(error) = run(app) {
         log::error!("Android startup: {error:#}");
@@ -1161,6 +1163,7 @@ fn show_startup_failure(
             view.set_notice_critical(true);
             view.set_notice_recover_network(false);
             view.set_notice_reauth_profile("".into());
+            view.set_notice_update_actions(false);
             ui.invoke_notify(message.into());
         }
     })?;
@@ -1259,7 +1262,7 @@ async fn open_session(
                         }))?;
                     } else {
                         native.request(json!({
-                            "op":"export","name":"cor-diagnose.json",
+                            "op":"export","name":"peko-diagnose.json",
                             "content":serde_json::to_string_pretty(&report)?
                         }))?;
                     }
@@ -1415,6 +1418,8 @@ async fn run_loop(
         same_ip_merge,
         notice_reauth_profile: None,
         notice_reauth_clear: false,
+        notice_update_actions: false,
+        notice_release_url: None,
     };
     if let Some(error) = state.saved_protection_recovery.last_error() {
         present_rollback(&mut state, RollbackProgress::Failed(error));
@@ -1453,7 +1458,7 @@ async fn run_loop(
     let mut geo_job: Option<tokio::task::JoinHandle<()>> = None;
     let fake_ip_preset_gate = RequestGate::default();
     let mut fake_ip_preset_job: Option<tokio::task::JoinHandle<()>> = None;
-    let mut log_port = 0;
+    let mut active_log_stream: Option<(u16, config::LogLevel)> = None;
     let mut last_delay = std::time::Instant::now();
     let mut subscription_schedule = core::subscription::schedule::Schedule::default();
     let mut subscription_job: Option<tokio::task::JoinHandle<()>> = None;
@@ -1480,7 +1485,8 @@ async fn run_loop(
         let mut protection_dns_result = None;
         let mut protection_reservation_released = false;
         let mut profile_completed = None;
-        let mut overview_refresh = false;
+        let mut overview_network_refresh = false;
+        let mut overview_services_refresh = false;
         let mut yaml_incident = None;
         let mut yaml_notice_cancel = None;
         tokio::select! {
@@ -1632,8 +1638,10 @@ async fn run_loop(
                         state.notice = message.into();
                         state.notice_error = true;
                     }
-                } else if intent == MobileIntent::OverviewRefresh {
-                    overview_refresh = true;
+                } else if intent == MobileIntent::OverviewNetworkRefresh {
+                    overview_network_refresh = true;
+                } else if intent == MobileIntent::OverviewServicesRefresh {
+                    overview_services_refresh = true;
                 } else if intent == MobileIntent::OverviewPrivacy {
                     state.overview.toggle_privacy();
                 } else if intent == MobileIntent::Navigate {
@@ -2664,6 +2672,8 @@ async fn run_loop(
                         state.update_busy=false;state.update_downloading=false;
                         match result {
                             Ok(check)=>{
+                                state.notice_release_url = None;
+                                state.notice_update_actions = false;
                                 let package = check.available;
                                 let no_update = if check.preview_incomplete { UpdateStatus::PreviewIncomplete } else { UpdateStatus::NoUpdate };
                                 state.update_status=package.as_ref().map_or(no_update,|p|UpdateStatus::Available{version:p.version.clone(),preview:p.preview,size:p.size,preview_incomplete:check.preview_incomplete});
@@ -2671,11 +2681,13 @@ async fn run_loop(
                                 state.update_package=package;
                             }
                             Err(error)=>{
-                                let message = crate::update_presentation::check_failure(
+                                let message = crate::update_presentation::check_failure_notice(
                                     &error,
                                     state.presentation_language,
-                                )
-                                .into_owned();
+                                );
+                                state.notice_release_url =
+                                    core::update::extract_github_releases_redirect(&error);
+                                state.notice_update_actions = true;
                                 state.update_status=UpdateStatus::CheckFailed(error);
                                 state.notice=message;
                                 state.notice_error=true;
@@ -3049,8 +3061,8 @@ async fn run_loop(
             }));
         }
         state.overview.tick(
-            clash_mobile_runtime::overview::Input {
-                context: clash_mobile_runtime::overview::Context {
+            peko_mobile_runtime::overview::Input {
+                context: peko_mobile_runtime::overview::Context {
                     running: state.session.running,
                     port: state.session.settings.mixed_port,
                     route: format!(
@@ -3077,45 +3089,53 @@ async fn run_loop(
             },
             state.session.native.clone(),
             overview_send.clone(),
-            overview_refresh,
+            overview_network_refresh,
+            overview_services_refresh,
         );
-        if log_port != state.session.settings.controller_port {
+        let desired_log_stream = (
+            state.session.settings.controller_port,
+            state.session.settings.log_level,
+        );
+        if active_log_stream != Some(desired_log_stream) {
             if let Some(job) = log_job.take() {
                 job.abort();
             }
-            log_port = state.session.settings.controller_port;
-            let api = state.session.api.clone();
-            let send = updates.clone();
-            log_job = Some(tokio::spawn(async move {
-                loop {
-                    if let Ok(mut response) = api.logs().await {
-                        let mut frames = core::runtime::logging::LogFrames::default();
-                        while let Ok(Some(chunk)) = response.chunk().await {
-                            frames.push(&chunk, |line| {
-                                if let Ok(value) = serde_json::from_slice::<Value>(line) {
-                                    let level = value["type"]
-                                        .as_str()
-                                        .unwrap_or("info")
-                                        .to_uppercase()
-                                        .replace("WARNING", "WARN");
-                                    let text: String = value["payload"]
-                                        .as_str()
-                                        .unwrap_or("")
-                                        .chars()
-                                        .take(8192)
-                                        .collect();
-                                    let time = core::support::timestamp();
-                                    let _ = send.try_send(Update::Log(
-                                        level,
-                                        format!("[observed_at={time}] {text}"),
-                                    ));
-                                }
-                            });
+            active_log_stream = Some(desired_log_stream);
+            let stream_level = desired_log_stream.1;
+            if stream_level != config::LogLevel::Silent {
+                let api = state.session.api.clone();
+                let send = updates.clone();
+                log_job = Some(tokio::spawn(async move {
+                    loop {
+                        if let Ok(mut response) = api.logs_with_level(stream_level).await {
+                            let mut frames = core::runtime::logging::LogFrames::default();
+                            while let Ok(Some(chunk)) = response.chunk().await {
+                                frames.push(&chunk, |line| {
+                                    if let Ok(value) = serde_json::from_slice::<Value>(line) {
+                                        let level = value["type"]
+                                            .as_str()
+                                            .unwrap_or("info")
+                                            .to_uppercase()
+                                            .replace("WARNING", "WARN");
+                                        let text: String = value["payload"]
+                                            .as_str()
+                                            .unwrap_or("")
+                                            .chars()
+                                            .take(8192)
+                                            .collect();
+                                        let time = core::support::timestamp();
+                                        let _ = send.try_send(Update::Log(
+                                            level,
+                                            format!("[observed_at={time}] {text}"),
+                                        ));
+                                    }
+                                });
+                            }
                         }
+                        tokio::time::sleep(Duration::from_secs(2)).await;
                     }
-                    tokio::time::sleep(Duration::from_secs(2)).await;
-                }
-            }));
+                }));
+            }
         }
         while state.logs.len() > 300 {
             state.logs.pop_front();
@@ -3206,6 +3226,7 @@ async fn run_loop(
         let notice_network_recovery = std::mem::take(&mut state.notice_network_recovery);
         let notice_reauth_profile =
             std::mem::take(&mut state.notice_reauth_profile).unwrap_or_default();
+        let notice_update_actions = std::mem::take(&mut state.notice_update_actions);
         let notice_followup = std::mem::take(&mut state.notice_followup);
         let notice_dispatched = std::mem::take(&mut state.notice_dispatched);
         let yaml_notice_active = move |cancel: Option<&watch::Receiver<bool>>| {
@@ -3261,6 +3282,7 @@ async fn run_loop(
                     view.set_notice_critical(false);
                     view.set_notice_recover_network(false);
                     view.set_notice_reauth_profile("".into());
+                    view.set_notice_update_actions(false);
                     view.set_notice("".into());
                 }
                 let page = view.page;
@@ -3298,6 +3320,7 @@ async fn run_loop(
                         current.set_notice_critical(notice_critical);
                         current.set_notice_recover_network(notice_network_recovery);
                         current.set_notice_reauth_profile(notice_reauth_profile.into());
+                        current.set_notice_update_actions(notice_update_actions);
                         ui.invoke_notify(notice.into());
                         true
                     } else {
@@ -4161,7 +4184,7 @@ async fn retry_after_reauth(
 
 async fn save_plugin_edit_and_retry(
     state: &mut State,
-    request: clash_mobile_runtime::import_plugins::EditProfilePluginRequest,
+    request: peko_mobile_runtime::import_plugins::EditProfilePluginRequest,
     take_retry: bool,
     success_notice: String,
 ) -> Result<()> {
@@ -4664,7 +4687,7 @@ async fn handle(state: &mut State, request: Request, updates: &mpsc::Sender<Upda
                 };
                 save_plugin_edit_and_retry(
                     state,
-                    clash_mobile_runtime::import_plugins::EditProfilePluginRequest {
+                    peko_mobile_runtime::import_plugins::EditProfilePluginRequest {
                         id: selected,
                         name: b,
                         raw_input,
@@ -4731,7 +4754,7 @@ async fn handle(state: &mut State, request: Request, updates: &mpsc::Sender<Upda
                 };
                 save_plugin_edit_and_retry(
                     state,
-                    clash_mobile_runtime::import_plugins::EditProfilePluginRequest {
+                    peko_mobile_runtime::import_plugins::EditProfilePluginRequest {
                         id: selected,
                         name: a,
                         raw_input,
@@ -4783,10 +4806,10 @@ async fn handle(state: &mut State, request: Request, updates: &mpsc::Sender<Upda
             .into();
         }
         MobileIntent::UpdateProfile => match session.update_profile_interactive(&a).await? {
-            clash_mobile_runtime::MobileSubscriptionUpdateOutcome::Updated => {
+            peko_mobile_runtime::MobileSubscriptionUpdateOutcome::Updated => {
                 state.notice = language.text("订阅已更新", "Subscription updated").into();
             }
-            clash_mobile_runtime::MobileSubscriptionUpdateOutcome::Conflict(pending) => {
+            peko_mobile_runtime::MobileSubscriptionUpdateOutcome::Conflict(pending) => {
                 state.subscription_conflict = Some(pending);
             }
         },
@@ -4904,7 +4927,7 @@ async fn handle(state: &mut State, request: Request, updates: &mpsc::Sender<Upda
         MobileIntent::LogLevel => state.log_level = a,
         MobileIntent::ClearLogs => state.logs.clear(),
         MobileIntent::ExportLogs => {
-            session.native.request(json!({"op":"export","name":"clash-of-rust-logs.txt",
+            session.native.request(json!({"op":"export","name":"peko-logs.txt",
                 "content":format!("Android UI: {}\n{}",PRESENTATION.lock().map(|s|s.clone()).unwrap_or_default(),
                     state.logs.iter().map(|(level,line)|format!("[{level}] {}", line.display(config::Language::SimplifiedChinese))).collect::<Vec<_>>().join("\n"))}))?;
         }
@@ -4959,9 +4982,9 @@ async fn handle(state: &mut State, request: Request, updates: &mpsc::Sender<Upda
                 state.notice = language.text("诊断已复制", "Diagnostics copied").into();
             } else {
                 let content = serde_json::to_string_pretty(&report)?;
-                session
-                    .native
-                    .request(json!({"op":"export","name":"cor-diagnose.json","content":content}))?;
+                session.native.request(
+                    json!({"op":"export","name":"peko-diagnose.json","content":content}),
+                )?;
             }
         }
         MobileIntent::RuleEdit => {
@@ -5115,7 +5138,10 @@ async fn handle(state: &mut State, request: Request, updates: &mpsc::Sender<Upda
             let url = match intent {
                 MobileIntent::OpenGuide => core::support::gui_guide_url(language),
                 MobileIntent::OpenWebsite => core::support::website_url(language),
-                _ => core::update::metadata::RELEASES,
+                _ => state
+                    .notice_release_url
+                    .as_deref()
+                    .unwrap_or(core::update::metadata::RELEASES),
             };
             session
                 .native
@@ -5151,6 +5177,24 @@ async fn handle(state: &mut State, request: Request, updates: &mpsc::Sender<Upda
                         "自动切换策略已保存并应用",
                         "Auto-switch policy saved and applied",
                     )
+                    .into();
+            }
+        }
+        MobileIntent::CoreLogLevel => {
+            let Some(level) = config::LogLevel::parse(&a).or_else(|| {
+                config::LogLevel::ALL.into_iter().find(|candidate| {
+                    candidate.label(language) == a
+                        || candidate.label(config::Language::SimplifiedChinese) == a
+                })
+            }) else {
+                bail!("{}", language.text("无效的日志级别", "Invalid log level"));
+            };
+            if level != session.settings.log_level {
+                let mut next = session.settings.clone();
+                next.log_level = level;
+                session.commit_settings(next)?;
+                state.notice = language
+                    .text("日志级别已保存并应用", "Log level saved and applied")
                     .into();
             }
         }
@@ -6544,7 +6588,8 @@ fn apply(
         rows(p.overview.services.into_iter().map(overview_row).collect()),
     ));
     data.set_overview_status(p.overview.status.into());
-    data.set_overview_busy(p.overview.busy);
+    data.set_overview_network_busy(p.overview.network_busy);
+    data.set_overview_services_busy(p.overview.services_busy);
     data.set_overview_hidden(p.overview.hidden);
     if view.get_copy_revision() != p.copied.0 {
         view.set_copy_value(p.copied.1.as_ref().into());
@@ -7007,6 +7052,7 @@ fn apply(
         view.set_notice_critical(false);
         view.set_notice_recover_network(false);
         view.set_notice_reauth_profile("".into());
+        view.set_notice_update_actions(false);
         ui.invoke_notify(language.text("内核已启动", "Core started").into());
     }
     data.set_vpn_connected(p.vpn);
@@ -7031,6 +7077,21 @@ fn apply(
                 .map(|policy| SelectOption {
                     id: policy.as_str().into(),
                     label: policy.label(language).into(),
+                })
+                .collect(),
+        ),
+    ));
+    data.set_core_log_level(p.settings.log_level.as_str().into());
+    data.set_core_log_level_label(p.settings.log_level.label(language).into());
+    data.set_core_log_level_hint(p.settings.log_level.description(language).into());
+    data.set_core_log_level_options(stable(
+        data.get_core_log_level_options(),
+        rows(
+            config::LogLevel::ALL
+                .iter()
+                .map(|level| SelectOption {
+                    id: level.as_str().into(),
+                    label: level.label(language).into(),
                 })
                 .collect(),
         ),

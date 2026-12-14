@@ -1,9 +1,9 @@
 //! Only small, view-local values survive the window. Business drafts live in App.
-use clash_client_ui::{AppWindow, PageViews, UiData};
+use peko_client_ui::{AppWindow, PageViews, UiData};
 use slint::{ComponentHandle, Timer, winit_030::WinitWindowAccessor};
 use std::time::Duration;
 
-use clash_desktop_protocol::ViewState;
+use peko_desktop_protocol::ViewState;
 macro_rules! view_state {
     ($(($get:ident,$set:ident)),+ $(,)?) => {
         pub fn capture(window:&AppWindow)->ViewState{

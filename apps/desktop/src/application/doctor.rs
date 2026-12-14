@@ -1,10 +1,10 @@
 use super::*;
-use clash_client_core::doctor::{
+use peko_client_core::doctor::{
     ActionKind, Category, CheckResult, DoctorOptions, DoctorReport, FixItemStatus, FixReport,
     FixRequest, FixTier, is_known_fix_id,
 };
-use clash_client_runtime::control::{Command, desktop_doctor_request};
-use clash_desktop_protocol::{DoctorCategoryItem, DoctorCheckItem, DoctorFixItem, UiData};
+use peko_client_runtime::control::{Command, desktop_doctor_request};
+use peko_desktop_protocol::{DoctorCategoryItem, DoctorCheckItem, DoctorFixItem, UiData};
 use std::collections::BTreeSet;
 
 #[derive(Default)]
@@ -24,8 +24,8 @@ pub(super) struct State {
     pub(super) task: Option<AbortHandle>,
 }
 
-fn status_tone(status: clash_client_core::doctor::Status) -> i32 {
-    use clash_client_core::doctor::Status;
+fn status_tone(status: peko_client_core::doctor::Status) -> i32 {
+    use peko_client_core::doctor::Status;
     match status {
         Status::Pass => 1,
         Status::Warn => 2,
@@ -406,7 +406,7 @@ impl App {
 
     pub(super) fn doctor_diagnose_summary(
         &self,
-    ) -> Option<clash_client_core::doctor::DiagnoseSummary> {
+    ) -> Option<peko_client_core::doctor::DiagnoseSummary> {
         self.doctor
             .report
             .as_ref()

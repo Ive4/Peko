@@ -4,11 +4,11 @@ use crate::tui::{
     model::{Action, Page, State, demo_poll},
     render, rules,
 };
-use clash_client_core::{
+use peko_client_core::{
     config::Language,
     rule_manager::{self, CustomRule, Document, ProfileRules},
 };
-use clash_client_runtime::control::Command;
+use peko_client_runtime::control::Command;
 use std::{sync::Arc, time::Instant};
 
 fn browser() -> State {
@@ -339,14 +339,14 @@ fn demo_rules_return_from_shortcuts_without_waiting_for_a_backend() {
 
 #[test]
 fn protection_preserves_rule_inspection_and_rejects_changes_without_losing_input() {
-    use clash_client_core::claude_check::protection::{Previous, Protection};
+    use peko_client_core::claude_check::protection::{Previous, Protection};
     let mut state = browser();
     state.poll.as_mut().unwrap().meta.settings.claude_protection = Some(Arc::new(Protection::new(
         uuid::Uuid::new_v4().to_string(),
         "protected".into(),
         Previous {
             mode: "rule".into(),
-            proxy_mode: clash_client_runtime::engine::ProxyMode::Off,
+            proxy_mode: peko_client_runtime::engine::ProxyMode::Off,
             selectors: Default::default(),
         },
     )));

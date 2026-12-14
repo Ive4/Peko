@@ -1,7 +1,7 @@
 //! Standalone memory benchmark: isolated API parsing/refreshes and live GUI/core sampling.
 //! `suite` runs each workload in a fresh subprocess; `app` observes an existing GUI.
 use anyhow::Context as _;
-use clash_client_core::{
+use peko_client_core::{
     api::{Api, Connections, Proxies, Rules},
     config::Settings,
 };
@@ -127,7 +127,7 @@ async fn measure<T: serde::de::DeserializeOwned + Send + Count + 'static>(
     println!(
         "{}",
         serde_json::json!({
-            "type": "api", "version": clash_client_core::VERSION,
+            "type": "api", "version": peko_client_core::VERSION,
             "profile": if cfg!(debug_assertions) { "dev" } else { "release" },
             "workload": path, "mode": mode, "rows": expected, "refreshes": refreshes,
             "payload_bytes": payload_size, "baseline_heap_bytes": baseline,
@@ -167,7 +167,7 @@ fn suite(arguments: &[String]) -> anyhow::Result<()> {
             file,
             "{}",
             serde_json::json!({
-                "type": "metadata", "version": clash_client_core::VERSION,
+                "type": "metadata", "version": peko_client_core::VERSION,
                 "profile": if cfg!(debug_assertions) { "dev" } else { "release" },
                 "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
                 "rows": rows, "repetitions": repetitions,
@@ -507,14 +507,17 @@ mod process_memory {
                 let role = if Some(pid.as_u32()) == frontend {
                     "tui"
                 } else if pid.as_u32() == root {
-                    if matches!(name.to_ascii_lowercase().as_str(), "cor" | "cor.exe") {
+                    if matches!(
+                        name.to_ascii_lowercase().as_str(),
+                        "peko-cli" | "peko-cli.exe"
+                    ) {
                         "daemon"
                     } else {
                         "gui"
                     }
                 } else if matches!(
                     name.to_ascii_lowercase().as_str(),
-                    "clash-desktop-ui" | "clash-desktop-u" | "clash-desktop-ui.exe"
+                    "peko-desktop-ui" | "peko-desktop-u" | "peko-desktop-ui.exe"
                 ) {
                     "renderer"
                 } else if matches!(
@@ -615,7 +618,7 @@ mod process_memory {
         let root: u32 = arguments[0].parse().context("CLIENT_PID 必须是进程号")?;
         ensure!(
             root != std::process::id() && root != 0,
-            "请传入客户端 GUI 或 cor 后台的进程号"
+            "请传入客户端 GUI 或 peko-cli 后台的进程号"
         );
         let seconds: u64 = arguments
             .get(1)
@@ -632,18 +635,18 @@ mod process_memory {
         refresh(&mut system);
         let process = system
             .process(Pid::from_u32(root))
-            .context("找不到客户端进程，请先启动 GUI 或 cor 后台")?;
+            .context("找不到客户端进程，请先启动 GUI 或 peko-cli 后台")?;
         let name = process.name().to_string_lossy().to_ascii_lowercase();
         ensure!(
             if daemon {
-                matches!(name.as_str(), "cor" | "cor.exe")
+                matches!(name.as_str(), "peko-cli" | "peko-cli.exe")
             } else {
                 matches!(
                     name.as_str(),
                     "peko" | "peko.exe" | "clash-of-rust" | "clash-of-rust.exe"
                 )
             },
-            "指定进程不是所选的 Clash of Rust 客户端，请检查进程号与 app/daemon 模式"
+            "指定进程不是所选的 Peko 客户端，请检查进程号与 app/daemon 模式"
         );
         let identity = process.start_time();
         let frontend = arguments
@@ -653,7 +656,7 @@ mod process_memory {
         let frontend_identity = if let Some(frontend) = frontend {
             ensure!(
                 daemon && frontend != root,
-                "TUI 必须是独立于 cor 后台的进程"
+                "TUI 必须是独立于 peko-cli 后台的进程"
             );
             let process = system
                 .process(Pid::from_u32(frontend))
@@ -665,9 +668,9 @@ mod process_memory {
                         .to_string_lossy()
                         .to_ascii_lowercase()
                         .as_str(),
-                    "cor" | "cor.exe"
+                    "peko-cli" | "peko-cli.exe"
                 ),
-                "TUI 进程必须为 cor"
+                "TUI 进程必须为 peko-cli"
             );
             Some(process.start_time())
         } else {
@@ -682,7 +685,7 @@ mod process_memory {
             serde_json::to_writer(
                 &mut *output,
                 &serde_json::json!({
-                    "type": "metadata", "tool_version": clash_client_core::VERSION,
+                    "type": "metadata", "tool_version": peko_client_core::VERSION,
                     "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
                     "client_pid": root, "client_start_time": identity,
                     "tui_pid": frontend, "tui_start_time": frontend_identity,
@@ -691,13 +694,13 @@ mod process_memory {
                     "client_kind": if daemon { "daemon" } else { "gui" },
                     "requested_seconds": seconds, "interval_ms": interval_ms,
                     "started_at": chrono::Utc::now().to_rfc3339(),
-                    "scope": "Selected GUI or cor process and its current descendants; observer excluded",
+                    "scope": "Selected GUI or peko-cli process and its current descendants; observer excluded",
                     "rss_note": "sum may double-count shared pages; PSS/USS are Linux-only"
                 }),
             )?;
             writeln!(output)?;
         }
-        let label = if daemon { "cor" } else { "GUI" };
+        let label = if daemon { "peko-cli" } else { "GUI" };
         println!("整程序内存：{label} PID={root}，采样 {seconds}s / {interval_ms}ms；单位 MiB");
         println!(
             "时间(s)   客户端 RSS    内核 RSS    其他 RSS    合计 RSS    合计 PSS    合计 USS    内核数"
@@ -784,7 +787,7 @@ mod process_memory {
             start.elapsed().as_secs_f64()
         );
         for (stat, label) in stats.iter().zip([
-            if daemon { "cor RSS" } else { "GUI RSS" },
+            if daemon { "peko-cli RSS" } else { "GUI RSS" },
             "内核 RSS",
             "其他 RSS",
             "合计 RSS",

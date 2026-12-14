@@ -25,13 +25,13 @@ from linux_native_package import arch_filename, native_version, rpm_filename
 from linux_update_retry import RATE_LIMIT_MESSAGES, ReleaseRateLimit, retry_release_check
 from workflow_artifacts import fetch_package_inputs, release_module
 
-APP = Path('/opt/clash-of-rust')
+APP = Path('/opt/peko')
 REPORT = ROOT/'target/linux-report/published-update.json'
 GUI_REPORT = REPORT.with_name('published-gui-update.json')
 INSTALL_ENV = ('HOME', 'USER', 'LOGNAME', 'PATH', 'LANG', 'LANGUAGE', 'LC_ALL', 'LC_CTYPE',
                'LC_MESSAGES', 'TMPDIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME',
                'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS', 'GITHUB_ACTIONS',
-               'COR_LINUX_GUEST', 'COR_LINUX_APT_CACHE', 'RUNNER_ENVIRONMENT')
+               'PEKO_LINUX_GUEST', 'PEKO_LINUX_APT_CACHE', 'RUNNER_ENVIRONMENT')
 
 
 def require(condition, message):
@@ -236,8 +236,8 @@ def invoke(command, *, timeout=120, check=True, start_new_session=False, check_i
             launch = command
             stdin = subprocess.DEVNULL
             if installation_scope is not None:
-                unit = 'cor-install-' + secrets.token_hex(16) + '.scope'
-                description = 'Clash of Rust installation fixture ' + secrets.token_hex(16)
+                unit = 'peko-install-' + secrets.token_hex(16) + '.scope'
+                description = 'Peko installation fixture ' + secrets.token_hex(16)
                 launch = installation_command(command, unit, description, timeout)
                 stdin = subprocess.PIPE
             child = FixtureProcess(launch, stdin=stdin, stdout=subprocess.PIPE,
@@ -289,7 +289,7 @@ def require_command_success(result):
 
 
 def cli(data, *arguments, timeout=120, check=True, check_interrupted=None, installation_scope=None):
-    command = [APP/'cor', '--data-dir', data, '--resources', APP/'resources', '--json', *arguments]
+    command = [APP/'peko-cli', '--data-dir', data, '--resources', APP/'resources', '--json', *arguments]
     if arguments[:2] not in (('update', 'check'), ('update', 'download'), ('update', 'install')):
         result = invoke(command, timeout=timeout, check=check, check_interrupted=check_interrupted,
                         installation_scope=installation_scope)
@@ -347,7 +347,7 @@ def install_previous(package_format, package, *, check_interrupted=None):
             package_format, package, check_interrupted=check_interrupted)
     if package_format == 'deb':
         from linux_apt import OPTIONS, install, privileged
-        result = invoke(['dpkg-query', '--show', '--showformat=${db:Status-Status}', 'clash-of-rust'],
+        result = invoke(['dpkg-query', '--show', '--showformat=${db:Status-Status}', 'peko'],
                         timeout=60, check=False)
         state = result.stdout.strip()
         require(result.returncode == 1 or (result.returncode == 0 and state in (
@@ -355,12 +355,12 @@ def install_previous(package_format, package, *, check_interrupted=None):
             'triggers-awaited', 'triggers-pending', 'installed')),
             'Could not check the previously installed DEB')
         if result.returncode == 0 and state != 'not-installed':
-            privileged([*OPTIONS, 'purge', '-y', 'clash-of-rust'], 300)
+            privileged([*OPTIONS, 'purge', '-y', 'peko'], 300)
         install([package])
     else:
         from linux_native_guest import install_package, remove_package
         query = ['pacman', '-Qq'] if package_format == 'pkg' else ['rpm', '-q', '--quiet']
-        result = invoke([*query, 'clash-of-rust'], check=False)
+        result = invoke([*query, 'peko'], check=False)
         require(result.returncode in (0, 1), 'Could not check the previously installed package')
         if result.returncode == 0:
             remove_package()
@@ -369,12 +369,12 @@ def install_previous(package_format, package, *, check_interrupted=None):
 
 def installed_version(package_format):
     if package_format == 'deb':
-        return invoke(['dpkg-query', '--show', '--showformat=${Version}', 'clash-of-rust']).stdout.strip()
+        return invoke(['dpkg-query', '--show', '--showformat=${Version}', 'peko']).stdout.strip()
     if package_format == 'rpm':
         name, epoch, version = invoke([
-            'rpm', '-q', '--qf', '%{NAME}\n%{EPOCHNUM}\n%{VERSION}-%{RELEASE}', 'clash-of-rust',
+            'rpm', '-q', '--qf', '%{NAME}\n%{EPOCHNUM}\n%{VERSION}-%{RELEASE}', 'peko',
         ], timeout=15).stdout.splitlines()
-        require(name == 'clash-of-rust' and epoch == '0',
+        require(name == 'peko' and epoch == '0',
                 'Installed RPM identity or epoch differs from the release packages')
         return version
     from linux_native_guest import package_version
@@ -410,7 +410,7 @@ def gui_target(package_format, arch):
     release = platform.freedesktop_os_release()
     if package_format == 'pkg':
         return (arch == 'x64' and release.get('ID') == 'arch'
-                and os.environ.get('COR_LINUX_GUEST') == 'true')
+                and os.environ.get('PEKO_LINUX_GUEST') == 'true')
     if package_format != 'deb':
         return False
     version = release.get('VERSION_ID')
@@ -420,7 +420,7 @@ def gui_target(package_format, arch):
     if distribution != 'ubuntu':
         return False
     hosted = os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted'
-    guest = os.environ.get('COR_LINUX_GUEST') == 'true' and is_disposable_test_environment()
+    guest = os.environ.get('PEKO_LINUX_GUEST') == 'true' and is_disposable_test_environment()
     if arch == 'x64':
         return ((version == '24.04' and hosted)
                 or (version in ('20.04', '22.04', '26.04') and guest and extended_tests()))
@@ -434,7 +434,7 @@ def package_manager_lock(package_format):
     from linux_gui import cleanup_steps, stop_child
 
     require(package_format in ('deb', 'pkg'), 'Unsupported graphical installation lock')
-    marker = '/var/lib/pacman/.cor-gui-' + secrets.token_hex(16)
+    marker = '/var/lib/pacman/.peko-gui-' + secrets.token_hex(16)
     worker = """
 import fcntl
 import os
@@ -532,7 +532,7 @@ def update_receipt(fixture):
 def write_receipt(path, receipt):
     path.parent.mkdir(parents=True, exist_ok=True)
     require(not path.is_symlink(), 'The update receipt path is a symbolic link')
-    with tempfile.TemporaryDirectory(prefix='.cor-update-receipt-', dir=path.parent) as directory:
+    with tempfile.TemporaryDirectory(prefix='.peko-update-receipt-', dir=path.parent) as directory:
         staged = Path(directory)/path.name
         write_json(staged, receipt)
         staged.replace(path)
@@ -640,7 +640,7 @@ def exercise_gui(fixture, old_package, *, check_interrupted=None, run_identity=N
         verify_installed_package(package_format, old_version)
         report['checks']['previous_package_installed'] = True
         step = 'verify-published-checksum'
-        with tempfile.TemporaryDirectory(prefix='cor-gui-update-checksum-') as temporary:
+        with tempfile.TemporaryDirectory(prefix='peko-gui-update-checksum-') as temporary:
             checksum = Path(temporary)/'package.sha256'
             download(published['checksum_url'], checksum, digest=published['checksum_sha256'])
             require(checksum.read_text(encoding='ascii').strip() == published['sha256'],
@@ -679,8 +679,8 @@ def terminal_authorization(*, check_interrupted=None):
     user = pwd.getpwuid(os.geteuid()).pw_name
     require(re.fullmatch(r'[a-zA-Z_][a-zA-Z0-9_.-]*\$?', user) is not None,
             'Invalid compatibility test user')
-    destination = Path('/etc/sudoers.d')/f'cor-update-{secrets.token_hex(12)}'
-    with tempfile.TemporaryDirectory(prefix='cor-update-sudo-') as temporary:
+    destination = Path('/etc/sudoers.d')/f'peko-update-{secrets.token_hex(12)}'
+    with tempfile.TemporaryDirectory(prefix='peko-update-sudo-') as temporary:
         directory = Path(temporary)
         directory.chmod(0o755)
         source = directory/'sudoers'
@@ -702,7 +702,7 @@ def terminal_authorization(*, check_interrupted=None):
 
 def require_disposable_update_runner():
     if (not is_disposable_test_environment() or sys.platform != 'linux'
-            or os.geteuid() == 0 or (os.environ.get('COR_LINUX_GUEST') != 'true'
+            or os.geteuid() == 0 or (os.environ.get('PEKO_LINUX_GUEST') != 'true'
                                      and os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted')):
         raise RuntimeError('Published update tests require a disposable Actions runner or compatibility VM')
 
@@ -723,7 +723,7 @@ def exercise_cli(fixture, old_package, *, check_interrupted=None, run_identity=N
         require(installed_version(package_format) == expected_version(package_format, previous['version']),
                 'The previous package was not installed')
         report['checks']['previous_package_installed'] = True
-        with tempfile.TemporaryDirectory(prefix='cor-published-update-') as temporary:
+        with tempfile.TemporaryDirectory(prefix='peko-published-update-') as temporary:
             work = Path(temporary)
             data = work/'data'
             checksum = work/(published['package'] + '.sha256')
@@ -736,7 +736,7 @@ def exercise_cli(fixture, old_package, *, check_interrupted=None, run_identity=N
             fixture_file.write_text("proxies: []\nproxy-groups: []\nrules: ['MATCH,DIRECT']\n")
             with (work/'daemon.log').open('w') as log, ExitStack() as installation:
                 daemon = subprocess.Popen(
-                    [APP/'cor', '--data-dir', data, '--resources', APP/'resources',
+                    [APP/'peko-cli', '--data-dir', data, '--resources', APP/'resources',
                      'run', '--no-core', '--quiet'],
                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                     start_new_session=True)
@@ -776,7 +776,7 @@ def exercise_cli(fixture, old_package, *, check_interrupted=None, run_identity=N
                         require(daemon.pid == original, 'Endpoint did not belong to the fixture backend')
                         stop_child(daemon)
                         daemon = subprocess.Popen(
-                            [APP/'cor', '--data-dir', data, '--resources', APP/'resources',
+                            [APP/'peko-cli', '--data-dir', data, '--resources', APP/'resources',
                              'run', '--no-core', '--quiet'],
                             stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                             start_new_session=True)

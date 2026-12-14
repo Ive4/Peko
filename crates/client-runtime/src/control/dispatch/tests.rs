@@ -317,11 +317,11 @@ async fn protected_display_patch_persists_without_starting_or_changing_protectio
         );
         assert_eq!(
             engine.store.load_settings().unwrap().tui_node_sort,
-            clash_client_core::proxy_order::NodeSort::Name
+            peko_client_core::proxy_order::NodeSort::Name
         );
         assert_eq!(
             engine.store.load_settings().unwrap().language,
-            clash_client_core::config::LanguagePreference::English
+            peko_client_core::config::LanguagePreference::English
         );
         assert!(!engine.store.runtime().join("config.yaml").exists());
         engine.settings.clone()
@@ -424,7 +424,7 @@ fn diagnostics_fixture_idle_worker() {
 
 #[tokio::test]
 async fn request_diagnostics_session_default_off_and_ignores_stale_epoch() {
-    use clash_client_core::api::{Api, HistoryPage, HistoryQuery};
+    use peko_client_core::api::{Api, HistoryPage, HistoryQuery};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::sync::mpsc;
 
@@ -784,7 +784,7 @@ async fn request_diagnostics_session_default_off_and_ignores_stale_epoch() {
 
 #[tokio::test]
 async fn desktop_application_rules_wire_defaults_and_general_settings_conflicts() {
-    use clash_client_core::desktop_application_rules::Rule;
+    use peko_client_core::desktop_application_rules::Rule;
     let root = tempfile::tempdir().unwrap();
     let mut engine = crate::engine::test_support::fixture(Store::at(root.path().into()).unwrap());
     let id = uuid::Uuid::new_v4().to_string();

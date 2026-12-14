@@ -5,7 +5,7 @@ mod commands;
 mod diagnostics;
 mod host_network;
 mod messages {
-    use clash_client_core::config::Language;
+    use peko_client_core::config::Language;
     include!(concat!(env!("OUT_DIR"), "/messages.rs"));
 }
 mod output;
@@ -14,7 +14,7 @@ mod tui;
 mod users;
 
 fn main() {
-    if let Some(result) = clash_client_runtime::profile_script_worker::helper_main() {
+    if let Some(result) = peko_client_runtime::profile_script_worker::helper_main() {
         if result.is_err() {
             std::process::exit(1);
         }
@@ -25,11 +25,11 @@ fn main() {
         .skip(1)
         .eq([std::ffi::OsString::from("__authorize-tun-for-service")])
     {
-        let result = clash_client_runtime::platform::authorize_tun_terminal(std::path::Path::new(
-            "/opt/clash-of-rust/resources/meow",
+        let result = peko_client_runtime::platform::authorize_tun_terminal(std::path::Path::new(
+            "/opt/peko/resources/meow",
         ));
         if let Err(error) = result {
-            eprintln!("cor: {error:#}");
+            eprintln!("peko-cli: {error:#}");
             std::process::exit(1);
         }
         return;
@@ -45,10 +45,10 @@ fn main() {
             .write_all(args::complete(&words).as_bytes());
         return;
     }
-    if clash_client_runtime::update::helper_main() {
+    if peko_client_runtime::update::helper_main() {
         return;
     }
-    if let Some(result) = clash_client_runtime::claude_check::system::helper_main() {
+    if let Some(result) = peko_client_runtime::claude_check::system::helper_main() {
         if let Err(error) = result {
             eprintln!("{error:#}");
             diagnostics::failure_hint(None);
@@ -57,7 +57,7 @@ fn main() {
         return;
     }
     #[cfg(windows)]
-    if clash_client_runtime::platform::autostart_helper_main() {
+    if peko_client_runtime::platform::autostart_helper_main() {
         return;
     }
     let mut input: Vec<String> = std::env::args().skip(1).collect();
@@ -83,11 +83,11 @@ fn main() {
         if args.path == "run" {
             // SAFETY: parsing the arguments did not start threads. Runtime
             // construction and backend initialization both occur below.
-            unsafe { clash_client_runtime::platform::memory::initialize_owner_allocator() };
+            unsafe { peko_client_runtime::platform::memory::initialize_owner_allocator() };
         }
         users::prepare(&args)?;
         #[cfg(windows)]
-        if let Err(error) = clash_client_runtime::platform::notification::prepare_process() {
+        if let Err(error) = peko_client_runtime::platform::notification::prepare_process() {
             eprintln!(
                 "{}{error:#}",
                 args.language()
@@ -148,7 +148,7 @@ fn main() {
                 eprintln!("{report}");
             } else if error.is::<commands::DoctorFailed>() {
             } else {
-                eprintln!("cor: {}", output::localized_error(&error, language));
+                eprintln!("peko-cli: {}", output::localized_error(&error, language));
                 if code != 130 {
                     diagnostics::failure_hint_in(None, language);
                 }
@@ -158,12 +158,12 @@ fn main() {
     }
 }
 #[derive(Debug)]
-struct Cancelled(clash_client_core::config::Language);
+struct Cancelled(peko_client_core::config::Language);
 impl std::fmt::Display for Cancelled {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.0.text(
-            "已取消；后台已提交的操作可通过 cor status 查看",
-            "Cancelled; use cor status to check operations already submitted to the backend",
+            "已取消；后台已提交的操作可通过 peko-cli status 查看",
+            "Cancelled; use peko-cli status to check operations already submitted to the backend",
         ))
     }
 }

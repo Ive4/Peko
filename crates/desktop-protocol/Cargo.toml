@@ -1,5 +1,5 @@
 [package]
-name = "clash-desktop-protocol"
+name = "peko-desktop-protocol"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

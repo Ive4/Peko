@@ -9,7 +9,7 @@ impl CopyRequest {
     pub(super) fn into_text(self) -> String {
         match self {
             Self::Text(text) => text,
-            Self::ClaudeScript => clash_of_rust::claude_check::browser::site_script(),
+            Self::ClaudeScript => peko::claude_check::browser::site_script(),
         }
     }
 }
@@ -33,7 +33,7 @@ impl CopyFeedback {
 pub(crate) enum Pending {
     Delete(String),
     OpenReferencingLb(String, String),
-    RemoveRuleSet(clash_client_core::config::rule_sets::RuleSetId, u64),
+    RemoveRuleSet(peko_client_core::config::rule_sets::RuleSetId, u64),
     RestoreBackup(uuid::Uuid, u64),
     CloseProfile,
     CloseImport,
@@ -59,8 +59,8 @@ pub(super) enum Picker {
 }
 
 impl Picker {
-    fn kind(&self) -> clash_of_rust::file_dialog::Kind {
-        use clash_of_rust::file_dialog::Kind;
+    fn kind(&self) -> peko::file_dialog::Kind {
+        use peko::file_dialog::Kind;
         match self {
             Self::Import | Self::Profile(_) => Kind::Profile,
             Self::Theme => Kind::Theme,
@@ -219,7 +219,7 @@ impl App {
         let Some(profile) = self.profiles.iter().find(|p| p.id == id && !p.is_default()) else {
             return Task::none();
         };
-        let refs: Vec<_> = clash_client_core::config::load_balance_groups::referencing_groups(
+        let refs: Vec<_> = peko_client_core::config::load_balance_groups::referencing_groups(
             &self.settings,
             &self.profiles,
             &id,
@@ -336,10 +336,9 @@ impl App {
             })
         }
         #[cfg(not(target_os = "macos"))]
-        Task::perform(
-            clash_of_rust::file_dialog::choose(language, kind),
-            move |result| Message::FilePicked(picker, result),
-        )
+        Task::perform(peko::file_dialog::choose(language, kind), move |result| {
+            Message::FilePicked(picker, result)
+        })
     }
     pub(crate) fn desktop_message(&mut self, message: &Message) -> Option<Task<Message>> {
         let none = Task::none;
@@ -467,7 +466,7 @@ impl App {
                         self.update(Message::InstallUpdateConfirmed(version))
                     }
                     Some(Pending::DoctorPrivilegedFix(fix_id)) => {
-                        self.execute_doctor_fix(clash_client_core::doctor::FixRequest {
+                        self.execute_doctor_fix(peko_client_core::doctor::FixRequest {
                             fix_ids: vec![fix_id],
                             dry_run: false,
                             allow_privileged: true,
@@ -476,7 +475,7 @@ impl App {
                     Some(Pending::ClearTrafficLedger) => self.clear_traffic_confirmed(),
                     Some(Pending::RemoveRuleSet(id, expected)) => {
                         self.dispatch(Action::RuleLibrary(Box::new(
-                            clash_client_runtime::control::Command::RuleSetRemove { id, expected },
+                            peko_client_runtime::control::Command::RuleSetRemove { id, expected },
                         )))
                     }
                     Some(Pending::RestoreBackup(ticket, expected)) => {
@@ -623,7 +622,7 @@ impl App {
                         p.id.clone(),
                         p.name.trim().into(),
                         p.source.trim().into(),
-                        match clash_client_core::subscription::AgeKeyUpdate::from_editor(
+                        match peko_client_core::subscription::AgeKeyUpdate::from_editor(
                             &p.age_key,
                             p.clear_age_key,
                         ) {
@@ -649,7 +648,7 @@ impl App {
                     let age_key = if self.profile_age_key.trim().is_empty() {
                         None
                     } else {
-                        match clash_client_core::subscription::AgeSecretKey::parse(
+                        match peko_client_core::subscription::AgeSecretKey::parse(
                             &self.profile_age_key,
                         ) {
                             Ok(key) => Some(key),
@@ -694,7 +693,7 @@ impl App {
                     Task::perform(
                         async move {
                             receiver.await.unwrap_or_else(|_| {
-                                Err(clash_of_rust::file_dialog::closed_message(language).into())
+                                Err(peko::file_dialog::closed_message(language).into())
                             })
                         },
                         move |result| Message::FilePicked(picker, result),
@@ -909,7 +908,7 @@ mod tests {
 
     #[test]
     fn clipboard_feedback_attaches_both_outcomes_to_the_request_revision() {
-        use clash_desktop_protocol::{Intent, UiData, models::ViewModels};
+        use peko_desktop_protocol::{Intent, UiData, models::ViewModels};
 
         let mut app = app();
         app.dismiss_notice();
@@ -944,7 +943,7 @@ mod tests {
 
     #[test]
     fn clipboard_script_status_waits_for_native_result() {
-        use clash_desktop_protocol::Intent;
+        use peko_desktop_protocol::Intent;
 
         let mut app = app();
         app.dismiss_notice();

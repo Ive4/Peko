@@ -3,8 +3,8 @@ use crate::{args::Args, backend};
 use anyhow::ensure;
 #[cfg(any(unix, test))]
 use anyhow::{Context, Result};
-use clash_client_core::config::Language;
-use clash_client_runtime::{
+use peko_client_core::config::Language;
+use peko_client_runtime::{
     config::Store,
     control::{Endpoint, Owner},
 };
@@ -94,7 +94,7 @@ pub(super) async fn query() -> Result<Value> {
                 "--no-pager",
                 "--no-ask-password",
                 "show",
-                clash_client_runtime::platform::cli_service::NAME,
+                peko_client_runtime::platform::cli_service::NAME,
                 "--property=LoadState,UnitFileState,ActiveState,SubState,MainPID",
             ],
         )
@@ -105,7 +105,7 @@ pub(super) async fn query() -> Result<Value> {
     {
         let domain = format!("gui/{}", unsafe { libc::geteuid() });
         let disabled = query_output("launchctl", &["print-disabled", &domain]).await?;
-        let target = format!("{domain}/org.clash-of-rust.cli");
+        let target = format!("{domain}/org.peko.cli");
         let result = query_output("launchctl", &["print", &target]).await;
         let mut value = match result {
             Ok(text) => macos(&text)?,
@@ -116,7 +116,7 @@ pub(super) async fn query() -> Result<Value> {
         value["enabled"] = json!(
             !disabled
                 .lines()
-                .any(|line| line.trim() == "\"org.clash-of-rust.cli\" => true")
+                .any(|line| line.trim() == "\"org.peko.cli\" => true")
         );
         Ok(value)
     }

@@ -198,7 +198,7 @@ class MacosTestNetworkTests(unittest.TestCase):
     def test_test_service_cleanup_requires_confirmed_removal_before_deleting_files(self):
         for returncode in (113, 0, None, 1):
             with self.subTest(returncode=returncode), self.runner() as (root, _, _, command, _, _):
-                label = 'org.clashofrust.network.501'
+                label = 'org.peko.network.501'
                 paths = (label, root/'helper', root/'agent.plist')
                 with patch.object(guard, 'service_paths', return_value=paths), \
                         patch.object(guard, 'SERVICE_STOP_SECONDS', 0), \
@@ -221,7 +221,7 @@ class MacosTestNetworkTests(unittest.TestCase):
 
     def test_launchd_asynchronous_bootout_waits_for_confirmed_removal(self):
         with self.runner() as (root, _, _, command, _, pause):
-            label = 'org.clashofrust.network.501'
+            label = 'org.peko.network.501'
             paths = (label, root/'helper', root/'agent.plist')
             with patch.object(guard, 'service_paths', return_value=paths), \
                     patch.object(guard.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0)) as run:
@@ -241,7 +241,7 @@ class MacosTestNetworkTests(unittest.TestCase):
 
     def test_failed_teardown_history_survives_successful_later_recovery(self):
         with self.runner() as (root, _, _, command, _, _):
-            label = 'org.clashofrust.network.501'
+            label = 'org.peko.network.501'
             paths = (label, root/'helper', root/'agent.plist')
             with patch.object(guard, 'service_paths', return_value=paths), \
                     patch.object(guard, 'SERVICE_STOP_SECONDS', 0), \

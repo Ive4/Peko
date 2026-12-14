@@ -1,5 +1,5 @@
 use super::{AndroidWindow, IpStatusText, LanguageOptions, MobileData};
-use clash_mobile_runtime::core::{
+use peko_mobile_runtime::core::{
     config::{Language, LanguagePreference},
     countries,
 };

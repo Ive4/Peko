@@ -13,6 +13,11 @@ export component Preview inherits AppWindow {
     property <string> long-name: "🚀 这是一份用于检验超长配置名称不会挤压状态和操作按钮的订阅 · 日本东京专线 / IPv6 / VeryLongUnbrokenConfigurationName0123456789";
     function apply-long-names() {
         UiData.profile = root.long-name; UiData.node = root.long-name;
+        UiData.home-node-route = "🚀 Proxy 策略 ❤️ → " + root.long-name;
+        UiData.home-profile-usage = "已用 1024.5/2048 GiB";
+        UiData.home-profile-detail = "到期 2026-12-31";
+        UiData.home-profile-updated = "10-15 10:30";
+        UiData.home-profile-update-interval = 60;
         UiData.profiles[0].name = root.long-name;
         UiData.groups[0].title = root.long-name;
         UiData.groups[0].current = root.long-name;
@@ -33,11 +38,14 @@ export component Preview inherits AppWindow {
         UiData.traffic-dim-source = true;
         UiData.traffic-preset = -1;
         UiData.traffic-rows = [
-            {row-id: "r1", app: "VeryLongApplicationBundleIdentifierForElectronDesktopClient.exe", group: "🚀 超长策略分组路径示例 → 自动选择最优低延迟链路组", group-tone: 1, policy: root.long-name, source: root.long-name, host: "api.anthropic.com", total-text: "184 MiB", share-text: "43.0%", download-text: "172 MiB", upload-text: "12 MiB", connections-text: "124", selected: true},
-            {row-id: "r2", app: "WeChat.exe", group: "DIRECT", group-tone: 2, policy: "DIRECT", source: "直连 / 系统", host: "weixin.qq.com", total-text: "72 MiB", share-text: "16.8%", download-text: "64 MiB", upload-text: "8 MiB", connections-text: "218", selected: false}
+            {row-id: "r1", app: "VeryLongApplicationBundleIdentifierForElectronDesktopClient.exe", group: "🚀 超长策略分组路径示例 → 自动选择最优低延迟链路组", group-tone: 1, policy: root.long-name, source: root.long-name, host: "api.anthropic.com", total-text: "184 MiB", share-text: "43.0%", share-fraction: 0.43, download-text: "172 MiB", upload-text: "12 MiB", connections-text: "124", selected: true},
+            {row-id: "r2", app: "WeChat.exe", group: "DIRECT", group-tone: 2, policy: "DIRECT", source: "直连 / 系统", host: "weixin.qq.com", total-text: "72 MiB", share-text: "16.8%", share-fraction: 0.168, download-text: "64 MiB", upload-text: "8 MiB", connections-text: "218", selected: false}
         ];
     }
     function apply-stopped-overview() {
+        UiData.home-node-delay = "—";
+        UiData.home-node-delay-tone = 4;
+        UiData.home-node-route = "";
         UiData.overview-status = "内核未运行，仅显示本机信息";
         UiData.overview-network = [
             {id: "lan", title: "内网 IP", value: "192.168.1.23", detail: "仅 IPv4", tone: 0},
@@ -110,6 +118,7 @@ export component Preview inherits AppWindow {
     in-out property <bool> preview-notice-error <=> UiData.notice-error;
     in-out property <bool> preview-notice-critical <=> UiData.notice-critical;
     in-out property <bool> preview-notice-recover-network <=> UiData.notice-recover-network;
+    in-out property <bool> preview-notice-update-actions <=> UiData.notice-update-actions;
     in-out property <bool> preview-core-running <=> UiData.running;
     in-out property <bool> preview-core-starting <=> UiData.core-starting;
     in-out property <bool> preview-core-reloading <=> UiData.core-reloading;
@@ -216,6 +225,12 @@ export component Preview inherits AppWindow {
         UiData.profile = root.preview-long-names ? root.long-name : "我的订阅"; UiData.node = root.preview-long-names ? root.long-name : "🇩🇪 德国 01 · IPv6";
         UiData.download-rate = "1.24 MiB/s"; UiData.upload-rate = "28.6 KiB/s";
         UiData.connection-count = "24"; UiData.download-total = "386 MiB"; UiData.upload-total = "21.7 MiB";
+        UiData.home-node-delay = "45 ms"; UiData.home-node-delay-tone = 1;
+        UiData.home-node-route = "Proxy → 自动选择";
+        UiData.home-profile-usage = "已用 2.4/100 GiB";
+        UiData.home-profile-detail = "到期 2026-12-31";
+        UiData.home-profile-updated = "10-15 10:30";
+        UiData.home-profile-update-interval = 60;
         UiData.overview-status = "可访问 7 / 8";
         UiData.overview-network = [
             {id: "lan", title: "内网 IP", value: "192.168.1.23", detail: "仅 IPv4", tone: 0},
@@ -334,7 +349,7 @@ export component Preview inherits AppWindow {
         UiData.geo-source = "MetaCubeX";
         UiData.geo-status = "数据来源：MetaCubeX\n数据版本：2026-10-15\n本机上次更新：2026-10-16 12:30:00"; UiData.update-status = "已是最新版本";
         UiData.backup-available = true;
-        UiData.backup-webdav-url = "https://dav.jianguoyun.com/dav/clash-of-rust/backup.zip";
+        UiData.backup-webdav-url = "https://dav.jianguoyun.com/dav/peko/backup.zip";
         UiData.pac-loaded = true;
         UiData.pac-mutable = true;
         UiData.pac-subscription = true;
@@ -393,6 +408,7 @@ export component Preview inherits AppWindow {
         UiData.traffic-upload-text = "36 MiB";
         UiData.traffic-proxy-text = "356 MiB";
         UiData.traffic-direct-text = "72 MiB";
+        UiData.traffic-proxy-fraction = 0.832;
         UiData.traffic-connections-text = "642";
         UiData.traffic-live-down-text = "1.24 MiB/s";
         UiData.traffic-live-up-text = "28.6 KiB/s";
@@ -400,10 +416,10 @@ export component Preview inherits AppWindow {
         UiData.traffic-page-label = "第 1 / 1 页";
         UiData.traffic-chips = [{dimension: "group", label: "分组", value: "AI 分组"}];
         UiData.traffic-rows = [
-            {row-id: "r1", app: "Claude.exe", group: "AI 分组", group-tone: 1, policy: "🇺🇸 美国专线 01", source: "主力订阅", host: "anthropic.com", total-text: "184 MiB", share-text: "43.0%", download-text: "172 MiB", upload-text: "12 MiB", connections-text: "124", selected: true},
-            {row-id: "r2", app: "chrome.exe", group: "Proxy → 自动选择", group-tone: 1, policy: "🇭🇰 香港 02", source: "主力订阅", host: "github.com", total-text: "126 MiB", share-text: "29.4%", download-text: "118 MiB", upload-text: "8.2 MiB", connections-text: "184", selected: false},
-            {row-id: "r3", app: "WeChat.exe", group: "DIRECT", group-tone: 2, policy: "DIRECT", source: "直连 / 系统", host: "qq.com", total-text: "72 MiB", share-text: "16.8%", download-text: "64 MiB", upload-text: "8.0 MiB", connections-text: "218", selected: false},
-            {row-id: "r4", app: "Code.exe", group: "Proxy → 自动选择", group-tone: 1, policy: "🇯🇵 日本 01", source: "备用订阅", host: "visualstudio.com", total-text: "31.8 MiB", share-text: "7.4%", download-text: "28.4 MiB", upload-text: "3.4 MiB", connections-text: "78", selected: false}
+            {row-id: "r1", app: "Claude.exe", group: "AI 分组", group-tone: 1, policy: "🇺🇸 美国专线 01", source: "主力订阅", host: "anthropic.com", total-text: "184 MiB", share-text: "43.0%", share-fraction: 0.43, download-text: "172 MiB", upload-text: "12 MiB", connections-text: "124", selected: true},
+            {row-id: "r2", app: "chrome.exe", group: "Proxy → 自动选择", group-tone: 1, policy: "🇭🇰 香港 02", source: "主力订阅", host: "github.com", total-text: "126 MiB", share-text: "29.4%", share-fraction: 0.294, download-text: "118 MiB", upload-text: "8.2 MiB", connections-text: "184", selected: false},
+            {row-id: "r3", app: "WeChat.exe", group: "DIRECT", group-tone: 2, policy: "DIRECT", source: "直连 / 系统", host: "qq.com", total-text: "72 MiB", share-text: "16.8%", share-fraction: 0.168, download-text: "64 MiB", upload-text: "8.0 MiB", connections-text: "218", selected: false},
+            {row-id: "r4", app: "Code.exe", group: "Proxy → 自动选择", group-tone: 1, policy: "🇯🇵 日本 01", source: "备用订阅", host: "visualstudio.com", total-text: "31.8 MiB", share-text: "7.4%", share-fraction: 0.074, download-text: "28.4 MiB", upload-text: "3.4 MiB", connections-text: "78", selected: false}
         ];
         UiData.traffic-detail-title = "流量聚合详情";
         UiData.traffic-detail-app = "Claude.exe";
@@ -418,15 +434,16 @@ export component Preview inherits AppWindow {
         UiData.traffic-detail-download = "172 MiB";
         UiData.traffic-detail-upload = "12 MiB";
         UiData.traffic-detail-share = "43.0%";
+        UiData.traffic-detail-down-fraction = 0.935;
         UiData.traffic-detail-connections = "124";
         UiData.traffic-detail-primary-title = "关联网站（Top 5）";
         UiData.traffic-detail-secondary-title = "关联订阅（Top 5）";
         UiData.traffic-detail-primary = [
-            {dimension: "host", key: "anthropic.com", label: "anthropic.com", subtitle: "主要 API 访问", total-text: "152 MiB", share-text: "82.6%", connections-text: "96 次"},
-            {dimension: "host", key: "claude.ai", label: "claude.ai", subtitle: "", total-text: "32 MiB", share-text: "17.4%", connections-text: "28 次"}
+            {dimension: "host", key: "anthropic.com", label: "anthropic.com", subtitle: "主要 API 访问", total-text: "152 MiB", share-text: "82.6%", share-fraction: 0.826, connections-text: "96 次"},
+            {dimension: "host", key: "claude.ai", label: "claude.ai", subtitle: "", total-text: "32 MiB", share-text: "17.4%", share-fraction: 0.174, connections-text: "28 次"}
         ];
         UiData.traffic-detail-secondary = [
-            {dimension: "source", key: "sub-main", label: "主力订阅", subtitle: "", total-text: "184 MiB", share-text: "100%", connections-text: "124 次"}
+            {dimension: "source", key: "sub-main", label: "主力订阅", subtitle: "", total-text: "184 MiB", share-text: "100%", share-fraction: 1.0, connections-text: "124 次"}
         ];
         if root.preview-long-names {
             root.apply-long-names();

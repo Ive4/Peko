@@ -1,5 +1,5 @@
 use crate::messages;
-use clash_mobile_runtime::core::{
+use peko_mobile_runtime::core::{
     config::Language, error_message, messages as shared_messages, network_tools,
 };
 

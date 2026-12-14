@@ -74,9 +74,9 @@ class CliTuiTests(unittest.TestCase):
                      '  --timeout N               通用选项\n')
         with patch.object(cli_tui_preview.subprocess, 'run') as run:
             run.return_value.stdout = help_text
-            self.assertEqual(cli_tui_preview.command_catalog('cor'),
+            self.assertEqual(cli_tui_preview.command_catalog('peko-cli'),
                              [('profile import', '从文件导入'), ('network http', '读取响应')])
-        self.assertEqual(run.call_args.args[0], ['cor', '--lang=zh-CN', 'help', 'all'])
+        self.assertEqual(run.call_args.args[0], ['peko-cli', '--lang=zh-CN', 'help', 'all'])
 
     def test_desktop_preview_escapes_terminal_text_and_identifies_the_frame_source(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -178,7 +178,7 @@ class CliTuiTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as directory:
                 terminal.capture(directory, 'frame')
                 frame = json.loads((Path(directory)/'frame.json').read_text())
-                self.assertEqual(frame['source'], 'actual-cor-pty')
+                self.assertEqual(frame['source'], 'actual-peko-pty')
                 self.assertEqual(frame['lines'][0]['text'], '参考线路')
 
     def test_terminal_constructor_closes_both_handles_on_spawn_failure(self):

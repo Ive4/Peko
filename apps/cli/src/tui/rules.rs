@@ -5,15 +5,15 @@ use super::{
     render::{BodyLine, Tone},
 };
 use anyhow::{Context, Result, ensure};
-use clash_client_core::config::Language;
-use clash_client_core::rule_manager::{self, Document, ProfileRules, Row, Source};
-use clash_client_runtime::control::{Command, RuleChange};
+use peko_client_core::config::Language;
+use peko_client_core::rule_manager::{self, Document, ProfileRules, Row, Source};
+use peko_client_runtime::control::{Command, RuleChange};
 use std::sync::Arc;
 
 pub(super) struct Browser {
     pub document: Arc<Document>,
     pub saved: Arc<ProfileRules>,
-    pub geo_source: clash_client_core::geodata::GeoSource,
+    pub geo_source: peko_client_core::geodata::GeoSource,
     pub rows: Vec<Row>,
     pub warnings: Vec<String>,
     pub menu: Option<(String, usize)>,
@@ -41,7 +41,7 @@ impl Browser {
     pub fn new(
         document: Arc<Document>,
         saved: Arc<ProfileRules>,
-        geo_source: clash_client_core::geodata::GeoSource,
+        geo_source: peko_client_core::geodata::GeoSource,
     ) -> Self {
         let (rows, warnings) = document.rows_for(&saved, geo_source);
         Self {
@@ -243,7 +243,7 @@ pub(super) fn sync(state: &mut State) {
             state.rules = Some(Browser::new(
                 Arc::new(document),
                 Arc::new(ProfileRules::default()),
-                clash_client_core::geodata::GeoSource::MetaCubeX,
+                peko_client_core::geodata::GeoSource::MetaCubeX,
             ));
         }
         return;

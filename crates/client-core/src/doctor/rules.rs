@@ -139,18 +139,18 @@ pub fn check_geodata(runtime_dir: &Path, language: Language) -> CheckResult {
             steps: vec![
                 language
                     .text(
-                        "先运行 cor diagnose --offline 保存现有 Geo 恢复证据。",
-                        "Preserve current Geo recovery evidence first with cor diagnose --offline.",
+                        "先运行 peko-cli diagnose --offline 保存现有 Geo 恢复证据。",
+                        "Preserve current Geo recovery evidence first with peko-cli diagnose --offline.",
                     )
                     .to_owned(),
                 language
                     .text(
-                        "再执行 cor geo update 或在「设置 → 更新与数据」中更新 Geo。",
-                        "Then run cor geo update or update Geo in Settings -> Updates & Data.",
+                        "再执行 peko-cli geo update 或在「设置 → 更新与数据」中更新 Geo。",
+                        "Then run peko-cli geo update or update Geo in Settings -> Updates & Data.",
                     )
                     .to_owned(),
             ],
-            command: Some("cor geo status".into()),
+            command: Some("peko-cli geo status".into()),
             blocked_reason: None,
         });
     }
@@ -226,12 +226,12 @@ pub fn check_geodata(runtime_dir: &Path, language: Language) -> CheckResult {
                 steps: vec![
                     language
                         .text(
-                            "运行 cor geo update 或在「设置 → 更新与数据」更新 Geo 数据。",
-                            "Run cor geo update or update Geo data in Settings -> Updates & Data.",
+                            "运行 peko-cli geo update 或在「设置 → 更新与数据」更新 Geo 数据。",
+                            "Run peko-cli geo update or update Geo data in Settings -> Updates & Data.",
                         )
                         .to_owned(),
                 ],
-                command: Some("cor geo update".into()),
+                command: Some("peko-cli geo update".into()),
                 blocked_reason: None,
             })
         }
@@ -414,8 +414,8 @@ pub fn check_core_files(
                         steps: vec![
                             language
                                 .text(
-                                    "运行 cor diagnose --offline --output cor-diagnose.json 留存现场。",
-                                    "Preserve diagnostics with cor diagnose --offline --output cor-diagnose.json.",
+                                    "运行 peko-cli diagnose --offline --output peko-diagnose.json 留存现场。",
+                                    "Preserve diagnostics with peko-cli diagnose --offline --output peko-diagnose.json.",
                                 )
                                 .to_owned(),
                             language
@@ -425,7 +425,7 @@ pub fn check_core_files(
                                 )
                                 .to_owned(),
                         ],
-                        command: Some("cor diagnose --offline --output cor-diagnose.json".into()),
+                        command: Some("peko-cli diagnose --offline --output peko-diagnose.json".into()),
                         blocked_reason: None,
                     }),
                     None,
@@ -510,7 +510,7 @@ pub fn check_core_files(
                                 )
                                 .to_owned(),
                         ],
-                        command: Some("cor diagnose --offline --output cor-diagnose.json".into()),
+                        command: Some("peko-cli diagnose --offline --output peko-diagnose.json".into()),
                         blocked_reason: None,
                     }),
                     settings,
@@ -642,12 +642,12 @@ fn check_unix_sensitive_permissions(
             steps: vec![
                 language
                     .text(
-                        "避免直接以 root 修改普通用户数据目录，必要时使用 sudo cor --user USER。",
-                        "Avoid running bare root commands on a user data directory; use sudo cor --user USER when needed.",
+                        "避免直接以 root 修改普通用户数据目录，必要时使用 sudo peko-cli --user USER。",
+                        "Avoid running bare root commands on a user data directory; use sudo peko-cli --user USER when needed.",
                     )
                     .to_owned(),
             ],
-            command: Some("chmod 600 ~/.local/share/clashofrust/{settings,profiles,control}.json".into()),
+            command: Some("chmod 600 ~/.local/share/peko/{settings,profiles,control}.json".into()),
             blocked_reason: None,
         }),
     )
@@ -716,7 +716,7 @@ pub fn check_profile_state(
                         )
                         .to_owned(),
                     steps: vec![],
-                    command: Some("cor profile list".into()),
+                    command: Some("peko-cli profile list".into()),
                     blocked_reason: None,
                 });
             }
@@ -749,7 +749,7 @@ pub fn check_profile_state(
                         )
                         .to_owned(),
                     steps: vec![],
-                    command: Some("cor profile list".into()),
+                    command: Some("peko-cli profile list".into()),
                     blocked_reason: None,
                 });
             }
@@ -783,7 +783,7 @@ pub fn check_profile_state(
                     )
                     .to_owned(),
                 steps: vec![],
-                command: Some("cor config set dns_override true".into()),
+                command: Some("peko-cli config set dns_override true".into()),
                 blocked_reason: None,
             });
         }
@@ -816,7 +816,7 @@ pub fn check_profile_state(
                     .to_owned(),
                 steps: vec![],
                 command: Some(format!(
-                    "cor fake-ip preset {}",
+                    "peko-cli fake-ip preset {}",
                     settings.fake_ip_filter_preset.as_str()
                 )),
                 blocked_reason: None,
@@ -1073,7 +1073,7 @@ pub fn check_protection_state(settings: Option<&Settings>, language: Language) -
                 )
                 .to_owned(),
             steps: vec![],
-            command: Some("cor claude watch".into()),
+            command: Some("peko-cli claude watch".into()),
             blocked_reason: None,
         }),
         None => CheckResult::pass(
@@ -1163,9 +1163,9 @@ pub fn check_env_proxy_conflict(
     }
 
     let shell_cmd = if cfg!(windows) {
-        "cor env --shell powershell"
+        "peko-cli env --shell powershell"
     } else {
-        "eval \"$(cor env --shell bash)\""
+        "eval \"$(peko-cli env --shell bash)\""
     };
 
     if invalid {
@@ -1189,8 +1189,8 @@ pub fn check_env_proxy_conflict(
             action_target: None,
             summary: language
                 .text(
-                    "使用 cor env 输出的规范格式重新设置或清除终端代理变量。",
-                    "Reset or unset proxy environment variables using cor env.",
+                    "使用 peko-cli env 输出的规范格式重新设置或清除终端代理变量。",
+                    "Reset or unset proxy environment variables using peko-cli env.",
                 )
                 .to_owned(),
             steps: vec![],
@@ -1323,7 +1323,7 @@ pub fn check_measurements(
                 )
                 .to_owned(),
             steps: vec![],
-            command: Some("cor logs --level warning".into()),
+            command: Some("peko-cli logs --level warning".into()),
             blocked_reason: None,
         });
     }
@@ -1354,7 +1354,7 @@ pub fn check_measurements(
                 )
                 .to_owned(),
             steps: vec![],
-            command: Some("cor node test --all".into()),
+            command: Some("peko-cli node test --all".into()),
             blocked_reason: None,
         });
     }

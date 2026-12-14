@@ -3,9 +3,9 @@ use crate::control::{
     DesktopApplicationRulesChange, DesktopApplicationRulesDocument, DesktopApplicationRulesReceipt,
     DesktopApplicationRulesStatus as Status,
 };
-use clash_client_core::api::Text;
-use clash_client_core::config::multi_subscription::SecondaryProfile;
-use clash_client_core::desktop_application_rules::{self as rules, DefaultOutbound, Rule};
+use peko_client_core::api::Text;
+use peko_client_core::config::multi_subscription::SecondaryProfile;
+use peko_client_core::desktop_application_rules::{self as rules, DefaultOutbound, Rule};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -170,7 +170,7 @@ pub(super) async fn validate_staged_application_rules_with(
 }
 
 pub(super) fn live_yaml(raw: &str, mode: &str, tun: bool) -> Result<String> {
-    let managed = raw.starts_with(clash_client_core::config::rule_sets::MANAGED_HEADER);
+    let managed = raw.starts_with(peko_client_core::config::rule_sets::MANAGED_HEADER);
     let mut yaml = rule_sets::parse_payload(raw, managed)?;
     yaml["mode"] = mode.into();
     yaml["tun"]["enable"] = tun.into();
@@ -249,7 +249,7 @@ fn canonical_directory(path: &str) -> Result<String> {
 }
 
 fn digest(raw: &str) -> String {
-    clash_client_core::file_hash::hex(Sha256::digest(raw.as_bytes()))
+    peko_client_core::file_hash::hex(Sha256::digest(raw.as_bytes()))
 }
 
 fn revision(rules: &[Rule], default_outbound: &DefaultOutbound) -> Result<String> {
@@ -258,7 +258,7 @@ fn revision(rules: &[Rule], default_outbound: &DefaultOutbound) -> Result<String
     } else {
         serde_json::to_vec(&(rules, default_outbound))?
     };
-    Ok(clash_client_core::file_hash::hex(Sha256::digest(bytes)))
+    Ok(peko_client_core::file_hash::hex(Sha256::digest(bytes)))
 }
 
 fn load_secondary_profiles(
@@ -714,7 +714,7 @@ impl Engine {
 }
 
 fn same_application_table(left: &str, right: &str) -> Result<bool> {
-    let left = clash_client_core::config::rule_sets::parse_compiled_payload(left)?;
-    let right = clash_client_core::config::rule_sets::parse_compiled_payload(right)?;
+    let left = peko_client_core::config::rule_sets::parse_compiled_payload(left)?;
+    let right = peko_client_core::config::rule_sets::parse_compiled_payload(right)?;
     Ok(left["local-application-rules"] == right["local-application-rules"])
 }

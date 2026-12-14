@@ -1,7 +1,7 @@
 use super::fields::scalar_in;
 use crate::messages;
 use anyhow::Result;
-use clash_client_core::config::Language;
+use peko_client_core::config::Language;
 use serde_json::Value;
 use std::io::Write;
 use unicode_width::UnicodeWidthStr;

@@ -1,5 +1,5 @@
 use crate::backend::{RUNNING_BACKEND_UNREACHABLE, RUNNING_BACKEND_UNREACHABLE_EN};
-use clash_client_core::{config::Language, error_message::localize_diagnostic};
+use peko_client_core::{config::Language, error_message::localize_diagnostic};
 use std::borrow::Cow;
 
 pub(super) fn error_in<'a>(field: &str, error: &'a str, language: Language) -> Cow<'a, str> {

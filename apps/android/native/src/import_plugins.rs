@@ -1,7 +1,7 @@
 //! Android native host state for import plugins, conditional forms, and re-authentication retries.
 
-use clash_mobile_runtime::Session;
-use clash_mobile_runtime::core::{
+use peko_mobile_runtime::Session;
+use peko_mobile_runtime::core::{
     self,
     config::{Language, Store},
     import_plugins::{FieldType, InstalledPlugin, ProfilePluginBindingView},
@@ -820,7 +820,7 @@ pub(crate) fn profile_plugin_label(profile: &core::config::Profile, language: La
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clash_mobile_runtime::NativeHost;
+    use peko_mobile_runtime::NativeHost;
     use serde_json::{Value, json};
     use std::sync::Arc;
 

@@ -10,8 +10,8 @@ from build_support import write_json
 from linux_cosmic_windows import close, windows
 from linux_gui import APP, gui, output, tun_permissions, verify_authorization, wait_for
 
-AUTH_MARKER = '.cor-cosmic-authorization'
-AUTH_PASSWORD = '.cor-cosmic-password'
+AUTH_MARKER = '.peko-cosmic-authorization'
+AUTH_PASSWORD = '.peko-cosmic-password'
 AUTH_RESULT = 'cosmic-authorization.json'
 AUTH_LOG = 'cosmic-authorization.log'
 PROXY_RESULT = 'system-proxy.json'
@@ -60,20 +60,20 @@ def verify_system_proxy(_mixed_port):
         'import json; from gi.repository import Gio; '
         'resolver = Gio.ProxyResolver.get_default(); '
         'print(json.dumps({"resolver": resolver.__gtype__.name, '
-        '"routes": resolver.lookup("https://cor-proxy-probe.invalid/", None)}))'
+        '"routes": resolver.lookup("https://peko-proxy-probe.invalid/", None)}))'
     )
 
     def resolve():
         return json.loads(output(['/usr/bin/python3', '-c', program]))
 
-    data = Path(os.environ['CLASH_OF_RUST_DATA_DIR'])
+    data = Path(os.environ['PEKO_DATA_DIR'])
     settings = data/'settings.json'
     journal = data/'system-proxy.json'
     result = {'desktop': os.environ.get('XDG_CURRENT_DESKTOP')}
     try:
         result['before'] = resolve()
         original = settings.read_bytes()
-        command = subprocess.run([APP/'cor', 'proxy', 'system'], text=True, stdout=subprocess.PIPE,
+        command = subprocess.run([APP/'peko-cli', 'proxy', 'system'], text=True, stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT, timeout=30)
         result['after'] = resolve()
         result['refused'] = bool(command.returncode and 'COSMIC 桌面暂不支持系统代理' in command.stdout)
@@ -83,7 +83,7 @@ def verify_system_proxy(_mixed_port):
                 or result['after'] != result['before']):
             raise RuntimeError('COSMIC system proxy rejection changed the installed routing or settings')
     finally:
-        write_json(Path(os.environ['COR_GUI_REPORT'])/PROXY_RESULT, result)
+        write_json(Path(os.environ['PEKO_GUI_REPORT'])/PROXY_RESULT, result)
     return {'desktop_system_proxy_refused': True}
 
 
@@ -93,7 +93,7 @@ def main():
     arguments = parser.parse_args()
     release = platform.freedesktop_os_release()
     if (os.geteuid() == 0 or (release.get('ID'), release.get('VERSION_ID')) != ('pop', '24.04')
-            or os.environ.get('COR_LINUX_GUEST') != 'true' or not os.environ.get('WAYLAND_DISPLAY')):
+            or os.environ.get('PEKO_LINUX_GUEST') != 'true' or not os.environ.get('WAYLAND_DISPLAY')):
         raise RuntimeError('The probe requires a disposable ordinary-user Pop!_OS COSMIC login')
     home = Path.home()
     if arguments.authorization:
@@ -101,7 +101,7 @@ def main():
         return
     report = home/'gui-wayland'
     report.mkdir()
-    os.environ['COR_GUI_REPORT'] = str(report)
+    os.environ['PEKO_GUI_REPORT'] = str(report)
     value = gui('wayland', report, force_wayland=True, verify_proxy=verify_system_proxy,
                 inspect_window=windows, close_window=close)
     write_json(report/'gui.json', value)

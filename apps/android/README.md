@@ -12,7 +12,7 @@
 
 ## 结构
 
-- `native` 包含 Slint NativeActivity、JNI 和嵌入式 Meow-rs 内核，编译到 `libclash_mobile.so`。界面入口为 `crates/client-ui/ui/mobile/android/window.slint`。
+- `native` 包含 Slint NativeActivity、JNI 和嵌入式 Meow-rs 内核，编译到 `libpeko_mobile.so`。界面入口为 `crates/client-ui/ui/mobile/android/window.slint`。
 - `app`：Android 生命周期、权限、文件选择、通知、应用枚举与分流持久化及前台 `VpnService`。应用内业务页面统一使用 Slint，不新增 Java 自绘页面；Java 保留系统能力桥接。关闭界面不等于断开 VPN。
 - `crates/mobile-ffi`：不依赖 Slint、JNI 或 Android SDK 的共享会话、配置、订阅、规则和控制器操作。原生能力由 `NativeHost` 注入，iOS 可以另接宿主。
 
@@ -54,7 +54,7 @@ Rust 宿主、Slint 和 Java 的目录与新增语言步骤见[翻译资源](../
 
 Geo 与安装包下载复用[共享下载约束](../../docs/development.md#修改前后都要检查)，先尝试内核代理，再按失败或持续慢速情况回退直连；不自动切换用户节点。Geo 下载期间继续使用旧数据，四个文件完整校验后统一安装并重载，失败恢复整组旧文件，保留 VPN、订阅与规则草稿；后台冷启动也恢复未完成事务。下载速度受实际节点、源站与网络影响，需用同一设备和下载任务验证。
 
-下拉系统快捷设置并编辑磁贴，可添加 Clash of Rust 开关；首次需要 VPN 授权时会进入应用，后续直接连接/断开，包括应用进程已退出的情况；磁贴实时更新连接状态。
+下拉系统快捷设置并编辑磁贴，可添加 Peko 开关；首次需要 VPN 授权时会进入应用，后续直接连接/断开，包括应用进程已退出的情况；磁贴实时更新连接状态。
 
 手动测速使用自动策略组自己的测试地址，完成后让内核按该组配置重新选优；测速结果直接更新列表。Claude 保护开启时按[操作权限](../../docs/claude-protection.md#操作权限)锁定网络修改，不能切换节点、编辑、更新或删除订阅；主题、强调色、字号和浏览仍可用。运行配置冻结自动组，关闭后恢复原订阅的自动策略。订阅校验由共享会话执行。
 

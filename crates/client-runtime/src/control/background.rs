@@ -32,7 +32,7 @@ pub fn helper_main() -> Option<anyhow::Result<()>> {
             .create(true)
             .append(true)
             .open(store.root.join("daemon.log"))?;
-        let console = std::env::current_exe()?.with_file_name("cor.exe");
+        let console = std::env::current_exe()?.with_file_name("peko-cli.exe");
         let mut arguments = vec!["start".into(), "--quiet".into()];
         arguments.extend(forwarded);
         crate::platform::spawn_background_console(&console, &arguments, &log)?;

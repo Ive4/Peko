@@ -7,7 +7,7 @@ use super::application_capture::{
 };
 use super::security::{self, Descriptor};
 use anyhow::{Result, ensure};
-use clash_client_core::{
+use peko_client_core::{
     application_scope::{Scope, ScopeMode},
     capture_wire::{
         MAX_FRAME, PROTO_TCP, encode_activate, encode_control_hello, encode_flow_header,
@@ -147,7 +147,7 @@ impl Pending {
             let _caller = super::runtime::Impersonation::pipe(caller)?;
             Policy::resolve_apps(&request.scope)?
         };
-        let helper = installed.join("clash-tun-launcher.exe");
+        let helper = installed.join("peko-tun-launcher.exe");
         let core = installed.join(super::runtime::CORE_EXE);
         let system_resolver = windows.join("System32").join("svchost.exe");
         let policy = Policy::prepare(
@@ -162,7 +162,7 @@ impl Pending {
             .build()?;
         let instance = Uuid::new_v4().simple().to_string();
         let acl = Descriptor::new("O:SYD:P(A;;GA;;;SY)")?;
-        let base = format!(r"\\.\pipe\ClashOfRust.Capture.{instance}");
+        let base = format!(r"\\.\pipe\Peko.Capture.{instance}");
         let flow_path = format!("{base}.flow");
         let resources = {
             let _enter = runtime.enter();
@@ -627,7 +627,7 @@ mod tests {
 
     #[tokio::test]
     async fn application_capture_windows_pipe_peer_pid_is_required() {
-        let name = format!(r"\\.\pipe\ClashOfRust.Capture.Test.{}", Uuid::new_v4());
+        let name = format!(r"\\.\pipe\Peko.Capture.Test.{}", Uuid::new_v4());
         let server = ServerOptions::new()
             .first_pipe_instance(true)
             .reject_remote_clients(true)

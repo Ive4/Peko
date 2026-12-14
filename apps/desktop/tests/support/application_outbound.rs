@@ -26,7 +26,7 @@ fn require_guest() {
     #[cfg(windows)]
     {
         assert_eq!(std::env::var("CLASH_EXPECT_UNELEVATED").as_deref(), Ok("1"));
-        assert!(!clash_of_rust::platform::is_elevated());
+        assert!(!peko::platform::is_elevated());
     }
 }
 
@@ -262,7 +262,7 @@ pub async fn client() {
 }
 
 pub async fn check() {
-    use clash_of_rust::engine::ProxyMode;
+    use peko::engine::ProxyMode;
 
     require_guest();
     let temporary = tempfile::tempdir().unwrap();

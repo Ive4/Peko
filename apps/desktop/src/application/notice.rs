@@ -12,7 +12,7 @@ fn append_notice_text(notice: &mut String, text: &str) {
 }
 
 pub(super) fn localize_notice(text: &str, error: bool, language: Language) -> Cow<'_, str> {
-    let backup = clash_of_rust::engine::localize_backup_message(text, language);
+    let backup = peko::engine::localize_backup_message(text, language);
     if backup != text {
         return Cow::Borrowed(backup);
     }
@@ -21,7 +21,7 @@ pub(super) fn localize_notice(text: &str, error: bool, language: Language) -> Co
         return Cow::Borrowed(translated);
     }
     if let Some(detail) = text.strip_prefix("菜单栏图标不可用：") {
-        let detail = clash_client_core::error_message::localize(detail, language);
+        let detail = peko_client_core::error_message::localize(detail, language);
         return messages::startup_menu_bar_unavailable(language, detail).into();
     }
     if let Some(detail) = text.strip_prefix("检查更新失败：") {
@@ -38,7 +38,7 @@ pub(super) fn localize_notice(text: &str, error: bool, language: Language) -> Co
         return Cow::Owned(translated);
     }
     if error {
-        clash_client_core::error_message::localize(text, language)
+        peko_client_core::error_message::localize(text, language)
     } else {
         Cow::Borrowed(text)
     }
@@ -55,7 +55,7 @@ pub(super) fn localize_update_message(message: &str, language: Language) -> Cow<
             "安装助手无法启动，请重试" => {
                 crate::messages::notice_update_helper_start_failed(language).into()
             }
-            clash_client_core::protection::READ_ONLY_NOTICE => {
+            peko_client_core::protection::READ_ONLY_NOTICE => {
                 localize_notice(reason, true, language)
             }
             _ => return update::localize_installation_message(message, language),
@@ -83,6 +83,36 @@ impl UnreachableNotice {
             messages::unreachable_choose_node(language)
         };
         messages::nodes_unreachable(language, context, self.count, detail)
+    }
+}
+
+pub(super) struct UpdateCheckNotice {
+    reason: String,
+    release_url: Option<String>,
+}
+
+impl UpdateCheckNotice {
+    pub(super) fn new(reason: String) -> Self {
+        let release_url = update::extract_github_releases_redirect(&reason);
+        Self {
+            reason,
+            release_url,
+        }
+    }
+
+    pub(super) fn release_url(&self) -> Option<&str> {
+        self.release_url.as_deref()
+    }
+
+    pub(super) fn display(&self, language: Language) -> String {
+        let summary = match update::check_error_text(&self.reason, language) {
+            update::CheckErrorText::RetrySummary(text) => text.into_owned(),
+            update::CheckErrorText::Detail(detail) => {
+                crate::messages::notice_update_check_failed(language, detail)
+            }
+        };
+        let guidance = update::check_failure_guidance(&self.reason, language);
+        format!("{summary}\n\n{guidance}")
     }
 }
 
@@ -188,7 +218,7 @@ impl App {
 
     pub(super) fn show_yaml_failure(
         &mut self,
-        failure: clash_client_core::config::documents::Failure,
+        failure: peko_client_core::config::documents::Failure,
     ) {
         self.present_notice(
             failure.message(self.presentation_language),
@@ -240,6 +270,23 @@ impl App {
         }
     }
 
+    pub(super) fn show_update_check_failure(&mut self, reason: String) {
+        let text = if reason.starts_with("检查更新失败（已尝试 ")
+            || reason.starts_with("检查更新超时（已尝试 ")
+            || reason.starts_with("检查更新失败：")
+        {
+            reason.clone()
+        } else {
+            format!("检查更新失败：{reason}")
+        };
+        let revision = self.notice_revision;
+        self.show_notice(text, true);
+        if self.notice_revision != revision {
+            self.notice_update_actions = true;
+            self.update_check_notice = Some(UpdateCheckNotice::new(reason));
+        }
+    }
+
     pub(super) fn show_notice_followup(&mut self, text: String, error: bool) {
         if self.notice_visible && self.error {
             if error {
@@ -278,6 +325,8 @@ impl App {
             localize_update_message(&self.notice, language)
         } else if let Some(notice) = &self.unreachable_notice {
             Cow::Owned(notice.display(language))
+        } else if let Some(notice) = &self.update_check_notice {
+            Cow::Owned(notice.display(language))
         } else {
             localize_notice(&self.notice, self.error, language)
         };
@@ -295,7 +344,7 @@ impl App {
     }
 
     fn record_notice_issue(&mut self, text: &str, critical: bool) {
-        self.record_incident(clash_client_core::support::incident(text, critical));
+        self.record_incident(peko_client_core::support::incident(text, critical));
     }
 
     fn record_incident(&mut self, incident: serde_json::Value) {
@@ -338,6 +387,8 @@ impl App {
         self.notice_critical = critical;
         self.notice_network_recovery = false;
         self.unreachable_notice = None;
+        self.notice_update_actions = false;
+        self.update_check_notice = None;
         self.notice_update_failure = false;
         self.notice_copy_failed = copy_failed;
         self.notice_reauth_profile = None;
@@ -371,6 +422,8 @@ impl App {
         self.notice_critical = false;
         self.notice_network_recovery = false;
         self.unreachable_notice = None;
+        self.notice_update_actions = false;
+        self.update_check_notice = None;
         self.notice_update_failure = false;
         self.notice_copy_failed = false;
         self.notice_reauth_profile = None;
@@ -422,7 +475,7 @@ mod tests {
 
     #[test]
     fn clipboard_feedback_follows_language_changes_without_another_copy() {
-        use clash_desktop_protocol::{UiData, models::ViewModels};
+        use peko_desktop_protocol::{UiData, models::ViewModels};
 
         let mut app = App::initial_state(Err(anyhow::anyhow!("test")), None);
         app.page = Page::Claude;
@@ -481,7 +534,7 @@ mod tests {
 
     #[test]
     fn clipboard_failure_preserves_the_active_notice_and_its_actions() {
-        use clash_desktop_protocol::{UiData, models::ViewModels};
+        use peko_desktop_protocol::{UiData, models::ViewModels};
 
         let mut app = App::initial_state(Err(anyhow::anyhow!("test")), None);
         let data = UiData::default();
@@ -920,6 +973,16 @@ mod tests {
             Err("连接超时".into()),
         ));
         assert!(app.notice.contains("检查更新失败") && app.error && !app.notice_critical);
+        assert!(app.notice_update_actions);
+        let displayed = app.display_notice();
+        assert!(displayed.contains("处理建议："));
+        assert!(!app.notice.contains("检查更新失败：检查更新失败"));
+        app.updates.checking = true;
+        let _ = app.update(Message::UpdateChecked(
+            app.updates.check_id,
+            Ok(update::Check::complete(None)),
+        ));
+        assert!(!app.notice_visible && !app.notice_update_actions);
         let (download, _) = app.updates.begin_download(100);
         let failure = Arc::new(std::sync::Mutex::new(Some(Err("安装包校验失败".into()))));
         let _ = app.update(Message::UpdateDownloaded(download, failure));

@@ -10,10 +10,10 @@
 #include <unistd.h>
 #include <utility>
 
-extern "C" int cor_harmony_import_profile(const char *root, int owned_fd);
-extern "C" int cor_harmony_saved_profile(const char *root);
-extern "C" char *cor_harmony_plugin_action(const char *root, const char *request_json);
-extern "C" void cor_harmony_string_free(char *ptr);
+extern "C" int peko_harmony_import_profile(const char *root, int owned_fd);
+extern "C" int peko_harmony_saved_profile(const char *root);
+extern "C" char *peko_harmony_plugin_action(const char *root, const char *request_json);
+extern "C" void peko_harmony_string_free(char *ptr);
 void define_vpn_exports(napi_env env, napi_value exports);
 
 namespace {
@@ -39,9 +39,9 @@ napi_value fail(napi_env env, const char *message) {
 void execute(napi_env, void *data) {
     auto &work = *static_cast<ProfileWork *>(data);
     if (work.fd >= 0) {
-        work.result = cor_harmony_import_profile(work.root, std::exchange(work.fd, -1));
+        work.result = peko_harmony_import_profile(work.root, std::exchange(work.fd, -1));
     } else {
-        work.result = cor_harmony_saved_profile(work.root);
+        work.result = peko_harmony_saved_profile(work.root);
     }
 }
 
@@ -97,7 +97,7 @@ napi_value queue(napi_env env, napi_callback_info info, bool importing) {
     napi_value promise;
     napi_value name;
     if (napi_create_promise(env, &work->deferred, &promise) != napi_ok ||
-        napi_create_string_utf8(env, "ClashLocalProfile", NAPI_AUTO_LENGTH, &name) != napi_ok ||
+        napi_create_string_utf8(env, "PekoLocalProfile", NAPI_AUTO_LENGTH, &name) != napi_ok ||
         napi_create_async_work(env, nullptr, name, execute, complete, work.get(), &work->work) != napi_ok) {
         return fail(env, "Unable to prepare local profile work");
     }
@@ -126,7 +126,7 @@ struct PluginWork {
 
     ~PluginWork() {
         if (response != nullptr) {
-            cor_harmony_string_free(response);
+            peko_harmony_string_free(response);
             response = nullptr;
         }
     }
@@ -134,7 +134,7 @@ struct PluginWork {
 
 void execute_plugin(napi_env, void *data) {
     auto &work = *static_cast<PluginWork *>(data);
-    work.response = cor_harmony_plugin_action(work.root.c_str(), work.request.c_str());
+    work.response = peko_harmony_plugin_action(work.root.c_str(), work.request.c_str());
 }
 
 void complete_plugin(napi_env env, napi_status status, void *data) {
@@ -191,7 +191,7 @@ napi_value plugin_action(napi_env env, napi_callback_info info) {
     napi_value promise;
     napi_value name;
     if (napi_create_promise(env, &work->deferred, &promise) != napi_ok ||
-        napi_create_string_utf8(env, "ClashPluginAction", NAPI_AUTO_LENGTH, &name) != napi_ok ||
+        napi_create_string_utf8(env, "PekoPluginAction", NAPI_AUTO_LENGTH, &name) != napi_ok ||
         napi_create_async_work(env, nullptr, name, execute_plugin, complete_plugin, work.get(), &work->work) != napi_ok) {
         return fail(env, "Unable to prepare plugin action work");
     }
@@ -214,9 +214,9 @@ napi_value init(napi_env env, napi_value exports) {
     return exports;
 }
 
-napi_module module {1, 0, nullptr, init, "cor_harmony", nullptr, {0}};
+napi_module module {1, 0, nullptr, init, "peko_harmony", nullptr, {0}};
 } // namespace
 
-extern "C" __attribute__((constructor)) void register_cor_harmony() {
+extern "C" __attribute__((constructor)) void register_peko_harmony() {
     napi_module_register(&module);
 }

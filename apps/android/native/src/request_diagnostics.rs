@@ -1,5 +1,5 @@
 use crate::{connection_detail, messages};
-use clash_mobile_runtime::core::{
+use peko_mobile_runtime::core::{
     api::{
         Api, ConnectionDiagnostic, ConnectionOutcome, DnsCacheRecord, HistoryPage, HistoryQuery,
         RecordedConnection,
@@ -451,7 +451,7 @@ pub(crate) mod ui {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clash_mobile_runtime::core::{api::Connections, config::Settings};
+    use peko_mobile_runtime::core::{api::Connections, config::Settings};
     use serde_json::{Value, json};
     use std::collections::VecDeque;
     use tokio::{

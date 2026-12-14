@@ -1,6 +1,6 @@
 # 订阅、节点与规则
 
-[CLI 入口](../cli.md)。下表命令省略 `cor` 前缀，通用参数和退出码见入口文档。
+[CLI 入口](../cli.md)。下表命令省略 `peko-cli` 前缀，通用参数和退出码见入口文档。
 
 ## 订阅
 
@@ -18,21 +18,21 @@
 | `profile directory` | 输出订阅缓存目录 |
 
 ```sh
-cat subscription.yaml | cor profile import - --name 本地订阅
+cat subscription.yaml | peko-cli profile import - --name 本地订阅
 # 从标准输入导入 YAML，并命名为“本地订阅”。
 
-cor profile export 本地订阅 --show-secrets -o backup.yaml
+peko-cli profile export 本地订阅 --show-secrets -o backup.yaml
 # 导出完整订阅到 backup.yaml，包含节点凭据，请妥善保存。
 ```
 
 stdin 导入保存在数据目录 `imports/`，作为可再次导入的本机来源；删除订阅不会删除用户原文件。端口、密钥和运行目录仍由客户端覆盖，不直接信任 YAML 的控制接口设置。
 
-对 [age 加密的远程订阅](../subscriptions.md#age-加密订阅)，使用 `--age-key-file` 读取最多 4 KiB 的本地文本密钥文件。导入和编辑保存的私钥会用于之后的更新。单独运行 `cor profile edit PROFILE --clear-age-key` 可清除私钥。TUI 的订阅新增和编辑表单提供同样的选项。
+对 [age 加密的远程订阅](../subscriptions.md#age-加密订阅)，使用 `--age-key-file` 读取最多 4 KiB 的本地文本密钥文件。导入和编辑保存的私钥会用于之后的更新。单独运行 `peko-cli profile edit PROFILE --clear-age-key` 可清除私钥。TUI 的订阅新增和编辑表单提供同样的选项。
 
 ```sh
-cor profile add 'https://example.invalid/subscription' --age-key-file subscription.key
-cor profile edit 订阅名称 --age-key-file replacement.key
-cor profile update 订阅名称
+peko-cli profile add 'https://example.invalid/subscription' --age-key-file subscription.key
+peko-cli profile edit 订阅名称 --age-key-file replacement.key
+peko-cli profile update 订阅名称
 ```
 
 `profile source` 保留原始 YAML 的注释和顺序。运行视图区分内核已应用的文件和按已保存设置生成的预览，查看时不启动内核。源码默认隐藏凭据，`--show-secrets` 可显示订阅凭据，控制密钥始终遮盖。下一段传入上一页提示中的 `--offset` 和 `--revision`。JSON 输出使用 `end`、`total` 和 `revision` 分页，以 `applied` 区分已应用版本与预览。
@@ -58,8 +58,8 @@ standard:
 ```
 
 ```sh
-cor profile extension preview my-subscription extension.yaml
-cor profile extension apply my-subscription extension.yaml
+peko-cli profile extension preview my-subscription extension.yaml
+peko-cli profile extension apply my-subscription extension.yaml
 ```
 
 ## 节点与规则
@@ -84,16 +84,16 @@ cor profile extension apply my-subscription extension.yaml
 快捷规则名称依次为 `ads`、`private-domain`、`private-ip`、`cn-domain`、`cn-ip`，对应现有五项规则，仅补充缺少的规则，不重复添加，默认全关闭；其中 `ads` 会随当前 `geo_source` 使用 `GEOSITE,category-ads-all,REJECT`（`metacubex`）或 `GEOSITE,ads,REJECT`（`dustinwin-all` / `dustinwin-lite`）。
 
 ```sh
-cor rule add 'DOMAIN-SUFFIX,example.com,DIRECT' --position 1
+peko-cli rule add 'DOMAIN-SUFFIX,example.com,DIRECT' --position 1
 # 在当前订阅的第 1 条添加规则，让 example.com 及其子域名直连。
 
-cor rule shortcut ads on
+peko-cli rule shortcut ads on
 # 开启广告拦截快捷规则，仅补充订阅中缺少的规则。
 
-cor rule list --json
+peko-cli rule list --json
 # 以 JSON 查看完整规则和稳定 ID，适合脚本或精确定位规则。
 
-cor rule move c:完整UUID 1
+peko-cli rule move c:完整UUID 1
 # 将指定自定义规则移动到第 1 条；用上一命令返回的实际 ID 替换占位内容。
 ```
 

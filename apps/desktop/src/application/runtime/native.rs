@@ -18,8 +18,8 @@ pub trait Host {
     #[cfg(target_os = "macos")]
     fn pick_file(
         &mut self,
-        _kind: clash_of_rust::file_dialog::Kind,
-    ) -> Result<clash_of_rust::file_dialog::Session, String> {
+        _kind: peko::file_dialog::Kind,
+    ) -> Result<peko::file_dialog::Session, String> {
         Err("没有可用的界面窗口".into())
     }
     fn quit(&mut self);

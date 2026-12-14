@@ -21,7 +21,7 @@
 本地桌面界面回归可直接运行以下命令。
 
 ```sh
-CARGO_TARGET_DIR=target/desktop cargo test -p clash-client-ui --test desktop_lists --release --locked -- --test-threads=1
+CARGO_TARGET_DIR=target/desktop cargo test -p peko-client-ui --test desktop_lists --release --locked -- --test-threads=1
 ```
 
 Android 自动化测试统一由 GitHub Actions 执行。提交后用[同提交 CI](workflows/ci.md#ci)验证移动宿主、界面回归及 APK，需要多版本模拟器验收时运行 [Android Compatibility](workflows/android-compatibility.md)。本地可做 Slint 静态检查和外观预览。CI 的生产窗口回归通过 `--lib` 共用一次 Slint 编译，列表、滚动和报告探针使用各自的轻量窗口。
@@ -63,10 +63,10 @@ flock --shared --nonblock --conflict-exit-code 75 9 || exit "$?"
 | 资源 | 路径与构建入口 |
 | --- | --- |
 | Rust | `shared/`、`cli/`、`runtime/`、`desktop/rust/`、`desktop/native/`、`android/rust/` 分别供 `client-core`、CLI、`client-runtime`、桌面宿主、`desktop-shell`、Android Rust 宿主使用。各自的 `build.rs` 通过 [`compile_catalog.rs`](../translations/compile_catalog.rs) 生成 `OUT_DIR/messages.rs`。 |
-| Agent 指南 | `cli/agent-guide/<语言标签>.md` 由 `cor` 按语言注册表嵌入，随 `cor agent guide` 输出。 |
-| Slint | `client-ui` 和 Android Rust 宿主分别内嵌 `desktop/slint/<Slint 标签>/LC_MESSAGES/clash-client-ui.po` 和 `android/slint/<Slint 标签>/LC_MESSAGES/clash-android.po`。简体中文使用 `@tr` 的源文。 |
+| Agent 指南 | `cli/agent-guide/<语言标签>.md` 由 `peko-cli` 按语言注册表嵌入，随 `peko-cli agent guide` 输出。 |
+| Slint | `client-ui` 和 Android Rust 宿主分别内嵌 `desktop/slint/<Slint 标签>/LC_MESSAGES/peko-client-ui.po` 和 `android/slint/<Slint 标签>/LC_MESSAGES/peko-android.po`。简体中文使用 `@tr` 的源文。 |
 | Android Java | `android/system/values*/strings.xml` 由 `scripts/android.py` 复制到 Gradle 生成资源目录，Java 按资源 ID 读取。 |
-| Windows 安装器 | `windows/nsis/<语言标签>.nsh` 维护安装和卸载文案，由 [`clash-of-rust.nsi`](../installer/clash-of-rust.nsi) 加载。 |
+| Windows 安装器 | `windows/nsis/<语言标签>.nsh` 维护安装和卸载文案，由 [`peko.nsi`](../installer/peko.nsi) 加载。 |
 
 Rust 新增文案时，为对应目录的各个 `<语言标签>.json` 添加相同的 `snake_case` 消息键和 `{name}` 参数集合，并在调用处使用生成的 `messages::消息键(language, ...)`。参数按名称排序传入，模板可按各语言习惯调整顺序，字面花括号写成 `{{` 和 `}}`。编译期校验目录中的语言文件、消息键和参数，英文目录提供回退文案。界面静态文本使用 `@tr` 或 Android 资源 ID。
 
@@ -78,7 +78,7 @@ Rust 新增文案时，为对应目录的各个 `<语言标签>.json` 添加相�
 
 1. 在 [`languages.rs`](../translations/languages.rs) 注册语言标签、菜单名称、Slint 标签及系统匹配规则，补齐表中的 Rust、Agent 指南、Slint 和 Java 资源。GUI、TUI 和 Android 语言菜单、CLI 可选标签及 Android 系统语言匹配共用注册表。
 2. 完成 [Windows 安装与卸载语言清单](#windows-安装与卸载语言清单)。
-3. 同步 [`clash-of-rust.desktop`](../resources/linux/clash-of-rust.desktop) 的 `Comment[语言]`。Linux 应用菜单按桌面会话语言读取对应注释。
+3. 同步 [`peko.desktop`](../resources/linux/peko.desktop) 的 `Comment[语言]`。Linux 应用菜单按桌面会话语言读取对应注释。
 4. 按[平台编译边界](#平台编译边界)分别运行桌面与移动测试，在四端检查系统匹配、手动切换和英文回退，覆盖旧设置、长文本、带参数消息与 Android 资源限定符。行为规则见[语言与展示](ui-design.md#语言与展示)，自动选测见 [CI](workflows/ci.md#ci)。
 
 #### Windows 安装与卸载语言清单
@@ -86,7 +86,7 @@ Rust 新增文案时，为对应目录的各个 `<语言标签>.json` 添加相�
 安装和卸载向导直接打开，语言跟随当前用户的 Windows 显示语言。NSIS 先匹配完整语言，再匹配主语言，均未匹配时用首个加载的英文词库。参见 [NSIS 手册 §4.10.1](https://nsis.sourceforge.io/Docs/Chapter4.html)。
 
 - 添加 `translations/windows/nsis/<语言标签>.nsh`，文件名与客户端注册表的语言标签一致。以 `en.nsh` 为模板，使用对应的 NSIS `MUI_LANGUAGE` 和语言 ID，补齐 `InstallerVersionInfo` 及全部 `LangString`，保留变量、路径和换行占位符。
-- 在 [`clash-of-rust.nsi`](../installer/clash-of-rust.nsi) 的语言加载区沿用 `INSTALLER_LANGUAGES` 和 `COMPILER_PATH_SEPARATOR`，以 UTF-8 加载词库，保持 `en.nsh` 第一个加载。将新语言的卸载快捷方式名登记到 `DeleteUninstallShortcuts`，让重装和卸载能够清理旧语言留下的快捷方式。
+- 在 [`peko.nsi`](../installer/peko.nsi) 的语言加载区沿用 `INSTALLER_LANGUAGES` 和 `COMPILER_PATH_SEPARATOR`，以 UTF-8 加载词库，保持 `en.nsh` 第一个加载。将新语言的卸载快捷方式名登记到 `DeleteUninstallShortcuts`，让重装和卸载能够清理旧语言留下的快捷方式。
 - 运行以下检查。缺少词库、漏加载、缺消息键或漏登快捷方式清理项都会失败。CI 也运行这两项检查。
 
   ```sh
@@ -149,5 +149,5 @@ Rust 新增文案时，为对应目录的各个 `<语言标签>.json` 添加相�
 - 订阅脚本固定使用 rquickjs 0.15.0（QuickJS-NG 0.18.0），MIT 许可随第三方声明交付。Windows LLVM-MinGW、Android 和 OHOS 目标需要运行 bindgen。Windows 构建工具从主机 LLVM 查找 libclang，也支持通过 LIBCLANG_PATH 指定，Android 使用 NDK 的 libclang。
 - [依赖核对表](dependency-audit.csv)仅为 2026-10-24 历史快照。当前版本以源码、锁文件和[工具基线](../.github/build-versions.json)为准；升级同步声明及兼容说明，取得同提交的[审计附件](workflows/ci.md#ci)和验证，历史日期不保证当前安全。
 - YAML 使用维护中的 `yaml_serde` / `libyaml-rs`，替换已停止维护的 `serde_yaml` / `unsafe-libyaml`；保留原订阅、别名、标签和引号标量语义。桌面私有管道使用 `postcard`，协议号以 [`PROTOCOL`](../crates/desktop-protocol/src/lib.rs) 为准，收发端须一起更新，保留帧长度、截断和尾随数据检查。报告国旗使用 UTF-8 文本，与普通标签共用 `Text`，不传递图像代号。
-- HTTP 客户端统一使用 `clash_client_core::network::client_builder`，保留内置公共根证书；`reqwest` 0.13 的平台证书校验默认值不能直接用于未接入 Java verifier 的 Android 宿主。JNI 0.22 原生入口先经 `EnvUnowned::with_env`，工作线程经 VM 回调获取 `Env`，全局引用和异常处理遵循其生命周期。
+- HTTP 客户端统一使用 `peko_client_core::network::client_builder`，保留内置公共根证书；`reqwest` 0.13 的平台证书校验默认值不能直接用于未接入 Java verifier 的 Android 宿主。JNI 0.22 原生入口先经 `EnvUnowned::with_env`，工作线程经 VM 回调获取 `Env`，全局引用和异常处理遵循其生命周期。
 - macOS `tray-icon` 固定为与 Slint 1.19 共用 `muda` 0.21 原生菜单类的 0.26.1；升级时同时复核桌面宿主与 shell 的声明、锁文件和原生启动，不能保留两份菜单类实现。Slint/ksni 的 zbus 5、字体栈的 `ttf-parser` 及 `typed-index-collections` 的可选 bincode 尚受上游约束；不以强制替换不兼容主版本掩盖这些链路。

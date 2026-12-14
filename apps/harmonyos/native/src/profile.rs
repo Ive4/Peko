@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use clash_client_core::config::{self, PROFILE_LIMIT, Settings, Store};
+use peko_client_core::config::{self, PROFILE_LIMIT, Settings, Store};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
@@ -345,7 +345,7 @@ pub(crate) fn prepare_saved_for_core(root: &Path) -> Result<(String, bool)> {
 #[cfg(any(target_env = "ohos", test))]
 pub(crate) fn prepare_saved_with_owners(
     root: &Path,
-    scope: &clash_client_core::application_scope::Scope,
+    scope: &peko_client_core::application_scope::Scope,
 ) -> Result<(
     String,
     String,

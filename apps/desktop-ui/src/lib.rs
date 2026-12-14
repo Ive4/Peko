@@ -1,7 +1,7 @@
 //! Slint is confined to this process and its testable data adapter.
-use clash_client_core::config::{Language, LanguagePreference};
-use clash_client_ui as ui;
-use clash_desktop_protocol as wire;
+use peko_client_core::config::{Language, LanguagePreference};
+use peko_client_ui as ui;
+use peko_desktop_protocol as wire;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 mod activation;
 mod motion;
@@ -87,7 +87,7 @@ pub fn install_localized_names(window: &ui::AppWindow) {
                 })
                 .unwrap_or_default()
                 .resolve_desktop();
-            clash_client_core::countries::localized_name(value.as_str(), language).into()
+            peko_client_core::countries::localized_name(value.as_str(), language).into()
         });
 }
 

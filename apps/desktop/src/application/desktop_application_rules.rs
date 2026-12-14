@@ -1,17 +1,17 @@
 use super::*;
-use clash_client_core::{
+use peko::control::{
+    DesktopApplicationRulesChange as Change, DesktopApplicationRulesDocument as Document,
+    DesktopApplicationRulesReceipt as Receipt, DesktopApplicationRulesStatus as Status,
+};
+use peko::engine::RunningProcess;
+use peko_client_core::{
     application_rules::{LIMIT, Target, TargetKind, groups::Label as GroupLabel},
     desktop_application_rules::{
         DefaultOutbound, GLOBAL_PROFILE_ID, MatchMode, Rule, absolute_image_path, parent_directory,
         validate, validate_default_outbound,
     },
 };
-use clash_desktop_protocol::{ApplicationRuleItem, RunningProcessItem, UiData};
-use clash_of_rust::control::{
-    DesktopApplicationRulesChange as Change, DesktopApplicationRulesDocument as Document,
-    DesktopApplicationRulesReceipt as Receipt, DesktopApplicationRulesStatus as Status,
-};
-use clash_of_rust::engine::RunningProcess;
+use peko_desktop_protocol::{ApplicationRuleItem, RunningProcessItem, UiData};
 use std::path::PathBuf;
 
 #[derive(Debug, Clone)]
@@ -392,7 +392,7 @@ impl App {
                         .map_err(|error| error.to_string())
                 } else {
                     tokio::task::spawn_blocking(
-                        clash_of_rust::engine::running_processes::list_running_processes,
+                        peko::engine::running_processes::list_running_processes,
                     )
                     .await
                     .map_err(|error| error.to_string())
@@ -493,8 +493,7 @@ impl App {
             return;
         }
         let rule = if absolute_image_path(&process) {
-            if let Some(dir) =
-                clash_of_rust::engine::running_processes::detect_suggested_match_dir(&process)
+            if let Some(dir) = peko::engine::running_processes::detect_suggested_match_dir(&process)
             {
                 Rule {
                     image_path: process.clone(),
@@ -642,9 +641,7 @@ impl App {
                     .iter()
                     .find(|p| p.path == path)
                     .and_then(|p| p.suggested_match_dir.clone())
-                    .or_else(|| {
-                        clash_of_rust::engine::running_processes::detect_suggested_match_dir(&path)
-                    });
+                    .or_else(|| peko::engine::running_processes::detect_suggested_match_dir(&path));
                 let rule = if let Some(dir) = suggested {
                     Rule {
                         image_path: path.clone(),
@@ -695,7 +692,7 @@ impl App {
                                 id: uuid::Uuid::new_v4().to_string(),
                                 name: trimmed.to_owned(),
                             };
-                            if clash_client_core::application_rules::groups::validate_label(&label)
+                            if peko_client_core::application_rules::groups::validate_label(&label)
                                 .is_ok()
                             {
                                 rule.group = Some(label);
@@ -1027,8 +1024,8 @@ impl App {
             }
         });
         data.set_application_rules_profile_label(label.into());
-        let mut profile_ids: Vec<clash_desktop_protocol::Text> = Vec::new();
-        let mut profile_options: Vec<clash_desktop_protocol::Text> = Vec::new();
+        let mut profile_ids: Vec<peko_desktop_protocol::Text> = Vec::new();
+        let mut profile_options: Vec<peko_desktop_protocol::Text> = Vec::new();
         if editor.is_some() {
             profile_ids.push(GLOBAL_PROFILE_ID.into());
             profile_options.push(messages::application_rules_global_scope(lang).into());
@@ -1134,7 +1131,7 @@ impl App {
         data.set_application_rules_new_group_name(
             editor.map_or("", |e| e.new_group_name.as_str()).into(),
         );
-        let mut group_options: Vec<clash_desktop_protocol::Text> = Vec::new();
+        let mut group_options: Vec<peko_desktop_protocol::Text> = Vec::new();
         if let Some(editor) = editor {
             group_options.push(messages::application_rules_no_group(lang).into());
             let mut seen_groups = std::collections::BTreeSet::new();
@@ -1419,5 +1416,5 @@ fn match_scope_label(rule: &Rule, lang: Language) -> String {
 }
 
 pub(super) fn image_name(path: &str) -> &str {
-    clash_client_core::desktop_application_rules::image_name(path)
+    peko_client_core::desktop_application_rules::image_name(path)
 }

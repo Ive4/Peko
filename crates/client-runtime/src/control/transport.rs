@@ -89,7 +89,7 @@ impl Endpoint {
                 && endpoint.port != 0
                 && endpoint.token.len() == 64
                 && endpoint.token.bytes().all(|c| c.is_ascii_hexdigit()),
-            "本机控制协议不兼容，请升级客户端或退出旧版 GUI／cor 后台后重试"
+            "本机控制协议不兼容，请升级客户端或退出旧版 GUI／peko-cli 后台后重试"
         );
         Ok(Some(endpoint))
     }
@@ -327,7 +327,7 @@ fn cleanup_endpoint_file(
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(error) => {
-            clash_client_core::runtime::logging::append(
+            peko_client_core::runtime::logging::append(
                 logs,
                 format!("[客户端] 读取旧控制端点 {} 失败：{error}", path.display()),
             );
@@ -342,7 +342,7 @@ fn cleanup_endpoint_file(
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => {
-                clash_client_core::runtime::logging::append(
+                peko_client_core::runtime::logging::append(
                     logs,
                     format!("[客户端] 清理旧控制端点 {} 失败：{error}", path.display()),
                 );

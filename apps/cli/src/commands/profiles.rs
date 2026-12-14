@@ -1,8 +1,8 @@
 use super::*;
 use crate::messages;
 use anyhow::Context;
-use clash_client_core::config;
-use clash_client_core::subscription::{AGE_KEY_LIMIT, AgeSecretKey};
+use peko_client_core::config;
+use peko_client_core::subscription::{AGE_KEY_LIMIT, AgeSecretKey};
 use std::io::Read;
 
 mod extensions;
@@ -71,7 +71,7 @@ pub(super) async fn execute(args: &Args) -> Result<()> {
             };
             let imported: Option<String> = backend::request(args, command).await?;
             let name = imported.as_deref().unwrap_or(if name.trim().is_empty() {
-                clash_client_core::subscription::UNNAMED_NAME
+                peko_client_core::subscription::UNNAMED_NAME
             } else {
                 name
             });
@@ -161,7 +161,7 @@ pub(super) async fn execute(args: &Args) -> Result<()> {
         "profile remove" => {
             let p = super::profile(&meta, Some(&args.positional[0]), args.language())?;
             let prompt = match args.language() {
-                clash_client_core::config::Language::SimplifiedChinese => {
+                peko_client_core::config::Language::SimplifiedChinese => {
                     format!("删除订阅“{}”？", p.name)
                 }
                 _ => {

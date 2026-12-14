@@ -5,10 +5,10 @@ use super::{
     render::{BodyLine, Tone, wrap},
 };
 use anyhow::Error;
-use clash_client_core::config::{
+use peko_client_core::config::{
     DEFAULT_FAKE_IP_EXCLUSIONS, Language, Settings, parse_fake_ip_exclusions,
 };
-use clash_client_runtime::control::Command;
+use peko_client_runtime::control::Command;
 
 pub(super) struct Entry {
     pub domain: String,

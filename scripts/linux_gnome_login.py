@@ -8,10 +8,10 @@ from pathlib import Path
 
 from build_support import run
 
-UUID = 'compatibility-probe@clash-of-rust.invalid'
+UUID = 'compatibility-probe@peko.invalid'
 DESTINATION = 'org.gnome.Shell'
-OBJECT = '/org/clashofrust/TestWindows'
-INTERFACE = 'org.clashofrust.TestWindows'
+OBJECT = '/org/peko/TestWindows'
+INTERFACE = 'org.peko.TestWindows'
 
 EXTENSION = """\
 import Gio from 'gi://Gio';
@@ -21,7 +21,7 @@ import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 export default class CompatibilityProbe extends Extension {
     windows() {
         return global.get_window_actors().map(actor => actor.meta_window).filter(window =>
-            window && window.get_title() === 'Clash of Rust' &&
+            window && window.get_title() === 'Peko' &&
             window.get_client_type() === Meta.WindowClientType.WAYLAND);
     }
     ListWindows() {
@@ -38,11 +38,11 @@ export default class CompatibilityProbe extends Extension {
     }
     enable() {
         this.probe = Gio.DBusExportedObject.wrapJSObject(
-            '<node><interface name="org.clashofrust.TestWindows">' +
+            '<node><interface name="org.peko.TestWindows">' +
             '<method name="ListWindows"><arg type="s" direction="out"/></method>' +
             '<method name="CloseWindow"><arg type="u" direction="in"/></method>' +
             '</interface></node>', this);
-        this.probe.export(Gio.DBus.session, '/org/clashofrust/TestWindows');
+        this.probe.export(Gio.DBus.session, '/org/peko/TestWindows');
     }
     disable() {
         this.probe.unexport();
@@ -59,7 +59,7 @@ def install(as_user):
     if not version or int(version[1]) < 45:
         raise RuntimeError('The GNOME Wayland login probe requires GNOME 45 or newer')
     directory = Path('/usr/share/gnome-shell/extensions')/UUID
-    with tempfile.TemporaryDirectory(prefix='cor-gnome-probe-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='peko-gnome-probe-') as temporary:
         source = Path(temporary)
         metadata = {'uuid': UUID, 'name': 'Compatibility window probe',
                     'description': 'Inspect candidate windows in a disposable login',

@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, ensure};
-use clash_mobile_runtime::{Session, core};
 use core::application_rules::{Rule, Target, TargetKind, groups};
 use core::config::profile_extensions::AppliedProfileExtension;
+use peko_mobile_runtime::{Session, core};
 use serde::Deserialize;
 use serde_json::json;
 use std::{collections::BTreeSet, sync::Arc};

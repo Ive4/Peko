@@ -229,7 +229,7 @@ async fn remote_backup_does_not_start_an_upload_after_cancellation_during_archiv
 }
 
 #[tokio::test]
-#[ignore = "requires COR_BACKUP_TEST_RESOURCES containing the pinned Meow binary"]
+#[ignore = "requires PEKO_BACKUP_TEST_RESOURCES containing the pinned Meow binary"]
 async fn backup_restore_expires_when_an_inactive_local_provider_changes() {
     use crate::config::rule_sets::{
         Behavior, Binding, Catalog, Format, RuleSet, RuleSetId, RuleSetSource,
@@ -238,7 +238,7 @@ async fn backup_restore_expires_when_an_inactive_local_provider_changes() {
     let root = tempfile::tempdir().unwrap();
     let store = Store::at(root.path().join("state")).unwrap();
     let mut engine = test_support::fixture(store.clone());
-    engine.resources = std::env::var_os("COR_BACKUP_TEST_RESOURCES")
+    engine.resources = std::env::var_os("PEKO_BACKUP_TEST_RESOURCES")
         .unwrap()
         .into();
     let id = uuid::Uuid::new_v4().to_string();
@@ -324,12 +324,12 @@ async fn backup_restore_expires_when_an_inactive_local_provider_changes() {
 }
 
 #[tokio::test]
-#[ignore = "requires COR_BACKUP_TEST_RESOURCES containing the pinned Meow binary"]
+#[ignore = "requires PEKO_BACKUP_TEST_RESOURCES containing the pinned Meow binary"]
 async fn backup_restore_binds_an_existing_inactive_provider_affected_by_portable_settings() {
     let root = tempfile::tempdir().unwrap();
     let store = Store::at(root.path().join("state")).unwrap();
     let mut engine = test_support::fixture(store.clone());
-    engine.resources = std::env::var_os("COR_BACKUP_TEST_RESOURCES")
+    engine.resources = std::env::var_os("PEKO_BACKUP_TEST_RESOURCES")
         .unwrap()
         .into();
     let id = Uuid::new_v4().to_string();
@@ -388,7 +388,7 @@ async fn backup_restore_binds_an_existing_inactive_provider_affected_by_portable
 }
 
 #[tokio::test]
-#[ignore = "requires COR_BACKUP_TEST_RESOURCES containing the pinned Meow binary"]
+#[ignore = "requires PEKO_BACKUP_TEST_RESOURCES containing the pinned Meow binary"]
 async fn backup_restore_replays_compatible_live_choices_and_reports_failed_rollback() {
     const ORIGINAL: &str = "proxies: []
 profile: {store-selected: false}
@@ -401,7 +401,7 @@ rules: ['MATCH,Keep']
         let store_dir = tempfile::tempdir().unwrap();
         let store = Store::at(store_dir.path().join("state")).unwrap();
         let mut engine = test_support::fixture(store.clone());
-        engine.resources = std::env::var_os("COR_BACKUP_TEST_RESOURCES")
+        engine.resources = std::env::var_os("PEKO_BACKUP_TEST_RESOURCES")
             .unwrap()
             .into();
         let id = Uuid::new_v4().to_string();
@@ -541,12 +541,12 @@ async fn reloading_selectors(
 }
 
 #[tokio::test]
-#[ignore = "requires COR_BACKUP_TEST_RESOURCES containing the pinned Meow binary"]
+#[ignore = "requires PEKO_BACKUP_TEST_RESOURCES containing the pinned Meow binary"]
 async fn restore_preview_and_commit_preserve_old_state_on_failure() {
     let root = tempfile::tempdir().unwrap();
     let store = Store::at(root.path().join("state")).unwrap();
     let mut engine = test_support::fixture(store.clone());
-    engine.resources = std::env::var_os("COR_BACKUP_TEST_RESOURCES")
+    engine.resources = std::env::var_os("PEKO_BACKUP_TEST_RESOURCES")
         .unwrap()
         .into();
     let old_id = uuid::Uuid::new_v4().to_string();

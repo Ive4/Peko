@@ -6,8 +6,8 @@ use crate::{
     },
 };
 use anyhow::{Context, Result, ensure};
-use clash_client_core::application_scope::ScopeMode;
 use futures_util::future::BoxFuture;
+use peko_client_core::application_scope::ScopeMode;
 use std::{
     collections::BTreeSet,
     fs, io,
@@ -21,7 +21,7 @@ pub(in crate::engine) struct Windows {
 impl Windows {
     pub(in crate::engine) fn new(resources: &Path) -> Self {
         Self {
-            helper: resources.with_file_name("clash-tun-launcher.exe"),
+            helper: resources.with_file_name("peko-tun-launcher.exe"),
         }
     }
 }

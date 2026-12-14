@@ -4,7 +4,7 @@ use crate::tui::{
     model::{Action, Page, State, demo_poll},
     render, settings,
 };
-use clash_client_core::config::Language::{English, SimplifiedChinese};
+use peko_client_core::config::Language::{English, SimplifiedChinese};
 
 fn args() -> crate::args::Args {
     crate::args::parse(["ui", "--lang=zh-CN"].into_iter().map(str::to_owned)).unwrap()
@@ -12,8 +12,8 @@ fn args() -> crate::args::Args {
 
 #[tokio::test]
 async fn changed_subscription_shows_the_selected_language_in_shortcuts() {
-    use clash_client_core::config::Profile;
-    use clash_client_runtime::control::{Endpoint, PROTOCOL, Remote};
+    use peko_client_core::config::Profile;
+    use peko_client_runtime::control::{Endpoint, PROTOCOL, Remote};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
@@ -156,7 +156,7 @@ fn native_choices_wait_for_confirmation_and_backend_state_before_showing_saved_v
     let Action::ApplySetting(operation) = state.key(Key::Enter) else {
         panic!("native setting must remain inside TUI");
     };
-    let clash_client_runtime::control::Command::ConfigSet { key, value } =
+    let peko_client_runtime::control::Command::ConfigSet { key, value } =
         settings::command(&operation).unwrap()
     else {
         panic!("must use existing setting patch");
@@ -211,7 +211,7 @@ fn language_choices_use_localized_interface_and_save_the_stable_setting_value() 
         let Action::ApplySetting(operation) = state.key(Key::Enter) else {
             panic!("language must use the existing setting patch");
         };
-        let clash_client_runtime::control::Command::ConfigSet { key, value } =
+        let peko_client_runtime::control::Command::ConfigSet { key, value } =
             settings::command(&operation).unwrap()
         else {
             panic!("language must use the existing setting patch");
@@ -224,7 +224,7 @@ fn language_choices_use_localized_interface_and_save_the_stable_setting_value() 
 
 #[test]
 fn saved_language_immediately_redraws_the_existing_terminal_state() {
-    use clash_client_core::config::LanguagePreference;
+    use peko_client_core::config::LanguagePreference;
 
     let mut state = State::new(false);
     let mut poll = demo_poll();
@@ -256,7 +256,7 @@ fn saved_language_immediately_redraws_the_existing_terminal_state() {
 
 #[test]
 fn external_language_changes_follow_preferences_without_losing_drafts_or_overrides() {
-    use clash_client_core::config::LanguagePreference;
+    use peko_client_core::config::LanguagePreference;
 
     let mut state = State::new(false);
     let mut current_args = args();
@@ -306,7 +306,7 @@ fn external_language_changes_follow_preferences_without_losing_drafts_or_overrid
 #[tokio::test]
 async fn offline_language_save_preserves_settings_and_respects_the_owner_lock() {
     use crate::tui::{Reply, save_setting};
-    use clash_client_core::config::{LanguagePreference, Store};
+    use peko_client_core::config::{LanguagePreference, Store};
 
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("data");
@@ -361,7 +361,7 @@ async fn offline_language_save_preserves_settings_and_respects_the_owner_lock() 
 
 #[test]
 fn language_sync_retains_the_selected_subscription_when_display_matches_change() {
-    use clash_client_core::config::{LanguagePreference, Profile};
+    use peko_client_core::config::{LanguagePreference, Profile};
 
     let mut state = State::new(false);
     state.page = Page::Profiles;
@@ -406,7 +406,7 @@ fn mode_profile_and_protection_use_dedicated_commands_without_generic_setting_by
         if key == "run_mode" {
             assert!(matches!(
                 settings::command(&operation).unwrap(),
-                clash_client_runtime::control::Command::Mode { .. }
+                peko_client_runtime::control::Command::Mode { .. }
             ));
         } else {
             assert!(!settings::inline(&operation));
@@ -432,7 +432,7 @@ fn mode_profile_and_protection_use_dedicated_commands_without_generic_setting_by
 
 #[test]
 fn mode_choices_use_observed_state_and_proxy_preferences_are_labelled_separately() {
-    use clash_client_runtime::engine::ProxyMode;
+    use peko_client_runtime::engine::ProxyMode;
     let mut poll = demo_poll();
     poll.meta.settings.proxy_mode = ProxyMode::Tun;
     poll.meta.settings.run_mode = "rule".into();
@@ -512,7 +512,7 @@ fn exclusion_lists_accept_comma_separated_domains_and_keep_invalid_drafts() {
 
 #[test]
 fn shortcut_values_follow_the_active_profile_and_stale_profile_drafts_are_cancelled() {
-    use clash_client_core::{config::Profile, rule_manager::ProfileRules};
+    use peko_client_core::{config::Profile, rule_manager::ProfileRules};
     use std::sync::Arc;
 
     let mut poll = demo_poll();
@@ -538,7 +538,7 @@ fn shortcut_values_follow_the_active_profile_and_stale_profile_drafts_are_cancel
     let mut form = settings::open(&poll, "shortcut_ads", SimplifiedChinese).unwrap();
     assert_eq!(form.fields[1].value, "off");
     form.cycle(false);
-    let clash_client_runtime::control::Command::ActiveShortcut { id, index, enabled } =
+    let peko_client_runtime::control::Command::ActiveShortcut { id, index, enabled } =
         settings::command(&form.args(&args()).unwrap()).unwrap()
     else {
         panic!("shortcut must use per-profile rules");
@@ -826,7 +826,7 @@ fn long_settings_and_choice_help_wrap_without_losing_the_selected_item() {
 
 #[test]
 fn subscription_list_selects_names_and_confirms_without_using_cli_text() {
-    use clash_client_core::config::Profile;
+    use peko_client_core::config::Profile;
     let mut state = State::new(false);
     let mut poll = demo_poll();
     poll.meta.profiles = ["家庭线路", "远程 SSH"]
@@ -881,13 +881,13 @@ fn subscription_list_selects_names_and_confirms_without_using_cli_text() {
     };
     assert!(matches!(
         settings::command(&operation).unwrap(),
-        clash_client_runtime::control::Command::Activate { id } if id == "profile-1"
+        peko_client_runtime::control::Command::Activate { id } if id == "profile-1"
     ));
 }
 
 #[test]
 fn included_shortcuts_are_read_only_and_scoped_metadata_is_released_on_page_exit() {
-    use clash_client_core::config::Profile;
+    use peko_client_core::config::Profile;
     let mut state = State::new(false);
     let mut poll = demo_poll();
     poll.meta.profiles.push(Profile {
@@ -984,9 +984,28 @@ fn auto_switch_policy_setting_opens_and_displays_choices() {
     assert_eq!(form.fields[1].choices.len(), 4);
 
     poll.meta.settings.auto_switch_policy =
-        clash_client_core::config::AutoSwitchPolicy::Conservative;
+        peko_client_core::config::AutoSwitchPolicy::Conservative;
     assert_eq!(
         settings::display(&poll, "auto_switch_policy", English),
         "Conservative (Stable)"
+    );
+}
+
+#[test]
+fn log_level_setting_defaults_to_warn_and_displays_choices() {
+    let mut poll = demo_poll();
+    assert!(settings::KEYS.contains(&"log_level"));
+    assert_eq!(settings::category("log_level", SimplifiedChinese), "常规");
+    assert_eq!(
+        settings::display(&poll, "log_level", SimplifiedChinese),
+        "警告 (WARN)"
+    );
+    let form = settings::open(&poll, "log_level", SimplifiedChinese).unwrap();
+    assert_eq!(form.fields[1].choices.len(), 5);
+
+    poll.meta.settings.log_level = peko_client_core::config::LogLevel::Debug;
+    assert_eq!(
+        settings::display(&poll, "log_level", English),
+        "Debug (DEBUG)"
     );
 }

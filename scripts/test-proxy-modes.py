@@ -31,24 +31,24 @@ def check(binary, bundle, test_case=SYSTEM_PROXY_TEST):
         raise RuntimeError('Proxy/TUN checks require a disposable Actions runner or VM')
     system = host_system()
     resources = bundle/'resources'
-    helper = bundle/('clash-tun-launcher.exe' if system == 'windows' else 'clash-tun-launcher')
+    helper = bundle/('peko-tun-launcher.exe' if system == 'windows' else 'peko-tun-launcher')
     if system == 'macos' and bundle.suffix == '.app':
         resources = bundle/'Contents/Resources/resources'
-        helper = bundle/'Contents/MacOS/clash-tun-launcher'
+        helper = bundle/'Contents/MacOS/peko-tun-launcher'
     env = dict(os.environ, CLASH_PROXY_SMOKE='1', MEOW_TEST_RESOURCES=str(resources.resolve()))
-    cli = (bundle/'Contents/MacOS/cor' if system == 'macos' and bundle.suffix == '.app'
-           else bundle/('cor.exe' if system == 'windows' else 'cor'))
+    cli = (bundle/'Contents/MacOS/peko-cli' if system == 'macos' and bundle.suffix == '.app'
+           else bundle/('peko-cli.exe' if system == 'windows' else 'peko-cli'))
     env['MEOW_TEST_CLI'] = str(cli.resolve(strict=True))
     command = [binary, test_case, '--exact', '--ignored', '--nocapture']
     if system == 'linux':
         from ci_test_policy import linux_user_tests, proxy_benchmark
         sudo = ['sudo']
         user_tests = ['--with-user-tests'] if test_case == SYSTEM_PROXY_TEST and linux_user_tests() else []
-        if os.environ.get('COR_LINUX_VM_ACCELERATION') == 'tcg':
+        if os.environ.get('PEKO_LINUX_VM_ACCELERATION') == 'tcg':
             user_tests += ['--tcg']
         if test_case == SYSTEM_PROXY_TEST and proxy_benchmark():
             user_tests += ['--proxy-benchmark']
-        installed = Path('/opt/clash-of-rust')
+        installed = Path('/opt/peko')
         if bundle.resolve() != installed:
             # Install only the raw tested binaries/resources, never package in CI.
             if installed.exists():
@@ -81,18 +81,18 @@ def check(binary, bundle, test_case=SYSTEM_PROXY_TEST):
             # helper next to a link to its actual signed resources instead.
             stage = Path(temporary)
             shutil.copy2(binary, stage/'proxy-smoke')
-            shutil.copy2(helper, stage/'clash-tun-launcher')
+            shutil.copy2(helper, stage/'peko-tun-launcher')
             if bundle.suffix != '.app':
                 # Intel's raw Rust executable is unsigned until packaging.
                 # Give this isolated test copy the same ad-hoc signature used
                 # by build_app, preserving the exported prebuilt bytes.
-                run(['/usr/bin/codesign', '--force', '--sign', '-', stage/'clash-tun-launcher'])
-            run(['/usr/bin/codesign', '--verify', '--strict', stage/'clash-tun-launcher'])
+                run(['/usr/bin/codesign', '--force', '--sign', '-', stage/'peko-tun-launcher'])
+            run(['/usr/bin/codesign', '--verify', '--strict', stage/'peko-tun-launcher'])
             (stage/'resources').symlink_to(resources.resolve(), target_is_directory=True)
             command[0] = stage/'proxy-smoke'
             # Production helper and launchd service, ordinary-user client. Only
             # initial administrative installation is performed by runner sudo.
-            run(['/usr/bin/sudo', '-n', stage/'clash-tun-launcher', '--macos-install-service', os.getuid()])
+            run(['/usr/bin/sudo', '-n', stage/'peko-tun-launcher', '--macos-install-service', os.getuid()])
             with optional_proxy_smoke_fixture(test_case) as proxy_environment:
                 run(command, env=dict(env, **proxy_environment),
                     timeout=360 if 'CLASH_PROXY_BENCHMARK_FIXTURE' in proxy_environment else 240)
@@ -101,7 +101,7 @@ def check(binary, bundle, test_case=SYSTEM_PROXY_TEST):
         from windows_ci import allow_ordinary_user_directory, run_unelevated, wait_unelevated_ready
         # CI tests raw binaries; Publish Release has already installed the
         # package and its service. Only remove the registration we created.
-        query = subprocess.run(['sc.exe', 'query', 'ClashOfRust.Network'], capture_output=True)
+        query = subprocess.run(['sc.exe', 'query', 'Peko.Network'], capture_output=True)
         own_service = query.returncode == 1060
         if query.returncode not in (0, 1060):
             raise RuntimeError('Cannot inspect Windows network service')

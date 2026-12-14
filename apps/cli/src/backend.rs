@@ -1,7 +1,7 @@
 use crate::args::Args;
 use anyhow::{Context, Result, bail, ensure};
-use clash_client_core::config::Language;
-use clash_client_runtime::{
+use peko_client_core::config::Language;
+use peko_client_runtime::{
     config::Store,
     control::{self, Command, Meta, Owner, Poll, Remote},
     engine::{Engine, Scope},
@@ -142,7 +142,7 @@ pub async fn connect(args: &Args, spawn: bool) -> Result<Option<Remote>> {
         process.process_group(0);
     }
     #[cfg(windows)]
-    let mut child = clash_client_runtime::platform::spawn_background_console(
+    let mut child = peko_client_runtime::platform::spawn_background_console(
         std::path::Path::new(process.get_program()),
         &process
             .get_args()
@@ -248,7 +248,7 @@ pub async fn prepare_start(args: &Args) -> Result<()> {
 fn start_requires_authorization(
     running: bool,
     restarting: bool,
-    settings: &clash_client_runtime::config::Settings,
+    settings: &peko_client_runtime::config::Settings,
 ) -> Result<bool> {
     if restarting {
         settings.require_mutable()?;
@@ -261,11 +261,11 @@ pub async fn authorize_tun(args: &Args) -> Result<()> {
     {
         let resources = match args.get("resources") {
             Some(path) => absolute(path)?,
-            None => clash_client_runtime::assets::discover()?,
+            None => peko_client_runtime::assets::discover()?,
         };
-        let core = clash_client_runtime::assets::core_path(&resources)?;
+        let core = peko_client_runtime::assets::core_path(&resources)?;
         tokio::task::spawn_blocking(move || {
-            clash_client_runtime::platform::authorize_tun_terminal(&core)
+            peko_client_runtime::platform::authorize_tun_terminal(&core)
         })
         .await??;
     }
@@ -281,8 +281,8 @@ pub async fn run(args: &Args) -> Result<()> {
         bail!(
             "{}",
             args.language().text(
-                "这个数据目录已有 GUI 或后台；请使用 cor status/start",
-                "This data directory already has a GUI or backend; use cor status/start",
+                "这个数据目录已有 GUI 或后台；请使用 peko-cli status/start",
+                "This data directory already has a GUI or backend; use peko-cli status/start",
             )
         );
     }
@@ -296,8 +296,8 @@ pub async fn run(args: &Args) -> Result<()> {
         !engine.is_remote(),
         "{}",
         args.language().text(
-            "已有其他进程先启动后台，请使用 cor status",
-            "Another process started the backend first; use cor status"
+            "已有其他进程先启动后台，请使用 peko-cli status",
+            "Another process started the backend first; use peko-cli status"
         )
     );
     let engine = Arc::new(Mutex::new(engine));
@@ -381,7 +381,7 @@ pub async fn run(args: &Args) -> Result<()> {
     }
     let mut owner = engine.lock().await;
     let closing = control::request_gui_exit(&owner.store);
-    owner.stop().await?;
+    owner.stop_for_exit().await?;
     closing?;
     Ok(())
 }
@@ -408,7 +408,7 @@ pub async fn interrupted() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clash_client_runtime::{config::Settings, engine::ProxyMode};
+    use peko_client_runtime::{config::Settings, engine::ProxyMode};
 
     #[test]
     fn inspection_does_not_initialize_a_missing_data_directory() {
@@ -516,7 +516,7 @@ mod tests {
 
     #[test]
     fn protected_restart_is_rejected_before_authorization_but_start_can_recover() {
-        use clash_client_core::claude_check::protection::{Previous, Protection};
+        use peko_client_core::claude_check::protection::{Previous, Protection};
         let settings = Settings {
             claude_protection: Some(Arc::new(Protection::new(
                 uuid::Uuid::new_v4().to_string(),

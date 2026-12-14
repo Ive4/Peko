@@ -4,8 +4,8 @@ use crate::control::{
     Owner, Remote, serve,
 };
 use crate::engine::application_capture::{Adapter, Applications, Receipt, Session};
-use clash_client_core::application_scope::{Scope, ScopeMode};
 use futures_util::future::BoxFuture;
+use peko_client_core::application_scope::{Scope, ScopeMode};
 use std::collections::BTreeSet;
 
 #[derive(Default)]

@@ -23,6 +23,6 @@ export struct CategoryItem { id: string, title: string, count: string, detail: s
 export struct DoctorCategoryItem { id: string, title: string, count: string, issues: int, tone: int, selected: bool }
 export struct DoctorCheckItem { id: string, category-title: string, title: string, status-label: string, status-tone: int, summary: string, elapsed: string, evidence: string, remediation-summary: string, remediation-steps: string, blocked-reason: string, action-kind: int, action-label: string, action-target: string, fix-id: string, command: string, can-act: bool, expanded: bool, is-issue: bool }
 export struct DoctorFixItem { fix-id: string, status-label: string, status-tone: int, summary: string, detail: string, command: string }
-export struct TrafficTableRow { row-id: string, app: string, group: string, group-tone: int, policy: string, source: string, host: string, total-text: string, share-text: string, download-text: string, upload-text: string, connections-text: string, selected: bool }
+export struct TrafficTableRow { row-id: string, app: string, group: string, group-tone: int, policy: string, source: string, host: string, total-text: string, share-text: string, share-fraction: float, download-text: string, upload-text: string, connections-text: string, selected: bool }
 export struct TrafficChipItem { dimension: string, label: string, value: string }
-export struct TrafficDetailItem { dimension: string, key: string, label: string, subtitle: string, total-text: string, share-text: string, connections-text: string }
+export struct TrafficDetailItem { dimension: string, key: string, label: string, subtitle: string, total-text: string, share-text: string, share-fraction: float, connections-text: string }

@@ -7,9 +7,9 @@ use std::{
 
 pub(super) async fn check_resources(
     explicit_resources: Option<&Path>,
-    language: clash_client_core::config::Language,
+    language: peko_client_core::config::Language,
 ) -> (
-    clash_client_core::doctor::CheckResult,
+    peko_client_core::doctor::CheckResult,
     Result<std::path::PathBuf>,
 ) {
     let started = Instant::now();
@@ -29,9 +29,9 @@ pub(super) async fn check_resources(
     .unwrap_or_else(|error| Err(anyhow::anyhow!("资源目录探测失败：{error}")));
 
     let check = match &discovered {
-        Ok(path) => clash_client_core::doctor::CheckResult::pass(
+        Ok(path) => peko_client_core::doctor::CheckResult::pass(
             "install.resources",
-            clash_client_core::doctor::Category::Install,
+            peko_client_core::doctor::Category::Install,
             title,
             language.text(
                 "已定位客户端资源目录。",
@@ -39,17 +39,17 @@ pub(super) async fn check_resources(
             ),
             started.elapsed().as_millis() as u64,
         )
-        .with_evidence(vec![clash_client_core::doctor::EvidenceEntry::new(
+        .with_evidence(vec![peko_client_core::doctor::EvidenceEntry::new(
             "resources",
             path.display().to_string(),
         )]),
-        Err(error) => clash_client_core::doctor::CheckResult::issue(
+        Err(error) => peko_client_core::doctor::CheckResult::issue(
             "install.resources",
-            clash_client_core::doctor::Category::Install,
+            peko_client_core::doctor::Category::Install,
             title,
-            clash_client_core::doctor::Status::Fail,
+            peko_client_core::doctor::Status::Fail,
             match language {
-                clash_client_core::config::Language::SimplifiedChinese => {
+                peko_client_core::config::Language::SimplifiedChinese => {
                     format!("未找到完整的资源目录：{error:#}")
                 }
                 _ => format!("Could not locate a complete resources directory: {error:#}"),
@@ -57,10 +57,10 @@ pub(super) async fn check_resources(
             "resources_missing",
             started.elapsed().as_millis() as u64,
         )
-        .with_remediation(clash_client_core::doctor::Remediation {
-            tier: clash_client_core::doctor::FixTier::Manual,
+        .with_remediation(peko_client_core::doctor::Remediation {
+            tier: peko_client_core::doctor::FixTier::Manual,
             fix_id: None,
-            action: clash_client_core::doctor::ActionKind::OpenSettingsUpdates,
+            action: peko_client_core::doctor::ActionKind::OpenSettingsUpdates,
             action_target: None,
             summary: language
                 .text(
@@ -78,9 +78,9 @@ pub(super) async fn check_resources(
 
 pub(super) async fn check_core_binary(
     resources: Result<&Path, &anyhow::Error>,
-    language: clash_client_core::config::Language,
-) -> clash_client_core::doctor::CheckResult {
-    use clash_client_core::doctor::{
+    language: peko_client_core::config::Language,
+) -> peko_client_core::doctor::CheckResult {
+    use peko_client_core::doctor::{
         ActionKind, Category, CheckResult, EvidenceEntry, FixTier, Remediation, Status,
     };
     let started = Instant::now();
@@ -142,7 +142,7 @@ pub(super) async fn check_core_binary(
                 )
                 .to_owned(),
             steps: vec![],
-            command: Some("cor update check".into()),
+            command: Some("peko-cli update check".into()),
             blocked_reason: None,
         }),
         _ => CheckResult::issue(
@@ -170,7 +170,7 @@ fn verify_core_bundle(dir: &Path) -> std::result::Result<(String, u64), (&'stati
             format!("找不到或无法打开 Meow 内核：{error:#}"),
         )
     })?;
-    let manifest: Value = clash_client_core::doctor::rules::check_regular_file(
+    let manifest: Value = peko_client_core::doctor::rules::check_regular_file(
         &dir.join("core.json"),
     )
     .map_err(|error| {

@@ -1,5 +1,5 @@
 //! Native discovery of Claude project locations. Scan policy lives in client-core.
-pub use clash_client_core::claude_check::audit::*;
+pub use peko_client_core::claude_check::audit::*;
 use std::path::PathBuf;
 
 fn local_inputs(mixed_port: u16) -> Option<Inputs> {

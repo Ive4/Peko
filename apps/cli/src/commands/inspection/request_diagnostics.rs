@@ -1,14 +1,14 @@
 use super::connection_json;
 use crate::{args::Args, backend, messages, output};
 use anyhow::{Context, Result};
-use clash_client_core::{
+use peko_client_core::{
     api::{
         Connection, ConnectionDiagnostic, ConnectionOutcome, DnsCacheRecord, HistoryPage,
         HistoryQuery, RecordedConnection,
     },
     config::Language,
 };
-use clash_client_runtime::control::{Command, Remote};
+use peko_client_runtime::control::{Command, Remote};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::io;
@@ -167,7 +167,7 @@ fn with_diagnostic_causes(
 ) -> anyhow::Error {
     let details = details
         .split(": ")
-        .map(|cause| clash_client_core::error_message::localize(cause, language))
+        .map(|cause| peko_client_core::error_message::localize(cause, language))
         .collect::<Vec<_>>()
         .join(": ");
     anyhow::Error::msg(details).context(summary.trim_end_matches('.'))

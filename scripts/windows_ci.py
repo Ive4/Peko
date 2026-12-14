@@ -270,13 +270,13 @@ def _update_handoff_command(package, gate, parent, installed):
     if any('"' in str(path) for path in (gate, installed)):
         raise ValueError('Invalid update handoff path')
     return (subprocess.list2cmdline([str(package)]) +
-            f' /S /UPDATE /CORWAITDIR="{gate}" /CORWAITPID={parent} /D={installed}')
+            f' /S /UPDATE /PEKOWAITDIR="{gate}" /PEKOWAITPID={parent} /D={installed}')
 
 
 def _verify_deferred_update(package, installed):
     original = {name: sha256(installed/name) for name in
-                ('peko.exe', 'clash-desktop-ui.exe')}
-    with tempfile.TemporaryDirectory(prefix='cor update gate ') as directory:
+                ('peko.exe', 'peko-desktop-ui.exe')}
+    with tempfile.TemporaryDirectory(prefix='peko-cli update gate ') as directory:
         gate = Path(directory)
         (gate/'plan.json').write_text('{}', encoding='utf-8')
         for committed in (False, True):
@@ -328,8 +328,8 @@ def installed_gui_smoke(installed, root):
     exports = root/'gui-exports'
     exports.mkdir()
     allow_ordinary_user_directory(exports)
-    env = dict(os.environ, CLASH_OF_RUST_DATA_DIR=str(profile), PYTHONUTF8='1')
-    command = [installed/'cor.exe', '--data-dir', profile, '--json']
+    env = dict(os.environ, PEKO_DATA_DIR=str(profile), PYTHONUTF8='1')
+    command = [installed/'peko-cli.exe', '--data-dir', profile, '--json']
 
     def cli(*arguments):
         result = subprocess.run([*map(str, command), *arguments], env=env,
@@ -457,18 +457,18 @@ def _verify_installed_package(package, binary, root, installed, smoke):
             assert winreg.QueryValueEx(registration, 'DisplayVersion')[0] == file_version(binary)
             assert winreg.QueryValueEx(registration, 'InstallLocation')[0] == str(installed)
         assert machine_path() == (expected_path, path_kind)
-        result = run([Path(os.environ['SystemRoot'])/'System32/cmd.exe', '/D', '/C', 'cor --version'],
+        result = run([Path(os.environ['SystemRoot'])/'System32/cmd.exe', '/D', '/C', 'peko-cli --version'],
                      env=dict(os.environ, PATH=os.path.expandvars(expected_path)),
                      encoding='utf-8', capture_output=True, timeout=15)
         assert file_version(binary) in result.stdout
         assert sha256(installed/'peko.exe') == sha256(binary)
-        assert not (installed/'clash-of-rust.exe').exists()
-        assert sha256(installed/'clash-desktop-ui.exe') == sha256(binary.with_name('clash-desktop-ui.exe'))
+        assert not (installed/'peko.exe').exists()
+        assert sha256(installed/'peko-desktop-ui.exe') == sha256(binary.with_name('peko-desktop-ui.exe'))
         validate_resources(installed/'resources', 'windows')
         for name in ('LICENSE', 'SOURCE.md'):
             assert (installed/'resources/ip-check'/name).read_bytes() == (ROOT/'resources/ip-check'/name).read_bytes()
-        assert (installed/'clash-tun-launcher.exe').is_file()
-        run(['sc.exe', 'query', 'ClashOfRust.Network'])
+        assert (installed/'peko-tun-launcher.exe').is_file()
+        run(['sc.exe', 'query', 'Peko.Network'])
         user_file = installed/'unrelated-user-file.txt'
         user_file.write_text('Preserve this unrelated file', encoding='utf-8')
         if extended_tests():
@@ -480,14 +480,14 @@ def _verify_installed_package(package, binary, root, installed, smoke):
             verify_write_failures(package, installed, binary.parent, _installer_exit)
             _installer_exit(package, ['/S', '/UPDATE', f'/D={installed}'], 0)
             assert machine_path() == (expected_path, path_kind)
-            run([installed/'clash-tun-launcher.exe', '--windows-cli-path-remove'], timeout=15)
+            run([installed/'peko-tun-launcher.exe', '--windows-cli-path-remove'], timeout=15)
             assert machine_path() == (before, path_kind)
             with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key, 0,
                                 winreg.KEY_SET_VALUE | winreg.KEY_WOW64_64KEY) as registration:
                 winreg.DeleteValue(registration, 'CliPathEnabled')
             _installer_exit(package, ['/S', '/UPDATE', f'/D={installed}'], 0)
             assert machine_path() == (expected_path, path_kind)
-            assert sha256(installed/'clash-desktop-ui.exe') == sha256(binary.with_name('clash-desktop-ui.exe'))
+            assert sha256(installed/'peko-desktop-ui.exe') == sha256(binary.with_name('peko-desktop-ui.exe'))
             assert not list(installed.glob('*.update-backup.exe'))
             assert user_file.read_text(encoding='utf-8') == 'Preserve this unrelated file'
         run([sys.executable, ROOT/'scripts/test-proxy-modes.py',
@@ -497,11 +497,11 @@ def _verify_installed_package(package, binary, root, installed, smoke):
         if uninstaller.is_file():
             _installer_exit(uninstaller, ['/S', f'_?={installed}'], 0)
     assert not (installed/'peko.exe').exists()
-    assert not (installed/'clash-of-rust.exe').exists()
-    assert not (installed/'clash-desktop-ui.exe').exists()
-    assert not (installed/'clash-tun-launcher.exe').exists()
+    assert not (installed/'peko.exe').exists()
+    assert not (installed/'peko-desktop-ui.exe').exists()
+    assert not (installed/'peko-tun-launcher.exe').exists()
     assert machine_path() == (before, path_kind)
-    assert subprocess.run(['sc.exe', 'query', 'ClashOfRust.Network'], capture_output=True).returncode == 1060
+    assert subprocess.run(['sc.exe', 'query', 'Peko.Network'], capture_output=True).returncode == 1060
     assert user_file.is_file()
     try:
         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY):
@@ -649,7 +649,7 @@ def package_tests(package, manifest, build):
     program_files = Path(os.environ.get('ProgramW6432', os.environ['ProgramFiles']))
     install_location = tempfile.TemporaryDirectory(prefix='Peko CI ', dir=program_files)
     try:
-        _verify_installed_package(package.resolve(strict=True), build/'payload/clash-of-rust.exe',
+        _verify_installed_package(package.resolve(strict=True), build/'payload/peko.exe',
                            Path(temporary.name),
                            Path(install_location.name)/'自定义安装目录 with spaces',
                            (build/manifest['tests']['core_integration']).resolve(strict=True))

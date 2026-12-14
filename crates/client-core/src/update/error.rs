@@ -157,10 +157,152 @@ fn check_reason(
         }
         _ => {}
     }
+    if let Some(rest) = error.strip_prefix("Release 订阅返回 HTTP ")
+        && let Some((status, target)) = rest.split_once("，重定向至 ")
+    {
+        return messages::update_check_release_feed_redirect(language, status, target).into();
+    }
+    if let Some(target) = error.strip_prefix("Release 订阅重定向至 ") {
+        return messages::update_check_release_feed_redirect_target(language, target).into();
+    }
     if let Some(status) = error.strip_prefix("GitHub 返回 HTTP ") {
         return messages::update_check_github_status(language, status).into();
     }
     translate_reason(error, language)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckFailureKind {
+    Redirect,
+    RateLimited,
+    Certificate,
+    MissingPackage,
+    Network,
+    InvalidMetadata,
+}
+
+pub fn classify_check_error(error: &str) -> CheckFailureKind {
+    if error.contains("HTTP 301")
+        || error.contains("HTTP 308")
+        || error.contains("Moved Permanently")
+        || error.contains("Permanent Redirect")
+        || error.contains("重定向至")
+        || error.contains("redirecting to")
+    {
+        CheckFailureKind::Redirect
+    } else if error.contains("GitHub 暂时限制请求")
+        || error.contains("rate limiting")
+        || error.contains("HTTP 429")
+        || error.contains("HTTP 403")
+    {
+        CheckFailureKind::RateLimited
+    } else if error.contains("证书校验失败") || error.contains("certificate verification") {
+        CheckFailureKind::Certificate
+    } else if error.contains("缺少本平台安装包或校验文件")
+        || error.contains("no automatic installer")
+    {
+        CheckFailureKind::MissingPackage
+    } else if error.contains("超时")
+        || error.contains("timed out")
+        || error.contains("连接失败")
+        || error.contains("connection failed")
+        || error.contains("域名解析失败")
+        || error.contains("DNS resolution")
+        || error.contains("网络不可用")
+        || error.contains("network unavailable")
+    {
+        CheckFailureKind::Network
+    } else {
+        CheckFailureKind::InvalidMetadata
+    }
+}
+
+pub fn extract_github_releases_redirect(error: &str) -> Option<String> {
+    let valid_slug = |value: &str| {
+        !value.is_empty()
+            && value != "."
+            && value != ".."
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    };
+    for (start, _) in error.match_indices("https://github.com/") {
+        let rest = &error[start..];
+        let end = rest
+            .find(|ch: char| {
+                ch.is_whitespace()
+                    || matches!(
+                        ch,
+                        '（' | '('
+                            | '）'
+                            | ')'
+                            | '；'
+                            | ';'
+                            | '，'
+                            | ','
+                            | '。'
+                            | '"'
+                            | '\''
+                            | '<'
+                            | '>'
+                            | '`'
+                    )
+            })
+            .unwrap_or(rest.len());
+        let Ok(url) = reqwest::Url::parse(&rest[..end]) else {
+            continue;
+        };
+        if url.scheme() != "https"
+            || url.host_str() != Some("github.com")
+            || url.port().is_some()
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
+            continue;
+        }
+        let Some(mut segments) = url.path_segments() else {
+            continue;
+        };
+        let (Some(owner), Some(repo), Some(section)) =
+            (segments.next(), segments.next(), segments.next())
+        else {
+            continue;
+        };
+        if valid_slug(owner) && valid_slug(repo) && section == "releases" {
+            return Some(format!("https://github.com/{owner}/{repo}/releases"));
+        }
+    }
+    None
+}
+
+pub fn check_failure_guidance(error: &str, language: Language) -> String {
+    let kind = classify_check_error(error);
+    let mut guidance = match kind {
+        CheckFailureKind::Redirect => messages::update_check_guidance_redirect(language).to_owned(),
+        CheckFailureKind::RateLimited => {
+            messages::update_check_guidance_rate_limited(language).to_owned()
+        }
+        CheckFailureKind::Certificate => {
+            messages::update_check_guidance_certificate(language).to_owned()
+        }
+        CheckFailureKind::MissingPackage => {
+            messages::update_check_guidance_missing_package(language).to_owned()
+        }
+        CheckFailureKind::Network => messages::update_check_guidance_network(language).to_owned(),
+        CheckFailureKind::InvalidMetadata => {
+            messages::update_check_guidance_invalid_metadata(language).to_owned()
+        }
+    };
+    if kind == CheckFailureKind::Redirect
+        && let Some(url) = extract_github_releases_redirect(error)
+        && url != super::metadata::RELEASES
+    {
+        guidance.push('\n');
+        guidance.push_str(&messages::update_check_guidance_redirect_detected(
+            language, url,
+        ));
+    }
+    guidance
 }
 
 #[cfg(test)]
@@ -185,6 +327,52 @@ mod tests {
         assert_eq!(
             localize_check_error("预发布检查未完成", Language::English),
             "Pre-release check incomplete"
+        );
+    }
+
+    #[test]
+    fn check_failure_guidance_classifies_redirects_extracts_target_and_rejects_unsafe_urls() {
+        let redirect_err = "检查更新失败（已尝试 4 次）：内核代理：GitHub 返回 HTTP 301 Moved Permanently；Release 订阅返回 HTTP 301 Moved Permanently，重定向至 https://github.com/Ive4/Peko-Moved/releases/latest（已尝试可用代理和直连）";
+        assert_eq!(
+            classify_check_error(redirect_err),
+            CheckFailureKind::Redirect
+        );
+        assert_eq!(
+            extract_github_releases_redirect(redirect_err).as_deref(),
+            Some("https://github.com/Ive4/Peko-Moved/releases")
+        );
+        let zh = check_failure_guidance(redirect_err, Language::SimplifiedChinese);
+        assert!(zh.contains("处理建议：") && zh.contains("查看 Release"));
+        assert!(zh.contains("检测到的发布页：https://github.com/Ive4/Peko-Moved/releases"));
+        let en = check_failure_guidance(redirect_err, Language::English);
+        assert!(en.contains("How to resolve:") && en.contains("View releases"));
+        assert!(en.contains("Detected releases page: https://github.com/Ive4/Peko-Moved/releases"));
+
+        assert_eq!(
+            localize_check_error(redirect_err, Language::English),
+            "Update check failed after 4 attempts: Core proxy: GitHub returned HTTP 301 Moved Permanently; Release feed returned HTTP 301 Moved Permanently, redirecting to https://github.com/Ive4/Peko-Moved/releases/latest (tried available proxies and direct connections)"
+        );
+
+        assert!(
+            extract_github_releases_redirect("https://user:pass@github.com/Ive4/Peko/releases")
+                .is_none()
+        );
+        assert!(extract_github_releases_redirect("https://github.com/../Peko/releases").is_none());
+        assert_eq!(
+            classify_check_error(
+                "检查更新失败（已尝试 4 次）：内核代理：GitHub 暂时限制请求，请稍后再试"
+            ),
+            CheckFailureKind::RateLimited
+        );
+        assert_eq!(
+            classify_check_error("检查更新失败（已尝试 4 次）：直连：Release 订阅域名解析失败"),
+            CheckFailureKind::Network
+        );
+        assert_eq!(
+            classify_check_error(
+                "检查更新失败（已尝试 4 次）：直连：证书校验失败，请检查系统时间或代理证书"
+            ),
+            CheckFailureKind::Certificate
         );
     }
 }

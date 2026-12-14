@@ -14,7 +14,7 @@ mod terminal_agent;
 mod trusted;
 use std::os::unix::fs::MetadataExt;
 use trusted::{CORE, CORE_NAME, LAUNCHER, NETWORK_CAPABILITIES, installed_resources, open_at};
-const EXECUTABLE: &str = "/opt/clash-of-rust/clash-of-rust";
+const EXECUTABLE: &str = "/opt/peko/peko";
 const HELPER_ARGUMENT: &str = "--authorize-tun";
 
 fn status_number(status: &str, key: &str, radix: u32) -> Result<u64> {
@@ -126,7 +126,7 @@ fn grant_installed_core() -> Result<()> {
         hash.update(&buffer[..count]);
     }
     ensure!(
-        clash_client_core::file_hash::hex(hash.finalize()) == expected,
+        peko_client_core::file_hash::hex(hash.finalize()) == expected,
         "内核文件校验失败，请重新安装"
     );
     let launcher = File::options()
@@ -243,7 +243,7 @@ fn authorize(core: &Path, terminal: bool) -> Result<()> {
         "自动 TUN 授权仅支持 DEB 安装的内核，请先安装客户端"
     );
     ensure!(
-        matches!(std::env::current_exe()?.as_path(), path if path == Path::new(EXECUTABLE) || path == Path::new("/opt/clash-of-rust/cor")),
+        matches!(std::env::current_exe()?.as_path(), path if path == Path::new(EXECUTABLE) || path == Path::new("/opt/peko/peko-cli")),
         "请从已安装的客户端请求 TUN 授权"
     );
     // Also validate before showing the authorization prompt.

@@ -2,7 +2,7 @@
 use super::runtime::Size;
 use super::{DEFAULT_WINDOW_SIZE, MIN_WINDOW_SIZE};
 use anyhow::{Context, Result};
-use clash_of_rust::config::{Store, atomic_write};
+use peko::config::{Store, atomic_write};
 use serde::{Deserialize, Serialize};
 use std::{
     path::PathBuf,

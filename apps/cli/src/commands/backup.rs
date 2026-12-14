@@ -1,8 +1,6 @@
 use crate::{args::Args, backend, output};
 use anyhow::Result;
-use clash_client_runtime::{
-    config::backup::RestoreScope, control::Command, engine::RestorePreview,
-};
+use peko_client_runtime::{config::backup::RestoreScope, control::Command, engine::RestorePreview};
 use serde_json::{Value, json};
 
 pub(super) async fn execute(args: &Args) -> Result<()> {
@@ -12,8 +10,8 @@ pub(super) async fn execute(args: &Args) -> Result<()> {
         backend::Unavailable(
             language
                 .text(
-                    "备份需要正在运行的后台。请打开桌面客户端，或执行 cor run --no-core",
-                    "Backups require a running backend. Open the desktop client, or run cor run --no-core",
+                    "备份需要正在运行的后台。请打开桌面客户端，或执行 peko-cli run --no-core",
+                    "Backups require a running backend. Open the desktop client, or run peko-cli run --no-core",
                 )
                 .into(),
         )

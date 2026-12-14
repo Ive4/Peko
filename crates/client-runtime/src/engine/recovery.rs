@@ -217,9 +217,9 @@ impl Engine {
         let raw = read_profile(&self.store.profile_path(id)?)?;
         let candidate = rule_sets::parse_payload(
             &self.profile_payload(&raw, &self.settings, id)?.ordinary,
-            payload.starts_with(clash_client_core::config::rule_sets::MANAGED_HEADER),
+            payload.starts_with(peko_client_core::config::rule_sets::MANAGED_HEADER),
         )?;
-        let managed = payload.starts_with(clash_client_core::config::rule_sets::MANAGED_HEADER);
+        let managed = payload.starts_with(peko_client_core::config::rule_sets::MANAGED_HEADER);
         let mut current = rule_sets::parse_payload(&payload, managed)?;
         let mut changed = false;
         let dns = crate::config::DNS_UPSTREAM_FIELDS

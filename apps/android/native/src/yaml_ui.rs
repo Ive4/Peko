@@ -1,8 +1,8 @@
 use super::{
     AndroidWindow, MobileView, Session, Update, YamlDocument, YamlHighlight, fonts, language_ui,
 };
-use clash_mobile_runtime::core as yaml_core;
-use clash_mobile_runtime::core::config::{
+use peko_mobile_runtime::core as yaml_core;
+use peko_mobile_runtime::core::config::{
     documents::{Action, Failure, Operation, Reply},
     overrides,
 };

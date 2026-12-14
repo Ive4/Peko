@@ -1,6 +1,6 @@
 # 配置、检测与维护
 
-[CLI 入口](../cli.md)。下表命令省略 `cor` 前缀，通用参数和退出码见入口文档。
+[CLI 入口](../cli.md)。下表命令省略 `peko-cli` 前缀，通用参数和退出码见入口文档。
 
 ## 配置、诊断与检测
 
@@ -27,15 +27,15 @@ GUI、CLI 与 TUI 的网络工具、参数、平台限制和错误结果见[网�
 | `claude protect [on\|off] [--yes]` | 可逆保护、锁定节点、TUN/DNS/规则覆盖及实时异常流量拦截；开启时关闭已有内核连接 |
 | `claude watch [--interval 1]` | 只读观察 Claude 相关请求的真实线路，同时输出共享 `protection_status` 接管状态及拦截记录 |
 
-`config override check` 与 `apply` 可用 `-` 读取 stdin。`apply` 省略 `--state` 时沿用当前启用状态，仅传 `--state off` 会停用并保留已保存文本。草稿上限 128 KiB，校验和应用均沿用[全局覆写事务与保护限制](../subscriptions.md#全局-yaml-覆写)。`show` 默认遮盖识别到的凭据，控制密钥始终遮盖。若需用自己的编辑器完整修改，可用 `cor config override show --show-secrets > draft.yaml` 保存到私有位置，再校验并应用该草稿。
+`config override check` 与 `apply` 可用 `-` 读取 stdin。`apply` 省略 `--state` 时沿用当前启用状态，仅传 `--state off` 会停用并保留已保存文本。草稿上限 128 KiB，校验和应用均沿用[全局覆写事务与保护限制](../subscriptions.md#全局-yaml-覆写)。`show` 默认遮盖识别到的凭据，控制密钥始终遮盖。若需用自己的编辑器完整修改，可用 `peko-cli config override show --show-secrets > draft.yaml` 保存到私有位置，再校验并应用该草稿。
 
-在交互终端运行 `cor config override edit` 可直接修改已保存的覆写，包括当前停用的覆写。按 `Ctrl+K` 校验，再用 `Ctrl+S` 应用。完整快捷键见[终端编辑](tui.md#设置与管理表单)。
+在交互终端运行 `peko-cli config override edit` 可直接修改已保存的覆写，包括当前停用的覆写。按 `Ctrl+K` 校验，再用 `Ctrl+S` 应用。完整快捷键见[终端编辑](tui.md#设置与管理表单)。
 
-`config set` 支持 `mixed_port`、`secret`、`dark`、`theme_mode`、`accent_color`、`text_scale`、`tray_speed`、`update_prereleases`、`update_check_interval_minutes`、`dns_override`、`fake_ip`、`fake_ip_exclusions`、`fake_ip_disabled_defaults`、`ipv6`、`udp`、`delay_interval_minutes`、`subscription_update_interval_minutes`、`node_sort`、`tui_node_sort`、`proxy_groups_paginated`。值先按 JSON 解析，否则视为字符串，例如 `cor config set ipv6 false`、`cor config set theme_mode dark`。`proxy_groups_paginated` 默认为 `false`，桌面与 Android 代理页默认显示全部代理组；设为 `true` 后启用代理组分页（桌面每页八组），不影响组内节点分页或 TUI。控制端口由后台自动选择并处理冲突，不提供手动设置；混合端口仍可修改。枚举取值见 `config get`；模式、订阅、规则、保护必须使用各自命令，不能绕过保护锁定。
+`config set` 支持 `mixed_port`、`secret`、`dark`、`theme_mode`、`language`、`accent_color`、`text_scale`、`tray_speed`、`log_level`、`update_prereleases`、`update_check_interval_minutes`、`dns_override`、`fake_ip`、`fake_ip_exclusions`、`fake_ip_disabled_defaults`、`geo_source`、`geo_update_interval_minutes`、`pac_update_interval_minutes`、`webdav_backup_url`、`fake_ip_filter_preset`、`ipv6`、`udp`、`delay_interval_minutes`、`auto_switch_policy`、`subscription_update_interval_minutes`、`subscription_group_conflict_policy`、`merge_same_ip_protocols`、`merge_same_ip_match_domains`、`merge_same_ip_protocol_priority`、`node_sort`、`proxy_groups_paginated`、`profiles_paginated`、`tui_node_sort`、`traffic_stats_enabled`、`traffic_stats_record_hosts`、`traffic_stats_record_apps`（以 `MUTABLE_SETTINGS` 为准）。值先按 JSON 解析，否则视为字符串，例如 `peko-cli config set ipv6 false`、`peko-cli config set theme_mode dark`。`proxy_groups_paginated` 默认为 `false`，桌面与 Android 代理页默认显示全部代理组；设为 `true` 后启用代理组分页（桌面每页八组），不影响组内节点分页或 TUI。控制端口由后台自动选择并处理冲突，不提供手动设置；混合端口仍可修改。枚举取值见 `config get`；模式、订阅、规则、保护必须使用各自命令，不能绕过保护锁定。
 
 `subscription_update_interval_minutes` 为远程订阅自动更新间隔，默认 360，允许 0–10080，0 关闭；不会更新本地 YAML，失败保留原状态，细则见[订阅自动更新](../subscriptions.md)。
 
-关闭 `dns_override` 会同时关闭 `fake_ip`，运行配置改用 `redir-host`，其他订阅 DNS 字段保留。`fake_ip_exclusions` 是自定义排除项的 JSON 字符串数组，最多 64 项，例如 `cor config set fake_ip_exclusions '["+.example.com"]'`；DNS 覆盖内置兼容项不占自定义额度。`fake_ip_disabled_defaults` 记录被移除的内置项，只接受内置域名，例如 `cor config set fake_ip_disabled_defaults '["+.tailscale.com"]'`；设置为 `[]` 可还原全部内置项，自定义列表保留。这两个数组均保存到设置，重启后继续生效；禁用客户端内置项不会删除订阅自身的同名过滤规则。`geo_source`（默认 `metacubex`）与 `fake_ip_filter_preset`（默认 `none`）可在 `config get` 查看，须分别通过 `cor geo update --source` 与 `cor fake-ip preset` 切换，不可由 `config set` 直接改写。桌面提供来源标注与一键还原，见[界面说明](../../crates/client-ui/README.md)。
+关闭 `dns_override` 会同时关闭 `fake_ip`，运行配置改用 `redir-host`，其他订阅 DNS 字段保留。`fake_ip_exclusions` 是自定义排除项的 JSON 字符串数组，最多 64 项，例如 `peko-cli config set fake_ip_exclusions '["+.example.com"]'`；DNS 覆盖内置兼容项不占自定义额度。`fake_ip_disabled_defaults` 记录被移除的内置项，只接受内置域名，例如 `peko-cli config set fake_ip_disabled_defaults '["+.tailscale.com"]'`；设置为 `[]` 可还原全部内置项，自定义列表保留。这两个数组均保存到设置，重启后继续生效；禁用客户端内置项不会删除订阅自身的同名过滤规则。`geo_source`（默认 `metacubex`）与 `fake_ip_filter_preset`（默认 `none`）可在 `config get` 查看，须分别通过 `peko-cli geo update --source` 与 `peko-cli fake-ip preset` 切换，不可由 `config set` 直接改写。桌面提供来源标注与一键还原，见[界面说明](../../crates/client-ui/README.md)。
 
 共享运行配置在订阅未指定 `dns.ipv6-timeout` 时，在 A 查询结束后额外等待慢 AAAA 最多 1000 毫秒；显式值不覆盖，原订阅不变。该等待不保证 IPv6 网络或节点可达，排查和验证边界见[IPv6 节点域名解析](../agent-failures/network-recovery.md#ipv6-节点域名解析)。
 
@@ -57,12 +57,12 @@ GUI、CLI 与 TUI 的网络工具、参数、平台限制和错误结果见[网�
 
 ## 本地备份
 
-备份命令通过当前账户正在运行的后台操作。可打开桌面客户端，也可在另一终端执行 `cor run --no-core`。
+备份命令通过当前账户正在运行的后台操作。可打开桌面客户端，也可在另一终端执行 `peko-cli run --no-core`。
 
 ~~~sh
-cor backup export cor-backup.zip
-cor backup preview cor-backup.zip --scope profiles
-cor backup restore cor-backup.zip --scope portable
+peko-cli backup export peko-backup.zip
+peko-cli backup preview peko-backup.zip --scope profiles
+peko-cli backup restore peko-backup.zip --scope portable
 ~~~
 
 `profiles` 恢复订阅和单订阅规则，`portable` 同时恢复可移植设置和归档中的全局覆写。预览输出新增、更新和冲突信息。恢复命令重新生成预览，并在终端等待确认。非交互执行需明确传入 `--yes`，可用 `--json` 读取结构化结果。预览过期时重新执行恢复。导出的文件可能含节点凭据，已有导出文件会保留。[备份内容与大小限制](../subscriptions.md#本地备份)
@@ -95,71 +95,71 @@ Geo 更新后后台因备份缺失无法启动时，启动恢复仅保留通过�
 
 设置中的“后台自启动”在桌面三平台均带 `--background`：Linux 使用用户 `.desktop`，Windows 使用当前用户登录任务，macOS 使用 LaunchAgent。登录后恢复后台和已保存的网络模式，点击托盘或手动打开程序才显示窗口；托盘在登录阶段最多等待 120 秒，只有最终失败才打开窗口提示，避免后台无法操作。不在等待期间提前弹窗，也不重复弹出管理员授权。该设置是登录自启，不是登录前的系统服务。
 
-CLI 后台使用 Linux systemd user unit、macOS LaunchAgent、Windows 当前用户登录任务（无窗口入口启动 `cor`，系统受限时沿用原有注册表回退）。`service install` 配置下次登录启动，当前会话用 `cor start`；`service remove` 只取消自启，停止当前后台用 `cor stop`。不是 Linux 系统级 root 服务，也不自动启用 linger。配置时记录可执行文件和数据目录，移动程序后应重新安装服务。建议桌面自启与 CLI 自启选择一种。卸载或更换安装目录前，对自定义 `--data-dir` 先执行 `cor stop` 和 `cor service remove --yes`；Windows 安装包也会清理默认目录的后台与当前安装的 CLI 自启项。
+CLI 后台使用 Linux systemd user unit、macOS LaunchAgent、Windows 当前用户登录任务（无窗口入口启动 `peko-cli`，系统受限时沿用原有注册表回退）。`service install` 配置下次登录启动，当前会话用 `peko-cli start`；`service remove` 只取消自启，停止当前后台用 `peko-cli stop`。不是 Linux 系统级 root 服务，也不自动启用 linger。配置时记录可执行文件和数据目录，移动程序后应重新安装服务。建议桌面自启与 CLI 自启选择一种。卸载或更换安装目录前，对自定义 `--data-dir` 先执行 `peko-cli stop` 和 `peko-cli service remove --yes`；Windows 安装包也会清理默认目录的后台与当前安装的 CLI 自启项。
 
-`cor update install` 支持 Windows 安装程序、macOS `.app`、Linux DEB 和官方 Arch x86_64 发布包。便携目录可下载后手动安装。更新前退出其他长时间运行的 CLI 查询进程，避免 Windows 可执行文件被占用。Windows/macOS 的系统授权可能需要图形会话；无人值守环境可使用 `update download`。
+`peko-cli update install` 支持 Windows 安装程序、macOS `.app`、Linux DEB 和官方 Arch x86_64 发布包。便携目录可下载后手动安装。更新前退出其他长时间运行的 CLI 查询进程，避免 Windows 可执行文件被占用。Windows/macOS 的系统授权可能需要图形会话；无人值守环境可使用 `update download`。
 
-Fedora 和 openSUSE 的 RPM，以及使用旧 `pacman` 标记的 Arch 安装，仍交由对应的[包管理器](../workflows/versions.md#版本与更新通道)更新。此时 `cor update check` 的 JSON 用 `package_manager` 指出更新方式，`package` 为 `null`。
+Fedora 和 openSUSE 的 RPM，以及使用旧 `pacman` 标记的 Arch 安装，仍交由对应的[包管理器](../workflows/versions.md#版本与更新通道)更新。此时 `peko-cli update check` 的 JSON 用 `package_manager` 指出更新方式，`package` 为 `null`。
 
-启用预发布通道后，若 GitHub 的预发布检查未完成，`cor update check` 会提示检查未完成，本轮暂不提供安装目标。JSON 此时附带 `preview_check_incomplete: true` 和本地化 `warning`。
+启用预发布通道后，若 GitHub 的预发布检查未完成，`peko-cli update check` 会提示检查未完成，本轮暂不提供安装目标。JSON 此时附带 `preview_check_incomplete: true` 和本地化 `warning`。
 
 新版 Windows 客户端更新支持交接闸门的安装包时，等待 UAC 不占用后台状态锁；授权后还会核对任务与窗口身份，再提交停机。旧安装包仍采用兼容交接，不能保证授权等待期间的状态查询立即返回，范围见[Windows 更新交接](../agent-failures/downloads.md)。
 
 ### Linux 纯命令行安装
 
-没有桌面窗口时，`cor update install` 在当前终端通过 `sudo` 授权。DEB 由 `dpkg` 安装，官方 Arch 包由 `pacman -U` 安装。完成授权并复核后台、设置和数据目录仍匹配本次请求后，才停止后台并安装。授权失败、取消或安装交接已过期时保留原后台。root 直接安装。普通账户缺少权限时，用原账户通过 `cor update download --output FILE` 下载，再交管理员安装。将 `FILE` 换为带 `.deb` 或 `.pkg.tar.zst` 后缀的目标文件名。
+没有桌面窗口时，`peko-cli update install` 在当前终端通过 `sudo` 授权。DEB 由 `dpkg` 安装，官方 Arch 包由 `pacman -U` 安装。完成授权并复核后台、设置和数据目录仍匹配本次请求后，才停止后台并安装。授权失败、取消或安装交接已过期时保留原后台。root 直接安装。普通账户缺少权限时，用原账户通过 `peko-cli update download --output FILE` 下载，再交管理员安装。将 `FILE` 换为带 `.deb` 或 `.pkg.tar.zst` 后缀的目标文件名。
 
-终端会等待包管理器完成并报告实际结果，包管理器错误的有界尾部也写入安装记录，供诊断导出。安装成功后默认以原账户、原数据目录和资源路径启动后台与内核。已保存的代理方式保持不变，TUN 仍需正常授权。`cor update install --no-start` 保留原内核开关状态，原来运行的仍恢复、原来关闭的保持关闭。安装失败只恢复更新前状态。若已安装但启动失败，分别报告安装和启动结果。
+终端会等待包管理器完成并报告实际结果，包管理器错误的有界尾部也写入安装记录，供诊断导出。安装成功后默认以原账户、原数据目录和资源路径启动后台与内核。已保存的代理方式保持不变，TUN 仍需正常授权。`peko-cli update install --no-start` 保留原内核开关状态，原来运行的仍恢复、原来关闭的保持关闭。安装失败只恢复更新前状态。若已安装但启动失败，分别报告安装和启动结果。
 
 需要启动内核且存在完全匹配的 systemd 用户服务时，更新后通过该服务启动。已启用、程序与数据目录完全匹配的同名服务，也可重新接管此前手动启动的后台；不会仅凭服务名启动其他配置或其他账户。恢复前后核对 unit 内容、启用状态、覆盖配置和后台 PID；服务被修改、禁用或移除时明确报错，不重建服务、不重复启动后台。重新安装后 TUN 授权仍在原终端完成。若按 `--no-start` 或安装失败恢复原来的关闭状态，只恢复不启动内核的后台，不通过默认启动内核的服务恢复。旧安装交接记录没有自动启动字段时保持原语义。
 
-旧版更新器成功后只停止后台，随后手动 `cor start` 可能让后台运行于服务之外，并不说明 unit 已被删除。当前可用 `service status` 同时核对启用、运行与后台归属；Linux 的 `systemctl --user status clash-of-rust-cli.service` 可作为独立对照。使用新实现的更新器前开始的安装，不会追溯获得自动恢复能力。
+旧版更新器成功后只停止后台，随后手动 `peko-cli start` 可能让后台运行于服务之外，并不说明 unit 已被删除。当前可用 `service status` 同时核对启用、运行与后台归属；Linux 的 `systemctl --user status peko-cli.service` 可作为独立对照。使用新实现的更新器前开始的安装，不会追溯获得自动恢复能力。
 
 成功结果中的 `error=false` 不触发故障反馈提示；实际失败仍附诊断命令。
 
 `--yes` 只跳过应用确认，不跳过系统授权。没有交互终端时只尝试已有的 sudo 凭据／免密权限，失败即退出，不等待密码；交互终端可输入密码。安装输出写入 stderr，JSON 结果保留在 stdout。同一数据目录不允许并发终端安装。
 
-授权和包管理器的取消、普通错误有恢复路径；强制杀死安装助手、断电、磁盘损坏及无法启动的半安装状态不能保证自动恢复。保留包管理器现场并查询 `cor update status`、`cor status`，不要把“助手已启动”当作安装成功。
+授权和包管理器的取消、普通错误有恢复路径；强制杀死安装助手、断电、磁盘损坏及无法启动的半安装状态不能保证自动恢复。保留包管理器现场并查询 `peko-cli update status`、`peko-cli status`，不要把“助手已启动”当作安装成功。
 
 更新相关变更在 CI 中按需执行[终端更新安装回归](../workflows/install-validation.md#平台范围)，覆盖无桌面授权拒绝、dpkg 失败恢复及真实候选包重装；交互密码输入仍需实际终端确认。
 
 ### 安装结果与更新设置
 
-`cor config set update_check_interval_minutes 0` 关闭自动检查，`cor config set update_check_interval_minutes 360` 恢复默认；允许 0–10080 分钟，与 GUI“计划任务”保存同一设置。具体启动、调度及暂停语义见[自动检查更新](../workflows/versions.md#自动检查更新)。手动 `cor update check` 不受该间隔限制；纯 CLI 后台不额外启动自动检查任务。
+`peko-cli config set update_check_interval_minutes 0` 关闭自动检查，`peko-cli config set update_check_interval_minutes 360` 恢复默认；允许 0–10080 分钟，与 GUI“计划任务”保存同一设置。具体启动、调度及暂停语义见[自动检查更新](../workflows/versions.md#自动检查更新)。手动 `peko-cli update check` 不受该间隔限制；纯 CLI 后台不额外启动自动检查任务。
 
-图形及其他平台的 `update install` 返回“安装助手已启动”只说明已交接，不等于安装完成。使用同一账户及原有 `--data-dir` 参数执行 `cor update status` 查看结果；状态保存在数据目录 `update-install.json`，临时安装目录清理后仍可查询。Linux 终端安装也保存同一记录。安装失败会给出原因，准备或安装中不冒充成功。诊断报告的 `update_installation` 同步保留该结果。
+图形及其他平台的 `update install` 返回“安装助手已启动”只说明已交接，不等于安装完成。使用同一账户及原有 `--data-dir` 参数执行 `peko-cli update status` 查看结果；状态保存在数据目录 `update-install.json`，临时安装目录清理后仍可查询。Linux 终端安装也保存同一记录。安装失败会给出原因，准备或安装中不冒充成功。诊断报告的 `update_installation` 同步保留该结果。
 
 `service status` 只读查询，不创建数据目录或启用服务。Linux 分别显示配置是否存在、登录自启、服务运行状态、MainPID、当前后台 PID，以及后台是否由该服务管理；“已安装/已启用”不代表正在运行，独立启动的后台也不等于服务失效。macOS 查询 launchd；Windows 保留登录任务开关与后台身份，未观测到服务状态时返回 `null`，不推断正在运行。配置不可读、用户总线不可达、查询超时或输出缺失时，只将受影响的状态标为“未确认”，分别保留 `config_error`、`service_error`、`backend_error` 和诊断入口，其余观测继续显示。JSON 保留 `installed`、`matches_current`、`path`（适用平台），增加 `enabled`、`active`、`main_pid`、`owner_pid` 和 `ownership`；查询不会执行 reload/enable/start。
 
-使用 `cor config set update_prereleases true` 将预发布版纳入检查，默认 `false`。关闭时所有用户都以线上最新正式版为目标，即使本地为 `0.999.0` 等更高版本，也可检查、下载并确认返回正式版；版本相同时不重复提示。开启后才纳入预发布版，且只提供比本地更高的版本。GUI 与 CLI 共用此设置，细则见[更新通道](../workflows/versions.md#版本与更新通道)。
+使用 `peko-cli config set update_prereleases true` 将预发布版纳入检查，默认 `false`。关闭时所有用户都以线上最新正式版为目标，即使本地为 `0.999.0` 等更高版本，也可检查、下载并确认返回正式版；版本相同时不重复提示。开启后才纳入预发布版，且只提供比本地更高的版本。GUI 与 CLI 共用此设置，细则见[更新通道](../workflows/versions.md#版本与更新通道)。
 
 `update install` 先检查并显示实际目标版本，再确认安装；只有本次目标是预发布版时才附风险提示，开启预发布通道后安装正式版不会显示该警告。后台在下载前核对已确认的版本及预发布标记；候选改变时停止并要求重新确认，不静默换包。旧后台不支持此交接时会拒绝安装，先退出旧后台后重试。
 
-设置保存在当前实例的数据目录 `settings.json`。`--data-dir`、`CLASH_OF_RUST_DATA_DIR`、普通用户默认目录和 root 自有目录是不同实例，不能假设它们共享更新通道或其他设置。桌面自动更新重启时会显式继承原数据目录；若更新后仍看到旧设置，先核对 `cor diagnose --offline --output cor-diagnose.json` 中的 `data_directory`，再比较同一目录的 `settings.json`。
+设置保存在当前实例的数据目录 `settings.json`。`--data-dir`、`PEKO_DATA_DIR`、普通用户默认目录和 root 自有目录是不同实例，不能假设它们共享更新通道或其他设置。桌面自动更新重启时会显式继承原数据目录；若更新后仍看到旧设置，先核对 `peko-cli diagnose --offline --output peko-diagnose.json` 中的 `data_directory`，再比较同一目录的 `settings.json`。
 
 检查更新遇到网络错误或附件暂未完整时，会重新获取发布信息，最多尝试 4 次，总等待不超过约 75 秒；仍缺少当前平台安装包或校验文件时会明确报错。
 
 更新下载显示速度、已下载大小及匹配本次连接的实际节点链，回退直连会明确标注；控制接口无法确认出站时显示未确认，不用首页所选节点代替实际线路。`update download` 的进度写入 stderr，`--quiet` 可关闭。
 
 ```sh
-cor completion bash > ~/.cor-completion.bash
+peko-cli completion bash > ~/.peko-completion.bash
 # 生成 Bash 命令补全脚本并保存到当前用户目录。
 
-source ~/.cor-completion.bash
+source ~/.peko-completion.bash
 # 在当前 Bash 终端启用补全；后续可加入 ~/.bashrc。
 
-cor config set theme_mode <Tab>
+peko-cli config set theme_mode <Tab>
 # 补全 设置键；选定键后继续补全 system/light/dark 等已知值。
 
-cor --json config get dns_override
+peko-cli --json config get dns_override
 # 以 JSON 读取 DNS 覆盖开关，便于脚本处理。
 
-cor --jsonl connection list --watch --sort download-rate
+peko-cli --jsonl connection list --watch --sort download-rate
 # 持续按下载速度从高到低输出连接采样，每行一份 JSON。
 
-cor ip-check --category AI -o ai-report.json
+peko-cli ip-check --category AI -o ai-report.json
 # 检测 AI 分类，完成后将完整报告保存到 ai-report.json。
 
-cor claude audit --offline -o claude-projects.json
+peko-cli claude audit --offline -o claude-projects.json
 # 离线检查终端和已记录项目的 Claude 配置，保存报告，不启动内核或访问检测网站。
 ```

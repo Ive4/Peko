@@ -3,7 +3,7 @@ use super::*;
 #[cfg(test)]
 use crate::network::routes;
 use crate::network::{Route, available_routes, request_error};
-use clash_client_core::update::metadata::{self, API, Endpoints, REQUEST_TIMEOUT};
+use peko_client_core::update::metadata::{self, API, Endpoints, REQUEST_TIMEOUT};
 
 pub(super) async fn check(
     port: Option<crate::network::DownloadPorts>,
@@ -14,7 +14,7 @@ pub(super) async fn check(
     let routes = available_routes(port, "https");
     let source = UpdateSource::installed();
     let latest = format!("{RELEASES_URL}/latest");
-    clash_client_core::update::retry_check(|| {
+    peko_client_core::update::retry_check(|| {
         check_once_channel(
             &routes,
             API,
@@ -180,7 +180,8 @@ async fn discover_stable(
 // GitHub's /releases/latest excludes drafts and prereleases. Atom entries do
 // not expose the prerelease flag, so they cannot safely select stable updates.
 async fn latest_response(response: reqwest::Response) -> Result<Option<Release>> {
-    if !response.status().is_redirection() {
+    let status = response.status();
+    if !status.is_redirection() {
         metadata::read(response).await?;
         bail!("Release 订阅格式无效");
     }
@@ -189,10 +190,28 @@ async fn latest_response(response: reqwest::Response) -> Result<Option<Release>>
         .get(reqwest::header::LOCATION)
         .and_then(|value| value.to_str().ok())
         .context("Release 订阅格式无效")?;
-    release_from_redirect(location)
+    release_from_redirect_with_status(location, Some(status))
 }
 
+#[cfg(test)]
 fn release_from_redirect(location: &str) -> Result<Option<Release>> {
+    release_from_redirect_with_status(location, None)
+}
+
+fn safe_redirect_target(url: &Url) -> Option<String> {
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
+        return None;
+    }
+    let mut clean = url.clone();
+    clean.set_query(None);
+    clean.set_fragment(None);
+    Some(clean.into())
+}
+
+fn release_from_redirect_with_status(
+    location: &str,
+    status: Option<StatusCode>,
+) -> Result<Option<Release>> {
     let base = Url::parse(RELEASES_URL).expect("constant release URL");
     let url = base.join(location).context("Release 订阅格式无效")?;
     // With no stable release, GitHub can redirect back to the release list.
@@ -200,17 +219,22 @@ fn release_from_redirect(location: &str) -> Result<Option<Release>> {
         return Ok(None);
     }
     let prefix = format!("{RELEASES_URL}/tag/");
-    let tag = url
-        .as_str()
-        .strip_prefix(&prefix)
-        .context("Release 订阅格式无效")?;
-    let release = Release {
-        tag_name: tag.to_owned(),
-        draft: false,
-        prerelease: false,
-        assets: Vec::new(),
-    };
-    Ok((!release.is_preview()).then_some(release))
+    if let Some(tag) = url.as_str().strip_prefix(&prefix) {
+        let release = Release {
+            tag_name: tag.to_owned(),
+            draft: false,
+            prerelease: false,
+            assets: Vec::new(),
+        };
+        return Ok((!release.is_preview()).then_some(release));
+    }
+    if let Some(target) = safe_redirect_target(&url) {
+        match status {
+            Some(status) => bail!("Release 订阅返回 HTTP {status}，重定向至 {target}"),
+            None => bail!("Release 订阅重定向至 {target}"),
+        }
+    }
+    bail!("Release 订阅格式无效");
 }
 
 async fn latest_package(
@@ -343,7 +367,7 @@ mod tests {
             }
         });
         let routes = routes(None, None);
-        let result = clash_client_core::update::retry_check(|| {
+        let result = peko_client_core::update::retry_check(|| {
             check_once(&routes, &endpoint, &endpoint, "0.6.1")
         })
         .await
@@ -463,7 +487,7 @@ mod tests {
         assert!(state.status.contains("预发布检查未完成"));
         assert!(
             state
-                .status_in(clash_client_core::config::Language::English)
+                .status_in(peko_client_core::config::Language::English)
                 .contains("Pre-release check incomplete")
         );
         assert!(
@@ -574,7 +598,7 @@ mod tests {
     fn latest_accepts_only_our_stable_release_tag_redirects() {
         for location in [
             format!("{RELEASES_URL}/tag/v0.4.9"),
-            "/Ive4/Clash-of-Rust/releases/tag/v0.4.9".into(),
+            "/Ive4/Peko/releases/tag/v0.4.9".into(),
         ] {
             let available = latest_release(&location, "0.4.7").unwrap().unwrap();
             assert_eq!(available.version, "0.4.9");
@@ -601,6 +625,47 @@ mod tests {
         ] {
             assert!(latest_release(location, "0.4.7").is_err());
         }
+        let moved = latest_release(
+            "https://github.com/Ive4/Peko-Moved/releases/latest",
+            "0.4.7",
+        )
+        .err()
+        .unwrap()
+        .to_string();
+        assert_eq!(
+            moved,
+            "Release 订阅重定向至 https://github.com/Ive4/Peko-Moved/releases/latest"
+        );
+    }
+
+    #[tokio::test]
+    async fn moved_repository_redirect_surfaces_target_instead_of_invalid_feed() {
+        let route_list = routes(None, None);
+        let (api, api_task) = server("301 Moved Permanently", b"", "").await;
+        let (feed, feed_task) = server(
+            "301 Moved Permanently",
+            b"",
+            "Location: https://github.com/Ive4/Peko-Moved/releases/latest?token=secret\r\n",
+        )
+        .await;
+        let error = discover(&route_list, &api, &feed, "0.4.7")
+            .await
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(error.contains("HTTP 301 Moved Permanently"), "{error}");
+        assert!(
+            error.contains("重定向至 https://github.com/Ive4/Peko-Moved/releases/latest"),
+            "{error}"
+        );
+        assert!(!error.contains("token=secret"), "{error}");
+        assert!(!error.contains("Release 订阅格式无效"), "{error}");
+        assert_eq!(
+            peko_client_core::update::extract_github_releases_redirect(&error).as_deref(),
+            Some("https://github.com/Ive4/Peko-Moved/releases")
+        );
+        api_task.await.unwrap();
+        feed_task.await.unwrap();
     }
 
     #[tokio::test]
@@ -663,7 +728,7 @@ mod tests {
             .to_string();
         assert!(error.contains("限制请求") && error.contains("502"));
         assert_eq!(
-            localize_check_error(&error, clash_client_core::config::Language::English),
+            localize_check_error(&error, peko_client_core::config::Language::English),
             "Direct: GitHub is temporarily rate limiting requests; retry later; GitHub returned HTTP 502 Bad Gateway (tried available proxies and direct connections)"
         );
         api_task.await.unwrap();

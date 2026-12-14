@@ -40,7 +40,7 @@ Windows x64 和 ARM64 分别使用 `x86_64-pc-windows-gnullvm` 和 `aarch64-pc-w
 $rustArch = if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'Arm64') { 'aarch64' } else { 'x86_64' }
 rustup toolchain install "1.100.1-$rustArch-pc-windows-gnullvm" --profile minimal --component clippy --component rustfmt
 python scripts/windows_gnu.py run -- python scripts/prepare-resources.py
-python scripts/windows_gnu.py run -- cargo build --target-dir target/desktop -p clash-of-rust -p clash-desktop-ui -p clash-cli --bins --locked
+python scripts/windows_gnu.py run -- cargo build --target-dir target/desktop -p peko -p peko-desktop-ui -p peko-cli -p peko-tun-launcher --bins --locked
 ```
 
 GNU 脚本也可运行以下打包步骤中的 Cargo 命令。编译机需能在 `PATH` 找到 CMake 和 Ninja。Meow 的 bindgen 从本机 LLVM 查找 `libclang.dll`，也可用 `LIBCLANG_PATH` 指向 Clang 安装的 `bin` 目录，解析由工具链选定的 MinGW 头文件。
@@ -49,7 +49,7 @@ GNU 脚本也可运行以下打包步骤中的 Cargo 命令。编译机需能在
 
 ```sh
 python3 scripts/build_inputs.py resolve
-cargo build -p clash-of-rust -p clash-desktop-ui -p clash-cli --release --locked --bins
+cargo build -p peko -p peko-desktop-ui -p peko-cli -p peko-tun-launcher --release --locked --bins
 python3 scripts/prepare-resources.py
 ```
 
@@ -62,7 +62,7 @@ from pathlib import Path
 sys.path.insert(0, 'scripts')
 from build_support import host_system, host_arch, cargo_messages
 from workflow_artifacts import test_binaries, export_build, extract_build
-messages = cargo_messages(['cargo', 'test', '-p', 'clash-of-rust', '--test', 'core_integration', '--release', '--locked', '--no-run', '--message-format=json'])
+messages = cargo_messages(['cargo', 'test', '-p', 'peko', '--test', 'core_integration', '--release', '--locked', '--no-run', '--message-format=json'])
 tests = test_binaries(messages)
 archive = export_build(host_system(), host_arch(), tests, Path('dist/local-export'))
 extract_build(archive, Path('dist/local-build'))
@@ -120,19 +120,19 @@ python3 scripts/preview-slint.py --page settings --theme light --output /tmp/cla
 `scripts/preview-page.py` 用无头 Chromium 把一个 Markdown 文档、本地 HTML 或指定网页导出为 PNG。首次在用户目录安装 Playwright、markdown-it-py 和浏览器，后续直接复用。Linux 主机还需 Chromium 系统库及能覆盖正文的字体，例如 Ubuntu 的 `fonts-noto-cjk`。
 
 ```sh
-python3 -m venv ~/.local/share/clash-of-rust/preview
-~/.local/share/clash-of-rust/preview/bin/python -m pip install 'playwright==1.65.0' 'markdown-it-py==4.3.0'
-~/.local/share/clash-of-rust/preview/bin/python -m playwright install chromium --only-shell
+python3 -m venv ~/.local/share/peko/preview
+~/.local/share/peko/preview/bin/python -m pip install 'playwright==1.65.0' 'markdown-it-py==4.3.0'
+~/.local/share/peko/preview/bin/python -m playwright install chromium --only-shell
 ```
 
 从仓库根目录运行。网页示例使用现有网站构建入口生成的 `website/dist/`。
 
 ```sh
-~/.local/share/clash-of-rust/preview/bin/python scripts/preview-page.py \
-  docs/workflows/local-development.md --root . --full-page --output /tmp/cor-doc.png
+~/.local/share/peko/preview/bin/python scripts/preview-page.py \
+  docs/workflows/local-development.md --root . --full-page --output /tmp/peko-doc.png
 python3 -B website/build.py --file-links
-~/.local/share/clash-of-rust/preview/bin/python scripts/preview-page.py \
-  website/dist/index.html --width 1280 --height 900 --output /tmp/cor-home.png
+~/.local/share/peko/preview/bin/python scripts/preview-page.py \
+  website/dist/index.html --width 1280 --height 900 --output /tmp/peko-home.png
 ```
 
 网页默认截取整页长图，`--viewport-only` 只截首屏。Markdown 默认截首屏，使用 `--full-page` 可生成长图。`--theme dark` 设置浏览器深色偏好。Markdown 支持表格、代码块和本地图片。预览本地文件时，只加载 `--root` 范围内的文件，默认范围是输入文件所在目录。打开 `https://` 或 `http://` 网页时按正常网页方式加载资源。截图输出为新文件，可直接发送给维护者审阅。

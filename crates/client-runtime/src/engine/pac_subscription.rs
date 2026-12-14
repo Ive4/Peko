@@ -1,7 +1,7 @@
 //! Download and publish a PAC ruleset through the desktop owner.
 use super::*;
 use crate::messages;
-use clash_client_core::{
+use peko_client_core::{
     network::client_builder,
     pac_rules::{Decision, Rules, builtin_decision},
 };
@@ -140,7 +140,7 @@ pub struct PacPreview {
 }
 
 impl PacEffective {
-    pub fn label(self, language: clash_client_core::config::Language) -> &'static str {
+    pub fn label(self, language: peko_client_core::config::Language) -> &'static str {
         match self {
             Self::Cached => messages::pac_effective_cached(language),
             Self::Active => messages::pac_effective_active(language),
@@ -150,14 +150,14 @@ impl PacEffective {
     }
 }
 
-pub fn localize_pac_error(error: &str, language: clash_client_core::config::Language) -> String {
-    if language == clash_client_core::config::Language::SimplifiedChinese {
+pub fn localize_pac_error(error: &str, language: peko_client_core::config::Language) -> String {
+    if language == peko_client_core::config::Language::SimplifiedChinese {
         return error.to_owned();
     }
-    let mut translated = clash_client_core::error_message::localize(error, language).into_owned();
+    let mut translated = peko_client_core::error_message::localize(error, language).into_owned();
     for translation in [
         messages::pac_error_preview_partial
-            as fn(clash_client_core::config::Language) -> &'static str,
+            as fn(peko_client_core::config::Language) -> &'static str,
         messages::pac_error_preview_unknown,
         messages::pac_error_effective_partial,
         messages::pac_error_effective_server_missing,
@@ -184,7 +184,7 @@ pub fn localize_pac_error(error: &str, language: clash_client_core::config::Lang
         messages::pac_error_cache_unreadable,
         messages::pac_error_active_server_missing,
     ] {
-        let source = translation(clash_client_core::config::Language::SimplifiedChinese);
+        let source = translation(peko_client_core::config::Language::SimplifiedChinese);
         if translated.contains(source) {
             translated = translated.replace(source, translation(language));
         }
@@ -342,7 +342,7 @@ impl State {
 }
 
 pub(super) fn digest(bytes: &[u8]) -> String {
-    clash_client_core::file_hash::hex(Sha256::digest(bytes))
+    peko_client_core::file_hash::hex(Sha256::digest(bytes))
 }
 
 fn cache_path(store: &Store, revision: &str) -> PathBuf {

@@ -1,6 +1,6 @@
 //! Live connection detail requests have the lifetime of the selected row.
 use super::*;
-use clash_of_rust::{
+use peko::{
     api::{Connection, ConnectionDiagnostic},
     control::{Command, desktop_diagnostics_request},
 };
@@ -118,7 +118,7 @@ impl App {
         let (task, handle) = Task::perform(
             async move {
                 let api = engine.lock().await.api.clone();
-                clash_client_core::connection::resolve_target(&api, &host, port)
+                peko_client_core::connection::resolve_target(&api, &host, port)
                     .await
                     .map_err(|_| "未查到目标地址".to_owned())
             },
@@ -180,8 +180,8 @@ mod tests {
         let diagnostic =
             serde_json::from_str(r#"{"outcome":"connected","outbound":"Node A"}"#).unwrap();
         let _ = app.update(Message::ConnectionDiagnosticLoaded(first, Some(diagnostic)));
-        let data = clash_desktop_protocol::UiData::default();
-        let mut models = clash_desktop_protocol::models::ViewModels::default();
+        let data = peko_desktop_protocol::UiData::default();
+        let mut models = peko_desktop_protocol::models::ViewModels::default();
         app.present(&data, &mut models);
         assert!(data.get_modal_copy().as_str().contains("实际出口：Node A"));
 

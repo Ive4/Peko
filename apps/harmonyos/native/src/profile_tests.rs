@@ -1,5 +1,5 @@
 use super::*;
-use clash_client_core::config::{PROFILE_LIMIT, Settings};
+use peko_client_core::config::{PROFILE_LIMIT, Settings};
 use yaml_serde::Value;
 
 const VALID: &str = "# retain the original\nproxies: []\nrules: ['MATCH,DIRECT']\n";

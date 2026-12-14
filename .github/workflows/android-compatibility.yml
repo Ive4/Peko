@@ -21,7 +21,7 @@ on:
 env:
   BUILD_INPUTS_DIR: dependency-snapshot
   PYTHONDONTWRITEBYTECODE: '1'
-  COR_CI_EXTENDED_TESTS: 'false'
+  PEKO_CI_EXTENDED_TESTS: 'false'
 permissions:
   actions: read
   contents: read
@@ -69,7 +69,7 @@ jobs:
         run: python3 scripts/build_inputs.py versions
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
-          python-version: ${{ env.COR_PYTHON }}
+          python-version: ${{ env.PEKO_PYTHON }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: dependency-snapshot
@@ -81,7 +81,7 @@ jobs:
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78
         with:
           distribution: temurin
-          java-version: ${{ env.COR_JAVA }}
+          java-version: ${{ env.PEKO_JAVA }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: build-android-x64

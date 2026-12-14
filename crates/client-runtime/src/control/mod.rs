@@ -19,12 +19,12 @@ use crate::{
         backup_remote::{BackupAuth, BackupDestination, BackupReceipt},
     },
 };
-use clash_client_core::application_scope::{Scope as ApplicationScope, ScopeMode};
-use clash_client_core::subscription::AgeSecretKey;
 #[cfg(all(test, any(windows, target_os = "macos")))]
 pub(crate) use dispatch::prepare_update_handoff;
 pub use gui::{GuiSession, gui_exit_requested, gui_pid, request_gui_exit};
 pub use mutations::RuleChange;
+use peko_client_core::application_scope::{Scope as ApplicationScope, ScopeMode};
+use peko_client_core::subscription::AgeSecretKey;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::PathBuf;
@@ -54,7 +54,7 @@ pub struct Meta {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub request_diagnostics_unconfirmed: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub measurements: Vec<clash_client_core::api::MeasurementDiagnostic>,
+    pub measurements: Vec<peko_client_core::api::MeasurementDiagnostic>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub controller_timeouts: Vec<crate::engine::ControllerTimeoutRecord>,
     pub settings: Settings,
@@ -112,7 +112,7 @@ pub struct TrafficLedgerEnvelope {
     pub core_v2: bool,
     pub db_size_bytes: u64,
     pub profile_labels: std::collections::BTreeMap<String, String>,
-    pub report: Option<clash_client_core::api::TrafficLedgerReport>,
+    pub report: Option<peko_client_core::api::TrafficLedgerReport>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -130,9 +130,9 @@ pub struct DesktopApplicationRulesChange {
     pub profile: String,
     pub expected_source_digest: String,
     pub expected_rules_revision: String,
-    pub rules: Vec<clash_client_core::desktop_application_rules::Rule>,
+    pub rules: Vec<peko_client_core::desktop_application_rules::Rule>,
     #[serde(default)]
-    pub default_target: clash_client_core::application_rules::Target,
+    pub default_target: peko_client_core::application_rules::Target,
     #[serde(default = "default_reject_missing_true")]
     pub default_reject_missing: bool,
 }
@@ -142,9 +142,9 @@ pub struct DesktopApplicationRulesReceipt {
     pub profile: String,
     pub source_digest: String,
     pub rules_revision: String,
-    pub rules: Vec<clash_client_core::desktop_application_rules::Rule>,
+    pub rules: Vec<peko_client_core::desktop_application_rules::Rule>,
     #[serde(default)]
-    pub default_target: clash_client_core::application_rules::Target,
+    pub default_target: peko_client_core::application_rules::Target,
     #[serde(default = "default_reject_missing_true")]
     pub default_reject_missing: bool,
 }
@@ -170,12 +170,12 @@ pub struct DesktopApplicationRulesDocument {
     pub source_digest: String,
     pub rules_revision: String,
     pub applied_rules_revision: Option<String>,
-    pub rules: Vec<clash_client_core::desktop_application_rules::Rule>,
+    pub rules: Vec<peko_client_core::desktop_application_rules::Rule>,
     #[serde(default)]
-    pub default_target: clash_client_core::application_rules::Target,
+    pub default_target: peko_client_core::application_rules::Target,
     #[serde(default = "default_reject_missing_true")]
     pub default_reject_missing: bool,
-    pub targets: Vec<clash_client_core::application_rules::Target>,
+    pub targets: Vec<peko_client_core::application_rules::Target>,
     pub status: DesktopApplicationRulesStatus,
 }
 
@@ -373,11 +373,11 @@ pub enum Command {
     RuleSetRefreshAll,
     LoadBalancePreview {
         profile_id: String,
-        group: clash_client_core::config::load_balance_groups::CrossSubLoadBalanceGroup,
+        group: peko_client_core::config::load_balance_groups::CrossSubLoadBalanceGroup,
     },
     LoadBalanceSave {
         profile_id: String,
-        groups: Vec<clash_client_core::config::load_balance_groups::CrossSubLoadBalanceGroup>,
+        groups: Vec<peko_client_core::config::load_balance_groups::CrossSubLoadBalanceGroup>,
     },
     GroupHealth {
         group: String,
@@ -442,7 +442,7 @@ pub enum Command {
         revision: u64,
     },
     ConnectionHistory {
-        query: clash_client_core::api::HistoryQuery,
+        query: peko_client_core::api::HistoryQuery,
         // An opaque token returned with the first page, required for subsequent pages.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         epoch: Option<String>,
@@ -471,13 +471,13 @@ pub enum Command {
     },
     GeoUpdate,
     GeoUpdateSource {
-        source: clash_client_core::geodata::GeoSource,
+        source: peko_client_core::geodata::GeoSource,
     },
     GeoInstall {
         path: PathBuf,
     },
     FakeIpFilterPresetSet {
-        preset: clash_client_core::config::FakeIpFilterPreset,
+        preset: peko_client_core::config::FakeIpFilterPreset,
     },
     SameIpMergePreview {
         match_domains: bool,
@@ -506,16 +506,16 @@ pub enum Command {
     },
     DoctorRun {
         #[serde(default)]
-        options: clash_client_core::doctor::DoctorOptions,
+        options: peko_client_core::doctor::DoctorOptions,
     },
     DoctorFix {
         #[serde(default)]
-        options: clash_client_core::doctor::DoctorOptions,
+        options: peko_client_core::doctor::DoctorOptions,
         #[serde(default)]
-        request: clash_client_core::doctor::FixRequest,
+        request: peko_client_core::doctor::FixRequest,
     },
     TrafficLedgerQuery {
-        query: clash_client_core::api::TrafficLedgerQuery,
+        query: peko_client_core::api::TrafficLedgerQuery,
     },
     TrafficLedgerClear,
 }
@@ -580,7 +580,7 @@ pub async fn desktop_same_ip_merge_preview(
     shared: &std::sync::Arc<tokio::sync::Mutex<crate::engine::Engine>>,
     match_domains: bool,
     priority: Vec<String>,
-) -> anyhow::Result<clash_client_core::config::same_ip_merge::SameIpMergePreview> {
+) -> anyhow::Result<peko_client_core::config::same_ip_merge::SameIpMergePreview> {
     desktop_json_request(
         shared,
         Command::SameIpMergePreview {
@@ -945,9 +945,9 @@ mod tests {
         );
         next.application_rules.insert(
             "profile".into(),
-            std::sync::Arc::new(vec![clash_client_core::application_rules::Rule {
+            std::sync::Arc::new(vec![peko_client_core::application_rules::Rule {
                 package: "org.example.browser".into(),
-                target: clash_client_core::application_rules::Target::default(),
+                target: peko_client_core::application_rules::Target::default(),
                 reject_missing: false,
                 group: None,
             }]),
@@ -979,7 +979,7 @@ mod tests {
             Command::GlobalOverrideDocument,
             Command::SameIpMergePreview {
                 match_domains: true,
-                priority: clash_client_core::config::same_ip_merge::recommended_protocol_priority(),
+                priority: peko_client_core::config::same_ip_merge::recommended_protocol_priority(),
             },
             Command::TrayNodes,
             Command::Delay {
@@ -1016,13 +1016,13 @@ mod tests {
             Command::Quit,
             Command::GeoUpdate,
             Command::GeoUpdateSource {
-                source: clash_client_core::geodata::GeoSource::DustinWinLite,
+                source: peko_client_core::geodata::GeoSource::DustinWinLite,
             },
             Command::GeoInstall {
                 path: "/tmp/geo".into(),
             },
             Command::FakeIpFilterPresetSet {
-                preset: clash_client_core::config::FakeIpFilterPreset::DustinWin,
+                preset: peko_client_core::config::FakeIpFilterPreset::DustinWin,
             },
             Command::UpdateInstall,
             Command::UpdatePrepareTerminal,
@@ -1220,7 +1220,7 @@ mod tests {
         );
         let updated = format!(
             "proxies: []\nrules:\n  - '{}'\n",
-            clash_client_core::config::SUBSCRIPTION_RULES[0]
+            peko_client_core::config::SUBSCRIPTION_RULES[0]
         );
         std::fs::write(&path, &updated).unwrap();
         let summary = dispatch::execute(
@@ -1296,9 +1296,9 @@ mod tests {
 
     #[tokio::test]
     async fn doctor_commands_roundtrip_and_dispatch_without_mutating_dry_run() {
-        use clash_client_core::claude_check::protection::{Previous, Protection};
-        use clash_client_core::config::Language;
-        use clash_client_core::doctor::{
+        use peko_client_core::claude_check::protection::{Previous, Protection};
+        use peko_client_core::config::Language;
+        use peko_client_core::doctor::{
             Category, DoctorOptions, DoctorReport, FixReport, FixRequest,
         };
         use std::sync::Arc;
@@ -1355,7 +1355,7 @@ mod tests {
         let shared = Arc::new(Mutex::new(engine));
 
         let report: DoctorReport = desktop_doctor_request(&shared, decoded_run).await.unwrap();
-        assert_eq!(report.schema, clash_client_core::doctor::SCHEMA);
+        assert_eq!(report.schema, peko_client_core::doctor::SCHEMA);
 
         let dry: FixReport = desktop_doctor_request(&shared, decoded_fix).await.unwrap();
         assert!(dry.dry_run);
@@ -1364,8 +1364,8 @@ mod tests {
 
     #[tokio::test]
     async fn traffic_commands_respect_protection_and_query_or_clear_offline() {
-        use clash_client_core::api::{TrafficGroupBy, TrafficLedgerQuery};
-        use clash_client_core::claude_check::protection::{Previous, Protection};
+        use peko_client_core::api::{TrafficGroupBy, TrafficLedgerQuery};
+        use peko_client_core::claude_check::protection::{Previous, Protection};
         use std::sync::Arc;
         use tokio::sync::Mutex;
 

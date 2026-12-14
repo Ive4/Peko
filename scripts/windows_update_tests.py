@@ -25,8 +25,8 @@ REFERENCE_SHA256 = 'b7bdc912e258f1935150259fe54a32f4ded6c195f6d2908df7a0ea1ea260
 LEGACY_WRITE_MESSAGE = '安装文件写入失败，请检查磁盘空间与权限'
 CASES = (
     ('locked-owner', 'peko.exe', 'locked', 61, 32),
-    ('locked-renderer', 'clash-desktop-ui.exe', 'locked', 62, 32),
-    ('locked-cli', 'cor.exe', 'locked', 6, 32),
+    ('locked-renderer', 'peko-desktop-ui.exe', 'locked', 62, 32),
+    ('locked-cli', 'peko-cli.exe', 'locked', 6, 32),
     ('locked-core', 'resources/meow.exe', 'locked', 6, 32),
     ('locked-wintun', 'resources/wintun.dll', 'locked', None, 32),
     ('locked-geo', 'resources/GeoIP.dat', 'locked', 6, 32),
@@ -63,6 +63,8 @@ def reference_installer(payload, directory):
     directory = directory.resolve()
     reference_payload = directory/'payload'
     shutil.copytree(payload, reference_payload)
+    shutil.copyfile(payload/'peko.exe', reference_payload/'clash-of-rust.exe')
+    (reference_payload/'peko.exe').unlink(missing_ok=True)
     shutil.copyfile(payload/'resources/meow.exe', reference_payload/'resources/mihomo.exe')
     source = directory/'installer/reference.nsi'
     source.parent.mkdir(parents=True)
@@ -73,11 +75,40 @@ def reference_installer(payload, directory):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT/'resources'/name, target)
     package = directory/'reference-setup.exe'
-    version = file_version(payload/'clash-of-rust.exe')
+    version = file_version(payload/'peko.exe')
     run([nsis(), '/V2', '/INPUTCHARSET', 'UTF8', '/XSetCompress off',
          f'/DAPP_VERSION={version}', f'/DAPP_NUMERIC_VERSION={numeric_version(version)}',
          f'/DAPP_ARCH={host_arch()}', f'/DPAYLOAD={reference_payload}', f'/DOUTPUT={package}', source])
     return package
+
+
+@contextmanager
+def legacy_registration(installed):
+    import winreg
+
+    subkey = r'Software\Microsoft\Windows\CurrentVersion\Uninstall\ClashOfRust'
+    roots = (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER)
+    access = getattr(winreg, 'KEY_WOW64_64KEY', 0)
+    for root in roots:
+        try:
+            winreg.DeleteKeyEx(root, subkey, access, 0)
+        except OSError:
+            pass
+    with winreg.CreateKeyEx(
+        winreg.HKEY_LOCAL_MACHINE,
+        subkey,
+        0,
+        winreg.KEY_WRITE | access,
+    ) as key:
+        winreg.SetValueEx(key, 'InstallLocation', 0, winreg.REG_SZ, str(installed))
+    try:
+        yield
+    finally:
+        for root in roots:
+            try:
+                winreg.DeleteKeyEx(root, subkey, access, 0)
+            except OSError:
+                pass
 
 
 @contextmanager
@@ -240,7 +271,7 @@ def probe_independent_core(process, proxy_port, server):
         response = connection.getresponse()
         body = response.read(len(BLOCK)+1)
         digest = hashlib.sha256(body).hexdigest()
-        marker = response.getheader('X-Cor-Update-Fixture')
+        marker = response.getheader('X-Peko-Update-Fixture')
         identity = marker == server.fixture_id
         if response.status != 200 or body != BLOCK or not identity:
             failure = (
@@ -286,7 +317,7 @@ def independent_core(payload, directory, readiness=None):
             super().do_GET()
 
         def end_headers(self):
-            self.send_header('X-Cor-Update-Fixture', self.server.fixture_id)
+            self.send_header('X-Peko-Update-Fixture', self.server.fixture_id)
             super().end_headers()
 
     external = directory/'独立 Meow with spaces'
@@ -348,17 +379,17 @@ def verify_independent_core(package, installed, payload, directory, execute, rec
                 'pid': process.pid, 'executable': str(executable),
                 'separate_installation': True, 'proxy_before': probe(),
             })
-            renderer = installed/'clash-desktop-ui.exe'
+            renderer = installed/'peko-desktop-ui.exe'
             renderer.write_bytes((payload/renderer.name).read_bytes()+b'independent-core-update-probe')
             execute(package, ['/S', '/UPDATE', f'/D={installed}'], 0)
             record['proxy_after'] = probe()
             if record['proxy_before'] != record['proxy_after'] or process.poll() is not None:
                 raise AssertionError('Update disrupted the independent Meow process or traffic')
             for installed_relative, payload_relative in (
-                ('peko.exe', 'clash-of-rust.exe'),
-                ('clash-desktop-ui.exe', 'clash-desktop-ui.exe'),
-                ('cor.exe', 'cor.exe'),
-                ('clash-tun-launcher.exe', 'clash-tun-launcher.exe'),
+                ('peko.exe', 'peko.exe'),
+                ('peko-desktop-ui.exe', 'peko-desktop-ui.exe'),
+                ('peko-cli.exe', 'peko-cli.exe'),
+                ('peko-tun-launcher.exe', 'peko-tun-launcher.exe'),
                 ('resources/meow.exe', 'resources/meow.exe'),
                 ('resources/wintun.dll', 'resources/wintun.dll'),
                 ('resources/GeoIP.dat', 'resources/GeoIP.dat'),
@@ -398,12 +429,12 @@ def verify_write_failures(package, installed, payload, execute):
     payload_bytes = sum(path.stat().st_size for path in payload.rglob('*') if path.is_file())
     if report['free_bytes_before'] < payload_bytes * 4:
         raise RuntimeError('Insufficient free space for a controlled Windows write-failure test')
-    renderer = installed/'clash-desktop-ui.exe'
+    renderer = installed/'peko-desktop-ui.exe'
     original = (payload/renderer.name).read_bytes()
     expected = {
-        ('peko.exe' if name == 'clash-of-rust.exe' else name): sha256(payload/name)
+        name: sha256(payload/name)
         for name in (
-            'clash-of-rust.exe', 'clash-desktop-ui.exe', 'cor.exe', 'clash-tun-launcher.exe',
+            'peko.exe', 'peko-desktop-ui.exe', 'peko-cli.exe', 'peko-tun-launcher.exe',
             'resources/meow.exe', 'resources/core.json', 'resources/wintun.dll',
             'resources/GeoIP.dat', 'resources/GeoSite.dat',
         )
@@ -425,14 +456,17 @@ def verify_write_failures(package, installed, payload, execute):
                     barrier = installed/relative
                     if label == 'reference' and name == 'locked-owner':
                         barrier = installed/'clash-of-rust.exe'
-                        shutil.copyfile(payload/'clash-of-rust.exe', barrier)
+                        shutil.copyfile(payload/'peko.exe', barrier)
                     if label == 'reference' and name == 'locked-core':
                         barrier = barrier.with_name('mihomo.exe')
                         shutil.copyfile(payload/relative, barrier)
                     renderer.write_bytes(original+b'installer-rollback-probe')
                     (installer.parent/'installer-failure.json').unlink(missing_ok=True)
                     before = installed_hashes(installed)
-                    with write_barrier(barrier, kind, directory):
+                    with ExitStack() as stack:
+                        if label == 'reference':
+                            stack.enter_context(legacy_registration(installed))
+                        stack.enter_context(write_barrier(barrier, kind, directory))
                         execute(installer, ['/S', '/UPDATE', f'/D={installed}'], expected_code)
                         failure = failure_record(installer)
                         attempt = {'installer': label, 'exit_code': expected_code,

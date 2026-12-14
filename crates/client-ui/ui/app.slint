@@ -107,7 +107,7 @@ export component AppWindow inherits Window {
     changed width => { root.sidebar-action-width = -1px; }
     callback sidebar-toggled();
     property <bool> error-active: UiData.notice != "" && UiData.notice-error;
-    property <bool> settings-header-navigation: content-area.width - 48px >= (610px + (UiData.protection-health > 0 ? 110px : 0px)) * Theme.text-scale;
+    property <bool> settings-header-navigation: content-area.width - 48px >= 346px + header-title.preferred-width + settings-nav-measure.preferred-width;
     in-out property <int> settings-active-section: 0;
     in-out property <int> settings-navigation-request: -1;
     in-out property <bool> theme-manager-open;
@@ -184,19 +184,88 @@ export component AppWindow inherits Window {
                 Rectangle {
                     width: 34px; height: 34px;
                     horizontal-stretch: 0; vertical-stretch: 0;
-                    Rectangle {
+                    core-status-light := Rectangle {
+                        property <int> status-code: UiData.core-starting ? 1
+                            : UiData.core-reloading ? 6
+                            : (UiData.retry-core || UiData.network-alert != "" || UiData.protection-health == 3) ? 5
+                            : (UiData.protected || UiData.protection-pending) ? 4
+                            : UiData.running && UiData.proxy-tun ? 3
+                            : UiData.running ? 2
+                            : 0;
+                        property <bool> interactive: UiData.modal == 0 && !UiData.notice-modal;
                         x: 1px; y: 1px; width: 32px; height: 32px;
                         border-radius: 10px;
-                        background: Theme.seasonal ? Theme.surface : Theme.inset;
+                        background: Theme.seasonal ? Theme.surface
+                            : status-area.has-hover && self.interactive ? Theme.chrome-hover
+                            : self.status-code == 1 ? Theme.warning-wash.with-alpha(Theme.dark ? 0.55 : 0.72)
+                            : (self.status-code == 6 || self.status-code == 4) ? Theme.accent-wash.with-alpha(Theme.dark ? 0.55 : 0.72)
+                            : self.status-code == 5 ? Theme.danger-wash.with-alpha(Theme.dark ? 0.55 : 0.75)
+                            : self.status-code == 3 ? Theme.success-wash.with-alpha(Theme.dark ? 0.55 : 0.72)
+                            : self.status-code == 2 ? ((UiData.proxy-system || UiData.proxy-pac) ? Theme.success-wash.with-alpha(Theme.dark ? 0.45 : 0.62) : Theme.accent-wash.with-alpha(Theme.dark ? 0.45 : 0.62))
+                            : !UiData.ready ? Theme.warning-wash.with-alpha(Theme.dark ? 0.55 : 0.72)
+                            : Theme.inset;
                         border-width: 1px;
-                        border-color: Theme.line;
-                        animate background, border-color { duration: Motion.appearance; enabled: Motion.active; }
+                        border-color: status-keys.has-focus && self.interactive ? Theme.ink
+                            : self.status-code == 1 ? Theme.warning.with-alpha(0.45)
+                            : (self.status-code == 6 || self.status-code == 4) ? Theme.accent.with-alpha(0.45)
+                            : self.status-code == 5 ? Theme.danger.with-alpha(0.55)
+                            : self.status-code == 3 ? Theme.success.with-alpha(Theme.dark ? 0.42 : 0.34)
+                            : self.status-code == 2 ? ((UiData.proxy-system || UiData.proxy-pac) ? Theme.success.with-alpha(Theme.dark ? 0.34 : 0.26) : Theme.accent.with-alpha(Theme.dark ? 0.34 : 0.26))
+                            : !UiData.ready ? Theme.warning.with-alpha(0.36)
+                            : Theme.line;
+                        animate background, border-color { duration: Motion.control; enabled: Motion.active; }
+                        accessible-role: button;
+                        accessible-label: "Peko · " + (UiData.core-starting ? (UiData.ready ? @tr("内核启动中") : @tr("正在初始化"))
+                            : UiData.core-reloading ? @tr("内核重新加载中")
+                            : (UiData.retry-core || UiData.network-alert != "" || UiData.protection-health == 3) ? @tr("网络状态异常")
+                            : UiData.running ? @tr("内核运行中")
+                            : UiData.ready ? @tr("内核已关闭") : @tr("正在初始化"));
+                        accessible-action-default => {
+                            if self.interactive {
+                                if UiData.protection-health > 0 || UiData.protected || UiData.protection-pending { root.navigate(8); }
+                                else { root.navigate(0); }
+                            }
+                        }
+                        forward-focus: status-keys;
+                        GeometryTarget {
+                            key: "core-status";
+                            bounds: [core-status-light.absolute-position.x, core-status-light.absolute-position.y, core-status-light.width, core-status-light.height];
+                        }
                         BrandIcon {
                             x: 3px; y: 3px; width: 26px; height: 26px;
                             paw-fill: Theme.surface;
-                            status: 2;
-                            proxy-variant: 1;
-                            ambient-motion: false;
+                            status: parent.status-code;
+                            proxy-variant: (UiData.proxy-system && UiData.proxy-pac) ? 3
+                                : UiData.proxy-pac ? 2
+                                : UiData.proxy-system ? 1
+                                : 0;
+                        }
+                        if UiData.protection-health > 0: Rectangle {
+                            x: 23px; y: 3px; width: 6px; height: 6px;
+                            border-radius: 3px;
+                            background: UiData.protection-health == 3 ? Theme.danger
+                                : UiData.protection-health == 2 ? Theme.warning
+                                : Theme.success;
+                        }
+                        status-keys := FocusScope {
+                            enabled: core-status-light.interactive;
+                            key-pressed(event) => {
+                                if event.text == Key.Return || event.text == " " {
+                                    if UiData.protection-health > 0 || UiData.protected || UiData.protection-pending { root.navigate(8); }
+                                    else { root.navigate(0); }
+                                    return accept;
+                                }
+                                return reject;
+                            }
+                        }
+                        status-area := TouchArea {
+                            enabled: core-status-light.interactive;
+                            mouse-cursor: pointer;
+                            clicked => {
+                                status-keys.focus();
+                                if UiData.protection-health > 0 || UiData.protected || UiData.protection-pending { root.navigate(8); }
+                                else { root.navigate(0); }
+                            }
                         }
                     }
                 }
@@ -289,6 +358,13 @@ export component AppWindow inherits Window {
             content-header := Rectangle {
                 height: max(54px, header.preferred-height + 12px);
                 Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.subtle-line; }
+                settings-nav-measure := Text {
+                    visible: false;
+                    width: 0px;
+                    height: 0px;
+                    font-size: Theme.detail-size;
+                    text: @tr("常规") + @tr("网络") + @tr("外观") + @tr("更新与数据") + @tr("计划任务") + @tr("备份");
+                }
                 header := HorizontalLayout { cross-axis-alignment: center; spacing: Theme.page-gap;
                     if YamlDocument.mode > 0: ActionButton {
                         text: @tr("返回"); geometry-key: "yaml-document-close";
@@ -303,7 +379,7 @@ export component AppWindow inherits Window {
                         icon-only: true; quiet: true; compact: true;
                         clicked => { root.theme-manager-open = false; }
                     }
-                    Label {
+                    header-title := Label {
                         text: root.theme-manager-open ? @tr("外观主题")
                             : YamlDocument.mode == 1 ? @tr("全局覆写")
                             : YamlDocument.mode >= 2 ? @tr("订阅源码") : root.page-title;
@@ -343,91 +419,6 @@ export component AppWindow inherits Window {
                             text: @tr("快捷规则"); compact: true; quiet: true;
                             enabled: !UiData.protected && !UiData.protection-pending && !UiData.working;
                             clicked => { root.rule-shortcuts-open = true; }
-                        }
-                    }
-                    core-status-light := Rectangle {
-                        property <int> status-code: UiData.core-starting ? 1
-                            : UiData.core-reloading ? 6
-                            : (UiData.retry-core || UiData.network-alert != "" || UiData.protection-health == 3) ? 5
-                            : (UiData.protected || UiData.protection-pending) ? 4
-                            : UiData.running && UiData.proxy-tun ? 3
-                            : UiData.running ? 2
-                            : 0;
-                        property <bool> interactive: UiData.modal == 0 && !UiData.notice-modal;
-                        width: 32px; height: 32px;
-                        horizontal-stretch: 0; vertical-stretch: 0;
-                        border-radius: 10px;
-                        background: Theme.seasonal ? Theme.surface
-                            : status-area.has-hover && self.interactive ? Theme.chrome-hover
-                            : self.status-code == 1 ? Theme.warning-wash.with-alpha(Theme.dark ? 0.55 : 0.72)
-                            : (self.status-code == 6 || self.status-code == 4) ? Theme.accent-wash.with-alpha(Theme.dark ? 0.55 : 0.72)
-                            : self.status-code == 5 ? Theme.danger-wash.with-alpha(Theme.dark ? 0.55 : 0.75)
-                            : self.status-code == 3 ? Theme.success-wash.with-alpha(Theme.dark ? 0.55 : 0.72)
-                            : self.status-code == 2 ? ((UiData.proxy-system || UiData.proxy-pac) ? Theme.success-wash.with-alpha(Theme.dark ? 0.45 : 0.62) : Theme.accent-wash.with-alpha(Theme.dark ? 0.45 : 0.62))
-                            : !UiData.ready ? Theme.warning-wash.with-alpha(Theme.dark ? 0.55 : 0.72)
-                            : Theme.inset;
-                        border-width: 1px;
-                        border-color: status-keys.has-focus && self.interactive ? Theme.ink
-                            : self.status-code == 1 ? Theme.warning.with-alpha(0.45)
-                            : (self.status-code == 6 || self.status-code == 4) ? Theme.accent.with-alpha(0.45)
-                            : self.status-code == 5 ? Theme.danger.with-alpha(0.55)
-                            : self.status-code == 3 ? Theme.success.with-alpha(Theme.dark ? 0.42 : 0.34)
-                            : self.status-code == 2 ? ((UiData.proxy-system || UiData.proxy-pac) ? Theme.success.with-alpha(Theme.dark ? 0.34 : 0.26) : Theme.accent.with-alpha(Theme.dark ? 0.34 : 0.26))
-                            : !UiData.ready ? Theme.warning.with-alpha(0.36)
-                            : Theme.line;
-                        animate background, border-color { duration: Motion.control; enabled: Motion.active; }
-                        accessible-role: button;
-                        accessible-label: "Peko · " + (UiData.core-starting ? (UiData.ready ? @tr("内核启动中") : @tr("正在初始化"))
-                            : UiData.core-reloading ? @tr("内核重新加载中")
-                            : (UiData.retry-core || UiData.network-alert != "" || UiData.protection-health == 3) ? @tr("网络状态异常")
-                            : UiData.running ? @tr("内核运行中")
-                            : UiData.ready ? @tr("内核已关闭") : @tr("正在初始化"));
-                        accessible-action-default => {
-                            if self.interactive {
-                                if UiData.protection-health > 0 || UiData.protected || UiData.protection-pending { root.navigate(8); }
-                                else { root.navigate(0); }
-                            }
-                        }
-                        forward-focus: status-keys;
-                        if UiGeometry.enabled: GeometryTarget {
-                            key: "core-status";
-                            bounds: [core-status-light.absolute-position.x, core-status-light.absolute-position.y, core-status-light.width, core-status-light.height];
-                        }
-                        BrandIcon {
-                            x: 3px; y: 3px; width: 26px; height: 26px;
-                            paw-fill: Theme.surface;
-                            status: parent.status-code;
-                            proxy-variant: (UiData.proxy-system && UiData.proxy-pac) ? 3
-                                : UiData.proxy-pac ? 2
-                                : UiData.proxy-system ? 1
-                                : 0;
-                        }
-                        if UiData.protection-health > 0: Rectangle {
-                            x: 23px; y: 3px; width: 6px; height: 6px;
-                            border-radius: 3px;
-                            background: UiData.protection-health == 3 ? Theme.danger
-                                : UiData.protection-health == 2 ? Theme.warning
-                                : Theme.success;
-                        }
-                        status-keys := FocusScope {
-                            enabled: core-status-light.interactive;
-                            key-pressed(event) => {
-                                if event.text == Key.Return || event.text == " " {
-                                    if UiData.protection-health > 0 || UiData.protected || UiData.protection-pending { root.navigate(8); }
-                                    else { root.navigate(0); }
-                                    return accept;
-                                }
-                                return reject;
-                            }
-                        }
-                        status-area := TouchArea {
-                            enabled: core-status-light.interactive;
-                            mouse-cursor: pointer;
-                            clicked => {
-                                status-keys.focus();
-                                if UiData.protection-health > 0 || UiData.protected || UiData.protection-pending { root.navigate(8); }
-                                else { root.navigate(0); }
-                            }
                         }
                     }
                     Rectangle {

@@ -1,11 +1,11 @@
 //! Desktop state and async controller bridge for cross-subscription load-balance editing and health diagnostics.
 use super::*;
-use clash_client_core::api::GroupHealthSnapshot;
-use clash_client_core::config::load_balance_groups::{
+use peko_client_core::api::GroupHealthSnapshot;
+use peko_client_core::config::load_balance_groups::{
     CrossSubLoadBalanceGroup, GroupPreview, LbHealthPolicyConfig, LbStrategy,
 };
-use clash_client_core::config::{parse_profile, read_profile};
-use clash_client_runtime::control::{Command, desktop_load_balance_request};
+use peko_client_core::config::{parse_profile, read_profile};
+use peko_client_runtime::control::{Command, desktop_load_balance_request};
 use uuid::Uuid;
 
 #[derive(Debug)]
@@ -81,7 +81,7 @@ impl LbEditor {
 #[derive(Debug, Clone)]
 pub(super) enum GroupHealthSnapshotKind {
     LoadBalance(GroupHealthSnapshot),
-    Auto(clash_client_core::api::Proxy),
+    Auto(peko_client_core::api::Proxy),
 }
 
 #[derive(Debug)]
@@ -100,7 +100,7 @@ pub(crate) enum LbReply {
     Saved(Uuid, Result<(), String>),
     HealthLoaded(Uuid, Result<Option<GroupHealthSnapshot>, String>),
     HealthRetested(Uuid, Result<GroupHealthSnapshot, String>),
-    AutoHealthLoaded(Uuid, Result<clash_client_core::api::Proxy, String>),
+    AutoHealthLoaded(Uuid, Result<peko_client_core::api::Proxy, String>),
 }
 
 fn select_group_names(raw_yaml: &str) -> Vec<String> {
@@ -170,7 +170,7 @@ impl App {
             return Task::none();
         };
 
-        let attach_candidates = clash_client_core::config::Store::discover()
+        let attach_candidates = peko_client_core::config::Store::discover()
             .ok()
             .and_then(|store| store.profile_path(&target_id).ok())
             .and_then(|path| read_profile(&path).ok())

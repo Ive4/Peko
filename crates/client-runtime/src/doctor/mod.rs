@@ -7,8 +7,8 @@ mod privilege;
 mod runtime;
 mod storage;
 
-pub use clash_client_core::doctor::*;
 pub use fix::{fix, fix_with_callback};
+pub use peko_client_core::doctor::*;
 
 use std::{path::PathBuf, time::Instant};
 use tokio::sync::mpsc;
@@ -275,8 +275,8 @@ mod tests {
     use super::*;
     use crate::config::Settings;
     use crate::engine::ProxyMode;
-    use clash_client_core::claude_check::protection::{Previous, Protection};
-    use clash_client_core::config::Language;
+    use peko_client_core::claude_check::protection::{Previous, Protection};
+    use peko_client_core::config::Language;
     use std::sync::Arc;
 
     #[tokio::test]

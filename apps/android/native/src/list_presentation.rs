@@ -1,5 +1,5 @@
 use crate::messages;
-use clash_mobile_runtime::core::{
+use peko_mobile_runtime::core::{
     api::Connection,
     config::{Language, Profile},
     connection::{Field, Sort, matches_query},
@@ -161,7 +161,7 @@ pub(crate) fn group_expanded(
     index: usize,
     overrides: &BTreeMap<String, bool>,
 ) -> bool {
-    clash_mobile_runtime::core::active_route::group_expanded(
+    peko_mobile_runtime::core::active_route::group_expanded(
         name,
         active_chain,
         query,
@@ -263,7 +263,7 @@ pub(crate) fn rule_warning(warnings: &[String], language: Language) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clash_mobile_runtime::core::api::{Connection, ConnectionRates, Metadata};
+    use peko_mobile_runtime::core::api::{Connection, ConnectionRates, Metadata};
 
     #[test]
     fn rule_warning_projection_uses_the_selected_language_and_preserves_raw_warnings() {

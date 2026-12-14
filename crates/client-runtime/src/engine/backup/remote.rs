@@ -24,7 +24,7 @@ use std::{
 const ARCHIVE_LIMIT: usize = MAX_ARCHIVE_BYTES as usize;
 // GitHub's raw download API serves files up to 10 MB. Leave room for JSON metadata separately.
 const SNIPPET_LIMIT: usize = 10_000_000;
-const SNIPPET_FILE: &str = "clash-of-rust-backup.zip.age.b64";
+const SNIPPET_FILE: &str = "peko-backup.zip.age.b64";
 const WORK_FACTOR: u8 = 17;
 const REDIRECT_LIMIT: usize = 3;
 const REMOTE_ERROR: &str = "无法完成远端备份请求";
@@ -196,7 +196,7 @@ struct Remote {
 impl Remote {
     fn new() -> Result<Self> {
         let client = Client::builder()
-            .user_agent("Clash-of-Rust")
+            .user_agent("Peko")
             .no_proxy()
             .redirect(Policy::none())
             .retry(reqwest::retry::never())
@@ -272,7 +272,7 @@ impl Remote {
                     .await
                     .map_err(|_| anyhow::anyhow!(REMOTE_FORMAT))??;
                 let mut payload = json!({
-                    "description": "Clash of Rust configuration backup",
+                    "description": "Peko configuration backup",
                     "public": false,
                     "files": {(SNIPPET_FILE): {"content": content}},
                 });

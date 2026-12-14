@@ -22,8 +22,8 @@
     ],
     "extensionAbilities": [
       {
-        "name": "ClashVpnExtension",
-        "srcEntry": "./ets/vpn/ClashVpnExtension.ets",
+        "name": "PekoVpnExtension",
+        "srcEntry": "./ets/vpn/PekoVpnExtension.ets",
         "type": "vpn",
         "exported": false
       }

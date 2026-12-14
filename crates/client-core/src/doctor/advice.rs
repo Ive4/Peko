@@ -63,8 +63,8 @@ pub(super) fn update_failure_summary(
                 vec![
                     language
                         .text(
-                            "退出所有正在运行的 Clash of Rust / cor 后台进程或打开的文件句柄。",
-                            "Close all running Clash of Rust / cor background processes or open file handles.",
+                            "退出所有正在运行的 Peko / peko-cli 后台进程或打开的文件句柄。",
+                            "Close all running Peko / peko-cli background processes or open file handles.",
                         )
                         .to_owned(),
                     language
@@ -169,7 +169,7 @@ pub(super) fn update_failure_summary(
                     )
                     .to_owned(),
                 steps,
-                command: Some("cor update status".into()),
+                command: Some("peko-cli update status".into()),
                 blocked_reason: None,
             },
         );
@@ -197,8 +197,8 @@ pub(super) fn update_failure_summary(
     let mut steps = vec![
         language
             .text(
-                "运行 cor update status 查看完整安装记录。",
-                "Run cor update status to inspect the recorded outcome.",
+                "运行 peko-cli update status 查看完整安装记录。",
+                "Run peko-cli update status to inspect the recorded outcome.",
             )
             .to_owned(),
     ];
@@ -222,7 +222,7 @@ pub(super) fn update_failure_summary(
                 )
                 .to_owned(),
             steps,
-            command: Some("cor update status".into()),
+            command: Some("peko-cli update status".into()),
             blocked_reason: None,
         },
     )
@@ -290,18 +290,20 @@ pub(super) fn startup_stage_guidance(
     if let Some(code) = os_code {
         steps.push(match language {
             Language::SimplifiedChinese => {
-                format!("系统错误码 os_code={code}，可结合 cor logs 与核心配置排查。")
+                format!("系统错误码 os_code={code}，可结合 peko-cli logs 与核心配置排查。")
             }
             _ => {
-                format!("Recorded OS error code {code}; inspect cor logs alongside configuration.")
+                format!(
+                    "Recorded OS error code {code}; inspect peko-cli logs alongside configuration."
+                )
             }
         });
     }
     steps.push(
         language
             .text(
-                "运行 cor diagnose --offline --output cor-diagnose.json 保存完整启动证据。",
-                "Run cor diagnose --offline --output cor-diagnose.json to preserve full startup evidence.",
+                "运行 peko-cli diagnose --offline --output peko-diagnose.json 保存完整启动证据。",
+                "Run peko-cli diagnose --offline --output peko-diagnose.json to preserve full startup evidence.",
             )
             .to_owned(),
     );
@@ -318,7 +320,7 @@ pub(super) fn startup_stage_guidance(
             action_target: None,
             summary: detail.to_owned(),
             steps,
-            command: Some("cor logs --level error".into()),
+            command: Some("peko-cli logs --level error".into()),
             blocked_reason: None,
         },
     )

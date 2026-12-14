@@ -1,10 +1,10 @@
-# Clash of Rust 设计基线
+# Peko 设计基线
 
 [界面设计与审阅](docs/ui-design.md) · [Slint 组件](crates/client-ui/README.md) · [官网设计与维护](website/README.md#内容与设计)
 
 ## Overview
 
-Clash of Rust 的核心任务是连接、选线、导入订阅和排查流量去向。界面优先让用户看到当前状态、找到可用操作，并在需要时展开完整信息。
+Peko 的核心任务是连接、选线、导入订阅和排查流量去向。界面优先让用户看到当前状态、找到可用操作，并在需要时展开完整信息。
 
 - **主参考**：采用 Linear 的层级和对齐方法作为主参考，固定于 VoltAgent `awesome-design-md` 的 Linear 分析修订 `e06a96660396d741d0c106c8972172254dafbdc2`（[参考文件](https://github.com/VoltAgent/awesome-design-md/blob/e06a96660396d741d0c106c8972172254dafbdc2/design-md/linear.app/DESIGN.md)、[Linear 应用设计说明](https://linear.app/now/how-we-redesigned-the-linear-ui)）。
 - **多端分工**：桌面与 Android 共用 [Slint 色板](crates/client-ui/ui/theme/palette.slint)与语义组件；官网独立采用蓝猫、像素铁路、本项目字标与 [CSS 变量](website/src/site.css)，首页保留内存区底部与终端区上下缘的像素抖动过渡（见[官网设计与维护](website/README.md#内容与设计)）；终端界面（TUI）以清晰的选中行、上下文操作提示和键盘路径表达同样的交互层级。

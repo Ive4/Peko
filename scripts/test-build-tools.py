@@ -691,8 +691,8 @@ class UbuntuVmTests(unittest.TestCase):
                 machine = 'virt,gic-version=host,accel=kvm' if kvm else 'virt,accel=tcg'
                 cpu = 'host' if kvm else 'cortex-a72'
                 self.assertEqual(command[:5], ['qemu-system-aarch64', '-machine', machine, '-cpu', cpu])
-                self.assertIn(f'COR_LINUX_VM_ACCELERATION={"kvm" if kvm else "tcg"} ', guest.environment)
-                self.assertIn(f'COR_CI_EXTENDED_TESTS={str(needs_gpu).lower()} ', guest.environment)
+                self.assertIn(f'PEKO_LINUX_VM_ACCELERATION={"kvm" if kvm else "tcg"} ', guest.environment)
+                self.assertIn(f'PEKO_CI_EXTENDED_TESTS={str(needs_gpu).lower()} ', guest.environment)
                 if target.writable_arm_uefi:
                     variables = guest.directory/'aavmf-vars.fd'
                     copy_firmware.assert_called_once_with(Path('/usr/share/AAVMF/AAVMF_VARS.fd'), variables)
@@ -736,7 +736,7 @@ class UbuntuVmTests(unittest.TestCase):
                   '  initrd /casper/initrd.lz\n}\n')
         config = linux_mint_install.automatic_grub(source)
         self.assertIn('boot=casper uuid=fixture username=mint automatic-ubiquity', config)
-        self.assertIn('file=/cdrom/preseed/cor.cfg', config)
+        self.assertIn('file=/cdrom/preseed/peko.cfg', config)
         self.assertIn('initrd /casper/initrd.lz', config)
         self.assertIn('systemd.journald.forward_to_console=1', config)
         self.assertNotIn('debug-ubiquity', config)
@@ -767,15 +767,15 @@ class UbuntuVmTests(unittest.TestCase):
             extracted = directory/'source-grub.cfg'
             self.assertEqual(extracted.read_text(), source)
             self.assertEqual(extracted.stat().st_mode & 0o777, 0o444)
-            self.assertIn('d-i netcfg/enable boolean false', (directory/'preseed/cor.cfg').read_text())
+            self.assertIn('d-i netcfg/enable boolean false', (directory/'preseed/peko.cfg').read_text())
             self.assertEqual(media.read_bytes(), b'installer')
 
     def test_mint_installer_requires_completion_and_only_reboots_the_installed_disk(self):
         cases = [
             ('', 'did not finish'),
-            ('cor-mint-installer-prompt', 'required manual input'),
-            ('cor-mint-installer-failure', 'unrecoverable error'),
-            (linux_mint_install.INSTALL_MARKER+'\ncor-mint-finish-failure', 'could not provision'),
+            ('peko-mint-installer-prompt', 'required manual input'),
+            ('peko-mint-installer-failure', 'unrecoverable error'),
+            (linux_mint_install.INSTALL_MARKER+'\npeko-mint-finish-failure', 'could not provision'),
             (linux_mint_install.INSTALL_MARKER, None),
         ]
         for serial_lines, failure in cases:
@@ -823,7 +823,7 @@ class UbuntuVmTests(unittest.TestCase):
                 patch.object(linux_gnome_login, 'install') as probe, \
                 patch.object(linux_desktop_login, 'boot_id', return_value='fixture-boot'), \
                 patch.object(linux_desktop_login, 'sha256', return_value='fixture-digest'), \
-                patch.object(Path, 'read_text', return_value='Exec=clash-of-rust\n'):
+                patch.object(Path, 'read_text', return_value='Exec=peko\n'):
             linux_desktop_login.prepare(report, desktop, {'ID': 'arch'})
         install.assert_not_called()
         probe.assert_called_once_with(linux_desktop_login.as_user)
@@ -846,7 +846,7 @@ class UbuntuVmTests(unittest.TestCase):
                     patch.object(linux_gnome_login, 'install'), \
                     patch.object(linux_desktop_login, 'boot_id', return_value='fixture-boot'), \
                     patch.object(linux_desktop_login, 'sha256', return_value='fixture-digest'), \
-                    patch.object(Path, 'read_text', return_value='Exec=clash-of-rust\n'):
+                    patch.object(Path, 'read_text', return_value='Exec=peko\n'):
                 linux_desktop_login.prepare({}, desktop, identity)
             packages = install.call_args.args[0]
             self.assertIn('gdm3', packages)
@@ -862,7 +862,7 @@ class UbuntuVmTests(unittest.TestCase):
         self.assertIsNone(linux_desktop_login.desktop_for_release({'ID': 'ubuntu', 'VERSION_ID': '16.04'}))
 
     def test_ubuntu_gnome_shell_startup_budget_is_limited_to_disposable_arm64_tcg_guests(self):
-        dropin = Path('/etc/systemd/user/org.gnome.Shell@x11.service.d/90-cor-compatibility-tcg.conf')
+        dropin = Path('/etc/systemd/user/org.gnome.Shell@x11.service.d/90-peko-compatibility-tcg.conf')
         for arch, acceleration, guest, disposable, expected in (
                 ('aarch64', 'tcg', 'true', True, True),
                 ('aarch64', 'kvm', 'true', True, False),
@@ -870,7 +870,7 @@ class UbuntuVmTests(unittest.TestCase):
                 ('aarch64', 'tcg', 'false', True, False),
                 ('x86_64', 'tcg', 'true', True, False)):
             with self.subTest(arch=arch, acceleration=acceleration, guest=guest, disposable=disposable), \
-                    patch.dict(os.environ, {'COR_LINUX_VM_ACCELERATION': acceleration, 'COR_LINUX_GUEST': guest}), \
+                    patch.dict(os.environ, {'PEKO_LINUX_VM_ACCELERATION': acceleration, 'PEKO_LINUX_GUEST': guest}), \
                     patch.object(linux_desktop_login, 'run') as execute, \
                     patch.object(linux_desktop_login, 'install_login_dependencies'), \
                     patch.object(linux_desktop_login, 'native_gnome_session', return_value='gnome'), \
@@ -879,7 +879,7 @@ class UbuntuVmTests(unittest.TestCase):
                     patch.object(linux_desktop_login.platform, 'machine', return_value=arch), \
                     patch.object(linux_desktop_login, 'boot_id', return_value='fixture-boot'), \
                     patch.object(linux_desktop_login, 'sha256', return_value='fixture-digest'), \
-                    patch.object(Path, 'read_text', return_value='Exec=clash-of-rust\n'):
+                    patch.object(Path, 'read_text', return_value='Exec=peko\n'):
                 linux_desktop_login.prepare({}, linux_desktop_login.UBUNTU_GNOME,
                                             {'ID': 'ubuntu', 'VERSION_ID': '24.04'})
                 overrides = [call.kwargs['input'] for call in execute.call_args_list
@@ -887,8 +887,8 @@ class UbuntuVmTests(unittest.TestCase):
                 self.assertEqual(overrides, ['[Service]\nTimeoutStartSec=360s\n'] if expected else [])
 
     def test_fedora_uses_the_gnome_template_for_the_tcg_login_budget(self):
-        dropin = Path('/etc/systemd/user/org.gnome.Shell@.service.d/90-cor-compatibility-tcg.conf')
-        with patch.dict(os.environ, {'COR_LINUX_VM_ACCELERATION': 'tcg', 'COR_LINUX_GUEST': 'true'}), \
+        dropin = Path('/etc/systemd/user/org.gnome.Shell@.service.d/90-peko-compatibility-tcg.conf')
+        with patch.dict(os.environ, {'PEKO_LINUX_VM_ACCELERATION': 'tcg', 'PEKO_LINUX_GUEST': 'true'}), \
                 patch.object(linux_desktop_login.platform, 'machine', return_value='aarch64'), \
                 patch.object(linux_desktop_login, 'is_disposable_test_environment', return_value=True), \
                 patch.object(linux_desktop_login, 'run') as execute:
@@ -903,7 +903,7 @@ class UbuntuVmTests(unittest.TestCase):
                     patch.object(linux_desktop_login, 'install') as install, \
                     patch.object(linux_desktop_login, 'boot_id', return_value='fixture-boot'), \
                     patch.object(linux_desktop_login, 'sha256', return_value='fixture-digest'), \
-                    patch.object(Path, 'read_text', return_value='Exec=clash-of-rust\n'):
+                    patch.object(Path, 'read_text', return_value='Exec=peko\n'):
                 linux_desktop_login.prepare({}, linux_desktop_login.GNOME,
                                             {'ID': 'debian', 'VERSION_ID': version})
                 packages = install.call_args.args[0]
@@ -933,7 +933,7 @@ class UbuntuVmTests(unittest.TestCase):
 
     def test_bookworm_desktop_restores_initramfs_configuration_when_install_exits(self):
         failure = subprocess.CalledProcessError(1, ['apt-get', 'install'])
-        environment = {'COR_LINUX_GUEST': 'true', 'GITHUB_ACTIONS': 'true'}
+        environment = {'PEKO_LINUX_GUEST': 'true', 'GITHUB_ACTIONS': 'true'}
         for acceleration, release, safe_plan, error, override in (
                 ('tcg', '12', True, None, True),
                 ('tcg', '12', True, failure, True),
@@ -942,7 +942,7 @@ class UbuntuVmTests(unittest.TestCase):
                 ('kvm', '12', True, None, False)):
             with self.subTest(acceleration=acceleration, release=release, safe_plan=safe_plan, error=error), \
                     tempfile.TemporaryDirectory() as temporary, \
-                    patch.dict(os.environ, dict(environment, COR_LINUX_VM_ACCELERATION=acceleration)), \
+                    patch.dict(os.environ, dict(environment, PEKO_LINUX_VM_ACCELERATION=acceleration)), \
                     patch.object(linux_desktop_login.platform, 'machine', return_value='aarch64'), \
                     patch.object(linux_desktop_login, 'bookworm_desktop_needs_only_new_packages',
                                  return_value=safe_plan), \
@@ -1000,7 +1000,7 @@ class UbuntuVmTests(unittest.TestCase):
         stale = subprocess.CalledProcessError(1, ['wmctrl'], stderr='X Error: BadWindow')
         unavailable = subprocess.CalledProcessError(1, ['wmctrl'], stderr='Cannot open display')
         with patch.object(linux_desktop_login, 'desktop_call', side_effect=[
-                stale, '0x004000 0 test-host Clash of Rust\n0x008000 0 test-host Settings',
+                stale, '0x004000 0 test-host Peko\n0x008000 0 test-host Settings',
                 '', unavailable,
         ]) as command, patch.object(linux_gui.time, 'sleep'):
             self.assertEqual(linux_desktop_login.x11_windows({}), ['0x004000'])
@@ -1034,7 +1034,7 @@ class UbuntuVmTests(unittest.TestCase):
             directory = Path(temporary)
             (directory/'prepare.json').write_text('{"boot_id":"old"}')
             report = {}
-            path = '/home/cor-desktop-login/.local/share/clashofrust/desktop-startup.json'
+            path = '/home/peko-desktop-login/.local/share/peko/desktop-startup.json'
             with patch.object(linux_desktop_login, 'REPORT', directory), \
                     patch.object(linux_desktop_login, 'boot_id', return_value='new'), \
                     patch.object(linux_desktop_login.pwd, 'getpwnam',
@@ -1090,11 +1090,11 @@ class UbuntuVmTests(unittest.TestCase):
                     patch.object(linux_desktop_login, 'desktop_call'), \
                     patch.object(linux_desktop_login, 'sha256', return_value='menu'), \
                     patch.object(linux_desktop_login, 'output',
-                                 side_effect=['Exec=cor --background', '600:regular file',
+                                 side_effect=['Exec=peko-cli --background', '600:regular file',
                                               json.dumps(authorization)]), \
-                    patch('linux_cosmic_windows.windows', return_value=['Clash of Rust']):
+                    patch('linux_cosmic_windows.windows', return_value=['Peko']):
                 linux_desktop_login.verify('first-login', report, linux_desktop_login.COSMIC)
-            self.assertEqual(report['foreground_windows'], ['Clash of Rust'])
+            self.assertEqual(report['foreground_windows'], ['Peko'])
             self.assertEqual(report['authorization'], authorization)
 
     def test_gnome_failure_screenshot_uses_the_real_session_and_validates_png(self):
@@ -1164,7 +1164,7 @@ class UbuntuVmTests(unittest.TestCase):
                                           ('lightdm-autologin', 'c1', False)):
             with self.subTest(pam=pam, shell_session=shell_session):
                 with patch.object(linux_desktop_login, 'output', side_effect=[
-                    'c2 1001 cor-desktop-login seat0',
+                    'c2 1001 peko-desktop-login seat0',
                     f'Type=x11\nClass=user\nState=active\nService={pam}\nDesktop=cinnamon',
                     f'DISPLAY=:0\0XAUTHORITY=/tmp/auth\0XDG_SESSION_ID={shell_session}\0',
                 ]), patch.object(linux_desktop_login.subprocess, 'run',
@@ -1186,7 +1186,7 @@ class UbuntuVmTests(unittest.TestCase):
                 (True, '36', 'u 4428', False, False)):
             with self.subTest(local=local, session=session, owner=owner, socket_present=socket_present), \
                     patch.object(linux_desktop_login, 'output', side_effect=[
-                        '36 1001 cor-desktop-login seat0',
+                        '36 1001 peko-desktop-login seat0',
                         'Type=wayland\nClass=user\nState=active\nService=gdm-autologin\n'
                         f'Seat=seat0\nRemote={"no" if local else "yes"}',
                         'XDG_CURRENT_DESKTOP=GNOME\0',
@@ -1278,7 +1278,7 @@ class UbuntuVmTests(unittest.TestCase):
                 linux_mint_desktop.authorization_result(Path('/guest'), 'fixture', 'c2')
 
     def test_mint_desktop_dependencies_use_the_installed_shell_and_agent(self):
-        with patch.dict(os.environ, {'COR_CI_EXTENDED_TESTS': 'true'}), \
+        with patch.dict(os.environ, {'PEKO_CI_EXTENDED_TESTS': 'true'}), \
                 patch.object(platform, 'freedesktop_os_release', return_value={'ID': 'linuxmint'}):
             dependencies = release_package.compatibility_dependencies()
         self.assertIn('xdotool', dependencies)
@@ -1307,7 +1307,7 @@ class UbuntuVmTests(unittest.TestCase):
         self.assertEqual(sockets, {'wayland-0'})
         output.assert_called_once_with([
             'sudo', '-H', '-u', linux_desktop_login.USER, '--', 'find', '/run/user/1001',
-            '-maxdepth', '1', '-type', 's', '(', '-name', 'wayland-*', '-o', '-name', 'cor-wayland', ')',
+            '-maxdepth', '1', '-type', 's', '(', '-name', 'wayland-*', '-o', '-name', 'peko-wayland', ')',
             '-printf', r'%f\n',
         ], cwd='/')
 
@@ -1384,7 +1384,7 @@ class UbuntuVmTests(unittest.TestCase):
             self.assertEqual(ubuntu_vm_environment.freeze(Path(temporary), {})['status'], 'disabled')
             execute.assert_not_called()
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {
-                'GITHUB_ACTIONS': 'true', 'COR_UBUNTU_VM_INPUTS': 'true'}, clear=True), \
+                'GITHUB_ACTIONS': 'true', 'PEKO_UBUNTU_VM_INPUTS': 'true'}, clear=True), \
                 patch.object(ubuntu_vm_environment, 'run') as execute:
             self.assertEqual(ubuntu_vm_environment.freeze(Path(temporary), {})['status'], 'disabled')
             execute.assert_not_called()
@@ -1480,7 +1480,7 @@ class UbuntuVmTests(unittest.TestCase):
                     'from linux_apt import update_indexes; update_indexes()', timeout=1050)
                 if suite == 'debian' and arch == 'arm64' and not kvm:
                     guest.remote.assert_called_once_with(
-                        'sudo tee /etc/initramfs-tools/conf.d/zz-cor-ci-compression >/dev/null',
+                        'sudo tee /etc/initramfs-tools/conf.d/zz-peko-ci-compression >/dev/null',
                         input='COMPRESSLEVEL=1\n', text=True, timeout=15)
                 else:
                     guest.remote.assert_not_called()
@@ -1503,7 +1503,7 @@ class UbuntuVmTests(unittest.TestCase):
                         linux_ci.verify_vm_package(guest, directory, 123)
                     commands = [(method, args[0].split()[-1] if method == 'remote' else None)
                                 for method, args, _ in guest.method_calls]
-                    expected = [('remote', '~/cor-source'), ('remote', 'x64'),
+                    expected = [('remote', '~/peko-source'), ('remote', 'x64'),
                                 ('remote', 'prepare'), ('reboot', None), ('remote', 'first-login')]
                     if failed:
                         expected.append(('capture_desktop_failure', None))
@@ -1539,7 +1539,7 @@ class UbuntuVmTests(unittest.TestCase):
             with patch.object(linux_ci, 'fetch_vm_package', return_value=archive):
                 linux_ci.verify_vm_package(guest, directory, 123)
         commands = [invocation.args[0].split()[-1] for invocation in guest.remote.call_args_list]
-        self.assertEqual(commands, ['~/cor-source', '--prepare-desktop-login',
+        self.assertEqual(commands, ['~/peko-source', '--prepare-desktop-login',
                                     'prepare', 'first-login', 'background-login'])
         self.assertEqual(guest.reboot.call_count, 2)
         self.assertIn('deb_upgrade_and_uninstall', guest.python.call_args.args[0])
@@ -1816,7 +1816,7 @@ class UbuntuVmTests(unittest.TestCase):
                 source = packed.extractfile('source-commit.txt').read().decode().strip()
                 extracted = root / 'guest'
                 packed.extractall(extracted, filter='data')
-            environment = dict(os.environ, COR_LINUX_GUEST='true', GITHUB_ACTIONS='true')
+            environment = dict(os.environ, PEKO_LINUX_GUEST='true', GITHUB_ACTIONS='true')
             actual = subprocess.check_output([
                 sys.executable, '-B', '-c',
                 "import sys; sys.path.insert(0, 'scripts'); "
@@ -1857,7 +1857,7 @@ class UbuntuVmTests(unittest.TestCase):
         linux = {'architectures': {arch: {'cloud': {'sha256': 'a' * 64},
                                             'python': {'sha256': 'b' * 64}}}}
         with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {
-                'GITHUB_ACTIONS': 'true', 'COR_UBUNTU_VM_INPUTS': 'true'}, clear=True), \
+                'GITHUB_ACTIONS': 'true', 'PEKO_UBUNTU_VM_INPUTS': 'true'}, clear=True), \
                 patch.object(ubuntu_vm_environment, 'run', side_effect=execute):
             root = Path(temporary)
             first = ubuntu_vm_environment.freeze(root/'first', linux, arch)
@@ -1915,7 +1915,7 @@ class UbuntuVmTests(unittest.TestCase):
         actual = {'packages': []}
         for arch in ubuntu_vm_environment.ARCHITECTURES:
             with self.subTest(arch=arch), patch.dict(os.environ, {
-                    'GITHUB_ACTIONS': 'true', 'COR_UBUNTU_VM_FROZEN': 'true',
+                    'GITHUB_ACTIONS': 'true', 'PEKO_UBUNTU_VM_FROZEN': 'true',
                     'BUILD_INPUTS_DIR': 'dependency-snapshot'}), \
                     patch.object(build_inputs, 'manifest', return_value=snapshot), \
                     patch.object(release_package, 'host_arch', return_value=arch), \
@@ -2130,11 +2130,11 @@ class BuildTests(unittest.TestCase):
 
     def test_windows_update_gate_handles_spaces_without_quoting_the_option_name(self):
         command = windows._update_handoff_command(
-            r'C:\Downloads\COR setup.exe', r'C:\Users\Test User\cor update', 123,
-            r'C:\Program Files\Clash of Rust')
-        self.assertIn('/CORWAITDIR="C:\\Users\\Test User\\cor update"', command)
-        self.assertNotIn('"/CORWAITDIR=', command)
-        self.assertTrue(command.endswith('/D=C:\\Program Files\\Clash of Rust'))
+            r'C:\Downloads\COR setup.exe', r'C:\Users\Test User\peko-cli update', 123,
+            r'C:\Program Files\Peko')
+        self.assertIn('/PEKOWAITDIR="C:\\Users\\Test User\\peko-cli update"', command)
+        self.assertNotIn('"/PEKOWAITDIR=', command)
+        self.assertTrue(command.endswith('/D=C:\\Program Files\\Peko'))
         with self.assertRaises(ValueError):
             windows._update_handoff_command('setup.exe', 'bad"path', 123, 'installed')
 
@@ -2152,6 +2152,7 @@ class BuildTests(unittest.TestCase):
             payload = directory/'payload files'
             payload.mkdir()
             (payload/'LICENSE').write_text('fixture license')
+            (payload/'peko.exe').write_bytes(b'candidate owner')
             (payload/'resources').mkdir()
             (payload/'resources/meow.exe').write_bytes(b'candidate core')
             output = directory/'reference installer'
@@ -2167,6 +2168,8 @@ class BuildTests(unittest.TestCase):
                 self.assertEqual((source.parent/supplied_payload/'LICENSE').read_text(),
                                  'fixture license')
                 self.assertTrue(supplied_payload.is_absolute())
+                self.assertEqual((supplied_payload/'clash-of-rust.exe').read_bytes(), b'candidate owner')
+                self.assertFalse((supplied_payload/'peko.exe').exists())
                 self.assertEqual((supplied_payload/'resources/mihomo.exe').read_bytes(), b'candidate core')
                 self.assertTrue(supplied_output.is_absolute())
                 self.assertEqual(supplied_output, output/'reference-setup.exe')
@@ -2180,7 +2183,7 @@ class BuildTests(unittest.TestCase):
                 package = windows_update_tests.reference_installer(
                     Path(os.path.relpath(payload)), Path(os.path.relpath(output)))
                 self.assertEqual(package, output/'reference-setup.exe')
-                version.assert_called_once_with(payload/'clash-of-rust.exe')
+                version.assert_called_once_with(payload/'peko.exe')
 
     def test_windows_reference_source_fallback_is_bounded_and_checksum_verified(self):
         source = b'fixture installer source'
@@ -2212,6 +2215,43 @@ class BuildTests(unittest.TestCase):
                 self.assertIn('/deny', execute.call_args_list[1].args[0])
                 self.assertIn('/restore', execute.call_args_list[2].args[0])
 
+    def test_windows_legacy_registration_sets_and_cleans_clashofrust_key(self):
+        events = []
+
+        class FakeKey:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+        fake_winreg = SimpleNamespace(
+            HKEY_LOCAL_MACHINE='HKLM',
+            HKEY_CURRENT_USER='HKCU',
+            KEY_WRITE=0x20006,
+            KEY_WOW64_64KEY=0x0100,
+            REG_SZ=1,
+            DeleteKeyEx=lambda root, subkey, access, reserved: events.append(('delete', root, subkey, access)),
+            CreateKeyEx=lambda root, subkey, reserved, access: events.append(('create', root, subkey, access)) or FakeKey(),
+            SetValueEx=lambda key, name, reserved, kind, value: events.append(('set', name, kind, value)),
+        )
+        installed = Path(r'C:\Program Files\Peko CI\app')
+        with patch.dict(sys.modules, {'winreg': fake_winreg}):
+            with self.assertRaisesRegex(AssertionError, 'probe failure'):
+                with windows_update_tests.legacy_registration(installed):
+                    events.append(('inside',))
+                    raise AssertionError('probe failure')
+        subkey = r'Software\Microsoft\Windows\CurrentVersion\Uninstall\ClashOfRust'
+        self.assertEqual(events, [
+            ('delete', 'HKLM', subkey, 0x0100),
+            ('delete', 'HKCU', subkey, 0x0100),
+            ('create', 'HKLM', subkey, 0x20006 | 0x0100),
+            ('set', 'InstallLocation', 1, str(installed)),
+            ('inside',),
+            ('delete', 'HKLM', subkey, 0x0100),
+            ('delete', 'HKCU', subkey, 0x0100),
+        ])
+
     def test_windows_update_matrix_restores_access_before_hashing_and_before_retry(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
@@ -2223,8 +2263,8 @@ class BuildTests(unittest.TestCase):
             reference.parent.mkdir()
             (directory/'target').mkdir()
             for name in (
-                'clash-of-rust.exe', 'clash-desktop-ui.exe', 'cor.exe',
-                'clash-tun-launcher.exe', 'resources/meow.exe', 'resources/core.json',
+                'peko.exe', 'peko-desktop-ui.exe', 'peko-cli.exe',
+                'peko-tun-launcher.exe', 'resources/meow.exe', 'resources/core.json',
                 'resources/wintun.dll', 'resources/GeoIP.dat',
                 'resources/GeoSite.dat', 'resources/default.yaml',
                 'resources/ip-check/LICENSE', 'resources/ip-check/SOURCE.md', 'uninstall.exe',
@@ -2233,7 +2273,6 @@ class BuildTests(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b'original payload')
             shutil.copytree(payload, installed)
-            (installed/'clash-of-rust.exe').rename(installed/'peko.exe')
             active = []
             candidate_barriers = []
             original_hashes = windows_update_tests.installed_hashes
@@ -2266,7 +2305,6 @@ class BuildTests(unittest.TestCase):
                         self.assertFalse(active, 'Retry must happen after access is restored')
                     shutil.copytree(payload, installed, dirs_exist_ok=True)
                     if installer == package:
-                        shutil.copyfile(payload/'clash-of-rust.exe', installed/'peko.exe')
                         (installed/'clash-of-rust.exe').unlink(missing_ok=True)
 
             with patch.object(windows_update_tests, 'ROOT', directory), \
@@ -2274,11 +2312,14 @@ class BuildTests(unittest.TestCase):
                         name='nt', environ={'GITHUB_ACTIONS': 'true'})), \
                     patch.object(windows_update_tests, 'reference_installer',
                                  return_value=reference), \
+                    patch.object(windows_update_tests, 'legacy_registration',
+                                 return_value=contextlib.nullcontext()) as legacy, \
                     patch.object(windows_update_tests, 'write_barrier', side_effect=barrier), \
                     patch.object(windows_update_tests, 'installed_hashes',
                                  side_effect=readable_hashes), \
                     patch.object(windows_update_tests, 'verify_independent_core') as independent:
                 windows_update_tests.verify_write_failures(package, installed, payload, execute)
+                self.assertEqual(legacy.call_count, sum(1 for *_, code, _ in windows_update_tests.CASES if code is not None))
                 independent.assert_called_once()
             report = json.loads((directory/'target/windows-update-report.json').read_text())
             self.assertTrue(report['completed'])
@@ -2688,15 +2729,14 @@ class BuildTests(unittest.TestCase):
                 config.write_text('rules: [MATCH,DIRECT]')
                 package = directory/'setup.exe'
                 for name in (
-                    'clash-of-rust.exe', 'clash-desktop-ui.exe', 'cor.exe',
-                    'clash-tun-launcher.exe', 'resources/meow.exe', 'resources/wintun.dll',
+                    'peko.exe', 'peko-desktop-ui.exe', 'peko-cli.exe',
+                    'peko-tun-launcher.exe', 'resources/meow.exe', 'resources/wintun.dll',
                     'resources/GeoIP.dat', 'resources/GeoSite.dat',
                 ):
                     target = payload/name
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(b'verified candidate')
                 shutil.copytree(payload, installed)
-                (installed/'clash-of-rust.exe').rename(installed/'peko.exe')
                 process = SimpleNamespace(pid=123, poll=lambda: None)
                 probes = []
 
@@ -2712,15 +2752,13 @@ class BuildTests(unittest.TestCase):
                     self.assertEqual(expected_code, 0)
                     self.assertTrue(probes)
                     self.assertIsNone(process.poll())
-                    self.assertNotEqual((installed/'clash-desktop-ui.exe').read_bytes(),
-                                        (payload/'clash-desktop-ui.exe').read_bytes())
+                    self.assertNotEqual((installed/'peko-desktop-ui.exe').read_bytes(),
+                                        (payload/'peko-desktop-ui.exe').read_bytes())
                     if outcome == 'installer-fails':
                         (directory/'installer-failure.json').write_text(
                             '{"stage":"preflight","exit_code":68}')
                         raise RuntimeError('expected exit 0, got 68')
                     shutil.copytree(payload, installed, dirs_exist_ok=True)
-                    shutil.copyfile(payload/'clash-of-rust.exe', installed/'peko.exe')
-                    (installed/'clash-of-rust.exe').unlink(missing_ok=True)
                     if outcome == 'core-exits':
                         process.poll = lambda: 0
                     elif outcome == 'core-modified':
@@ -2772,7 +2810,7 @@ class BuildTests(unittest.TestCase):
                 self.assertLess(len(str(error.exception)), 4300)
 
     def test_windows_installer_keeps_nsis_directory_unquoted_and_last(self):
-        directory = r'C:\自定义 路径\Clash of Rust'
+        directory = r'C:\自定义 路径\Peko'
         with patch.object(windows.subprocess, 'CREATE_NO_WINDOW', 0, create=True), \
                 patch.object(windows.subprocess, 'Popen') as process:
             process.return_value.__enter__.return_value.wait.return_value = 0
@@ -2796,7 +2834,7 @@ class BuildTests(unittest.TestCase):
     def test_installed_update_environment_uses_only_the_test_account(self):
         home = Path('/home/disposable-account')
         with patch.dict(os.environ, {'HOME': '/root', 'XDG_CONFIG_HOME': '/root/.config',
-                                     'CLASH_OF_RUST_DATA_DIR': '/root/private',
+                                     'PEKO_DATA_DIR': '/root/private',
                                      'SUDO_UID': '0'}):
             environment = cli_update.phase_environment('disposable-account', '1002', home)
         result = subprocess.run(
@@ -2808,7 +2846,7 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(observed['XDG_DATA_HOME'], str(home/'.local/share'))
         self.assertEqual(observed['USER'], 'disposable-account')
         self.assertEqual(observed['XDG_RUNTIME_DIR'], '/run/user/1002')
-        self.assertNotIn('CLASH_OF_RUST_DATA_DIR', observed)
+        self.assertNotIn('PEKO_DATA_DIR', observed)
         self.assertNotIn('SUDO_UID', observed)
 
     def test_terminal_update_result_requires_helper_exit_and_a_persisted_terminal_state(self):
@@ -2827,7 +2865,7 @@ class BuildTests(unittest.TestCase):
                         cli_update.run_helper(Path('/fixture/update'), Path('/fixture/data'))
 
     def test_terminal_update_staging_preserves_optional_service_identity(self):
-        for service in (None, {'unit_file': '/home/example/.config/systemd/user/clash-of-rust-cli.service',
+        for service in (None, {'unit_file': '/home/example/.config/systemd/user/peko-cli.service',
                                'unit_sha256': 'a'*64, 'enabled': 'enabled', 'tun_authorization': True}):
             with self.subTest(service=service), tempfile.TemporaryDirectory() as temporary:
                 directory = Path(temporary)
@@ -2837,7 +2875,7 @@ class BuildTests(unittest.TestCase):
                 (data/'settings.json').write_text(json.dumps(settings))
                 package = directory/'candidate.deb'
                 package.write_bytes(b'candidate package')
-                executable = directory/'cor'
+                executable = directory/'peko-cli'
                 executable.write_bytes(b'copied updater')
                 staged = directory/'update'
                 staged.mkdir()
@@ -2922,16 +2960,16 @@ class BuildTests(unittest.TestCase):
         seasonal = ('themePackageImportAndFailure', 'themePackageReopenExportAndRemove',
                     'seasonalPreviewStylesAndEnglishWebsite', 'seasonalChineseWebsiteAndOptOut',
                     'seasonalOptOutSurvivesProcessRestart')
-        source = (build.ROOT/'apps/android/app/src/androidTest/java/org/clashofrust/android/ProxyTunTest.java').read_text()
+        source = (build.ROOT/'apps/android/app/src/androidTest/java/org/peko/android/ProxyTunTest.java').read_text()
         for name in (basic, routing, lifecycle, tile, diagnostic, *seasonal):
             self.assertRegex(source, r'@Test\s+public\s+void\s+'+name+r'\s*\(')
-        with patch.dict(os.environ, {'COR_CI_EXTENDED_TESTS': 'false',
-                                     'COR_CI_ANDROID_ROUTING_TESTS': 'false',
-                                     'COR_CI_ANDROID_DIAGNOSTICS_TESTS': 'false',
-                                     'COR_CI_LINUX_USER_TESTS': 'false',
-                                     'COR_CI_UPDATE_TESTS': 'false',
-                                     'COR_CI_DESKTOP_UI_TESTS': 'false',
-                                     'COR_CI_MOBILE_UI_TESTS': 'false'}):
+        with patch.dict(os.environ, {'PEKO_CI_EXTENDED_TESTS': 'false',
+                                     'PEKO_CI_ANDROID_ROUTING_TESTS': 'false',
+                                     'PEKO_CI_ANDROID_DIAGNOSTICS_TESTS': 'false',
+                                     'PEKO_CI_LINUX_USER_TESTS': 'false',
+                                     'PEKO_CI_UPDATE_TESTS': 'false',
+                                     'PEKO_CI_DESKTOP_UI_TESTS': 'false',
+                                     'PEKO_CI_MOBILE_UI_TESTS': 'false'}):
             self.assertEqual(ci_test_policy.android_cases(), (basic,))
             self.assertFalse(ci_test_policy.linux_user_tests())
             self.assertFalse(ci_test_policy.desktop_ui_tests())
@@ -2943,7 +2981,7 @@ class BuildTests(unittest.TestCase):
                 'desktop_ui_tests': False, 'mobile_ui_tests': False,
                 'proxy_benchmark': False, 'update_tests': False})
             self.assertTrue(ci_test_policy.select([
-                'apps/android/app/src/main/java/org/clashofrust/android/ApplicationRouting.java'
+                'apps/android/app/src/main/java/org/peko/android/ApplicationRouting.java'
             ])['android_routing_tests'])
             self.assertTrue(ci_test_policy.select([
                 'apps/android/native/src/application_routing_mode.rs'
@@ -2991,7 +3029,7 @@ class BuildTests(unittest.TestCase):
                          'scripts/ci_test_policy.py'):
                 self.assertTrue(ci_test_policy.select([path])['desktop_ui_tests'], path)
             for path in ('crates/client-ui/ui/mobile/shared/pages.slint',
-                         'apps/android/app/src/androidTest/java/org/clashofrust/android/ProxyTunTest.java',
+                         'apps/android/app/src/androidTest/java/org/peko/android/ProxyTunTest.java',
                          'apps/android/native/src/android.rs',
                          'apps/android/native/tests/mobile_lists.rs',
                          'translations/android/rust/en.json',
@@ -3035,7 +3073,7 @@ class BuildTests(unittest.TestCase):
                          'crates/client-core/src/protection/mod.rs',
                          'crates/mobile-ffi/src/lib.rs',
                          'crates/client-core/src/application_rules/groups.rs',
-                         'apps/android/app/src/main/java/org/clashofrust/android/IncidentNotifications.java'):
+                         'apps/android/app/src/main/java/org/peko/android/IncidentNotifications.java'):
                 self.assertTrue(ci_test_policy.select([path])['android_routing_tests'], path)
             for path in ('crates/client-runtime/src/update/install/terminal.rs',
                          'crates/client-runtime/src/update/install/terminal/service.rs',
@@ -3047,30 +3085,30 @@ class BuildTests(unittest.TestCase):
                          'apps/cli/src/commands/maintenance.rs', 'scripts/test-cli-update.py',
                          'apps/cli/src/tui/mod.rs', 'apps/cli/src/tui/model.rs',
                          'apps/cli/src/tui/form.rs',
-                         'installer/clash-of-rust.nsi', 'scripts/windows_ci.py',
+                         'installer/peko.nsi', 'scripts/windows_ci.py',
                          'translations/windows/nsis/en.nsh',
                          'scripts/windows_update_tests.py', 'scripts/build-installer.py',
                          'crates/client-runtime/src/platform/windows/mod.rs'):
                 self.assertTrue(ci_test_policy.select([path])['update_tests'])
-        with patch.dict(os.environ, {'COR_CI_EXTENDED_TESTS': 'false',
-                                     'COR_CI_ANDROID_ROUTING_TESTS': 'true',
-                                     'COR_CI_ANDROID_DIAGNOSTICS_TESTS': 'false'}):
+        with patch.dict(os.environ, {'PEKO_CI_EXTENDED_TESTS': 'false',
+                                     'PEKO_CI_ANDROID_ROUTING_TESTS': 'true',
+                                     'PEKO_CI_ANDROID_DIAGNOSTICS_TESTS': 'false'}):
             self.assertEqual(ci_test_policy.android_cases(), (basic, routing))
-        with patch.dict(os.environ, {'COR_CI_EXTENDED_TESTS': 'false',
-                                     'COR_CI_ANDROID_ROUTING_TESTS': 'false',
-                                     'COR_CI_ANDROID_DIAGNOSTICS_TESTS': 'false',
-                                     'COR_CI_MOBILE_UI_TESTS': 'true'}):
+        with patch.dict(os.environ, {'PEKO_CI_EXTENDED_TESTS': 'false',
+                                     'PEKO_CI_ANDROID_ROUTING_TESTS': 'false',
+                                     'PEKO_CI_ANDROID_DIAGNOSTICS_TESTS': 'false',
+                                     'PEKO_CI_MOBILE_UI_TESTS': 'true'}):
             self.assertEqual(ci_test_policy.android_cases(), (basic, *seasonal))
-        with patch.dict(os.environ, {'COR_CI_EXTENDED_TESTS': 'false',
-                                     'COR_CI_ANDROID_ROUTING_TESTS': 'false',
-                                     'COR_CI_ANDROID_DIAGNOSTICS_TESTS': 'true'}):
+        with patch.dict(os.environ, {'PEKO_CI_EXTENDED_TESTS': 'false',
+                                     'PEKO_CI_ANDROID_ROUTING_TESTS': 'false',
+                                     'PEKO_CI_ANDROID_DIAGNOSTICS_TESTS': 'true'}):
             self.assertEqual(ci_test_policy.android_cases(), (basic, diagnostic))
             for path in ('crates/client-core/src/controller/measurement.rs',
-                         'apps/android/app/src/main/java/org/clashofrust/android/NetworkOverview.java',
+                         'apps/android/app/src/main/java/org/peko/android/NetworkOverview.java',
                          'apps/android/native/src/android.rs',
-                         'apps/android/app/src/main/java/org/clashofrust/android/IncidentNotifications.java'):
+                         'apps/android/app/src/main/java/org/peko/android/IncidentNotifications.java'):
                 self.assertTrue(ci_test_policy.select([path])['android_diagnostics_tests'])
-        with patch.dict(os.environ, {'COR_CI_EXTENDED_TESTS': 'true'}):
+        with patch.dict(os.environ, {'PEKO_CI_EXTENDED_TESTS': 'true'}):
             self.assertEqual(ci_test_policy.android_cases(), (lifecycle, routing, tile, diagnostic, *seasonal))
             self.assertTrue(ci_test_policy.linux_user_tests())
             self.assertTrue(ci_test_policy.desktop_ui_tests())
@@ -3104,14 +3142,14 @@ class BuildTests(unittest.TestCase):
         for selected, acceleration in ((False, 'tcg'), (True, 'kvm'), (True, 'tcg')):
             with self.subTest(selected=selected, acceleration=acceleration), \
                     patch.dict(os.environ, {'GITHUB_ACTIONS': 'true',
-                                            'COR_LINUX_VM_ACCELERATION': acceleration,
-                                            'COR_CI_EXTENDED_TESTS': 'false',
-                                            'COR_CI_LINUX_USER_TESTS': str(selected).lower()}), \
+                                            'PEKO_LINUX_VM_ACCELERATION': acceleration,
+                                            'PEKO_CI_EXTENDED_TESTS': 'false',
+                                            'PEKO_CI_LINUX_USER_TESTS': str(selected).lower()}), \
                     patch.object(proxy_modes, 'host_system', return_value='linux'), \
                     patch.object(proxy_modes.Path, 'resolve', autospec=True,
                                  side_effect=lambda path, **kwargs: path), \
                     patch.object(proxy_modes, 'run') as invoke:
-                proxy_modes.check(Path('/test/core_integration'), Path('/opt/clash-of-rust'))
+                proxy_modes.check(Path('/test/core_integration'), Path('/opt/peko'))
             command = invoke.call_args.args[0]
             self.assertEqual('--with-user-tests' in command, selected)
             self.assertEqual('--tcg' in command, acceleration == 'tcg')
@@ -3119,12 +3157,12 @@ class BuildTests(unittest.TestCase):
     def test_proxy_benchmark_selection_survives_the_linux_build_container(self):
         for selected in ('false', 'true'):
             with self.subTest(selected=selected), \
-                    patch.dict(os.environ, {'COR_CI_PROXY_BENCHMARK': selected}), \
+                    patch.dict(os.environ, {'PEKO_CI_PROXY_BENCHMARK': selected}), \
                     patch.object(linux_ci, 'build_image', return_value='fixture-image'), \
                     patch.object(linux_ci, 'run') as invoke:
                 linux_ci.container(['python3', 'scripts/run-ci.py'])
             command = invoke.call_args.args[0]
-            position = command.index('COR_CI_PROXY_BENCHMARK')
+            position = command.index('PEKO_CI_PROXY_BENCHMARK')
             self.assertEqual(command[position - 1], '--env')
             self.assertEqual(command[-2:], ['python3', 'scripts/run-ci.py'])
 
@@ -3148,14 +3186,14 @@ class BuildTests(unittest.TestCase):
         module = importlib.util.module_from_spec(specification)
         specification.loader.exec_module(module)
         with patch.dict(os.environ, {'GITHUB_ACTIONS': 'true',
-                                    'COR_CI_PROXY_BENCHMARK': 'true',
-                                    'COR_CI_LINUX_USER_TESTS': 'false',
-                                    'COR_CI_EXTENDED_TESTS': 'false'}), \
+                                    'PEKO_CI_PROXY_BENCHMARK': 'true',
+                                    'PEKO_CI_LINUX_USER_TESTS': 'false',
+                                    'PEKO_CI_EXTENDED_TESTS': 'false'}), \
                 patch.object(module, 'host_system', return_value='linux'), \
                 patch.object(module.Path, 'resolve', autospec=True,
                              side_effect=lambda path, **kwargs: path), \
                 patch.object(module, 'run') as invoke:
-            module.check(Path('/test/core_integration'), Path('/opt/clash-of-rust'))
+            module.check(Path('/test/core_integration'), Path('/opt/peko'))
         self.assertIn('--proxy-benchmark', invoke.call_args.args[0])
 
     def test_proxy_benchmark_fixture_serves_identical_verified_http_and_https_payloads(self):
@@ -3195,7 +3233,7 @@ class BuildTests(unittest.TestCase):
                 with opener.open(request, timeout=5) as response:
                     self.assertEqual(response.status, 204)
                     self.assertEqual(response.read(), b'')
-                    waited = float(response.headers['X-Cor-Fixture-Wait-Ms'])
+                    waited = float(response.headers['X-Peko-Fixture-Wait-Ms'])
                     self.assertGreaterEqual(waited, proxy_benchmark.LATENCY_SECONDS * 1000)
                 Path(manifest['report']).write_text('{"complete": true}')
             save.assert_called_once()
@@ -3219,7 +3257,7 @@ class BuildTests(unittest.TestCase):
                     b'||secure.pac.example.test/pac-probe\n@@||direct.proxy.pac.example.test\n'))
             for url in manifest['urls']:
                 with opener.open(url.removesuffix('/payload') + '/pac-probe', timeout=5) as response:
-                    self.assertEqual(response.read(), b'cor-pac-loopback\n')
+                    self.assertEqual(response.read(), b'peko-pac-loopback\n')
         self.assertFalse(certificate.exists())
 
     def test_proxy_benchmark_rejects_missing_or_partial_reports_without_masking_test_failure(self):
@@ -3333,7 +3371,7 @@ class BuildTests(unittest.TestCase):
             commands.append(command)
             raise RuntimeError('source checks completed')
 
-        with patch.dict(os.environ, {'COR_CI_EXTENDED_TESTS': 'false'}), \
+        with patch.dict(os.environ, {'PEKO_CI_EXTENDED_TESTS': 'false'}), \
                 patch.object(sys, 'argv', ['run-ci.py', '--system', 'linux', '--arch', 'x64']), \
                 patch.object(native_ci, 'host_system', return_value='linux'), \
                 patch.object(native_ci, 'host_arch', return_value='x64'), \
@@ -3345,10 +3383,10 @@ class BuildTests(unittest.TestCase):
                 native_ci.main()
         for command in commands[1:3]:
             excluded = [command[index + 1] for index, value in enumerate(command) if value == '--exclude']
-            self.assertEqual(set(excluded), {'clash-mobile-runtime', 'clash-android'})
+            self.assertEqual(set(excluded), {'peko-mobile-runtime', 'peko-android'})
             self.assertIn('--workspace', command)
         self.assertEqual([command[1] for command in commands], ['fmt', 'clippy', 'build', 'test'])
-        self.assertEqual(commands[-1][2:6], ['-p', 'clash-of-rust', '--test', 'core_integration'])
+        self.assertEqual(commands[-1][2:6], ['-p', 'peko', '--test', 'core_integration'])
         self.assertIn('--no-run', commands[-1])
 
     def test_platform_workspace_dependencies_do_not_cross_hosts(self):
@@ -3358,9 +3396,9 @@ class BuildTests(unittest.TestCase):
         for member in workspace['members']:
             manifest = tomllib.loads((root/member/'Cargo.toml').read_text())
             manifests[manifest['package']['name']] = manifest
-        desktop = {'clash-of-rust', 'clash-desktop-ui', 'clash-desktop-shell',
-                   'clash-desktop-protocol', 'clash-client-ui', 'clash-client-runtime', 'clash-cli'}
-        mobile = {'clash-android', 'clash-mobile-runtime'}
+        desktop = {'peko', 'peko-desktop-ui', 'peko-tun-launcher', 'peko-desktop-shell',
+                   'peko-desktop-protocol', 'peko-client-ui', 'peko-client-runtime', 'peko-cli'}
+        mobile = {'peko-android', 'peko-mobile-runtime'}
 
         def reachable(roots, packages=manifests, inherited=workspace.get('dependencies', {})):
             pending = list(roots)
@@ -3384,11 +3422,11 @@ class BuildTests(unittest.TestCase):
 
         self.assertFalse(reachable(desktop) & mobile)
         self.assertFalse(reachable(mobile) & desktop)
-        self.assertIn('clash-android', reachable(
+        self.assertIn('peko-android', reachable(
             {'fixture-desktop'},
             {'fixture-desktop': {'dev-dependencies': {'renamed': {'workspace': True}}},
-             'clash-android': {}},
-            {'renamed': {'package': 'clash-android', 'path': 'apps/android/native'}}))
+             'peko-android': {}},
+            {'renamed': {'package': 'peko-android', 'path': 'apps/android/native'}}))
 
     def test_slint_platform_import_graphs_do_not_cross_hosts(self):
         root = build.ROOT
@@ -3442,9 +3480,9 @@ class BuildTests(unittest.TestCase):
         native_ci = importlib.util.module_from_spec(specification)
         specification.loader.exec_module(native_ci)
         commands = []
-        with patch.dict(os.environ, {'COR_CI_EXTENDED_TESTS': 'false',
-                                     'COR_CI_PROXY_BENCHMARK': 'true',
-                                     'COR_CI_UPDATE_TESTS': 'false'}), \
+        with patch.dict(os.environ, {'PEKO_CI_EXTENDED_TESTS': 'false',
+                                     'PEKO_CI_PROXY_BENCHMARK': 'true',
+                                     'PEKO_CI_UPDATE_TESTS': 'false'}), \
                 patch.object(sys, 'argv', ['run-ci.py', '--system', 'macos', '--arch', 'x64']), \
                 patch.object(native_ci, 'host_system', return_value='macos'), \
                 patch.object(native_ci, 'host_arch', return_value='x64'), \
@@ -3465,10 +3503,10 @@ class BuildTests(unittest.TestCase):
         for arch in ('x64', 'arm64'):
             commands = []
             with self.subTest(arch=arch), \
-                    patch.dict(os.environ, {'COR_CI_EXTENDED_TESTS': 'false',
-                                             'COR_CI_PROXY_BENCHMARK': 'false',
-                                             'COR_CI_DESKTOP_UI_TESTS': 'false',
-                                             'COR_CI_UPDATE_TESTS': 'false'}), \
+                    patch.dict(os.environ, {'PEKO_CI_EXTENDED_TESTS': 'false',
+                                             'PEKO_CI_PROXY_BENCHMARK': 'false',
+                                             'PEKO_CI_DESKTOP_UI_TESTS': 'false',
+                                             'PEKO_CI_UPDATE_TESTS': 'false'}), \
                     patch.object(sys, 'argv', ['run-ci.py', '--system', 'macos', '--arch', arch]), \
                     patch.object(native_ci, 'host_system', return_value='macos'), \
                     patch.object(native_ci, 'host_arch', return_value=arch), \
@@ -3485,9 +3523,9 @@ class BuildTests(unittest.TestCase):
         native_ci = importlib.util.module_from_spec(specification)
         specification.loader.exec_module(native_ci)
         commands = []
-        with patch.dict(os.environ, {'COR_CI_EXTENDED_TESTS': 'false',
-                                     'COR_CI_DESKTOP_UI_TESTS': 'false',
-                                     'COR_CI_UPDATE_TESTS': 'true'}), \
+        with patch.dict(os.environ, {'PEKO_CI_EXTENDED_TESTS': 'false',
+                                     'PEKO_CI_DESKTOP_UI_TESTS': 'false',
+                                     'PEKO_CI_UPDATE_TESTS': 'true'}), \
                 patch.object(sys, 'argv', ['run-ci.py', '--system', 'linux', '--arch', 'x64']), \
                 patch.object(native_ci, 'host_system', return_value='linux'), \
                 patch.object(native_ci, 'host_arch', return_value='x64'), \
@@ -3498,15 +3536,15 @@ class BuildTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'source checks completed'):
                 native_ci.main()
         checks = [command for command in commands if len(command) > 1 and command[1] == 'test']
-        self.assertTrue(any(command[command.index('-p')+1] == 'clash-cli'
+        self.assertTrue(any(command[command.index('-p')+1] == 'peko-cli'
                             and '--test' in command and 'console' in command
                             and '--no-run' not in command for command in checks))
-        for package, case in (('clash-client-core', 'update'),
-                              ('clash-client-core', 'download::tests::'),
-                              ('clash-client-core', 'geodata::tests::'),
-                              ('clash-client-runtime', 'update_check_interval'),
-                              ('clash-cli', 'update_'),
-                              ('clash-of-rust', 'update_')):
+        for package, case in (('peko-client-core', 'update'),
+                              ('peko-client-core', 'download::tests::'),
+                              ('peko-client-core', 'geodata::tests::'),
+                              ('peko-client-runtime', 'update_check_interval'),
+                              ('peko-cli', 'update_'),
+                              ('peko', 'update_')):
             self.assertTrue(any(command[command.index('-p')+1] == package and case in command
                                 for command in checks), (package, case, checks))
         for path in ('crates/client-core/src/config/mod.rs',
@@ -3521,8 +3559,8 @@ class BuildTests(unittest.TestCase):
         native_ci = importlib.util.module_from_spec(specification)
         specification.loader.exec_module(native_ci)
         commands = []
-        with patch.dict(os.environ, {'COR_CI_EXTENDED_TESTS': 'false',
-                                     'COR_CI_DESKTOP_UI_TESTS': 'true'}), \
+        with patch.dict(os.environ, {'PEKO_CI_EXTENDED_TESTS': 'false',
+                                     'PEKO_CI_DESKTOP_UI_TESTS': 'true'}), \
                 patch.object(sys, 'argv', ['run-ci.py', '--system', 'linux', '--arch', 'x64']), \
                 patch.object(native_ci, 'host_system', return_value='linux'), \
                 patch.object(native_ci, 'host_arch', return_value='x64'), \
@@ -3542,22 +3580,22 @@ class BuildTests(unittest.TestCase):
                             in command for command in ui_checks))
         self.assertTrue(any('application::ui_tests::appearance_remains_interactive_while_geo_owns_the_engine_and_late_reply_cannot_undo_it'
                             in command for command in ui_checks))
-        self.assertTrue(any(command[command.index('-p')+1] == 'clash-client-runtime'
+        self.assertTrue(any(command[command.index('-p')+1] == 'peko-client-runtime'
                             and 'control::tests::' in command for command in ui_checks))
-        self.assertTrue(any(command[command.index('-p')+1] == 'clash-client-runtime'
+        self.assertTrue(any(command[command.index('-p')+1] == 'peko-client-runtime'
                             and 'control::dispatch::tests::' in command for command in ui_checks))
-        self.assertTrue(any(command[command.index('-p')+1] == 'clash-cli'
+        self.assertTrue(any(command[command.index('-p')+1] == 'peko-cli'
                             and 'tui::tests::' in command and '--no-run' not in command
                             for command in ui_checks))
-        self.assertTrue(any(command[command.index('-p')+1] == 'clash-cli'
+        self.assertTrue(any(command[command.index('-p')+1] == 'peko-cli'
                             and 'args::tests::' in command and '--no-run' not in command
                             for command in ui_checks))
-        self.assertTrue(any(command[command.index('-p')+1] == 'clash-cli'
+        self.assertTrue(any(command[command.index('-p')+1] == 'peko-cli'
                             and 'output::tests::localized_errors_translate_known_protection_message_and_preserve_external_values' in command
                             for command in ui_checks))
         for target in ('mobile_lists', 'scroll_remount', 'claude_report_blocks', 'language_ui', 'policy_language'):
             self.assertFalse(any(target in command for command in ui_checks))
-        focused = [command for command in ui_checks if command[command.index('-p')+1] == 'clash-of-rust']
+        focused = [command for command in ui_checks if command[command.index('-p')+1] == 'peko']
         for case in (
                 'application::ui_tests::network_report_follows_language_changes_from_another_client',
                 'application::ui_tests::network_tools_remain_reachable_after_scrolling_other_pages',
@@ -3606,7 +3644,7 @@ class BuildTests(unittest.TestCase):
                 'application::commands::synchronization_tests::protection_allows_observation_and_disable_but_rejects_mutations'):
             self.assertTrue(any(case in command for command in focused), case)
         for command in focused:
-            if command[command.index('-p')+1] != 'clash-of-rust' or '--exact' not in command:
+            if command[command.index('-p')+1] != 'peko' or '--exact' not in command:
                 continue
             case = command[command.index('--')-1]
             module, name = case.removeprefix('application::').rsplit('::', 1)
@@ -3622,20 +3660,20 @@ class BuildTests(unittest.TestCase):
             self.assertTrue(any(prefix in command for command in focused), prefix)
         self.assertTrue(all(('--exact' in command) == (not any(prefix in command for prefix in prefixes))
                             for command in focused))
-        for package, target in (('clash-client-ui', 'ui_models'),
-                                ('clash-client-ui', 'emoji'),
-                                ('clash-client-ui', 'desktop_lists'),
-                                ('clash-desktop-protocol', 'schema'),
-                                ('clash-desktop-ui', '--lib'),
-                                ('clash-client-core', '--lib')):
+        for package, target in (('peko-client-ui', 'ui_models'),
+                                ('peko-client-ui', 'emoji'),
+                                ('peko-client-ui', 'desktop_lists'),
+                                ('peko-desktop-protocol', 'schema'),
+                                ('peko-desktop-ui', '--lib'),
+                                ('peko-client-core', '--lib')):
             self.assertTrue(any(command[command.index('-p')+1] == package and target in command
                                 for command in ui_checks), (package, target))
-        with patch.dict(os.environ, {'COR_CI_DESKTOP_UI_TESTS': 'true'}), \
+        with patch.dict(os.environ, {'PEKO_CI_DESKTOP_UI_TESTS': 'true'}), \
                 patch.object(linux_ci, 'build_image', return_value='test-image'), \
                 patch.object(linux_ci, 'run') as run:
             linux_ci.container(['true'])
         arguments = run.call_args.args[0]
-        index = arguments.index('COR_CI_DESKTOP_UI_TESTS')
+        index = arguments.index('PEKO_CI_DESKTOP_UI_TESTS')
         self.assertEqual(arguments[index - 1], '--env')
 
     def test_macos_ui_changes_execute_platform_warning_preservation(self):
@@ -3647,9 +3685,9 @@ class BuildTests(unittest.TestCase):
             for enabled in ('true', 'false'):
                 commands = []
                 with self.subTest(arch=arch, enabled=enabled), \
-                        patch.dict(os.environ, {'COR_CI_EXTENDED_TESTS': 'false',
-                            'COR_CI_DESKTOP_UI_TESTS': enabled, 'COR_CI_UPDATE_TESTS': 'false',
-                            'COR_CI_PROXY_BENCHMARK': 'false'}), \
+                        patch.dict(os.environ, {'PEKO_CI_EXTENDED_TESTS': 'false',
+                            'PEKO_CI_DESKTOP_UI_TESTS': enabled, 'PEKO_CI_UPDATE_TESTS': 'false',
+                            'PEKO_CI_PROXY_BENCHMARK': 'false'}), \
                         patch.object(sys, 'argv', ['run-ci.py', '--system', 'macos', '--arch', arch]), \
                         patch.object(native_ci, 'host_system', return_value='macos'), \
                         patch.object(native_ci, 'host_arch', return_value=arch), \
@@ -3670,10 +3708,10 @@ class BuildTests(unittest.TestCase):
         native_ci = importlib.util.module_from_spec(specification)
         specification.loader.exec_module(native_ci)
         commands = []
-        with patch.dict(os.environ, {'COR_CI_EXTENDED_TESTS': 'false',
-                                     'COR_CI_LINUX_USER_TESTS': 'true',
-                                     'COR_CI_DESKTOP_UI_TESTS': 'false',
-                                     'COR_CI_UPDATE_TESTS': 'false'}), \
+        with patch.dict(os.environ, {'PEKO_CI_EXTENDED_TESTS': 'false',
+                                     'PEKO_CI_LINUX_USER_TESTS': 'true',
+                                     'PEKO_CI_DESKTOP_UI_TESTS': 'false',
+                                     'PEKO_CI_UPDATE_TESTS': 'false'}), \
                 patch.object(sys, 'argv', ['run-ci.py', '--system', 'linux', '--arch', 'x64']), \
                 patch.object(native_ci, 'host_system', return_value='linux'), \
                 patch.object(native_ci, 'host_arch', return_value='x64'), \
@@ -3685,15 +3723,15 @@ class BuildTests(unittest.TestCase):
                 native_ci.main()
         checks = [command for command in commands if len(command) > 1 and command[1] == 'test']
         self.assertEqual(len(checks), 7)
-        for package, case in (('clash-client-runtime', 'platform::linux_tun::'),
-                              ('clash-client-runtime', 'platform::linux_startup::'),
-                              ('clash-client-runtime', 'platform::cli_service::'),
-                              ('clash-client-runtime', 'platform::host_network::'),
-                              ('clash-client-runtime', 'engine::startup_tests::'),
-                              ('clash-client-runtime', 'control::tests::')):
+        for package, case in (('peko-client-runtime', 'platform::linux_tun::'),
+                              ('peko-client-runtime', 'platform::linux_startup::'),
+                              ('peko-client-runtime', 'platform::cli_service::'),
+                              ('peko-client-runtime', 'platform::host_network::'),
+                              ('peko-client-runtime', 'engine::startup_tests::'),
+                              ('peko-client-runtime', 'control::tests::')):
             self.assertTrue(any(command[command.index('-p')+1] == package and case in command
                                 for command in checks), (package, case))
-        cli = next(command for command in checks if command[command.index('-p')+1] == 'clash-cli')
+        cli = next(command for command in checks if command[command.index('-p')+1] == 'peko-cli')
         self.assertEqual(cli[cli.index('--locked')+1:], ['--', '--test-threads=1'])
         self.assertTrue(ci_test_policy.select([
             'crates/client-runtime/src/platform/linux/tun/terminal_agent.rs'
@@ -3710,9 +3748,9 @@ class BuildTests(unittest.TestCase):
             libclang = ndk/'toolchains/llvm/prebuilt/linux-x86_64/lib/libclang.so'
             libclang.parent.mkdir(parents=True)
             libclang.touch()
-            mobile_core = build.ROOT/'apps/android/app/src/main/java/org/clashofrust/android/MobileCore.java'
+            mobile_core = build.ROOT/'apps/android/app/src/main/java/org/peko/android/MobileCore.java'
             exports = '\n'.join(
-                f'Java_org_clashofrust_android_MobileCore_{method} T 0 0'
+                f'Java_org_peko_android_MobileCore_{method} T 0 0'
                 for method in re.findall(r'\bnative\s+\w+\s+(\w+)\(', mobile_core.read_text(encoding='utf-8')))
             with patch.dict(os.environ, {'ANDROID_NDK_ROOT': str(ndk)}, clear=True), \
                     patch.object(android_build, 'ROOT', root), \
@@ -3744,7 +3782,7 @@ class BuildTests(unittest.TestCase):
     def test_android_build_runs_mobile_unit_tests_before_preparing_target_tools(self):
         for arch in ('arm64', 'armv7'):
             with self.subTest(arch=arch), \
-                    patch.dict(os.environ, {'COR_CI_EXTENDED_TESTS': 'true'}), \
+                    patch.dict(os.environ, {'PEKO_CI_EXTENDED_TESTS': 'true'}), \
                     patch.object(local_cache, 'workspace_sources'), \
                     patch.object(android_build, 'cargo_build') as clippy, \
                     patch.object(android_build, 'run', side_effect=RuntimeError('mobile tests executed')) as tests:
@@ -3752,7 +3790,7 @@ class BuildTests(unittest.TestCase):
                     android_build.build(arch)
                 for command in (clippy.call_args.args[0], tests.call_args.args[0]):
                     packages = [command[index + 1] for index, value in enumerate(command) if value == '-p']
-                    self.assertEqual(packages, ['clash-mobile-runtime', 'clash-android'])
+                    self.assertEqual(packages, ['peko-mobile-runtime', 'peko-android'])
                     self.assertNotIn('--workspace', command)
                     self.assertIn('--locked', command)
                     self.assertIn('--lib', command)
@@ -3767,21 +3805,21 @@ class BuildTests(unittest.TestCase):
             if 'mobile_lists' in command:
                 raise RuntimeError('mobile UI tests selected')
 
-        with patch.dict(os.environ, {'COR_CI_EXTENDED_TESTS': 'false',
-                                     'COR_CI_ANDROID_ROUTING_TESTS': 'false',
-                                     'COR_CI_MOBILE_UI_TESTS': 'true'}), \
+        with patch.dict(os.environ, {'PEKO_CI_EXTENDED_TESTS': 'false',
+                                     'PEKO_CI_ANDROID_ROUTING_TESTS': 'false',
+                                     'PEKO_CI_MOBILE_UI_TESTS': 'true'}), \
                 patch.object(local_cache, 'workspace_sources'), \
                 patch.object(android_build, 'cargo_build') as clippy, \
                 patch.object(android_build, 'run', side_effect=capture):
             with self.assertRaisesRegex(RuntimeError, 'mobile UI tests selected'):
                 android_build.build('x64')
         self.assertIn('--all-targets', clippy.call_args.args[0])
-        self.assertIn('clash-android/mobile-ui-tests', clippy.call_args.args[0])
+        self.assertIn('peko-android/mobile-ui-tests', clippy.call_args.args[0])
         self.assertEqual(len(commands), 1)
         command = commands[0]
         self.assertIn('--lib', command)
-        self.assertEqual(command[command.index('-p')+1], 'clash-android')
-        self.assertIn('clash-android/mobile-ui-tests', command)
+        self.assertEqual(command[command.index('-p')+1], 'peko-android')
+        self.assertIn('peko-android/mobile-ui-tests', command)
         for target in ('mobile_lists', 'scroll_remount', 'claude_report_blocks'):
             self.assertIn(target, command)
         self.assertNotIn('language_ui', command)
@@ -3869,13 +3907,13 @@ class BuildTests(unittest.TestCase):
         mapped = {'windows': [{'kCGWindowOwnerPID': 42}], 'candidates': []}
         process = MagicMock()
         process.poll.return_value = None
-        inspect = MagicMock(side_effect=[(pending, {42: 'clash-desktop-ui'}),
-                                         (mapped, {42: 'clash-desktop-ui'})])
+        inspect = MagicMock(side_effect=[(pending, {42: 'peko-desktop-ui'}),
+                                         (mapped, {42: 'peko-desktop-ui'})])
         with tempfile.TemporaryDirectory() as temporary, \
              patch.object(macos, 'REPORT', Path(temporary)), \
              patch.object(macos.time, 'sleep') as pause:
             result = macos.wait_for_window(inspect, process, 'installed')
-            self.assertEqual(result, (mapped, {42: 'clash-desktop-ui'}))
+            self.assertEqual(result, (mapped, {42: 'peko-desktop-ui'}))
             self.assertEqual(json.loads((Path(temporary)/'installed-window-observations.json').read_text()),
                              [pending, mapped])
         pause.assert_called_once_with(.5)
@@ -3935,7 +3973,7 @@ class BuildTests(unittest.TestCase):
                 app = root/APP_NAME
                 for path, metadata in [
                     (app/'Contents/Info.plist', {
-                        'CFBundleIdentifier': BUNDLE_ID, 'ClashOfRustVersion': '0.7.2',
+                        'CFBundleIdentifier': BUNDLE_ID, 'PekoVersion': '0.7.2',
                         'LSMinimumSystemVersion': '14.0'}),
                     (app/UI_APP/'Contents/Info.plist', {
                         'CFBundleIdentifier': UI_BUNDLE_ID, 'LSUIElement': True}),
@@ -3955,13 +3993,13 @@ class BuildTests(unittest.TestCase):
                 self.assertEqual(gui.call_args.args[-1], expected)
 
     def test_linux_guest_package_preparation_skips_documentation_indexes(self):
-        with patch.dict(os.environ, {'COR_LINUX_GUEST': 'true'}), \
+        with patch.dict(os.environ, {'PEKO_LINUX_GUEST': 'true'}), \
              patch.object(release_package, 'run') as execute:
             release_package.prepare_guest_package_environment()
         calls = [call.args[0] for call in execute.call_args_list]
         self.assertEqual(calls, [
             ['sudo', 'debconf-set-selections'],
-            ['sudo', 'tee', '/etc/dpkg/dpkg.cfg.d/99-cor-ci-no-docs'],
+            ['sudo', 'tee', '/etc/dpkg/dpkg.cfg.d/99-peko-ci-no-docs'],
             ['sudo', 'rm', '-f', '/var/lib/man-db/auto-update'],
         ])
         self.assertIn('man-db man-db/auto-update boolean false\n',
@@ -3986,7 +4024,7 @@ class BuildTests(unittest.TestCase):
     def test_linux_baseline_package_install_refreshes_indexes_first(self):
         package = release_package.ROOT/'dist/example.deb'
         failure = subprocess.CalledProcessError(100, ['apt-get', 'update'])
-        with patch.dict(os.environ, {'COR_LINUX_BASELINE': '20.04'}, clear=True), \
+        with patch.dict(os.environ, {'PEKO_LINUX_BASELINE': '20.04'}, clear=True), \
              patch.object(release_package, 'run'), \
              patch.object(release_package, 'update_indexes', side_effect=failure) as refresh, \
              patch.object(release_package, 'install_packages') as install:
@@ -4010,7 +4048,7 @@ class BuildTests(unittest.TestCase):
                           if item.startswith('Dir::Etc::sourcelist='))
             requests.extend(Path(source).read_text().splitlines())
 
-        with patch.dict(os.environ, {'COR_LINUX_BASELINE': '20.04', 'GITHUB_ACTIONS': 'true'}, clear=True), \
+        with patch.dict(os.environ, {'PEKO_LINUX_BASELINE': '20.04', 'GITHUB_ACTIONS': 'true'}, clear=True), \
              patch.object(release_package, 'run'), \
              patch.object(release_package, 'host_arch', return_value='x64'), \
              patch.object(release_package, 'update_indexes', side_effect=update) as refresh, \
@@ -4198,7 +4236,7 @@ class BuildTests(unittest.TestCase):
     def test_iso_network_failure_falls_back_but_checksum_failure_stops(self):
         image = {'url': 'https://first.invalid/image.iso', 'sha256': 'a'*64}
         mirror = 'https://second.invalid/image.iso'
-        path = Path('/tmp/cor-absent-fixture-image.iso')
+        path = Path('/tmp/peko-absent-fixture-image.iso')
         for error, fallback in ((urllib.error.URLError('slow'), True),
                                 (ValueError('SHA256 mismatch'), False)):
             with self.subTest(error=error), \
@@ -4218,10 +4256,10 @@ class BuildTests(unittest.TestCase):
 
         old = linux_gui.gnome_command('--wayland --nested', 3)
         self.assertIn('--nested', old)
-        self.assertNotIn('--wayland-display=cor-wayland', old)
+        self.assertNotIn('--wayland-display=peko-wayland', old)
         self.assertNotIn('--unsafe-mode', old)
         modern = linux_gui.gnome_command('--wayland --wayland-display --headless', 46)
-        self.assertIn('--wayland-display=cor-wayland', modern)
+        self.assertIn('--wayland-display=peko-wayland', modern)
         self.assertIn('--virtual-monitor=1280x900', modern)
         self.assertIn('--unsafe-mode', modern)
 
@@ -4229,7 +4267,7 @@ class BuildTests(unittest.TestCase):
         import linux_gui
         failure = subprocess.CalledProcessError(1, ['gdbus'], stderr='service is starting')
         with tempfile.TemporaryDirectory() as temporary, \
-                patch.dict(os.environ, {'COR_GUI_REPORT': temporary}), \
+                patch.dict(os.environ, {'PEKO_GUI_REPORT': temporary}), \
                 patch.object(linux_gui, 'output', side_effect=failure):
             with self.assertRaises(subprocess.CalledProcessError):
                 linux_gui.dbus('org.gnome.Shell', '/org/gnome/Shell', 'org.gnome.Shell.Eval', 'true')
@@ -4247,7 +4285,7 @@ class BuildTests(unittest.TestCase):
         command, options = calls.pop()
         self.assertEqual(options, {'timeout': 2100})
         arguments = shlex.split(command)
-        self.assertEqual(arguments[0], '/opt/cor-test-python/bin/python3')
+        self.assertEqual(arguments[0], '/opt/peko-test-python/bin/python3')
         result = subprocess.run(
             [sys.executable, '-I', *arguments[1:]], cwd=build.ROOT,
             capture_output=True, text=True, timeout=15)
@@ -4262,7 +4300,7 @@ class BuildTests(unittest.TestCase):
             with self.subTest(arch=arch), tempfile.TemporaryDirectory() as temporary, \
                     patch.object(release_package, 'ROOT', Path(temporary)), \
                     patch.object(release_package.os, 'geteuid', return_value=1000), \
-                    patch.dict(os.environ, {'GITHUB_ACTIONS': 'true', 'COR_LINUX_GUEST': 'true'}), \
+                    patch.dict(os.environ, {'GITHUB_ACTIONS': 'true', 'PEKO_LINUX_GUEST': 'true'}), \
                     patch.object(release_package.platform, 'freedesktop_os_release', return_value={'ID': 'debian'}), \
                     patch.object(release_package.subprocess, 'check_output', return_value=arch+'\n') as field, \
                     patch.object(release_package, 'download', side_effect=RuntimeError('download fixture')) as download:
@@ -4298,7 +4336,7 @@ class BuildTests(unittest.TestCase):
                 ('true', 'true', 1000, True), ('true', 'false', 1000, False),
                 ('false', 'true', 1000, False), ('true', 'true', 0, False)):
             with self.subTest(actions=actions, guest=guest, uid=uid), \
-                    patch.dict(os.environ, {'GITHUB_ACTIONS': actions, 'COR_LINUX_GUEST': guest}), \
+                    patch.dict(os.environ, {'GITHUB_ACTIONS': actions, 'PEKO_LINUX_GUEST': guest}), \
                     patch('linux_guest_environment.is_local_guest', return_value=False), \
                     patch.object(release_package.os, 'geteuid', return_value=uid), \
                     patch.object(release_package.platform, 'freedesktop_os_release',
@@ -4359,7 +4397,7 @@ class BuildTests(unittest.TestCase):
                 ('true', 'true', 'debian', '12'),
                 ('true', 'true', 'debian', '13')):
             with self.subTest(extended=extended, guest=guest, family=family, version=version), \
-                    patch.dict(os.environ, {'COR_CI_EXTENDED_TESTS': extended, 'COR_LINUX_GUEST': guest}), \
+                    patch.dict(os.environ, {'PEKO_CI_EXTENDED_TESTS': extended, 'PEKO_LINUX_GUEST': guest}), \
                     patch.object(release_package.platform, 'freedesktop_os_release',
                                  return_value={'ID': family, 'VERSION_ID': version}):
                 packages = release_package.compatibility_dependencies()
@@ -4402,8 +4440,8 @@ class BuildTests(unittest.TestCase):
             (runtime/'wayland-0.lock').write_text('')
             with socket.socket(socket.AF_UNIX) as default, socket.socket(socket.AF_UNIX) as named:
                 default.bind(str(runtime/'wayland-0'))
-                named.bind(str(runtime/'cor-wayland'))
-                self.assertEqual(linux_gui.wayland_sockets(runtime), {'wayland-0', 'cor-wayland'})
+                named.bind(str(runtime/'peko-wayland'))
+                self.assertEqual(linux_gui.wayland_sockets(runtime), {'wayland-0', 'peko-wayland'})
 
     def test_linux_gui_waits_for_configured_window_size(self):
         import linux_gui
@@ -4466,8 +4504,8 @@ class BuildTests(unittest.TestCase):
             password.write_text('fixture')
             agent = MagicMock()
             agent.__enter__.return_value.poll.return_value = None
-            with patch.dict(os.environ, {'COR_GUI_REPORT': str(directory),
-                                        'COR_GUI_AUTH_PASSWORD_FILE': str(password)}), \
+            with patch.dict(os.environ, {'PEKO_GUI_REPORT': str(directory),
+                                        'PEKO_GUI_AUTH_PASSWORD_FILE': str(password)}), \
                     patch.object(platform, 'freedesktop_os_release', return_value={'ID': 'debian'}), \
                     patch.object(linux_gui, 'process', return_value=agent) as launches, \
                     patch.object(linux_gui, 'gtk_authorization_window', return_value='42'), \
@@ -4503,9 +4541,9 @@ class BuildTests(unittest.TestCase):
             password = directory/'password'
             agent = MagicMock()
             agent.__enter__.return_value.poll.return_value = None
-            with patch.dict(os.environ, {'COR_GUI_REPORT': str(directory),
-                                        'COR_GUI_AUTH_PASSWORD_FILE': str(password),
-                                        'COR_CI_EXTENDED_TESTS': 'true'}), \
+            with patch.dict(os.environ, {'PEKO_GUI_REPORT': str(directory),
+                                        'PEKO_GUI_AUTH_PASSWORD_FILE': str(password),
+                                        'PEKO_CI_EXTENDED_TESTS': 'true'}), \
                     patch.object(platform, 'freedesktop_os_release', return_value={'ID': 'fedora'}), \
                     patch.object(linux_native_guest, 'distribution', return_value='fedora'), \
                     patch.object(linux_native_guest, 'install_dependencies') as install, \
@@ -4566,7 +4604,7 @@ class BuildTests(unittest.TestCase):
             report = Path(temporary)
             environment = dict.fromkeys(('HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME',
                                          'XDG_CACHE_HOME'), '/tmp/test home')
-            environment.update(COR_GUI_REPORT=temporary, XDG_CURRENT_DESKTOP='GNOME',
+            environment.update(PEKO_GUI_REPORT=temporary, XDG_CURRENT_DESKTOP='GNOME',
                                DBUS_SESSION_BUS_ADDRESS='unix:path=/tmp/test-bus', XDG_RUNTIME_DIR=temporary)
             display, manager, shell = (MagicMock(poll=MagicMock(return_value=None)) for _ in range(3))
             with patch.dict(os.environ, environment), \
@@ -4586,7 +4624,7 @@ class BuildTests(unittest.TestCase):
                                  "['fixture']", 'GNOME Shell 48.7', '--headless --wayland-display']), \
                     patch.object(linux_gui, 'evaluate', side_effect=[False, True]) as evaluate, \
                     patch.object(linux_gui, 'wayland_sockets',
-                                 side_effect=[set(), set(), {'cor-wayland'}, {'cor-wayland'}]) as sockets, \
+                                 side_effect=[set(), set(), {'peko-wayland'}, {'peko-wayland'}]) as sockets, \
                     patch.object(linux_gui, 'notifier_host_ready', side_effect=[False, True]) as notifier, \
                     patch.object(linux_gui, 'gui') as gui:
                 def verify_authorization():
@@ -4598,7 +4636,7 @@ class BuildTests(unittest.TestCase):
                     self.assertEqual(evaluate.call_count, 2)
                     self.assertEqual(sockets.call_count, 4)
                     self.assertEqual(notifier.call_count, 2)
-                    self.assertEqual(os.environ['WAYLAND_DISPLAY'], 'cor-wayland')
+                    self.assertEqual(os.environ['WAYLAND_DISPLAY'], 'peko-wayland')
                     return {'tray': True}
 
                 authorize.side_effect = verify_authorization
@@ -4712,7 +4750,7 @@ class BuildTests(unittest.TestCase):
     def test_gui_account_creation_retries_timeouts_after_removing_partial_account(self):
         import linux_gui
 
-        user, home = 'cor-gui-fixture', Path('/tmp/fixture/home')
+        user, home = 'peko-gui-fixture', Path('/tmp/fixture/home')
         timeout = subprocess.CalledProcessError(124, ['useradd'])
         with patch.dict(os.environ, {'RUNNER_ENVIRONMENT': 'github-hosted'}), \
                 patch.object(linux_gui, 'fixture_sudo', side_effect=[timeout, None]) as sudo, \
@@ -4751,7 +4789,7 @@ class BuildTests(unittest.TestCase):
                         self.assertIn('avc:.*(polkit|chkpwd|shadow|faillock)', command)
                         kwargs['stdout'].write('audit diagnostics\n')
                     else:
-                        self.assertIn('cor-desktop-'+'1'*24+'.service', command)
+                        self.assertIn('peko-desktop-'+'1'*24+'.service', command)
                         kwargs['stdout'].write('session start diagnostics\n')
                 elif command[:2] == ['rpm', '-q']:
                     self.assertIn('liblastlog2', command)
@@ -4786,9 +4824,9 @@ class BuildTests(unittest.TestCase):
 
         environment = {'XDG_SESSION_ID': 'c12', 'XDG_RUNTIME_DIR': '/run/user/1234',
                        'HOME': '/home/runner', 'XDG_CONFIG_HOME': '/home/runner/.config',
-                       'COR_GUI_REPORT': '/tmp/disposable/report',
-                       'COR_GUI_AUTH_PASSWORD_FILE': '/tmp/disposable/password',
-                       'COR_LINUX_VM_ACCELERATION': 'tcg',
+                       'PEKO_GUI_REPORT': '/tmp/disposable/report',
+                       'PEKO_GUI_AUTH_PASSWORD_FILE': '/tmp/disposable/password',
+                       'PEKO_LINUX_VM_ACCELERATION': 'tcg',
                        'GITHUB_ACTIONS': 'true', 'GITHUB_TOKEN': 'secret',
                        'AWS_SECRET_ACCESS_KEY': 'secret'}
         with patch.dict(os.environ, environment, clear=True), patch.object(os, 'execve') as launch:
@@ -4800,8 +4838,8 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(retained['XDG_RUNTIME_DIR'], '/run/user/1234')
         self.assertEqual(retained['HOME'], str(Path('/tmp/disposable/home')))
         self.assertEqual(retained['XDG_CONFIG_HOME'], str(Path('/tmp/disposable/home/.config')))
-        self.assertEqual(retained['COR_GUI_AUTH_PASSWORD_FILE'], '/tmp/disposable/password')
-        self.assertEqual(retained['COR_LINUX_VM_ACCELERATION'], 'tcg')
+        self.assertEqual(retained['PEKO_GUI_AUTH_PASSWORD_FILE'], '/tmp/disposable/password')
+        self.assertEqual(retained['PEKO_LINUX_VM_ACCELERATION'], 'tcg')
         self.assertNotIn('GITHUB_TOKEN', retained)
         self.assertNotIn('AWS_SECRET_ACCESS_KEY', retained)
 
@@ -4910,7 +4948,7 @@ Private_Clean: 2 kB
             payload = root/'payload'
             (payload/'resources').mkdir(parents=True)
             (payload/'resources/core.json').write_text('{}')
-            for name in ('clash-of-rust','clash-desktop-ui','clash-tun-launcher','cor','LICENSE','resources/meow'):
+            for name in ('peko','peko-desktop-ui','peko-tun-launcher','peko-cli','LICENSE','resources/meow'):
                 (payload/name).write_bytes(name.encode())
             commands=[]
             def tool(command, **kwargs):
@@ -4924,17 +4962,19 @@ Private_Clean: 2 kB
             helper=app/mac.UI_APP
             info=plistlib.loads((helper/'Contents/Info.plist').read_bytes())
             owner=plistlib.loads((app/'Contents/Info.plist').read_bytes())
+            self.assertEqual(owner['CFBundleExecutable'], 'peko')
+            self.assertEqual((app/'Contents/MacOS/peko').read_bytes(), b'peko')
             self.assertIs(info['LSUIElement'],True)
             self.assertNotIn('LSUIElement',owner)
             self.assertNotEqual(info['CFBundleIdentifier'],owner['CFBundleIdentifier'])
-            self.assertEqual((helper/'Contents/MacOS'/info['CFBundleExecutable']).read_bytes(),b'clash-desktop-ui')
-            self.assertFalse((app/'Contents/MacOS/clash-desktop-ui').exists())
+            self.assertEqual((helper/'Contents/MacOS'/info['CFBundleExecutable']).read_bytes(),b'peko-desktop-ui')
+            self.assertFalse((app/'Contents/MacOS/peko-desktop-ui').exists())
             resources = app/'Contents/Resources/resources'
             self.assertEqual((resources/'mihomo').readlink(), Path('meow'))
             self.assertEqual(build.sha256(resources/'mihomo'),
                              json.loads((resources/'core.json').read_text())['exe_sha256'])
             signed=[command[-1] for command in commands if command[:2]==['/usr/bin/codesign','--force']]
-            self.assertLess(signed.index(str(helper/'Contents/MacOS/clash-desktop-ui')),signed.index(str(helper)))
+            self.assertLess(signed.index(str(helper/'Contents/MacOS/peko-desktop-ui')),signed.index(str(helper)))
             self.assertLess(signed.index(str(helper)),signed.index(str(app)))
 
     def test_memory_scene_rejects_an_early_exit_missing_core_or_gui_in_headless_sample(self):
@@ -5501,16 +5541,16 @@ Private_Clean: 2 kB
             root=Path(temporary);ui=root/'crates/ui';mobile=root/'apps/android/native'
             ui.mkdir(parents=True);mobile.mkdir(parents=True)
             (ui/'Cargo.toml').write_text('[package]\nname="clash-ui"\nversion="1.0.0"\n')
-            (mobile/'Cargo.toml').write_text('[package]\nname="clash-android"\nversion="1.0.0"\n')
+            (mobile/'Cargo.toml').write_text('[package]\nname="peko-android"\nversion="1.0.0"\n')
             view=ui/'mobile.slint';view.write_bytes(b'old component')
             paths='\0'.join(p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()).encode()
             with patch.object(local_cache.subprocess,'check_output',return_value=paths), \
                     patch.dict(os.environ,{'WORKSPACE_SOURCE_CACHE':str(root/'external/source.json')}):
                 local_cache.workspace_sources(root,save=True)
                 profile=root/'target/aarch64-linux-android/release'
-                output=profile/'build/clash-android-hash/output';output.parent.mkdir(parents=True)
+                output=profile/'build/peko-android-hash/output';output.parent.mkdir(parents=True)
                 output.write_text('cargo:rerun-if-changed='+str(view)+'\n')
-                fingerprint=profile/'.fingerprint/clash-android-hash';fingerprint.mkdir(parents=True)
+                fingerprint=profile/'.fingerprint/peko-android-hash';fingerprint.mkdir(parents=True)
                 (fingerprint/'lib-info').write_bytes(b'cached fingerprint')
                 view.write_bytes(b'new component');os.utime(view,ns=(1,1))
                 local_cache.workspace_sources(root)
@@ -6556,7 +6596,7 @@ runpy.run_path(str(script), run_name='__main__')
                         self.assertTrue(fragment, 'Origin closed before sending HTTP headers')
                         headers.extend(fragment)
                     self.assertTrue(headers.startswith(b'HTTP/1.1 200 '))
-                    expected = b'cor-android-network-ok'
+                    expected = b'peko-android-network-ok'
                     body = bytearray()
                     while len(body) < len(expected):
                         fragment = client.recv(len(expected) - len(body))
@@ -6620,7 +6660,7 @@ runpy.run_path(str(script), run_name='__main__')
                         b'GET /probe HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n'
                     )
                     self.assertTrue(headers()[0].startswith(b'HTTP/1.1 200 '))
-                    self.assertEqual(reader.read(), b'cor-android-network-ok')
+                    self.assertEqual(reader.read(), b'peko-android-network-ok')
                 finally:
                     reader.close()
                     client.close()
@@ -6653,7 +6693,7 @@ runpy.run_path(str(script), run_name='__main__')
                 (None,RuntimeError('Android test log end marker is missing'),'partial log'),
                 (None,None,'Mobile runtime stopped: core failure')):
             with self.subTest(failed_case=failed_case,log_error=log_error,log=captured_log), \
-                    patch.dict(os.environ, {'COR_CI_EXTENDED_TESTS': 'true'}), \
+                    patch.dict(os.environ, {'PEKO_CI_EXTENDED_TESTS': 'true'}), \
                     tempfile.TemporaryDirectory() as temporary:
                 root=Path(temporary)
                 cases=[]
@@ -6687,7 +6727,7 @@ runpy.run_path(str(script), run_name='__main__')
                     self.assertTrue(all('getprop' in call.args[0] for call in properties.call_args_list))
                     self.assertFalse(any('input_method' in call.args[0] for call in commands.call_args_list))
                     pull.assert_called_once_with(
-                        '/sdcard/Android/data/org.clashofrust.android/files/measurement-diagnostics',
+                        '/sdcard/Android/data/org.peko.android/files/measurement-diagnostics',
                         root/'target/android-report/x64', required=True,
                         required_pattern='result.json', name='measurement-diagnostics')
                     validate.assert_called_once()
@@ -6761,18 +6801,18 @@ runpy.run_path(str(script), run_name='__main__')
                             android_build.validate_measurement_diagnostics(directory, api)
 
     def test_android_candidate_runs_selected_network_cases_and_update_installer(self):
-        proxy = 'org.clashofrust.android.ProxyTunTest#'
+        proxy = 'org.peko.android.ProxyTunTest#'
         update = 'updateInstallConsentRestoresOnceAndRejectsReplacedApk'
-        update_test = 'org.clashofrust.android.UpdateInstallerTest#' + update
+        update_test = 'org.peko.android.UpdateInstallerTest#' + update
         basic = proxy + 'basicSystemProxyAndTun'
         routing = proxy + 'applicationRoutingPersistsAndKeepsOtherAppsOnline'
-        source = (build.ROOT/'apps/android/app/src/androidTest/java/org/clashofrust/android/UpdateInstallerTest.java').read_text()
+        source = (build.ROOT/'apps/android/app/src/androidTest/java/org/peko/android/UpdateInstallerTest.java').read_text()
         self.assertRegex(source, r'@Test\s+public\s+void\s+'+update+r'\s*\(')
-        worker = 'org.clashofrust.android.ProfileScriptWorkerTest#'
+        worker = 'org.peko.android.ProfileScriptWorkerTest#'
         script_cases = ('isolatedWorkerRoundTripsMoreThanOneBinderTransaction',
                         'rejectedScriptDoesNotLeakTextOrPreventTheNextRequest',
                         'cancelledGenerationClosesBeforeTheNextEvaluation')
-        source = (build.ROOT/'apps/android/app/src/androidTest/java/org/clashofrust/android/ProfileScriptWorkerTest.java').read_text()
+        source = (build.ROOT/'apps/android/app/src/androidTest/java/org/peko/android/ProfileScriptWorkerTest.java').read_text()
         for case in script_cases:
             self.assertRegex(source, r'@Test\s+public\s+void\s+'+case+r'\s*\(')
         full_cases = (basic, routing, update_test, *(worker + case for case in script_cases))
@@ -6790,9 +6830,9 @@ runpy.run_path(str(script), run_name='__main__')
                         return subprocess.CompletedProcess(command, 0, result, '')
                     return subprocess.CompletedProcess(command, 0, '', '')
                 with patch.dict(os.environ, {
-                        'COR_CI_EXTENDED_TESTS': 'false',
-                        'COR_CI_ANDROID_ROUTING_TESTS': 'true',
-                        'COR_CI_ANDROID_DIAGNOSTICS_TESTS': 'false',
+                        'PEKO_CI_EXTENDED_TESTS': 'false',
+                        'PEKO_CI_ANDROID_ROUTING_TESTS': 'true',
+                        'PEKO_CI_ANDROID_DIAGNOSTICS_TESTS': 'false',
                     }), \
                         patch.object(android_build, 'ROOT', root), \
                         patch.object(android_build, 'run'), \
@@ -7137,12 +7177,12 @@ runpy.run_path(str(script), run_name='__main__')
                 self.assertFalse(any('ACTIVATE_VPN' in command for command in commands))
                 instruments = [command for command in commands if 'instrument' in command]
                 self.assertEqual(len(instruments), 1)
-                self.assertIn('org.clashofrust.android.ProxyTunTest#androidUiPreviewCapturesPagesAndApplications',
+                self.assertIn('org.peko.android.ProxyTunTest#androidUiPreviewCapturesPagesAndApplications',
                               instruments[0])
                 verify.assert_called_once_with(
                     root/'target/android-report/x64/applications-api-31/application-preview', 31)
                 pull.assert_called_once_with(
-                    '/sdcard/Android/data/org.clashofrust.android/files/application-preview',
+                    '/sdcard/Android/data/org.peko.android/files/application-preview',
                     root/'target/android-report/x64/applications-api-31',
                     required=True, name='application-preview')
 
@@ -7169,7 +7209,7 @@ runpy.run_path(str(script), run_name='__main__')
             self.assertFalse(any('ACTIVATE_VPN' in command for command in commands))
             instruments = [command for command in commands if 'instrument' in command]
             self.assertEqual(len(instruments), 1)
-            self.assertIn('org.clashofrust.android.ProxyTunTest#applicationRoutingPersistsAndKeepsOtherAppsOnline',
+            self.assertIn('org.peko.android.ProxyTunTest#applicationRoutingPersistsAndKeepsOtherAppsOnline',
                           instruments[0])
 
     def test_android_apk_validation_records_badging_without_test_mode_state(self):
@@ -7188,7 +7228,7 @@ runpy.run_path(str(script), run_name='__main__')
                     archive.writestr('lib/x86_64/'+name, image)
                 for name in ('Meow-LICENSE.txt', 'FlClash-LICENSE.txt'):
                     archive.writestr('assets/licenses/meow/'+name, 'fixture license')
-            metadata = ("package: name='org.clashofrust.android' versionCode='123' versionName='1.2.3'\n"
+            metadata = ("package: name='org.peko.android' versionCode='123' versionName='1.2.3'\n"
                         "sdkVersion:'26'\ntargetSdkVersion:'36'\n")
             with patch.object(android_build, 'ROOT', root), \
                     patch.object(android_build, 'sdk_tools', return_value=root), \
@@ -7204,12 +7244,12 @@ runpy.run_path(str(script), run_name='__main__')
              'E AndroidRuntime: Process: com.android.systemui, PID: 42\n'
              'E AndroidRuntime: java.lang.NullPointerException: navigation bar\n'
              'E AndroidRuntime: FATAL EXCEPTION: main\n'
-             'E AndroidRuntime: Process: org.clashofrust.android, PID: 43\n'
+             'E AndroidRuntime: Process: org.peko.android, PID: 43\n'
              'E AndroidRuntime: java.lang.IllegalStateException: application\n')
         report=android_build.runtime_crash_status(log)
         self.assertTrue(report['log_scoped'])
         self.assertEqual(report['application_crashes'],
-                         [{'process':'org.clashofrust.android',
+                         [{'process':'org.peko.android',
                            'exception':'java.lang.IllegalStateException: application'}])
         self.assertEqual(report['system_ui_crashes'],
                          [{'process':'com.android.systemui',
@@ -7224,7 +7264,7 @@ runpy.run_path(str(script), run_name='__main__')
         )
         report = android_build.runtime_crash_status(log)
         self.assertEqual(report['application_crashes'],
-                         [{'process': 'org.clashofrust.android',
+                         [{'process': 'org.peko.android',
                            'exception': 'RustPanic: index out of bounds: the len is 4 but the index is 4'}])
         self.assertEqual(report['system_ui_crashes'], [])
         self.assertEqual(android_build.runtime_crash_status('I RustPanic: tag example')['application_crashes'], [])
@@ -7238,7 +7278,7 @@ runpy.run_path(str(script), run_name='__main__')
         self.assertEqual(android_build.input_method_crashes(current,'com.example.ime'),
                          [{'process':'com.example.ime',
                            'exception':'java.lang.NullPointerException: unavailable keyboard'}])
-        self.assertEqual(android_build.input_method_crashes(current,'org.clashofrust.android'),[])
+        self.assertEqual(android_build.input_method_crashes(current,'org.peko.android'),[])
         self.assertEqual(android_build.input_method_crashes(
             android_build.scoped_test_log(crash+'I CorAndroidTest: start-current-test\n','start-current-test'),
             'com.example.ime'),[])
@@ -7332,7 +7372,7 @@ runpy.run_path(str(script), run_name='__main__')
         end=b'I CorAndroidTest: current-test-end\n'
         lines=[f'I fixture: event-{index}\n'.encode() for index in range(16)]
         crash=(b'E AndroidRuntime: FATAL EXCEPTION: main\n'
-               b'E AndroidRuntime: Process: org.clashofrust.android, PID: 42\n'
+               b'E AndroidRuntime: Process: org.peko.android, PID: 42\n'
                b'E AndroidRuntime: java.lang.IllegalStateException: broken \xc0\n')
         raw=start+b''.join(lines)
         for replay, accepted in ((raw+crash+end,True),
@@ -7434,23 +7474,23 @@ runpy.run_path(str(script), run_name='__main__')
                 android_build.stop_app_before_test()
         self.assertEqual(invoke.call_count,3)
 
-    def test_android_protection_death_selects_only_the_api_36_cor_ci_emulator(self):
+    def test_android_protection_death_selects_only_the_api_36_peko_ci_emulator(self):
         with tempfile.TemporaryDirectory() as temporary, \
                 patch.dict(os.environ, {'RUNNER_TEMP': str(Path(temporary).resolve())}):
-            avd_path = Path(os.environ['RUNNER_TEMP'], 'cor-emulator/.android/avd/cor-ci.avd')
+            avd_path = Path(os.environ['RUNNER_TEMP'], 'peko-emulator/.android/avd/peko-ci.avd')
             avd_path.mkdir(parents=True)
             launch_file = avd_path / android_build.PROTECTION_DEATH_LAUNCH_FILE
             identity = 'a' * 32 + ':1'
             launch_file.write_text(identity+'\n')
             for values in (
                     ['physical-device'],
-                    ['emulator-5554', '/home/user/personal/cor-ci.avd\nOK\n'],
+                    ['emulator-5554', '/home/user/personal/peko-ci.avd\nOK\n'],
                     ['emulator-5554', f'{avd_path}\nOK\n', '31\n'],
                     ['emulator-5554', f'{avd_path}\nOK\n', '36\n', 'b' * 32 + ':1'],
                     ['emulator-5554', f'{avd_path}\nOK\n', '36\n', identity, '2\n']):
                 with self.subTest(values=values), \
                         patch.object(android_build.subprocess, 'check_output', side_effect=values) as probe:
-                    with self.assertRaisesRegex(RuntimeError, 'cor-ci emulator'):
+                    with self.assertRaisesRegex(RuntimeError, 'peko-ci emulator'):
                         android_build.protection_death_device()
                     self.assertEqual(probe.call_count, len(values))
             device = [android_build.ADB, '-s', 'emulator-5554']
@@ -7471,7 +7511,7 @@ runpy.run_path(str(script), run_name='__main__')
             launch_file.write_text('b' * 32 + ':1')
             with patch.object(android_build.subprocess, 'check_output',
                               return_value=f'{avd_path}\nOK\n') as probe:
-                with self.assertRaisesRegex(RuntimeError, 'current API 36 cor-ci emulator launch'):
+                with self.assertRaisesRegex(RuntimeError, 'current API 36 peko-ci emulator launch'):
                     android_build.protection_death_device(device, launch_identity=identity)
                 probe.assert_called_once_with(device + ['emu', 'avd', 'path'], text=True, timeout=15)
             with patch.object(android_build.subprocess, 'check_output') as probe:
@@ -7481,7 +7521,7 @@ runpy.run_path(str(script), run_name='__main__')
                 probe.assert_not_called()
 
     def test_android_protection_death_rejects_symlinks_at_each_avd_path_component(self):
-        components = ('runner', 'cor-emulator', '.android', 'avd', 'cor-ci.avd')
+        components = ('runner', 'peko-emulator', '.android', 'avd', 'peko-ci.avd')
         for index, component in enumerate(components):
             with self.subTest(component=component), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary).resolve()
@@ -7508,7 +7548,7 @@ runpy.run_path(str(script), run_name='__main__')
             device = [android_build.ADB, '-s', 'emulator-5554']
             token = 'a' * 32
             identity = token + ':1'
-            with patch.object(android_build, 'cor_ci_device', return_value=device) as select, \
+            with patch.object(android_build, 'peko_ci_device', return_value=device) as select, \
                     patch.object(android_build.uuid, 'uuid4', return_value=android_build.uuid.UUID(hex=token)), \
                     patch.object(android_build.subprocess, 'check_output', return_value='1\n') as boot_probe, \
                     patch.object(android_build, 'run') as run:
@@ -7530,7 +7570,7 @@ runpy.run_path(str(script), run_name='__main__')
         for boot_fails in (False, True):
             with self.subTest(boot_fails=boot_fails), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary).resolve()
-                avd_path = root/'cor-emulator/.android/avd/cor-ci.avd'
+                avd_path = root/'peko-emulator/.android/avd/peko-ci.avd'
                 avd_path.mkdir(parents=True)
                 launch_file = avd_path/android_build.PROTECTION_DEATH_LAUNCH_FILE
                 launch_file.write_text('old launch')
@@ -7551,7 +7591,7 @@ runpy.run_path(str(script), run_name='__main__')
                         patch.object(android_build.subprocess, 'Popen'), \
                         patch.object(android_build, 'run') as invoke, \
                         patch.object(android_build, 'wait_emulator_boot', side_effect=ready), \
-                        patch.object(android_build, 'cor_ci_device', return_value=device) as select, \
+                        patch.object(android_build, 'peko_ci_device', return_value=device) as select, \
                         patch.object(android_build, 'record_protection_death_launch') as record:
                     if boot_fails:
                         with self.assertRaisesRegex(RuntimeError, 'boot failed'):
@@ -7570,13 +7610,13 @@ runpy.run_path(str(script), run_name='__main__')
     def test_android_protection_death_requires_signal_evidence_and_a_fresh_process(self):
         device = [android_build.ADB, '-s', 'emulator-5554']
         token = 'a' * 32
-        prepared = (f'INSTRUMENTATION_STATUS: cor_death_prepared={token}:101\n'
+        prepared = (f'INSTRUMENTATION_STATUS: peko_death_prepared={token}:101\n'
                     'INSTRUMENTATION_STATUS_CODE: 2\n'
                     'INSTRUMENTATION_RESULT: shortMsg=Process crashed.\n'
                     'INSTRUMENTATION_CODE: 0\n')
-        recovered = (f'INSTRUMENTATION_STATUS: cor_death_observed={token}:101:202\n'
+        recovered = (f'INSTRUMENTATION_STATUS: peko_death_observed={token}:101:202\n'
                      'INSTRUMENTATION_STATUS_CODE: 2\n'
-                     f'INSTRUMENTATION_STATUS: cor_death_tun={token}:202\n'
+                     f'INSTRUMENTATION_STATUS: peko_death_tun={token}:202\n'
                      'INSTRUMENTATION_STATUS_CODE: 2\n'
                      'INSTRUMENTATION_STATUS_CODE: 0\n'
                      'INSTRUMENTATION_RESULT: stream=\n'
@@ -7647,11 +7687,11 @@ runpy.run_path(str(script), run_name='__main__')
                         output = {'missing-exit-evidence': 'OK (1 test)\nINSTRUMENTATION_CODE: -1\n',
                                   'missing-test-success': recovered.replace('INSTRUMENTATION_STATUS_CODE: 0\n', ''),
                                   'missing-tun-evidence': recovered.replace(
-                                      f'INSTRUMENTATION_STATUS: cor_death_tun={token}:202\n', ''),
+                                      f'INSTRUMENTATION_STATUS: peko_death_tun={token}:202\n', ''),
                                   'duplicate-tun-evidence': recovered + (
-                                      f'INSTRUMENTATION_STATUS: cor_death_tun={token}:202\n'),
-                                  'wrong-tun-pid': recovered.replace(f'cor_death_tun={token}:202',
-                                                                      f'cor_death_tun={token}:303'),
+                                      f'INSTRUMENTATION_STATUS: peko_death_tun={token}:202\n'),
+                                  'wrong-tun-pid': recovered.replace(f'peko_death_tun={token}:202',
+                                                                      f'peko_death_tun={token}:303'),
                                   'wrong-recovery-pid': recovered.replace(':202', ':303'),
                                   'failed-recovery': recovered + 'FAILURES!!!\n'}.get(scenario, recovered)
                     return subprocess.CompletedProcess(command, 0, output, '')
@@ -7694,7 +7734,7 @@ runpy.run_path(str(script), run_name='__main__')
                 self.assertEqual(server.server_address[0], '127.0.0.1')
                 url = f'http://127.0.0.1:{server.server_address[1]}/probe'
                 with urllib.request.urlopen(url, timeout=5) as response:
-                    self.assertEqual(response.read(), b'cor-android-network-ok')
+                    self.assertEqual(response.read(), b'peko-android-network-ok')
                 raise RuntimeError('fixture failure')
         self.assertEqual(server.fileno(), -1)
 
@@ -7723,7 +7763,7 @@ runpy.run_path(str(script), run_name='__main__')
                             connection.sendall(b'GET /hold HTTP/1.1\r\nHost: 198.51.100.1\r\n'
                                                b'Connection: close\r\nContent-Length: 1\r\n\r\n')
                             read_ok_headers(response)
-                            expected = b'cor-android-network-ok'
+                            expected = b'peko-android-network-ok'
                             self.assertEqual(response.read(len(expected)), expected)
                     if phase_fails:
                         raise RuntimeError('fixture failure')
@@ -7734,7 +7774,7 @@ runpy.run_path(str(script), run_name='__main__')
     def test_android_protection_death_only_keeps_instrumentation_and_report_separate(self):
         device = [android_build.ADB, '-s', 'emulator-5554']
         token = 'a' * 32
-        avd_path = Path('/runner/cor-ci.avd')
+        avd_path = Path('/runner/peko-ci.avd')
         events = []
 
         @contextmanager
@@ -7746,7 +7786,7 @@ runpy.run_path(str(script), run_name='__main__')
 
         with tempfile.TemporaryDirectory() as temporary, \
                 patch.object(android_build, 'ROOT', Path(temporary)), \
-                patch.object(android_build, 'cor_ci_avd_path', return_value=avd_path), \
+                patch.object(android_build, 'peko_ci_avd_path', return_value=avd_path), \
                 patch.object(android_build, 'protection_death_device', return_value=(device, token)) as verify, \
                 patch.object(android_build, 'device_property', return_value='36') as property_probe, \
                 patch.object(android_build, 'start_test_log') as start_log, \
@@ -7832,7 +7872,7 @@ runpy.run_path(str(script), run_name='__main__')
 
             with patch.object(android_build, 'ROOT', root), \
                     patch.object(android_build, 'protection_death_origin', side_effect=origin) as start_origin, \
-                    patch.object(android_build, 'cor_ci_avd_path', return_value=root), \
+                    patch.object(android_build, 'peko_ci_avd_path', return_value=root), \
                     patch.object(android_build, 'protection_death_device', return_value=(device, 'a' * 32)), \
                     patch.object(android_build, 'adb_evidence_command', side_effect=[
                         subprocess.CompletedProcess([], 0, output, '')
@@ -7889,7 +7929,7 @@ runpy.run_path(str(script), run_name='__main__')
         with tempfile.TemporaryDirectory() as temporary:
             report = Path(temporary)
             with patch.object(android_build, 'protection_death_origin', side_effect=origin) as start_origin, \
-                    patch.object(android_build, 'cor_ci_avd_path', return_value=report), \
+                    patch.object(android_build, 'peko_ci_avd_path', return_value=report), \
                     patch.object(android_build, 'protection_death_device', return_value=(device, 'a' * 32)), \
                     patch.object(android_build, 'adb_evidence_command',
                                  return_value=subprocess.CompletedProcess([], 0, 'Success\n', '')), \
@@ -7954,7 +7994,7 @@ runpy.run_path(str(script), run_name='__main__')
             origin_failure, = report.glob('origin-failure-*.json')
             self.assertEqual(json.loads(origin_failure.read_text()), status)
             with urllib.request.urlopen(f'http://127.0.0.1:{active.server_port}/probe', timeout=5) as response:
-                self.assertEqual(response.read(), b'cor-android-network-ok')
+                self.assertEqual(response.read(), b'peko-android-network-ok')
 
     def test_android_protection_death_invalidates_stale_success_before_preparation(self):
         device = [android_build.ADB, '-s', 'emulator-5554']
@@ -7974,7 +8014,7 @@ runpy.run_path(str(script), run_name='__main__')
                 error = RuntimeError(prerequisite)
                 with patch.object(android_build, 'ROOT', Path(temporary)), \
                         patch.object(android_build, 'protection_death_origin', return_value=nullcontext()), \
-                        patch.object(android_build, 'cor_ci_avd_path', return_value=report), \
+                        patch.object(android_build, 'peko_ci_avd_path', return_value=report), \
                         patch.object(android_build, 'protection_death_device', return_value=(device, token)) as guard, \
                         patch.object(android_build, 'adb_evidence_command',
                                      return_value=subprocess.CompletedProcess([], 0, 'Success\n', '')) as install, \
@@ -8021,7 +8061,7 @@ runpy.run_path(str(script), run_name='__main__')
     def test_android_protection_death_keeps_original_error_and_cleans_after_evidence(self):
         device = [android_build.ADB, '-s', 'emulator-5554']
         token = 'a' * 32
-        package = 'org.clashofrust.android'
+        package = 'org.peko.android'
         for scenario in ('phase fails', 'log boundary fails', 'native runtime fails',
                          'diagnostics fail', 'launch changed before diagnostics', 'launch changed during cleanup'):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
@@ -8057,7 +8097,7 @@ runpy.run_path(str(script), run_name='__main__')
                         raise subprocess.TimeoutExpired(command, 15, output=b'partial output', stderr=b'partial error')
                     return subprocess.CompletedProcess(command, 0, 'Success\n', '')
 
-                with patch.object(android_build, 'cor_ci_avd_path', return_value=report), \
+                with patch.object(android_build, 'peko_ci_avd_path', return_value=report), \
                         patch.object(android_build, 'protection_death_device', side_effect=verify), \
                         patch.object(android_build, 'device_property', return_value='36'), \
                         patch.object(android_build, 'start_test_log'), \
@@ -8354,7 +8394,7 @@ runpy.run_path(str(script), run_name='__main__')
         windows_catalogs = (translations/'windows/nsis').glob('*.nsh')
         self.assertEqual({catalog.stem for catalog in windows_catalogs}, {tag for tag, _ in entries})
         slint_tags = {slint for _, slint in entries if slint}
-        for directory, domain in (('desktop', 'clash-client-ui'), ('android', 'clash-android')):
+        for directory, domain in (('desktop', 'peko-client-ui'), ('android', 'peko-android')):
             catalogs = (translations/directory/'slint').glob(f'*/LC_MESSAGES/{domain}.po')
             self.assertEqual({catalog.parent.parent.name for catalog in catalogs}, slint_tags)
 
@@ -8400,7 +8440,7 @@ runpy.run_path(str(script), run_name='__main__')
                 self.assertNotRegex(production, r'\.\s*text\s*\(')
 
     def test_windows_installer_uses_complete_localized_messages(self):
-        source = (build.ROOT/'installer/clash-of-rust.nsi').read_text(encoding='utf-8')
+        source = (build.ROOT/'installer/peko.nsi').read_text(encoding='utf-8')
         catalogs = build.ROOT/'translations/windows/nsis'
         self.assertIn(
             r'!searchreplace INSTALLER_LANGUAGES "${__FILEDIR__}/../translations/windows/nsis" "/" "${COMPILER_PATH_SEPARATOR}"',
@@ -8431,7 +8471,7 @@ runpy.run_path(str(script), run_name='__main__')
         self.assertIn(r'CreateShortcut "$DESKTOP\Peko.lnk" "$INSTDIR\peko.exe"', source)
         self.assertIn(r"""ExecWait '"$INSTDIR\peko.exe" --launch-after-install'""", source)
         self.assertIn(r'Delete "$INSTDIR\peko.exe"', source)
-        self.assertIn(r'Delete "$INSTDIR\clash-of-rust.exe"', source)
+        self.assertIn(r'Delete "$INSTDIR\peko.exe"', source)
 
     def test_android_ci_waits_for_one_maven_cache_and_builds_each_abi_offline(self):
         workflow = (build.ROOT / '.github/workflows/ci.yml').read_text()
@@ -8943,12 +8983,12 @@ runpy.run_path(str(script), run_name='__main__')
         self.assertEqual(calls, ['/actions/caches?per_page=100&page=1', '/actions/caches?per_page=100&page=2'])
 
     def test_android_identity_accepts_old_and_current_aapt2_but_rejects_wrong_hosts(self):
-        identity="package: name='org.clashofrust.android' versionCode='1000281' versionName='0.5.12-dev.1'\n"
+        identity="package: name='org.peko.android' versionCode='1000281' versionName='0.5.12-dev.1'\n"
         for name in ('sdkVersion','minSdkVersion'):
             output=identity+name+":'26'\ntargetSdkVersion:'36'\n"
             self.assertEqual(android_build.apk_identity(output,'0.5.12-dev.1'),1000281)
             for invalid in (output.replace(":'26'",":'25'"),output.replace(":'36'",":'35'"),
-                            output.replace('org.clashofrust.android','another.app'),output.replace('0.5.12-dev.1','0.5.11')):
+                            output.replace('org.peko.android','another.app'),output.replace('0.5.12-dev.1','0.5.11')):
                 with self.assertRaises(ValueError): android_build.apk_identity(invalid,'0.5.12-dev.1')
 
     def test_shared_core_has_no_desktop_toolkit_or_host_dependency(self):
@@ -8958,7 +8998,7 @@ runpy.run_path(str(script), run_name='__main__')
         dependencies = set(core.get('dependencies', {}))
         for target in core.get('target', {}).values():
             dependencies.update(target.get('dependencies', {}))
-        forbidden = {'clash-of-rust', 'clash-client-ui', 'slint', 'iced', 'iced_graphics', 'cosmic-text',
+        forbidden = {'peko', 'peko-client-ui', 'slint', 'iced', 'iced_graphics', 'cosmic-text',
                      'tray-icon', 'windows', 'windows-sys', 'winreg', 'zbus',
                      'objc2', 'objc2-app-kit', 'objc2-foundation', 'block2'}
         self.assertFalse(dependencies & forbidden)
@@ -9188,11 +9228,11 @@ runpy.run_path(str(script), run_name='__main__')
                 payload = root/'payload'
                 (payload/'resources').mkdir(parents=True)
                 (payload/'resources/THIRD-PARTY-NOTICES.txt').write_text('notices')
-                for name in ('linux/org.clashofrust.tun.policy', 'icons/app.png'):
+                for name in ('linux/org.peko.tun.policy', 'icons/app.png'):
                     source = root/'resources'/name
                     source.parent.mkdir(parents=True, exist_ok=True)
                     source.write_bytes(b'fixture')
-                desktop_entry = 'linux/clash-of-rust.desktop'
+                desktop_entry = 'linux/peko.desktop'
                 shutil.copyfile(build.ROOT/'resources'/desktop_entry, root/'resources'/desktop_entry)
                 artifact = root/'dist/Clash-of-Rust-0.7.1-linux-amd64.deb'
                 artifact.write_bytes(b'previous package')
@@ -9200,7 +9240,7 @@ runpy.run_path(str(script), run_name='__main__')
                     self.assertEqual(command[:7], [
                         'dpkg-deb', '--build', '--root-owner-group',
                         '--uniform-compression', '-Zxz', '-z9', '-Sextreme'])
-                    menu = Path(command[-2])/'usr/share/applications/clash-of-rust.desktop'
+                    menu = Path(command[-2])/'usr/share/applications/peko.desktop'
                     self.assertEqual(menu.read_bytes(), (root/'resources'/desktop_entry).read_bytes())
                     self.assertIn('Comment[zh_CN]=', menu.read_text(encoding='utf-8'))
                     Path(command[-1]).write_bytes(b'new package')
@@ -9313,7 +9353,7 @@ runpy.run_path(str(script), run_name='__main__')
 
     def test_defender_scan_records_unpacked_executables_and_libraries(self):
         with tempfile.TemporaryDirectory() as directory:
-            files = [Path(directory)/name for name in ('setup.exe', 'clash-of-rust.exe', 'wintun.dll')]
+            files = [Path(directory)/name for name in ('setup.exe', 'peko.exe', 'wintun.dll')]
             for path in files:
                 path.write_bytes(path.name.encode('ascii'))
             versions = {'AMEngineVersion': '1.1.1', 'AMProductVersion': '4.18.1',
@@ -9375,8 +9415,8 @@ runpy.run_path(str(script), run_name='__main__')
             root = Path(directory)
             payload = root/'build/payload'
             (payload/'resources').mkdir(parents=True)
-            names = ['clash-of-rust.exe', 'clash-desktop-ui.exe', 'cor.exe',
-                     'clash-tun-launcher.exe', 'resources/meow.exe', 'resources/wintun.dll']
+            names = ['peko.exe', 'peko-desktop-ui.exe', 'peko-cli.exe',
+                     'peko-tun-launcher.exe', 'resources/meow.exe', 'resources/wintun.dll']
             for name in [*names, 'resources/manifest.json']:
                 (payload/name).write_bytes(b'fixture')
             package, smoke = root/'setup.exe', root/'build/tests/core_integration.exe'
@@ -9406,31 +9446,31 @@ runpy.run_path(str(script), run_name='__main__')
         spec.loader.exec_module(installer)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            source = root/'clash-tun-launcher'
+            source = root/'peko-tun-launcher'
             header = bytearray(64)
             header[:6] = b'\x7fELF\x02\x01'
             struct.pack_into('<H',header,18,62)
             source.write_bytes(header)
             stage = root/'stage'
             stage.mkdir()
-            installer.stage_linux_helpers(root/'clash-of-rust',stage,'x64')
-            for path in (stage/'clash-tun-launcher',stage/'libexec/resolvectl'):
+            installer.stage_linux_helpers(root/'peko',stage,'x64')
+            for path in (stage/'peko-tun-launcher',stage/'libexec/resolvectl'):
                 self.assertEqual(path.read_bytes(),source.read_bytes())
                 self.assertFalse(path.samefile(source))
                 if __import__('os').name != 'nt':
                     self.assertEqual(path.stat().st_mode & 0o7777,0o755)
-            self.assertFalse((stage/'clash-tun-launcher').samefile(stage/'libexec/resolvectl'))
+            self.assertFalse((stage/'peko-tun-launcher').samefile(stage/'libexec/resolvectl'))
 
     def test_linux_tun_authorization_requires_an_admin_in_every_session(self):
         import xml.etree.ElementTree as xml
-        policy = xml.parse(build.ROOT/'resources/linux/org.clashofrust.tun.policy')
+        policy = xml.parse(build.ROOT/'resources/linux/org.peko.tun.policy')
         actions = policy.findall('action')
         self.assertEqual(len(actions), 1)
         action = actions[0]
         for session in ('allow_any', 'allow_inactive', 'allow_active'):
             self.assertEqual(action.findtext('defaults/'+session), 'auth_admin')
         annotations = {item.attrib['key']: item.text for item in action.findall('annotate')}
-        self.assertEqual(annotations['org.freedesktop.policykit.exec.path'], '/opt/clash-of-rust/clash-of-rust')
+        self.assertEqual(annotations['org.freedesktop.policykit.exec.path'], '/opt/peko/peko')
         self.assertEqual(annotations['org.freedesktop.policykit.exec.argv1'], '--authorize-tun')
         self.assertNotIn('org.freedesktop.policykit.exec.allow_gui', annotations)
 
@@ -9650,7 +9690,7 @@ runpy.run_path(str(script), run_name='__main__')
         import os
         if os.name != 'nt':
             self.skipTest('Windows version API')
-        binary = build.ROOT/'target/release/clash-of-rust.exe'
+        binary = build.ROOT/'target/release/peko.exe'
         if not binary.is_file():
             self.skipTest('Application binary not prepared')
         version = build.file_version(binary)
@@ -9718,7 +9758,7 @@ class CompatibilityTests(unittest.TestCase):
                 ('opensuse-tumbleweed', {'dbus-1-daemon', 'openssl-3', 'systemd-resolved'}),
                 ('arch', {'dbus', 'openssl', 'systemd-resolvconf', 'binutils', 'fakeroot', 'libarchive'})):
             with self.subTest(distro=distro), \
-                    patch.dict(os.environ, {'COR_CI_EXTENDED_TESTS': 'false'}), \
+                    patch.dict(os.environ, {'PEKO_CI_EXTENDED_TESTS': 'false'}), \
                     patch.object(linux_native_guest, 'distribution', return_value=distro), \
                     patch.object(linux_native_guest, 'install_dependencies') as install, \
                     patch.object(linux_native_guest, 'install_appindicator') as appindicator, \
@@ -9892,13 +9932,13 @@ class CompatibilityTests(unittest.TestCase):
                         linux_native_guest.refresh()
                 content = arm_content if arch == 'arm64' else x64_content
                 fetch.assert_called_once_with(content + 'repodata/repomd.xml', timeout=15)
-                cached.assert_called_once_with(Path('/var/cache/zypp/raw/cor-tumbleweed-snapshot'
+                cached.assert_called_once_with(Path('/var/cache/zypp/raw/peko-tumbleweed-snapshot'
                                                     '/repodata/repomd.xml'))
                 self.assertEqual(zypper.call_args_list, [
                     call('modifyrepo', '--all', '--disable', timeout=60),
                     call('addrepo', '--check', '--gpgcheck', '--no-refresh',
-                         source, 'cor-tumbleweed-snapshot', timeout=90),
-                    call('refresh', 'cor-tumbleweed-snapshot', timeout=300),
+                         source, 'peko-tumbleweed-snapshot', timeout=90),
+                    call('refresh', 'peko-tumbleweed-snapshot', timeout=300),
                 ])
 
     def test_ci_rpm_assembly_uses_the_declared_python_shell(self):
@@ -9992,7 +10032,7 @@ success="$1"
                         patch.object(Path, 'is_socket', return_value=True), \
                         patch.object(pop_live_install, 'Console') as console, \
                         patch.object(subprocess, 'Popen') as launch:
-                    console.return_value.command.return_value = 'cor-pop-install-complete'
+                    console.return_value.command.return_value = 'peko-pop-install-complete'
                     launch.return_value.wait.return_value = 0
                     launch.return_value.poll.return_value = 0
                     pop_live_install.install(directory/'pop.iso', directory, 'public-key', command,
@@ -10022,7 +10062,7 @@ success="$1"
                     self.assertEqual(arguments[arguments.index('-cdrom')+1], directory/'pop.iso')
                     self.assertNotIn('systemd.mask=distinst-v2.service', kernel_args)
                 console.return_value.command.assert_any_call(
-                    f'sh /mnt/cor-test/install.sh {pop_live_install.DISK_SERIAL} {media}',
+                    f'sh /mnt/peko-test/install.sh {pop_live_install.DISK_SERIAL} {media}',
                     timeout=5400 if arch == 'aarch64' else 2100)
 
     def test_arm_vm_targets_install_the_virtio_net_rom(self):
@@ -10073,7 +10113,7 @@ success="$1"
             deb = root/'verified.deb'
             deb.write_bytes(b'candidate')
             digest = build.sha256(deb)
-            package_name = 'clash-of-rust-0.7.3pre.dev.1.tui+and+lists-1-x86_64.pkg.tar.zst'
+            package_name = 'peko-0.7.3pre.dev.1.tui+and+lists-1-x86_64.pkg.tar.zst'
 
             def makepkg(command, *, cwd, check, stdout=None):
                 self.assertNotEqual(cwd, build.ROOT)
@@ -10081,7 +10121,7 @@ success="$1"
                 self.assertEqual(build.sha256(cwd/'candidate.deb'), digest)
                 self.assertIn('pkgver=0.7.3pre.dev.1.tui+and+lists', (cwd/'PKGBUILD').read_text())
                 if command == ['makepkg', '--printsrcinfo']:
-                    stdout.write('pkgname = clash-of-rust\narch = x86_64\nsource = candidate.deb\n'
+                    stdout.write('pkgname = peko\narch = x86_64\nsource = candidate.deb\n'
                                  f'pkgver = 0.7.3pre.dev.1.tui+and+lists\nsha256sums = {digest}\n')
                 else:
                     self.assertEqual(command, ['makepkg', '--cleanbuild', '--noconfirm', '--nodeps'])
@@ -10508,7 +10548,7 @@ success="$1"
         self.assertNotIn('--prepare-desktop-login', native.args[0])
         self.assertIn(Path('/update-fixture'), update.args[0])
         for invocation in (native, update):
-            self.assertNotIn('COR_CI_EXTENDED_TESTS', invocation.kwargs['env'])
+            self.assertNotIn('PEKO_CI_EXTENDED_TESTS', invocation.kwargs['env'])
         guest.assert_not_called()
         self.assertTrue(report['success'])
 
@@ -10791,7 +10831,7 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual(request.get_method(),method)
 
     def test_update_metadata_reads_exact_public_client_endpoints_without_credentials(self):
-        repo = 'Ive4/Clash-of-Rust'
+        repo = 'Ive4/Peko'
         client_source = (release.ROOT/'crates/client-core/src/update/metadata.rs').read_text()
         self.assertIn(f'"https://github.com/{repo}/releases"', client_source)
         self.assertIn('pub const RESPONSE_LIMIT: usize = 2 * 1024 * 1024;', client_source)
@@ -11501,7 +11541,7 @@ class AptCacheTests(unittest.TestCase):
                     return subprocess.CompletedProcess(command, 0)
 
                 with patch.dict(os.environ, {'GITHUB_ACTIONS': 'true',
-                                            'COR_LINUX_APT_CACHE': str(cache)}), \
+                                            'PEKO_LINUX_APT_CACHE': str(cache)}), \
                      patch.object(linux_apt, 'privileged', side_effect=execute):
                     linux_apt.install(['pkg'])
                 self.assertEqual((cache/name).read_bytes(), content)
@@ -11527,7 +11567,7 @@ class AptCacheTests(unittest.TestCase):
             archives = Path(temporary)/'archives'
             archives.mkdir()
             with patch.dict(os.environ, {'GITHUB_ACTIONS': 'true',
-                                        'COR_LINUX_APT_CACHE': temporary}), \
+                                        'PEKO_LINUX_APT_CACHE': temporary}), \
                  patch.object(linux_apt.tempfile, 'mkdtemp', return_value=str(archives)), \
                  patch.object(linux_apt, 'privileged', side_effect=[
                      subprocess.CalledProcessError(100, 'metadata'),
@@ -11684,7 +11724,7 @@ class CosmicDesktopCompatibilityTests(unittest.TestCase):
         journal_calls = [entry.args[0] for entry in guest.output.call_args_list if 'journalctl' in entry.args[0]]
         self.assertEqual(len(journal_calls), 2)
         self.assertTrue(all('unix-session:1' in command for command in journal_calls))
-        self.assertIn("'/home/test fixture/.cor-cosmic-authorization'", guest.remote.call_args.args[0])
+        self.assertIn("'/home/test fixture/.peko-cosmic-authorization'", guest.remote.call_args.args[0])
         guest.remote.assert_called_once()
         self.assertEqual(answer.call_args_list, [
             call(monitor.return_value, report/'cosmic-authorization-cancel.png', {}, None),

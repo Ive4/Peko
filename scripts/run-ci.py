@@ -33,53 +33,53 @@ def main():
     workspace_sources(ROOT, save=True)
     compiler_cache_checkpoint(ROOT)
     if not extended and args.system == 'macos':
-        run(['cargo', 'test', '-p', 'clash-client-runtime', '--lib', '--release', '--locked',
+        run(['cargo', 'test', '-p', 'peko-client-runtime', '--lib', '--release', '--locked',
              'platform::macos::native_proxy::tests::preferences_lock_retries_only_busy_within_budget',
              '--', '--exact'])
     if not extended and args.system == 'macos' and desktop_ui_tests():
         for case in ('core_initialization_preserves_a_tray_failure_as_a_recoverable_warning',
                      'menu_bar_failure_keeps_native_detail_when_language_changes',
                      'cached_dock_failure_can_be_projected_in_either_language'):
-            run(['cargo', 'test', '-p', 'clash-of-rust', '--bin', 'clash-of-rust',
+            run(['cargo', 'test', '-p', 'peko', '--bin', 'peko',
                  '--release', '--locked', 'application::async_state_tests::'+case,
                  '--', '--exact', '--test-threads=1'])
     if not extended and args.system == 'macos' and proxy_benchmark():
         for case in ('platform::macos::service::tests::', 'platform::macos::cf::tests::',
                      'platform::macos::tests::'):
-            run(['cargo', 'test', '-p', 'clash-client-runtime', '--lib', '--release', '--locked',
+            run(['cargo', 'test', '-p', 'peko-client-runtime', '--lib', '--release', '--locked',
                  case, '--', '--test-threads=1'])
     if not extended and linux_user_tests() and (args.system, args.arch) == ('linux', 'x64'):
         for package, target, case in (
-                ('clash-client-runtime', ['--lib'], 'platform::linux_tun::'),
-                ('clash-client-runtime', ['--lib'], 'platform::linux_startup::'),
-                ('clash-client-runtime', ['--lib'], 'platform::cli_service::'),
-                ('clash-client-runtime', ['--lib'], 'platform::host_network::'),
-                ('clash-client-runtime', ['--lib'], 'engine::startup_tests::'),
-                ('clash-client-runtime', ['--lib'], 'control::tests::'),
-                ('clash-cli', ['--bin', 'cor'], '')):
+                ('peko-client-runtime', ['--lib'], 'platform::linux_tun::'),
+                ('peko-client-runtime', ['--lib'], 'platform::linux_startup::'),
+                ('peko-client-runtime', ['--lib'], 'platform::cli_service::'),
+                ('peko-client-runtime', ['--lib'], 'platform::host_network::'),
+                ('peko-client-runtime', ['--lib'], 'engine::startup_tests::'),
+                ('peko-client-runtime', ['--lib'], 'control::tests::'),
+                ('peko-cli', ['--bin', 'peko-cli'], '')):
             run(['cargo', 'test', '-p', package, *target, '--release', '--locked',
                  *([case] if case else []), '--', '--test-threads=1'])
     if not extended and update_tests():
-        run(['cargo', 'test', '-p', 'clash-client-runtime', '--lib', '--release', '--locked',
+        run(['cargo', 'test', '-p', 'peko-client-runtime', '--lib', '--release', '--locked',
              'update::', '--', '--test-threads=1'])
         if (args.system, args.arch) == ('linux', 'x64'):
-            run(['cargo', 'test', '-p', 'clash-cli', '--test', 'console', '--release',
+            run(['cargo', 'test', '-p', 'peko-cli', '--test', 'console', '--release',
                  '--locked', '--', '--test-threads=1'])
             for package, target, case in (
-                    ('clash-client-core', ['--lib'], 'update'),
-                    ('clash-client-core', ['--lib'], 'download::tests::'),
-                    ('clash-client-core', ['--lib'], 'geodata::tests::'),
-                    ('clash-client-runtime', ['--lib'], 'update_check_interval'),
-                    ('clash-cli', ['--bin', 'cor'], 'update_'),
-                    ('clash-of-rust', ['--bin', 'clash-of-rust'], 'update_')):
+                    ('peko-client-core', ['--lib'], 'update'),
+                    ('peko-client-core', ['--lib'], 'download::tests::'),
+                    ('peko-client-core', ['--lib'], 'geodata::tests::'),
+                    ('peko-client-runtime', ['--lib'], 'update_check_interval'),
+                    ('peko-cli', ['--bin', 'peko-cli'], 'update_'),
+                    ('peko', ['--bin', 'peko'], 'update_')):
                 run(['cargo', 'test', '-p', package, *target, '--release', '--locked',
                      case, '--', '--test-threads=1'])
         if args.system in ('windows', 'macos'):
-            run(['cargo', 'test', '-p', 'clash-client-runtime', '--lib', '--release', '--locked',
+            run(['cargo', 'test', '-p', 'peko-client-runtime', '--lib', '--release', '--locked',
                  'update_preparation_releases_owner', '--', '--test-threads=1'])
         if args.system == 'windows':
             for case in ('platform::windows_service::', 'platform::windows_process::'):
-                run(['cargo', 'test', '-p', 'clash-client-runtime', '--lib', '--release', '--locked',
+                run(['cargo', 'test', '-p', 'peko-client-runtime', '--lib', '--release', '--locked',
                      case, '--', '--test-threads=1', '--show-output'])
     if not extended and desktop_ui_tests() and (args.system, args.arch) == ('linux', 'x64'):
         for case in ('application::ui_tests::network_report_is_replaced_and_late_results_cannot_reappear_after_navigation',
@@ -147,33 +147,33 @@ def main():
                      'application::dev2_tests::old_settings_receive_default_sort_and_new_preferences_round_trip',
                      'application::dev2_tests::retesting_a_target_exit_does_not_show_its_previous_measurement',
                      'application::commands::synchronization_tests::protection_allows_observation_and_disable_but_rejects_mutations'):
-            run(['cargo', 'test', '-p', 'clash-of-rust', '--bin', 'clash-of-rust', '--release',
+            run(['cargo', 'test', '-p', 'peko', '--bin', 'peko', '--release',
                  '--locked', case, '--', '--exact', '--test-threads=1'])
         for case in ('application::notice::tests::', 'application::claude::tests::',
                      'application::memory_tests::', 'application::window_state::tests::'):
-            run(['cargo', 'test', '-p', 'clash-of-rust', '--bin', 'clash-of-rust', '--release',
+            run(['cargo', 'test', '-p', 'peko', '--bin', 'peko', '--release',
                  '--locked', case, '--', '--test-threads=1'])
-        run(['cargo', 'test', '-p', 'clash-of-rust', '--bin', 'clash-of-rust', '--release',
+        run(['cargo', 'test', '-p', 'peko', '--bin', 'peko', '--release',
              '--locked', 'application::network_watch::tests::', '--', '--test-threads=1'])
         for package, target, cases in (
-                ('clash-client-ui', ['--test', 'ui_models'], ['']),
-                ('clash-client-ui', ['--test', 'emoji'], ['']),
-                ('clash-client-ui', ['--test', 'desktop_lists'], ['']),
-                ('clash-desktop-protocol', ['--test', 'schema'], ['']),
-                ('clash-desktop-ui', ['--lib'], ['']),
-                ('clash-client-core', ['--lib'], ['']),
-                ('clash-cli', ['--bin', 'cor'], ['args::tests::', 'tui::tests::',
+                ('peko-client-ui', ['--test', 'ui_models'], ['']),
+                ('peko-client-ui', ['--test', 'emoji'], ['']),
+                ('peko-client-ui', ['--test', 'desktop_lists'], ['']),
+                ('peko-desktop-protocol', ['--test', 'schema'], ['']),
+                ('peko-desktop-ui', ['--lib'], ['']),
+                ('peko-client-core', ['--lib'], ['']),
+                ('peko-cli', ['--bin', 'peko-cli'], ['args::tests::', 'tui::tests::',
                                                'output::tests::localized_errors_translate_known_protection_message_and_preserve_external_values',
                                                'output::tests::english_network_check_preserves_probe_errors_and_route_data',
                                                'output::tests::english_network_report_translates_known_evidence_without_rewriting_external_values']),
-                ('clash-client-runtime', ['--lib'],
+                ('peko-client-runtime', ['--lib'],
                  ['control::dispatch::tests::', 'control::transport::tests::']
                  + ([] if linux_user_tests() else ['control::tests::']))):
             for case in cases:
                 run(['cargo', 'test', '-p', package, *target, '--release', '--locked',
                      *([case] if case else []), '--', '--test-threads=1'])
     test_scope = [*packages, '--lib', '--bins', '--tests'] if extended else [
-        '-p', 'clash-of-rust', '--test', 'core_integration']
+        '-p', 'peko', '--test', 'core_integration']
     messages = cargo_messages(['cargo', 'test', *test_scope, '--release', '--locked',
                               '--no-run', '--message-format=json'])
     tests = test_binaries(messages)
@@ -186,14 +186,14 @@ def main():
     module.prepare(args.system, args.arch)
     bundle = bundle_directory(args.system, args.arch)
     extension = '.exe' if args.system == 'windows' else ''
-    for name in ('clash-of-rust', 'clash-desktop-ui', 'clash-tun-launcher', 'cor'):
+    for name in ('peko', 'peko-desktop-ui', 'peko-tun-launcher', 'peko-cli'):
         shutil.copy2(ROOT/'target/release'/(name+extension), bundle/(name+extension))
     # Headless console smoke checks need neither a display nor a running kernel.
-    run([bundle/('cor'+extension), '--json', 'version'])
-    run([bundle/('cor'+extension), 'help'])
+    run([bundle/('peko-cli'+extension), '--json', 'version'])
+    run([bundle/('peko-cli'+extension), 'help'])
     if args.system == 'linux' and linux_user_tests():
         from cli_tui import verify
-        verify(bundle/'cor', bundle/'resources', ROOT/'target/linux-report/tui')
+        verify(bundle/'peko-cli', bundle/'resources', ROOT/'target/linux-report/tui')
     write_json(ROOT/'target/ci-tests.json', tests)
     # Export the exact production binaries tested above.
     export_build(args.system, args.arch, tests, ROOT/'dist/build', binaries=bundle)

@@ -105,7 +105,7 @@ impl App {
             "network_alert":network_alert,"network_tests":network_tests,
             "network_tool":network_tools::Tool::at(self.network_tool).ok().map(|tool| tool.id()),
             "network_test_codes":self.network_codes,
-            "site_results":clash_client_core::support::ip_results(&self.site_results),
+            "site_results":peko_client_core::support::ip_results(&self.site_results),
             "claude_status":claude_status.as_ref(),
             "geo_status":self.geo_status,
             "doctor_summary":self.doctor_diagnose_summary(),
@@ -119,7 +119,7 @@ impl App {
     }
 
     pub(super) fn theme_packages_available(&self) -> bool {
-        clash_client_core::config::appearance::Appearance::current(
+        peko_client_core::config::appearance::Appearance::current(
             &self.settings,
             self.installation_root.as_deref(),
         )
@@ -147,7 +147,7 @@ impl App {
         Task::perform(
             async move {
                 tokio::task::spawn_blocking(move || {
-                    use clash_client_core::config::theme_pack;
+                    use peko_client_core::config::theme_pack;
                     theme_pack::read(&path)
                         .and_then(|bytes| theme_pack::install(&root, &bytes))
                         .map_err(|error| format!("{error:#}"))
@@ -172,7 +172,7 @@ impl App {
                 );
                 if self.settings.theme_pack_disabled {
                     return self.dispatch(Action::ThemeChoice(
-                        clash_client_core::config::appearance::ThemeChoice::Imported,
+                        peko_client_core::config::appearance::ThemeChoice::Imported,
                     ));
                 }
             }
@@ -192,7 +192,7 @@ impl App {
         else {
             return;
         };
-        match clash_client_core::config::theme_pack::remove(root) {
+        match peko_client_core::config::theme_pack::remove(root) {
             Ok(()) => {
                 self.theme_pack_revision = 0;
                 self.show_notice(
@@ -216,10 +216,10 @@ impl App {
             return;
         };
         let directory = root.join("exports");
-        let path = directory.join(clash_client_core::config::theme_pack::PROMPT_NAME);
-        match clash_client_core::config::atomic_write(
+        let path = directory.join(peko_client_core::config::theme_pack::PROMPT_NAME);
+        match peko_client_core::config::atomic_write(
             &path,
-            clash_client_core::config::theme_pack::AGENT_PROMPT.as_bytes(),
+            peko_client_core::config::theme_pack::AGENT_PROMPT.as_bytes(),
         ) {
             Ok(()) => {
                 self.show_notice(
@@ -229,7 +229,7 @@ impl App {
                     },
                     false,
                 );
-                let _ = clash_desktop_shell::platform::open_directory(&directory);
+                let _ = peko_desktop_shell::platform::open_directory(&directory);
             }
             Err(error) => self.show_notice(format!("{error:#}"), true),
         }
@@ -278,10 +278,8 @@ impl App {
                         .unwrap_or_default();
                     Ok((root, logs, measurements, controller_timeouts))
                 });
-                let (paths, local) = tokio::join!(
-                    clash_client_core::api::connection_paths(api.as_ref()),
-                    local
-                );
+                let (paths, local) =
+                    tokio::join!(peko_client_core::api::connection_paths(api.as_ref()), local);
                 let (root, logs, measurements, controller_timeouts) = local
                     .map_err(|error| format!("{error:#}"))?
                     .map_err(|error| format!("{error:#}"))?;
@@ -300,12 +298,12 @@ impl App {
                     context["controller_timeouts"] = json!(controller_timeouts);
                     context["connection_paths"] = paths;
                     context["outbound_dial_failures"] =
-                        clash_client_core::api::dial_attempts(logs.as_deref().ok());
+                        peko_client_core::api::dial_attempts(logs.as_deref().ok());
                     if let Err(error) = &logs {
                         context["log_error"] = json!(error);
                     }
                     let helper_log = platform::network_helper_log();
-                    let mut report = clash_client_core::support::issue_report(
+                    let mut report = peko_client_core::support::issue_report(
                         &root,
                         context,
                         logs.unwrap_or_default(),
@@ -313,13 +311,13 @@ impl App {
                     );
                     report["data"]["host_routes"] = routes;
                     let path = root.join("diagnostics").join(format!(
-                        "cor-diagnose-{}.json",
+                        "peko-diagnose-{}.json",
                         chrono::Utc::now().format("%Y%m%d-%H%M%S%.3f")
                     ));
                     let bytes = serde_json::to_vec_pretty(&report)?;
-                    clash_of_rust::config::atomic_write(&path, &bytes)?;
+                    peko::config::atomic_write(&path, &bytes)?;
                     let url =
-                        reporting.then(|| clash_client_core::support::issue_draft_url(&report));
+                        reporting.then(|| peko_client_core::support::issue_draft_url(&report));
                     Ok((path.display().to_string(), url))
                 })
                 .await
@@ -350,7 +348,7 @@ mod tests {
 
     #[test]
     fn yaml_warnings_use_actual_recovery_and_keep_safe_diagnostics_after_dismissal() {
-        use clash_client_core::config::documents::{ApplyStage, Failure, Operation, Recovery};
+        use peko_client_core::config::documents::{ApplyStage, Failure, Operation, Recovery};
 
         let mut app = App::initial_state(Err(anyhow::anyhow!("initializing")), None);
         app.dismiss_notice();
@@ -479,7 +477,7 @@ mod tests {
             br#"{"secret":"diagnostic-test-credential"}"#,
         )
         .unwrap();
-        let report = clash_client_core::support::issue_report(root.path(), second, vec![], None);
+        let report = peko_client_core::support::issue_report(root.path(), second, vec![], None);
         assert_eq!(
             report["data"]["context"]["notice_followups"][1],
             "无法打开问题反馈页面：外部浏览器故障: [已隐藏]"

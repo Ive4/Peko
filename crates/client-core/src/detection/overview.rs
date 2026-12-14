@@ -3,7 +3,11 @@
 //! response arrived; it never claims an account or region is unlocked.
 use crate::probe::validate_url;
 use anyhow::{Result, bail};
-use std::time::{Duration, Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use tokio::sync::Semaphore;
 
 #[path = "overview/presentation.rs"]
 mod presentation;
@@ -95,37 +99,112 @@ fn failure(error: reqwest::Error) -> anyhow::Error {
     }
 }
 
-/// Time the first response through the local mixed port. Redirects are not
-/// followed so the figure is the target's own response time.
+/// Limit concurrent service probes so TLS handshakes do not queue behind one another.
+const MAX_CONCURRENT_PROBES: usize = 3;
+/// Cap HTTP/1.x warmup body draining when preparing a keep-alive connection.
+const WARMUP_DRAIN_LIMIT: usize = 64 * 1024;
+
+/// Time a warm request through the local mixed port after establishing a reusable
+/// connection, excluding cold TCP/TLS handshake overhead when keep-alive is available.
+/// Redirects are not followed so the figure is the target's own response time.
 pub async fn check(url: &str, port: u16) -> Result<Status> {
     Checker::new(port)?.check(url).await
 }
 
 #[derive(Clone)]
-pub struct Checker(reqwest::Client);
+pub struct Checker {
+    client: reqwest::Client,
+    semaphore: Arc<Semaphore>,
+}
+
+fn closes_http1_connection(response: &reqwest::Response) -> bool {
+    response
+        .headers()
+        .get(reqwest::header::CONNECTION)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value
+                .split(',')
+                .any(|token| token.trim().eq_ignore_ascii_case("close"))
+        })
+}
+
+async fn prepare_reuse(response: reqwest::Response) -> bool {
+    if matches!(
+        response.version(),
+        reqwest::Version::HTTP_2 | reqwest::Version::HTTP_3
+    ) {
+        return true;
+    }
+    if closes_http1_connection(&response) {
+        return false;
+    }
+    if response
+        .content_length()
+        .is_some_and(|len| len > WARMUP_DRAIN_LIMIT as u64)
+    {
+        return false;
+    }
+    let mut response = response;
+    let mut read = 0usize;
+    while let Ok(Some(chunk)) = response.chunk().await {
+        read = read.saturating_add(chunk.len());
+        if read > WARMUP_DRAIN_LIMIT {
+            return false;
+        }
+    }
+    true
+}
 
 impl Checker {
     pub fn new(port: u16) -> Result<Self> {
         let client = crate::network::client_builder()
-        .no_proxy()
-        .proxy(reqwest::Proxy::all(format!("http://127.0.0.1:{port}"))?)
-        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
-        .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(8))
-        .redirect(reqwest::redirect::Policy::none())
-        .pool_max_idle_per_host(0)
-        .build()?;
-        Ok(Self(client))
+            .no_proxy()
+            .proxy(reqwest::Proxy::all(format!("http://127.0.0.1:{port}"))?)
+            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(8))
+            .redirect(reqwest::redirect::Policy::none())
+            .pool_max_idle_per_host(2)
+            .pool_idle_timeout(Duration::from_secs(15))
+            .build()?;
+        Ok(Self {
+            client,
+            semaphore: Arc::new(Semaphore::new(MAX_CONCURRENT_PROBES)),
+        })
     }
 
     pub async fn check(&self, url: &str) -> Result<Status> {
         let url = validate_url(url)?;
+        let _permit = self
+            .semaphore
+            .acquire()
+            .await
+            .map_err(|_| anyhow::anyhow!("检测任务中断"))?;
         let started = Instant::now();
-        let response = self.0.get(url).send().await.map_err(failure)?;
+        let warmup = self.client.get(url.clone()).send().await.map_err(failure)?;
+        let warmup_millis = started.elapsed().as_millis();
+        let warmup_status = warmup.status().as_u16();
+        let warmup_result = Status {
+            health: classify(warmup_status),
+            status: warmup_status,
+            millis: warmup_millis,
+        };
+        if !prepare_reuse(warmup).await {
+            return Ok(warmup_result);
+        }
+        let started = Instant::now();
+        let Ok(response) = self.client.get(url).send().await else {
+            return Ok(warmup_result);
+        };
         let millis = started.elapsed().as_millis();
         let status = response.status().as_u16();
+        let health = classify(status);
+        if health == Health::Error && warmup_result.health != Health::Error {
+            return Ok(warmup_result);
+        }
         Ok(Status {
-            health: classify(status),
+            health,
             status,
             millis,
         })
@@ -248,5 +327,111 @@ mod tests {
         assert_eq!(second.unwrap().status, 204);
         server.await.unwrap();
         assert!(checker.check("file:///etc/hosts").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn warm_keep_alive_probe_measures_second_request_latency_without_handshake() {
+        let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let checker = Checker::new(proxy.local_addr().unwrap().port()).unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = proxy.accept().await.unwrap();
+            for index in 0..2 {
+                let mut request = Vec::new();
+                loop {
+                    let mut buffer = [0; 1024];
+                    let length = socket.read(&mut buffer).await.unwrap();
+                    assert!(length > 0);
+                    request.extend_from_slice(&buffer[..length]);
+                    if request.windows(4).any(|part| part == b"\r\n\r\n") {
+                        break;
+                    }
+                }
+                assert!(
+                    String::from_utf8_lossy(&request).starts_with("GET http://site.example/ HTTP")
+                );
+                if index == 0 {
+                    tokio::time::sleep(Duration::from_millis(120)).await;
+                }
+                socket
+                    .write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n")
+                    .await
+                    .unwrap();
+            }
+        });
+        let status = tokio::time::timeout(
+            Duration::from_secs(5),
+            checker.check("http://site.example/"),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!((status.health, status.status), (Health::Ok, 204));
+        assert!(
+            status.millis < 80,
+            "expected warm RTT without 120ms warmup delay, got {} ms",
+            status.millis
+        );
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn concurrency_is_bounded_and_queue_wait_is_excluded_from_latency() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let checker = Checker::new(proxy.local_addr().unwrap().port()).unwrap();
+        let active = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let server = tokio::spawn({
+            let active = active.clone();
+            let peak = peak.clone();
+            async move {
+                let mut handlers = Vec::new();
+                for _ in 0..6 {
+                    let (mut socket, _) = proxy.accept().await.unwrap();
+                    let active = active.clone();
+                    let peak = peak.clone();
+                    handlers.push(tokio::spawn(async move {
+                        let current = active.fetch_add(1, Ordering::SeqCst) + 1;
+                        peak.fetch_max(current, Ordering::SeqCst);
+                        let mut request = Vec::new();
+                        loop {
+                            let mut buffer = [0; 1024];
+                            let length = socket.read(&mut buffer).await.unwrap();
+                            assert!(length > 0);
+                            request.extend_from_slice(&buffer[..length]);
+                            if request.windows(4).any(|part| part == b"\r\n\r\n") {
+                                break;
+                            }
+                        }
+                        tokio::time::sleep(Duration::from_millis(80)).await;
+                        socket
+                            .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+                            .await
+                            .unwrap();
+                        active.fetch_sub(1, Ordering::SeqCst);
+                    }));
+                }
+                for handler in handlers {
+                    handler.await.unwrap();
+                }
+            }
+        });
+        let results = tokio::time::timeout(
+            Duration::from_secs(5),
+            futures_util::future::join_all((0..6).map(|_| checker.check("http://site.example/"))),
+        )
+        .await
+        .unwrap();
+        server.await.unwrap();
+        assert!(peak.load(Ordering::SeqCst) <= MAX_CONCURRENT_PROBES);
+        for result in results {
+            let status = result.unwrap();
+            assert!(
+                status.millis < 150,
+                "expected queue wait to be excluded from {} ms",
+                status.millis
+            );
+        }
     }
 }

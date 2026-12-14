@@ -4,7 +4,7 @@ use std::fmt;
 use yaml_serde::{Mapping, Value};
 
 pub(super) const USER_AGENT: &str =
-    "clash.meta mihomo ClashMeta clash-verge ClashVerge ClashMetaForAndroid clash-of-rust";
+    "clash.meta mihomo ClashMeta clash-verge ClashVerge ClashMetaForAndroid peko";
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Incompatible {

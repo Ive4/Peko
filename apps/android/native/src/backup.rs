@@ -1,6 +1,6 @@
 use super::{EVENTS, State, profile_picker};
 use anyhow::{Context, Result, ensure};
-use clash_mobile_runtime::{
+use peko_mobile_runtime::{
     backup::{PreparedBackupRestore, PreviewExpired},
     core::config::{
         Language,

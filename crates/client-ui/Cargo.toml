@@ -1,5 +1,5 @@
 [package]
-name = "clash-client-ui"
+name = "peko-client-ui"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

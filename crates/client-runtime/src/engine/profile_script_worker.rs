@@ -1,7 +1,7 @@
 //! One-shot private process for desktop profile script evaluation.
 
 use anyhow::{Context, Result, anyhow, ensure};
-use clash_client_core::config::{
+use peko_client_core::config::{
     PROFILE_LIMIT,
     profile_extensions::{
         MAX_SCRIPT_BYTES, SCRIPT_EXECUTION_TIME, encode_script_config,

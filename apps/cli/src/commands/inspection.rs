@@ -1,10 +1,10 @@
 use super::*;
 use anyhow::Context;
-use clash_client_core::{
+use peko_client_core::{
     api::{Api, Connection},
     connection, ip_check, proxy_order,
 };
-use clash_client_runtime::claude_check;
+use peko_client_runtime::claude_check;
 use std::{
     collections::{BTreeMap, VecDeque},
     hash::{Hash, Hasher},
@@ -32,28 +32,28 @@ pub(super) async fn execute(args: &Args) -> Result<()> {
         }
         "network explain" | "network rule" => {
             bail!("{}", args.language().text(
-                "此独立工具已移除；请用 cor network check URL 查看真实命中规则与出口",
-                "This tool has been removed; use cor network check URL to inspect the matched rule and exit",
+                "此独立工具已移除；请用 peko-cli network check URL 查看真实命中规则与出口",
+                "This tool has been removed; use peko-cli network check URL to inspect the matched rule and exit",
             ))
         }
         "network config-diff" => {
             bail!("{}", args.language().text(
-                "配置差异摘要已移除；请用 cor config get、cor config check 或 cor config effective 检查配置",
-                "The configuration diff was removed; use cor config get, cor config check or cor config effective",
+                "配置差异摘要已移除；请用 peko-cli config get、peko-cli config check 或 peko-cli config effective 检查配置",
+                "The configuration diff was removed; use peko-cli config get, peko-cli config check or peko-cli config effective",
             ))
         }
         "network traffic" => {
             bail!("{}", args.language().text(
-                "流量汇总已移除；请用 cor connection list 查看当前连接",
-                "Traffic summary was removed; use cor connection list to inspect current connections",
+                "流量汇总已移除；请用 peko-cli connection list 查看当前连接",
+                "Traffic summary was removed; use peko-cli connection list to inspect current connections",
             ))
         }
         "network performance" => {
             bail!(
                 "{}",
                 args.language().text(
-                    "内核指标摘要已移除；请用 cor status 或 cor diagnose 查看状态与诊断",
-                    "The core metrics summary was removed; use cor status or cor diagnose",
+                    "内核指标摘要已移除；请用 peko-cli status 或 peko-cli diagnose 查看状态与诊断",
+                    "The core metrics summary was removed; use peko-cli status or peko-cli diagnose",
                 )
             )
         }
@@ -61,13 +61,13 @@ pub(super) async fn execute(args: &Args) -> Result<()> {
             bail!(
                 "{}",
                 args.language().text(
-                    "节点信息已移至代理页详情；命令行请用 cor node list 查看节点",
-                    "Node information moved to proxy details; use cor node list",
+                    "节点信息已移至代理页详情；命令行请用 peko-cli node list 查看节点",
+                    "Node information moved to proxy details; use peko-cli node list",
                 )
             )
         }
         path if path.starts_with("network ") => {
-            use clash_client_core::network_tools::Tool;
+            use peko_client_core::network_tools::Tool;
             let tool = Tool::parse(path.trim_start_matches("network "))?;
             let options = network_options(args);
             let mut report = network_tool(
@@ -97,8 +97,8 @@ pub(super) async fn execute(args: &Args) -> Result<()> {
     }
 }
 
-fn network_options(args: &Args) -> clash_client_core::network_tools::Options {
-    use clash_client_core::network_tools::Options;
+fn network_options(args: &Args) -> peko_client_core::network_tools::Options {
+    use peko_client_core::network_tools::Options;
     let defaults = Options::default();
     let parse = || -> Result<Options> {
         Ok(Options {
@@ -127,15 +127,15 @@ fn network_options(args: &Args) -> clash_client_core::network_tools::Options {
 
 pub(crate) async fn network_tool(
     args: &Args,
-    tool: clash_client_core::network_tools::Tool,
+    tool: peko_client_core::network_tools::Tool,
     target: &str,
-    options: clash_client_core::network_tools::Options,
-) -> Result<clash_client_core::network_tools::Report> {
+    options: peko_client_core::network_tools::Options,
+) -> Result<peko_client_core::network_tools::Report> {
     if options.validate().is_err() {
-        return clash_client_core::network_tools::run(
+        return peko_client_core::network_tools::run(
             tool,
             target,
-            clash_client_core::network_tools::Environment {
+            peko_client_core::network_tools::Environment {
                 port: None,
                 api: None,
                 protected: true,
@@ -147,7 +147,7 @@ pub(crate) async fn network_tool(
     }
     let poll = super::current_snapshot(args, Scope::Other, false).await?;
     let environment = match poll {
-        Some(poll) => clash_client_core::network_tools::Environment {
+        Some(poll) => peko_client_core::network_tools::Environment {
             port: poll.meta.running.then_some(poll.meta.settings.mixed_port),
             api: poll
                 .meta
@@ -157,20 +157,20 @@ pub(crate) async fn network_tool(
             protected: poll.meta.settings.claude_protection.is_some(),
             udp_enabled: poll.meta.settings.udp,
         },
-        None => clash_client_core::network_tools::Environment {
+        None => peko_client_core::network_tools::Environment {
             port: None,
             api: None,
             protected: true,
             udp_enabled: false,
         },
     };
-    clash_client_core::network_tools::run(tool, target, environment, options).await
+    peko_client_core::network_tools::run(tool, target, environment, options).await
 }
 
 pub(crate) async fn network_check(
     args: &Args,
     target: &str,
-) -> Result<clash_client_core::probe::NetworkReport> {
+) -> Result<peko_client_core::probe::NetworkReport> {
     let poll = super::current_snapshot(args, Scope::Other, false).await?;
     let (port, api, protected) = match poll {
         Some(poll) => {
@@ -184,7 +184,7 @@ pub(crate) async fn network_check(
         }
         None => (None, None, true),
     };
-    clash_client_core::probe::diagnose(target, port, api, protected).await
+    peko_client_core::probe::diagnose(target, port, api, protected).await
 }
 
 async fn nodes(args: &Args) -> Result<()> {
@@ -208,8 +208,8 @@ async fn nodes(args: &Args) -> Result<()> {
             meta.running || meta.settings.claude_protection.is_none(),
             "{}",
             args.language().text(
-                "Claude 保护期间测速不会启动内核；请先执行 cor start",
-                "Speed tests will not start the core while Claude protection is enabled; run cor start first",
+                "Claude 保护期间测速不会启动内核；请先执行 peko-cli start",
+                "Speed tests will not start the core while Claude protection is enabled; run peko-cli start first",
             )
         );
         backend::live(args).await?;
@@ -229,7 +229,7 @@ async fn nodes(args: &Args) -> Result<()> {
     let poll = super::current_snapshot(args, Scope::Proxies, false).await?;
     let offline = poll.as_ref().is_none_or(|poll| !poll.meta.running);
     let proxies = if offline {
-        catalog::saved(&clash_client_runtime::config::Store {
+        catalog::saved(&peko_client_runtime::config::Store {
             root: backend::data_root(args)?,
         })?
     } else {
@@ -325,8 +325,8 @@ async fn select_node(args: &Args) -> Result<()> {
     let poll = super::current_snapshot(args, Scope::Proxies, false)
         .await?
         .context(args.language().text(
-            "后台未运行；请先执行 cor start，再选择节点",
-            "The backend is not running; run cor start before selecting a node",
+            "后台未运行；请先执行 peko-cli start，再选择节点",
+            "The backend is not running; run peko-cli start before selecting a node",
         ))?;
     ensure!(
         poll.meta.settings.claude_protection.is_none(),
@@ -340,8 +340,8 @@ async fn select_node(args: &Args) -> Result<()> {
         poll.meta.running,
         "{}",
         args.language().text(
-            "内核未运行；请先执行 cor start",
-            "The core is not running; run cor start first"
+            "内核未运行；请先执行 peko-cli start",
+            "The core is not running; run peko-cli start first"
         )
     );
     let proxies = poll.snapshot.proxies;
@@ -437,8 +437,8 @@ async fn connections(args: &Args) -> Result<()> {
             args.path == "connection list" && !args.flag("watch"),
             "{}",
             args.language().text(
-                "内核未运行，没有活动连接；请先执行 cor start",
-                "The core is not running and there are no active connections; run cor start first"
+                "内核未运行，没有活动连接；请先执行 peko-cli start",
+                "The core is not running and there are no active connections; run peko-cli start first"
             )
         );
         let mut page = output::page(args, Vec::new())?;
@@ -644,7 +644,7 @@ async fn logs(args: &Args) -> Result<()> {
         )?;
         let lines: Vec<String> = backend::request(args, Command::Logs { clear: false }).await?;
         let secret = backend::meta(args).await?.settings.secret;
-        clash_client_core::config::atomic_write(
+        peko_client_core::config::atomic_write(
             &backend::absolute(path)?,
             lines.join("\n").replace(&secret, "[密钥]").as_bytes(),
         )?;
@@ -693,7 +693,7 @@ async fn logs(args: &Args) -> Result<()> {
             let displayed = if output::writes_json(args) {
                 std::borrow::Cow::Borrowed(line.as_str())
             } else {
-                clash_client_core::runtime::logging::display(line, args.language())
+                peko_client_core::runtime::logging::display(line, args.language())
             };
             if level.is_some_and(|level| level != detected)
                 || !(line.to_lowercase().contains(&filter)
@@ -725,7 +725,7 @@ async fn logs(args: &Args) -> Result<()> {
 async fn doctor_summary(args: &Args) -> Value {
     match super::doctor::context_from_args(args, true) {
         Ok(ctx) => {
-            let report = clash_client_runtime::doctor::run(ctx).await;
+            let report = peko_client_runtime::doctor::run(ctx).await;
             serde_json::to_value(report.diagnose_summary())
                 .unwrap_or_else(|error| json!({ "error": format!("{error:#}") }))
         }
@@ -744,8 +744,8 @@ async fn diagnose(args: &Args) -> Result<()> {
             );
             let mut report = report?;
             report["offline"] = json!(true);
-            report["connection_paths"] = clash_client_core::api::connection_paths(None).await;
-            report["outbound_dial_failures"] = clash_client_core::api::dial_attempts(None);
+            report["connection_paths"] = peko_client_core::api::connection_paths(None).await;
+            report["outbound_dial_failures"] = peko_client_core::api::dial_attempts(None);
             report["host_routes"] = routes;
             report["doctor_summary"] = summary;
             return output::emit(args, report);
@@ -754,7 +754,7 @@ async fn diagnose(args: &Args) -> Result<()> {
     if args.path == "dns" && args.flag("system") {
         return output::emit(
             args,
-            json!({"source":"system","answers":clash_client_core::probe::dns(args.positional[0].clone()).await?}),
+            json!({"source":"system","answers":peko_client_core::probe::dns(args.positional[0].clone()).await?}),
         );
     }
     if args.path == "dns" {
@@ -767,7 +767,7 @@ async fn diagnose(args: &Args) -> Result<()> {
     let url = args
         .get("url")
         .unwrap_or("https://www.cloudflare.com/cdn-cgi/trace");
-    let display = |r: Result<clash_client_core::probe::ProbeResult>| match r {
+    let display = |r: Result<peko_client_core::probe::ProbeResult>| match r {
         Ok(p) => json!({"url":p.url,"status":p.status,"millis":p.millis,"detail":p.detail}),
         Err(e) => json!({"error":format!("{e:#}")}),
     };
@@ -785,7 +785,7 @@ async fn diagnose(args: &Args) -> Result<()> {
         ensure!(meta.running, "当前用户内核未运行");
         let api = Api::new(&meta.settings)?;
         let logs = async {
-            let not_sampled = clash_client_core::api::dial_attempts(None);
+            let not_sampled = peko_client_core::api::dial_attempts(None);
             if args.get("output").is_none() {
                 return (json!({"state":"not_requested"}), not_sampled);
             }
@@ -796,7 +796,7 @@ async fn diagnose(args: &Args) -> Result<()> {
             .await
             {
                 Ok(Ok(lines)) => {
-                    let attempts = clash_client_core::api::dial_attempts(Some(&lines));
+                    let attempts = peko_client_core::api::dial_attempts(Some(&lines));
                     (crate::diagnostics::core_logs(lines, &meta), attempts)
                 }
                 Ok(Err(error)) => (
@@ -811,22 +811,22 @@ async fn diagnose(args: &Args) -> Result<()> {
         };
         let (core, http, v4, v6, paths, (core_logs, dial_failures)) = tokio::join!(
             bounded_probe(api.resolve_domain(host)),
-            bounded_probe(clash_client_core::probe::website(
+            bounded_probe(peko_client_core::probe::website(
                 url.into(),
                 meta.settings.mixed_port,
                 false
             )),
-            bounded_probe(clash_client_core::probe::website(
+            bounded_probe(peko_client_core::probe::website(
                 "https://api.ipify.org?format=json".into(),
                 meta.settings.mixed_port,
                 true
             )),
-            bounded_probe(clash_client_core::probe::website(
+            bounded_probe(peko_client_core::probe::website(
                 "https://api6.ipify.org?format=json".into(),
                 meta.settings.mixed_port,
                 true
             )),
-            clash_client_core::api::connection_paths(Some(&api)),
+            peko_client_core::api::connection_paths(Some(&api)),
             logs
         );
         Ok::<_, anyhow::Error>(json!({
@@ -849,8 +849,8 @@ async fn diagnose(args: &Args) -> Result<()> {
         }
     };
     let (system, system_http, backend_result, routes, local, summary) = tokio::join!(
-        bounded_probe(clash_client_core::probe::dns(host.into())),
-        bounded_probe(clash_client_core::probe::website_system_route(url.into())),
+        bounded_probe(peko_client_core::probe::dns(host.into())),
+        bounded_probe(peko_client_core::probe::website_system_route(url.into())),
         backend_probes,
         crate::host_network::diagnose(args),
         local,
@@ -860,8 +860,8 @@ async fn diagnose(args: &Args) -> Result<()> {
         Ok(value) => (value, None),
         Err(error) => (
             json!({
-                "connection_paths":clash_client_core::api::connection_paths(None).await,
-                "outbound_dial_failures":clash_client_core::api::dial_attempts(None)
+                "connection_paths":peko_client_core::api::connection_paths(None).await,
+                "outbound_dial_failures":peko_client_core::api::dial_attempts(None)
             }),
             Some(format!("{error:#}")),
         ),
@@ -910,7 +910,7 @@ fn proxy_environment_set(name: &str) -> bool {
 }
 
 async fn ip(args: &Args) -> Result<()> {
-    use clash_client_core::ip_report::{Counts, Status};
+    use peko_client_core::ip_report::{Counts, Status};
     let category = args.get("category");
     let filter = args.get("filter").unwrap_or("").to_lowercase();
     let services: Vec<_> = ip_check::services()
@@ -926,8 +926,8 @@ async fn ip(args: &Args) -> Result<()> {
         !services.is_empty(),
         "{}",
         args.language().text(
-            "未找到检测项目；使用 cor ip-check list 查看 ID 与分类",
-            "No check found; use cor ip-check list to view IDs and categories",
+            "未找到检测项目；使用 peko-cli ip-check list 查看 ID 与分类",
+            "No check found; use peko-cli ip-check list to view IDs and categories",
         )
     );
     if args.path == "ip-check list" {
@@ -960,7 +960,7 @@ async fn ip(args: &Args) -> Result<()> {
                     .map_err(|error| format!("{error:#}"));
                 let status = Status::of(Some(&outcome));
                 let mut row = match &outcome {
-                    Ok(result) => clash_client_core::support::ip_result(result),
+                    Ok(result) => peko_client_core::support::ip_result(result),
                     Err(error) => json!({"state":"Failed","detail":error}),
                 };
                 row["id"] = json!(service.id);
@@ -994,7 +994,7 @@ async fn ip(args: &Args) -> Result<()> {
         } else if !args.flag("quiet") {
             let name = row["name"].as_str().unwrap_or("");
             match args.language() {
-                clash_client_core::config::Language::SimplifiedChinese => {
+                peko_client_core::config::Language::SimplifiedChinese => {
                     eprintln!("已完成 {}：{name}", results.len() + 1)
                 }
                 _ => {
@@ -1099,7 +1099,7 @@ async fn claude(args: &Args) -> Result<()> {
             session.url
         );
         if args.flag("open") {
-            clash_client_runtime::platform::open_diagnostic(&session.url)?;
+            peko_client_runtime::platform::open_diagnostic(&session.url)?;
         }
         let deadline = tokio::time::Instant::now() + backend::timeout(args)?;
         loop {
@@ -1218,7 +1218,7 @@ mod tests {
             .unwrap();
             let report = network_tool(
                 &args,
-                clash_client_core::network_tools::Tool::parse(tool).unwrap(),
+                peko_client_core::network_tools::Tool::parse(tool).unwrap(),
                 "example.test",
                 network_options(&args),
             )

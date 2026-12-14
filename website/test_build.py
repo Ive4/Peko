@@ -31,7 +31,7 @@ class Document(HTMLParser):
 class SiteTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        temporary = tempfile.TemporaryDirectory(prefix="cor-website-test-")
+        temporary = tempfile.TemporaryDirectory(prefix="peko-website-test-")
         cls.addClassCleanup(temporary.cleanup)
         original_root, original_dist = build.ROOT, build.DIST
         cls.addClassCleanup(setattr, build, "ROOT", original_root)
@@ -93,7 +93,7 @@ class SiteTests(unittest.TestCase):
                     self.assertIn(f"<strong>{client}</strong> MiB", homepage)
                     self.assertIn(f"{total} MiB</p>", homepage)
     def test_optional_packages_are_rendered_only_when_present(self):
-        body = (build.SRC/'pages/en/download.html').read_text()
+        body = (build.SRC/'pages/en/download.html').read_text(encoding='utf-8')
         for suffix in OPTIONAL_SUFFIXES:
             with self.subTest(suffix=suffix):
                 snapshot = copy.deepcopy(self.data)
@@ -110,9 +110,9 @@ class SiteTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     validate(snapshot)
     def test_tool_catalog_matches_the_shared_cli_and_both_languages(self):
-        catalog = json.loads((build.SRC/'content/tools.json').read_text())
-        core = (REPO_ROOT/'crates/client-core/src/detection/tools/mod.rs').read_text()
-        commands = (REPO_ROOT/'apps/cli/src/args.rs').read_text()
+        catalog = json.loads((build.SRC/'content/tools.json').read_text(encoding='utf-8'))
+        core = (REPO_ROOT/'crates/client-core/src/detection/tools/mod.rs').read_text(encoding='utf-8')
+        commands = (REPO_ROOT/'apps/cli/src/args.rs').read_text(encoding='utf-8')
         identifier_body = core.split("pub fn id(self)")[1].split("pub fn title(self)")[0]
         identifiers = re.findall(r'Self::\w+ => "([^"]+)"', identifier_body)
         self.assertEqual([tool['id'] for tool in catalog['tools']], identifiers)
@@ -144,6 +144,7 @@ class SiteTests(unittest.TestCase):
             if field=='history-empty': bad['history'][0]['zh']['summary']=' '
             with self.subTest(field=field), self.assertRaises(ValueError): validate(bad)
     def test_navigation_and_assets(self):
+        base_path = build.BASE_PATH
         docs={}
         for path in build.DIST.rglob('*.html'):
             parser=Document();parser.feed(path.read_text(encoding='utf-8'));docs[path.resolve()]=parser
@@ -154,29 +155,33 @@ class SiteTests(unittest.TestCase):
                 if url.scheme or url.netloc: continue
                 if url.path.startswith("/"):
                     self.assertFalse(url.path.endswith(".html"), ref)
-                    target = build.DIST / unquote(url.path.lstrip("/"))
-                    if not url.path.endswith("/"):
+                    if base_path:
+                        self.assertTrue(url.path.startswith(base_path + "/"), ref)
+                    relative = url.path[len(base_path):] if base_path else url.path
+                    target = build.DIST / unquote(relative.lstrip("/"))
+                    if not relative.endswith("/"):
                         target = target.with_suffix(".html")
                 else:
                     target=(path.parent/unquote(url.path)).resolve() if url.path else path
                 if target.is_dir(): target/='index.html'
                 if url.path and target in docs:
-                    self.assertTrue(url.path.startswith("/"), ref)
+                    self.assertTrue(url.path.startswith((base_path + "/") if base_path else "/"), ref)
                 with self.subTest(page=path.name,ref=ref):
                     self.assertTrue(target.exists())
                     if url.fragment and target in docs:self.assertIn(unquote(url.fragment),docs[target].ids)
     def test_current_navigation_includes_versions_and_manuals(self):
+        base_path = build.BASE_PATH
         for language in ("", "en"):
             for name in build.PAGES:
                 document = Document()
-                source = (build.DIST/language/(name+".html")).read_text()
+                source = (build.DIST/language/(name+".html")).read_text(encoding='utf-8')
                 document.feed(re.search(r"<header\b.*?</header>", source, flags=re.S)[0])
                 current = [attrs["href"] for tag, attrs in document.elements
                            if tag == "a" and attrs.get("aria-current") == "page"]
                 expected = "guide" if name in ("tui", "cli") else name
                 if name != "index":
                     self.assertTrue(current)
-                    self.assertEqual(set(current), {build.site_path(language or "zh", expected)})
+                    self.assertEqual(set(current), {base_path + build.site_path(language or "zh", expected)})
                 else:
                     self.assertFalse(current)
     def test_theme_assets_and_initialization(self):
@@ -185,7 +190,7 @@ class SiteTests(unittest.TestCase):
         self.assertEqual((build.DIST/"assets/wordmark-dark.svg").read_bytes(),
                          (REPO_ROOT/"resources/icons/wordmark-dark.svg").read_bytes())
         for page in build.DIST.rglob("*.html"):
-            source = page.read_text()
+            source = page.read_text(encoding='utf-8')
             document = Document()
             document.feed(source)
             self.assertTrue(any(tag == "button" and "data-theme-toggle" in attrs
@@ -199,24 +204,26 @@ class SiteTests(unittest.TestCase):
     def test_deployment_metadata_and_content_policy(self):
         for name in ('_headers', '_redirects', 'robots.txt', 'sitemap.xml'):
             self.assertEqual((build.DIST/name).read_bytes(), (build.ROOT/name).read_bytes())
-        redirects = (build.DIST/'_redirects').read_text()
+        redirects = (build.DIST/'_redirects').read_text(encoding='utf-8')
         self.assertIn('/features /guide 301', redirects)
         self.assertIn('/zh/:page /:page 301', redirects)
         self.assertIn(f'Sitemap: {build.SITE_URL}/sitemap.xml',
-                      (build.DIST/'robots.txt').read_text())
+                      (build.DIST/'robots.txt').read_text(encoding='utf-8'))
         site_host = urlsplit(build.SITE_URL).netloc
+        base_path = build.BASE_PATH
         worker_config = (REPO_ROOT/'wrangler.toml').read_text(encoding='utf-8')
         self.assertIn(f'VISITOR_HOST = "{site_host}"', worker_config.splitlines())
         entries = ET.parse(build.DIST/'sitemap.xml').getroot()
         self.assertEqual(len(entries), 2 * len(build.PAGES))
         self.assertEqual({urlsplit(entry[0].text).path for entry in entries},
-                         {prefix + ('' if name == 'index' else name)
+                         {base_path + prefix + ('' if name == 'index' else name)
                           for prefix in ('/', '/en/') for name in build.PAGES})
         for entry in entries:
             url = urlsplit(entry[0].text)
             self.assertEqual((url.scheme, url.netloc), ('https', site_host))
-            path = build.DIST / url.path.lstrip('/')
-            target = path/'index.html' if url.path.endswith('/') else path.with_suffix('.html')
+            relative = url.path[len(base_path):] if base_path and url.path.startswith(base_path) else url.path
+            path = build.DIST / relative.lstrip('/')
+            target = path/'index.html' if relative.endswith('/') else path.with_suffix('.html')
             self.assertTrue(target.is_file(), url.path)
         for page in build.DIST.rglob('*.html'):
             source = page.read_text(encoding='utf-8')
@@ -229,18 +236,18 @@ class SiteTests(unittest.TestCase):
             for hreflang, language in (("en", "en"), ("zh-CN", "zh"), ("x-default", "zh")):
                 alternate = build.SITE_URL + build.site_path(language, page.stem)
                 self.assertIn(f'<link rel="alternate" hreflang="{hreflang}" href="{alternate}">', source)
-            self.assertIn('<meta property="og:site_name" content="Clash of Rust">', source)
+            self.assertIn('<meta property="og:site_name" content="Peko">', source)
             schema = re.findall(r'<script type="application/ld\+json">(.*?)</script>', source)
             if page.stem == "index":
                 heading, lead = {
-                    "en": ("Give every connection<br>a clear path.", "Clash of Rust is a native mihomo client."),
-                    "zh": ("每一条连接，<br>都有清晰的去向。", "Clash of Rust 是一个原生的 mihomo 客户端。"),
+                    "en": ("Give every connection<br>a clear path.", "Peko is a native mihomo client."),
+                    "zh": ("每一条连接，<br>都有清晰的去向。", "Peko 是一个原生的 mihomo 客户端。"),
                 }[lang]
                 self.assertIn(f"<h1>{heading}</h1>", source)
                 self.assertIn(f'<p class="lead">{lead}', source)
                 self.assertEqual(list(map(json.loads, schema)), [{
                     "@context": "https://schema.org", "@type": "WebSite",
-                    "name": "Clash of Rust", "url": build.SITE_URL + "/",
+                    "name": "Peko", "url": build.SITE_URL + "/",
                 }])
             else:
                 self.assertFalse(schema)
@@ -280,9 +287,10 @@ class SiteTests(unittest.TestCase):
                 self.assertIn(escape(release[language]['summary']), source)
                 self.assertIn(build.REPO_URL + '/releases/tag/v' + release['version'], document.refs)
     def test_chinese_default_and_explicit_english_routes(self):
+        base_path = build.BASE_PATH
         for language, html_language in (('', 'zh-CN'), ('en', 'en')):
             for name in build.PAGES:
-                source = (build.DIST/language/(name+'.html')).read_text()
+                source = (build.DIST/language/(name+'.html')).read_text(encoding='utf-8')
                 document = Document(); document.feed(source)
                 self.assertIn(('html', {'lang': html_language}), document.elements)
                 path = '' if name == 'index' else name
@@ -292,14 +300,14 @@ class SiteTests(unittest.TestCase):
                 alternate = next(attrs for attrs in links if attrs.get('hreflang') == 'x-default')
                 self.assertEqual(alternate['href'], build.SITE_URL+'/'+path)
                 toggle = next(attrs for tag,attrs in document.elements if 'data-set-lang' in attrs)
-                self.assertEqual(toggle['href'], build.site_path('zh' if language else 'en', name))
+                self.assertEqual(toggle['href'], base_path + build.site_path('zh' if language else 'en', name))
                 self.assertNotIn('Illustrations were made', source)
                 self.assertNotIn('插画为本站绘制', source)
-        self.assertNotIn('navigator.language', (build.SRC/'site.js').read_text())
+        self.assertNotIn('navigator.language', (build.SRC/'site.js').read_text(encoding='utf-8'))
     def test_bilingual_structure_and_manual_commands_match(self):
         for name in build.PAGES:
-            chinese = (build.DIST/(name+'.html')).read_text()
-            english = (build.DIST/'en'/(name+'.html')).read_text()
+            chinese = (build.DIST/(name+'.html')).read_text(encoding='utf-8')
+            english = (build.DIST/'en'/(name+'.html')).read_text(encoding='utf-8')
             zh = Document(); zh.feed(chinese)
             en = Document(); en.feed(english)
             self.assertEqual(zh.ids, en.ids, name)
@@ -311,15 +319,15 @@ class SiteTests(unittest.TestCase):
         legacy = {'gui', 'tui', 'cli', 'tui-first', 'tui-pages', 'tui-manage', 'first',
                   'subscriptions', 'modes', 'rules', 'android', 'checks', 'protection', 'updates', 'trouble'}
         for language in ('', 'en'):
-            guide = (build.DIST/language/'guide.html').read_text()
+            guide = (build.DIST/language/'guide.html').read_text(encoding='utf-8')
             parser = Document(); parser.feed(guide)
             self.assertTrue(legacy <= parser.ids)
             self.assertNotIn('command-side', guide)
             self.assertNotIn('data-guide-panel', guide)
             for name in ('guide', 'tui', 'cli'):
                 document = Document()
-                document.feed((build.DIST/language/(name+'.html')).read_text())
-                expected = {build.site_path(language or "zh", manual) for manual in ('guide', 'tui', 'cli')}
+                document.feed((build.DIST/language/(name+'.html')).read_text(encoding='utf-8'))
+                expected = {build.BASE_PATH + build.site_path(language or "zh", manual) for manual in ('guide', 'tui', 'cli')}
                 manual_links = {attrs['href'] for tag, attrs in document.elements
                                 if tag == 'a' and attrs.get('href') in expected}
                 self.assertEqual(manual_links, expected)
@@ -328,13 +336,13 @@ class SiteTests(unittest.TestCase):
         self.assertEqual((build.DIST/'assets/wordmark.svg').read_bytes(),
                          (REPO_ROOT/'resources/icons/wordmark-light.svg').read_bytes())
         for page in build.DIST.rglob('*.html'):
-            document = Document(); document.feed(page.read_text())
+            document = Document(); document.feed(page.read_text(encoding='utf-8'))
             self.assertTrue(any(tag == 'img' and attrs.get('src', '').endswith('.webp')
                                 and attrs.get('alt') for tag, attrs in document.elements), page.name)
             self.assertTrue(any(tag == 'img' and attrs.get('src', '').endswith('wordmark.svg')
                                 for tag, attrs in document.elements), page.name)
         for language in ('', 'en'):
-            home = (build.DIST/language/'index.html').read_text()
+            home = (build.DIST/language/'index.html').read_text(encoding='utf-8')
             self.assertNotIn('hero-narrow.webp', home)
             self.assertNotIn('data-demo-play', home)
     def test_postal_artwork_on_both_languages(self):
@@ -353,21 +361,21 @@ class SiteTests(unittest.TestCase):
                 self.assertEqual(asset.read_bytes(), (shared/asset.name).read_bytes())
         for language in ('', 'en'):
             for page, name in banners.items():
-                source = (build.DIST/language/f'{page}.html').read_text()
+                source = (build.DIST/language/f'{page}.html').read_text(encoding='utf-8')
                 self.assertRegex(source, rf'data-postal-source data-postal-narrow[^>]+winter-{name}-small\.webp')
                 self.assertRegex(source, rf'data-postal-source[^>]+winter-{name}\.webp')
                 self.assertIn('data-postal-alt=', source)
                 self.assertNotIn('winter-app-', source)
             for page in ('index', 'download'):
-                source = (build.DIST/language/f'{page}.html').read_text()
+                source = (build.DIST/language/f'{page}.html').read_text(encoding='utf-8')
                 self.assertRegex(source, r'(?s)class="ask".*?data-postal-source[^>]+cat-winter\.png')
             for page in build.PAGES:
-                source = (build.DIST/language/f'{page}.html').read_text()
+                source = (build.DIST/language/f'{page}.html').read_text(encoding='utf-8')
                 self.assertEqual(len(re.findall(r'class="brand-wordmark"><source data-postal-source[^>]+wordmark-winter\.webp', source)), 2)
 
     def test_traceable_gui_and_real_terminal_captures(self):
-        captures = json.loads((build.SRC/'content/screenshots.json').read_text())
-        terminal = json.loads((build.SRC/'content/terminal.json').read_text())
+        captures = json.loads((build.SRC/'content/screenshots.json').read_text(encoding='utf-8'))
+        terminal = json.loads((build.SRC/'content/terminal.json').read_text(encoding='utf-8'))
         stable_version = self.data['downloads']['stable']['tag'].removeprefix('v')
         self.assertEqual(set(captures), {'zh', 'en'})
         self.assertEqual(set(terminal), {'zh', 'en'})
@@ -390,12 +398,12 @@ class SiteTests(unittest.TestCase):
                     self.assertEqual(image[:8], b'\x89PNG\r\n\x1a\n')
                     self.assertEqual(struct.unpack('>II', image[16:24]), (capture['width'], capture['height']))
             for frame in terminal[language].values():
-                self.assertEqual(frame['source'], 'actual-cor-pty')
+                self.assertEqual(frame['source'], 'actual-peko-pty')
                 text = '\n'.join(line['text'] for line in frame['lines'])
                 self.assertIn('v' + frame['version'], text)
                 self.assertIn('8 操作' if language == 'zh' else '8 Commands', text)
             for page in ('index', 'start', 'guide', 'tui', 'tools'):
-                source = (build.DIST/('' if language == 'zh' else 'en')/(page+'.html')).read_text()
+                source = (build.DIST/('' if language == 'zh' else 'en')/(page+'.html')).read_text(encoding='utf-8')
                 self.assertIn(f'data-capture-language="{language}"', source)
                 self.assertNotIn('winter-app-', source)
                 self.assertEqual(set(re.findall(r'data-capture-version="([^"]+)"', source)), {stable_version})
@@ -414,8 +422,8 @@ class SiteTests(unittest.TestCase):
             self.assertTrue((REPO_ROOT/terminal_image).is_file(), terminal_image)
         self.assertEqual(len(source_commits), 1)
         english_home = '\n'.join(line['text'] for line in terminal['en']['home']['lines'])
-        english_manual = (build.DIST/'en/tui.html').read_text()
-        english_start = (build.DIST/'en/start.html').read_text()
+        english_manual = (build.DIST/'en/tui.html').read_text(encoding='utf-8')
+        english_start = (build.DIST/'en/start.html').read_text(encoding='utf-8')
         for index, label in ((3, 'Subscriptions'), (6, 'Network'), (8, 'Commands')):
             self.assertIn(f'{index} {label}', english_home)
             self.assertIn(f'{index} · {label}', english_manual)

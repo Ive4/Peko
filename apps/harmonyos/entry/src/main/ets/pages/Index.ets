@@ -2,7 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { systemDateTime } from '@kit.BasicServicesKit';
 import { fileIo, picker } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import profile from 'libcor_harmony.so';
+import profile from 'libpeko_harmony.so';
 import { SystemApplicationDirectory } from '../vpn/ApplicationDirectory';
 import { Scope, ScopeMode, sameScope, sourceScope } from '../vpn/ApplicationScope';
 import { ScopeDraft, ScopeIssue, ScopeReservation, checkApplicationScope } from '../vpn/ScopeStore';
@@ -219,7 +219,7 @@ struct Index {
         try {
           await fileIo.close(file);
         } catch {
-          hilog.warn(0x434F, 'ClashOfRust', 'Could not close the selected file');
+          hilog.warn(0x434F, 'Peko', 'Could not close the selected file');
         }
       }
       this.saved = true;

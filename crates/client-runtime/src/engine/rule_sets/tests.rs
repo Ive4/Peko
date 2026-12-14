@@ -117,7 +117,7 @@ async fn rule_set_refresh_pinned_engine_commits_and_recovers() {
         .profile_payload(raw, &engine.settings, &profile)
         .unwrap()
         .ordinary;
-    assert!(before.contains(&format!("RULE-SET,cor-set-{},DIRECT", id.0)));
+    assert!(before.contains(&format!("RULE-SET,peko-set-{},DIRECT", id.0)));
     assert!(engine.remove_rule_set(id, 2).await.is_err());
     let refresh = RuleSetImport {
         id: Some(id),
@@ -197,7 +197,7 @@ async fn rule_set_refresh_pinned_engine_commits_and_recovers() {
         .await
         .unwrap()
         .unwrap();
-    let key = format!("cor-set-{}", id.0);
+    let key = format!("peko-set-{}", id.0);
     let old = parse_managed_yaml(&before).unwrap();
     let rollback = parse_managed_yaml(&observed[1]).unwrap();
     assert_eq!(
@@ -281,7 +281,7 @@ async fn rule_set_refresh_pinned_engine_commits_and_recovers() {
             .profile_payload(raw, &engine.settings, &profile)
             .unwrap()
             .ordinary
-            .contains("cor-set-")
+            .contains("peko-set-")
     );
 }
 
@@ -1117,7 +1117,7 @@ async fn set_fake_ip_filter_preset_verifies_sha256_reuses_matching_snapshot_and_
     invalid_settings.fake_ip_filter_preset = FakeIpFilterPreset::DustinWin;
     assert!(engine.save_settings(invalid_settings).await.is_err());
     let mut invalid_geo = engine.settings.clone();
-    invalid_geo.geo_source = clash_client_core::geodata::GeoSource::DustinWinAll;
+    invalid_geo.geo_source = peko_client_core::geodata::GeoSource::DustinWinAll;
     assert!(engine.save_settings(invalid_geo).await.is_err());
 
     let shared = Arc::new(tokio::sync::Mutex::new(engine));
@@ -1141,7 +1141,7 @@ async fn set_fake_ip_filter_preset_verifies_sha256_reuses_matching_snapshot_and_
     assert_eq!(std::fs::read(&preset_file).unwrap(), v1);
     assert_eq!(
         std::fs::read_to_string(&sha_file).unwrap().trim(),
-        clash_client_core::file_hash::hex(sha256_bytes(&v1))
+        peko_client_core::file_hash::hex(sha256_bytes(&v1))
     );
     assert_eq!(
         shared.lock().await.settings.fake_ip_filter_preset,
@@ -1187,6 +1187,6 @@ async fn set_fake_ip_filter_preset_verifies_sha256_reuses_matching_snapshot_and_
     assert_eq!(std::fs::read(&preset_file).unwrap(), v2);
     assert_eq!(
         std::fs::read_to_string(&sha_file).unwrap().trim(),
-        clash_client_core::file_hash::hex(sha256_bytes(&v2))
+        peko_client_core::file_hash::hex(sha256_bytes(&v2))
     );
 }

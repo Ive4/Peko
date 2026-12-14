@@ -1,5 +1,5 @@
 use super::*;
-use clash_client_core::api::{HistoryPage, HistoryQuery};
+use peko_client_core::api::{HistoryPage, HistoryQuery};
 use uuid::Uuid;
 
 pub(super) struct Session {
@@ -128,7 +128,7 @@ impl Engine {
             Ok(actual) if actual == enabled => Ok(()),
             Ok(_) => Err(anyhow::anyhow!("Meow 返回的请求诊断开关状态不一致")),
             Err(error)
-                if clash_client_core::api::response_status(&error).is_some_and(|status| {
+                if peko_client_core::api::response_status(&error).is_some_and(|status| {
                     (400..500).contains(&status) && !matches!(status, 404 | 405)
                 }) =>
             {

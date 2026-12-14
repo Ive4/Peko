@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use clash_client_core::config::Language;
+use peko_client_core::config::Language;
 
 pub struct Mode {
     original: libc::termios,

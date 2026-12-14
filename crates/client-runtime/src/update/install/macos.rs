@@ -18,7 +18,8 @@ fn app_path(executable: &Path) -> Result<&Path> {
     ensure!(
         executable
             .file_name()
-            .is_some_and(|name| name == "clash-of-rust")
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| matches!(name, "peko" | "clash-of-rust"))
             && binaries.file_name().is_some_and(|name| name == "MacOS")
             && contents.file_name().is_some_and(|name| name == "Contents")
             && app.extension().is_some_and(|extension| extension == "app"),
@@ -55,8 +56,8 @@ fn checked(command: &mut Command, operation: &str, seconds: u64) -> Result<Outpu
 
 fn verify_app(app: &Path, version: &str) -> Result<()> {
     for (key, expected) in [
-        ("CFBundleIdentifier", "org.clashofrust.desktop"),
-        ("ClashOfRustVersion", version),
+        ("CFBundleIdentifier", "org.peko.desktop"),
+        ("PekoVersion", version),
     ] {
         let output = checked(
             Command::new("/usr/bin/plutil")
@@ -98,8 +99,8 @@ fn verify_app(app: &Path, version: &str) -> Result<()> {
         "更新内核校验失败"
     );
     for binary in [
-        app.join("Contents/MacOS/clash-of-rust"),
-        app.join("Contents/MacOS/clash-tun-launcher"),
+        app.join("Contents/MacOS/peko"),
+        app.join("Contents/MacOS/peko-tun-launcher"),
         resources.join("meow"),
     ] {
         let mut header = [0; 8];
@@ -167,7 +168,7 @@ ready={}
 cancel={}
 commit={}
 directory={}
-frozen=$(/usr/bin/mktemp -d /private/tmp/clash-install-root.XXXXXXXX)
+frozen=$(/usr/bin/mktemp -d /private/tmp/peko-install-root.XXXXXXXX)
 staged="$frozen/next.app"
 backup="$frozen/previous.app"
 mount="$frozen/volume"
@@ -257,8 +258,8 @@ pub(super) fn install(plan: &Plan, directory: &Path, package: &Path) -> Result<(
         );
         return Err(error);
     }
-    let staged = parent.join(format!(".clash-update-{}.app", uuid::Uuid::new_v4()));
-    let backup = parent.join(format!(".clash-backup-{}.app", uuid::Uuid::new_v4()));
+    let staged = parent.join(format!(".peko-update-{}.app", uuid::Uuid::new_v4()));
+    let backup = parent.join(format!(".peko-backup-{}.app", uuid::Uuid::new_v4()));
     let result = (|| {
         let replacement = {
             let peko = mount.join("Peko.app");
@@ -434,16 +435,12 @@ mod tests {
 
     #[test]
     fn update_rejects_executables_outside_a_real_app_layout() {
-        assert!(
-            app_path(Path::new(
-                "/Applications/Test.app/Contents/MacOS/clash-of-rust"
-            ))
-            .is_ok()
-        );
+        assert!(app_path(Path::new("/Applications/Test.app/Contents/MacOS/peko")).is_ok());
+        assert!(app_path(Path::new("/Applications/Test.app/Contents/MacOS/peko")).is_ok());
         for path in [
-            "/tmp/clash-of-rust",
-            "/tmp/Test/Contents/MacOS/clash-of-rust",
-            "/tmp/Test.app/Contents/Other/clash-of-rust",
+            "/tmp/peko",
+            "/tmp/Test/Contents/MacOS/peko",
+            "/tmp/Test.app/Contents/Other/peko",
         ] {
             assert!(app_path(Path::new(path)).is_err());
         }

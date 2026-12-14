@@ -225,7 +225,7 @@ pub fn serialize_managed_yaml(map: &Mapping) -> Result<String> {
 }
 
 // Final host payloads opt in explicitly. User-supplied YAML comments are discarded by the compiler.
-pub const MANAGED_HEADER: &str = "# Clash of Rust managed rule sets\n";
+pub const MANAGED_HEADER: &str = "# Peko managed rule sets\n";
 
 pub fn emit_managed_payload(map: &Mapping) -> Result<String> {
     Ok(format!("{MANAGED_HEADER}{}", serialize_managed_yaml(map)?))
@@ -337,7 +337,7 @@ pub fn inject_rule_sets(map: &mut Mapping, view: RuleSetView<'_>) -> Result<()> 
             "规则集 {} 的目标策略无效：{target}",
             set.id.0
         );
-        let key = format!("cor-set-{}", set.id.0);
+        let key = format!("peko-set-{}", set.id.0);
         ensure!(
             !existing_providers.is_some_and(|providers| providers.contains_key(&key)),
             "受管规则集与现有 provider 键冲突：{key}"
@@ -468,7 +468,7 @@ rules:
             runtime_config_with_rule_sets(raw, &settings(), None, false, overlay, Some(view))
         };
         let result: Value = yaml_serde::from_str(&compile(PROFILE, None).unwrap()).unwrap();
-        let keys = sets.each_ref().map(|set| format!("cor-set-{}", set.id.0));
+        let keys = sets.each_ref().map(|set| format!("peko-set-{}", set.id.0));
         let rules = result["rules"].as_sequence().unwrap();
         assert_eq!(rules[0], "DOMAIN,lan.example.test,DIRECT");
         assert_eq!(rules[1], format!("RULE-SET,{},选择", keys[0]));
@@ -577,7 +577,7 @@ rules:
                 yaml_serde::to_value([
                     "match,DIRECT",
                     "DOMAIN,later.example.test,DIRECT",
-                    "RULE-SET,cor-set-00000000-0000-0000-0000-000000000001,DIRECT",
+                    "RULE-SET,peko-set-00000000-0000-0000-0000-000000000001,DIRECT",
                     &format!("{kind},DIRECT"),
                 ])
                 .unwrap()
@@ -645,7 +645,7 @@ rules:
         .unwrap();
         assert_eq!(map["rule-providers"]["foreign"], foreign);
         assert_eq!(
-            map["rule-providers"][format!("cor-set-{}", sets[0].id.0)]["path"],
+            map["rule-providers"][format!("peko-set-{}", sets[0].id.0)]["path"],
             sets[0].snapshot_path()
         );
     }
@@ -727,7 +727,7 @@ unrelated: {<<: null}
         assert_eq!(result["rules"][1], "DOMAIN,overlay.example.test,DIRECT");
         assert_eq!(
             result["rules"][2],
-            format!("RULE-SET,cor-set-{},DIRECT", sets[0].id.0)
+            format!("RULE-SET,peko-set-{},DIRECT", sets[0].id.0)
         );
         assert_eq!(result["rules"][3], "MATCH,DIRECT");
         assert!(result.get("<<").is_none());

@@ -68,7 +68,7 @@ fn colored(pixel: &&Rgb8Pixel) -> bool {
 fn offline_emoji_render_in_labels_and_inputs_with_opacity_clipping_and_partial_redraws() {
     let adapter = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
     slint::platform::set_platform(Box::new(Headless(adapter.clone()))).unwrap();
-    clash_client_ui::fonts::register_emoji().unwrap();
+    peko_client_ui::fonts::register_emoji().unwrap();
     let window = EmojiProbe::new().unwrap();
     adapter.set_size(slint::PhysicalSize::new(512, 144));
     window.show().unwrap();

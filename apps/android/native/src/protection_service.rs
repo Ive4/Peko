@@ -1,13 +1,13 @@
 //! Process-scoped enforcement, independent of the Slint Activity's lifetime.
 use crate::protection_service_state::{RequestGate, RequestTracker, acknowledge_stopped_pause};
 use anyhow::{Context, Result};
-use clash_mobile_runtime::{core, native_response};
 use jni::{
     Env, EnvUnowned, JValue, jni_sig, jni_str,
     objects::{JClass, JString},
     refs::Global,
     vm::JavaVM,
 };
+use peko_mobile_runtime::{core, native_response};
 use serde::Deserialize;
 use serde_json::json;
 use std::sync::{Arc, Mutex};
@@ -48,7 +48,7 @@ static STATE: Mutex<(bool, core::claude_check::guard::Snapshot)> = Mutex::new((
 ));
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_clashofrust_android_ProtectionRuntime_nativeRecover(
+pub extern "system" fn Java_org_peko_android_ProtectionRuntime_nativeRecover(
     mut unowned_env: EnvUnowned<'_>,
     _: JClass<'_>,
     root: JString<'_>,
@@ -260,7 +260,7 @@ fn configure(env: &mut Env<'_>, class: JClass<'_>, value: JString<'_>) -> Result
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_clashofrust_android_ProtectionRuntime_nativeConfigure(
+pub extern "system" fn Java_org_peko_android_ProtectionRuntime_nativeConfigure(
     mut unowned_env: EnvUnowned<'_>,
     class: JClass<'_>,
     value: JString<'_>,
@@ -277,7 +277,7 @@ pub extern "system" fn Java_org_clashofrust_android_ProtectionRuntime_nativeConf
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_clashofrust_android_ProtectionRuntime_notificationHealth(
+pub extern "system" fn Java_org_peko_android_ProtectionRuntime_notificationHealth(
     _: EnvUnowned<'_>,
     _: JClass<'_>,
 ) -> jni::sys::jint {
@@ -299,7 +299,7 @@ pub extern "system" fn Java_org_clashofrust_android_ProtectionRuntime_notificati
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_clashofrust_android_ProtectionRuntime_nativeState(
+pub extern "system" fn Java_org_peko_android_ProtectionRuntime_nativeState(
     mut unowned_env: EnvUnowned<'_>,
     _: JClass<'_>,
 ) -> jni::sys::jstring {

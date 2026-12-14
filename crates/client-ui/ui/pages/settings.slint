@@ -17,6 +17,7 @@ component SettingsRailItem inherits Rectangle {
     in property <image> icon;
     in property <bool> selected;
     in property <bool> compact;
+    in property <bool> fill: false;
     callback clicked();
     property <bool> interactive: !ControlAccess.modal-blocked() && !ControlAccess.notice-blocked();
     property <bool> keyboard-focus: false;
@@ -25,8 +26,8 @@ component SettingsRailItem inherits Rectangle {
         bounds: [root.absolute-position.x, root.absolute-position.y, root.width, root.height];
     }
     height: root.compact ? max(32px, Theme.detail-size * 1.5 + 10px) : max(36px, Theme.body-size * 1.45 + 12px);
-    min-width: root.compact ? content.preferred-width : 0px;
-    horizontal-stretch: root.compact ? 0 : 1;
+    min-width: root.compact && !root.fill ? content.preferred-width : 0px;
+    horizontal-stretch: root.compact && !root.fill ? 0 : 1;
     border-radius: 9px;
     background: root.selected ? Theme.accent-wash
         : area.pressed ? Theme.inset
@@ -85,14 +86,9 @@ component SettingsRailItem inherits Rectangle {
 
 export component SettingsNavigation inherits Flickable {
     in property <int> active-section;
+    in property <bool> wrap: false;
+    in property <length> available-width: 0px;
     callback chosen(int);
-    height: navigation.preferred-height;
-    min-width: 0px;
-    preferred-width: navigation.preferred-width;
-    horizontal-stretch: 0;
-    vertical-stretch: 0;
-    content-width: max(self.width, navigation.preferred-width);
-    content-height: self.height;
     property <[string]> labels: [@tr("常规"), @tr("网络"), @tr("外观"), @tr("更新与数据"), @tr("计划任务"), @tr("备份")];
     property <[image]> icons: [
         @image-url("../icons/settings.svg"),
@@ -102,10 +98,41 @@ export component SettingsNavigation inherits Flickable {
         @image-url("../icons/timer.svg"),
         @image-url("../icons/shield-check.svg")
     ];
-    navigation := HorizontalLayout {
-        x: 0px; y: 0px; width: self.preferred-width; height: parent.height;
+    labels-measure := Text {
+        visible: false;
+        font-size: Theme.detail-size;
+        text: @tr("常规") + @tr("网络") + @tr("外观") + @tr("更新与数据") + @tr("计划任务") + @tr("备份");
+    }
+    property <length> single-row-width: 254px + labels-measure.preferred-width;
+    property <bool> wrapped: root.wrap && root.available-width > 0px && root.available-width < root.single-row-width;
+    property <int> grid-columns: root.available-width >= 420px * Theme.text-scale ? 3 : 2;
+    property <length> item-height: max(32px, Theme.detail-size * 1.5 + 10px);
+    height: root.wrapped ? (ceil(root.labels.length / root.grid-columns) * root.item-height + (ceil(root.labels.length / root.grid-columns) - 1) * 4px) : root.item-height;
+    min-width: 0px;
+    preferred-width: root.single-row-width;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    content-width: root.wrapped ? self.width : max(self.width, root.single-row-width);
+    content-height: self.height;
+    if !root.wrapped: HorizontalLayout {
+        x: 0px; y: 0px; width: root.single-row-width; height: parent.height;
         spacing: 4px; alignment: start;
         for title[index] in root.labels: SettingsRailItem {
+            geometry-key: "settings-section:" + index;
+            text: title;
+            icon: root.icons[index];
+            compact: true;
+            selected: root.active-section == index;
+            clicked => { root.chosen(index); }
+        }
+    }
+    if root.wrapped: GridLayout {
+        x: 0px; y: 0px; width: root.width; height: parent.height;
+        spacing: 4px;
+        for title[index] in root.labels: SettingsRailItem {
+            col: mod(index, root.grid-columns);
+            row: floor(index / root.grid-columns);
+            fill: true;
             geometry-key: "settings-section:" + index;
             text: title;
             icon: root.icons[index];
@@ -182,7 +209,7 @@ component IntervalSettingRow inherits Rectangle {
             Rectangle { horizontal-stretch: 1; }
             Field {
                 text <=> root.value;
-                width: 72px;
+                width: 76px * Theme.text-scale;
                 horizontal-stretch: 0;
                 enabled: root.editable;
                 edited(next) => { root.edited(next); }
@@ -199,7 +226,7 @@ component IntervalSettingRow inherits Rectangle {
         }
         if root.stack-controls: VerticalLayout {
             spacing: 8px;
-            HorizontalLayout {
+            if root.width >= 440px * Theme.text-scale: HorizontalLayout {
                 spacing: 6px;
                 cross-axis-alignment: center;
                 alignment: start;
@@ -216,13 +243,36 @@ component IntervalSettingRow inherits Rectangle {
                     }
                 }
             }
+            if root.width < 440px * Theme.text-scale: GridLayout {
+                spacing: 6px;
+                for label[index] in root.preset-labels: Rectangle {
+                    col: mod(index, 2);
+                    row: floor(index / 2);
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    height: preset-btn.height;
+                    preset-btn := ActionButton {
+                        width: parent.width;
+                        geometry-key: root.geometry-prefix != "" ? root.geometry-prefix + "-preset:" + root.preset-values[index] : "";
+                        text: label;
+                        compact: true;
+                        quiet: root.value != root.preset-values[index];
+                        selected: root.value == root.preset-values[index];
+                        enabled: root.save-enabled;
+                        clicked => {
+                            root.value = root.preset-values[index];
+                            root.saved(root.preset-values[index]);
+                        }
+                    }
+                }
+            }
             HorizontalLayout {
                 spacing: 6px;
                 cross-axis-alignment: center;
                 alignment: start;
                 Field {
                     text <=> root.value;
-                    width: 84px;
+                    width: 84px * Theme.text-scale;
                     horizontal-stretch: 0;
                     enabled: root.editable;
                     edited(next) => { root.edited(next); }
@@ -258,6 +308,8 @@ export component SettingsPage inherits PageSurface {
         }
     }
     property <bool> stack-intervals: root.width < 580px * Theme.text-scale;
+    property <bool> compact-rows: root.width < 560px * Theme.text-scale;
+    property <length> max-select-width: max(120px, root.width - 2 * Theme.card-padding);
     property <bool> dns-locked: !UiData.working && !UiData.update-busy && !UiData.protected && !UiData.protection-pending;
     property <bool> schedule-editable: !UiData.protected && !UiData.protection-pending;
     property <bool> schedule-saveable: !UiData.working && !UiData.protected && !UiData.protection-pending;
@@ -280,6 +332,8 @@ export component SettingsPage inherits PageSurface {
             vertical-stretch: 0;
             SettingsNavigation {
                 width: parent.width;
+                wrap: true;
+                available-width: root.width;
                 active-section: root.active-section;
                 chosen(index) => { root.go-to-section(index); }
             }
@@ -289,6 +343,8 @@ export component SettingsPage inherits PageSurface {
         settings-scroll := PageScroll {
             vertical-stretch: 1;
             min-height: 0px;
+            x: 0px;
+            width: parent.width + Theme.content-gap;
             content-key: "settings-cat:" + root.active-section;
             content-y <=> UiData.scroll-settings;
             VerticalLayout {
@@ -296,7 +352,6 @@ export component SettingsPage inherits PageSurface {
                 padding-right: Theme.content-gap;
                 padding-bottom: Theme.card-padding;
                 spacing: Theme.section-gap;
-                max-width: 780px;
 
                     // 0: 常规
                     if root.active-section == 0: VerticalLayout {
@@ -308,14 +363,30 @@ export component SettingsPage inherits PageSurface {
                         }
                         ListPanel {
                             FormRow { title: @tr("语言/language");
+                                stack: root.compact-rows;
                                 Select {
                                     geometry-key: "language";
-                                    width: 162px * Theme.text-scale; horizontal-stretch: 0;
+                                    width: min(162px * Theme.text-scale, root.max-select-width); horizontal-stretch: 0;
                                     options: LanguageOptions.tags;
                                     value: UiData.language;
                                     display-value(tag) => { LanguageOptions.label(tag) }
                                     enabled: UiData.ready && !UiData.exiting && !UiData.update-busy;
                                     selected(index, value) => { UiActions.dispatch(Intent.language, value, ""); }
+                                }
+                            }
+                            Divider { }
+                            FormRow {
+                                title: @tr("日志级别");
+                                hint: UiData.core-log-level-hint;
+                                stack: root.compact-rows;
+                                Select {
+                                    geometry-key: "core-log-level";
+                                    width: min(180px * Theme.text-scale, root.max-select-width);
+                                    horizontal-stretch: 0;
+                                    options: UiData.core-log-level-options;
+                                    value: UiData.core-log-level;
+                                    enabled: UiData.ready && !UiData.working && !UiData.exiting && !UiData.protected && !UiData.protection-pending;
+                                    selected(index, value) => { UiActions.dispatch(Intent.core-log-level, value, ""); }
                                 }
                             }
                             Divider { }
@@ -345,6 +416,7 @@ export component SettingsPage inherits PageSurface {
                                 FormRow {
                                     title: @tr("官网使用指南");
                                     hint: @tr("查看桌面端、命令行与排障手册");
+                                    stack: root.compact-rows;
                                     ActionButton {
                                         geometry-key: "settings-open-guide";
                                         text: @tr("在浏览器打开");
@@ -390,10 +462,11 @@ export component SettingsPage inherits PageSurface {
                                 FormRow {
                                     title: @tr("混合端口");
                                     hint: @tr("HTTP 与 SOCKS5 共用监听端口");
-                                    Field { text <=> UiData.mixed-port; width: 96px; horizontal-stretch: 0; enabled: root.dns-locked; edited(value) => { UiActions.dispatch(Intent.mixed-port, value, ""); } }
+                                    Field { text <=> UiData.mixed-port; width: 96px * Theme.text-scale; horizontal-stretch: 0; enabled: root.dns-locked; edited(value) => { UiActions.dispatch(Intent.mixed-port, value, ""); } }
                                 }
                                 if UiData.ports-dirty: Divider { }
                                 if UiData.ports-dirty: FormRow { title: @tr("端口已修改");
+                                    stack: root.compact-rows;
                                     ActionButton { text: @tr("保存并重启内核"); compact: true; primary: true; enabled: !UiData.working && !UiData.protected && !UiData.protection-pending; clicked => { UiActions.dispatch(Intent.save-ports, "", ""); } }
                                 }
                             }
@@ -424,9 +497,10 @@ export component SettingsPage inherits PageSurface {
                                 FormRow {
                                     title: @tr("自动切换策略");
                                     hint: UiData.auto-switch-policy-hint;
+                                    stack: root.compact-rows;
                                     Select {
                                         geometry-key: "auto-switch-policy";
-                                        width: 180px * Theme.text-scale;
+                                        width: min(180px * Theme.text-scale, root.max-select-width);
                                         horizontal-stretch: 0;
                                         options: UiData.auto-switch-policy-options;
                                         value: UiData.auto-switch-policy;
@@ -456,6 +530,7 @@ export component SettingsPage inherits PageSurface {
                                     hint: UiData.pac-busy ? @tr("正在处理 PAC 请求…")
                                         : !UiData.pac-loaded ? @tr("点击读取当前 PAC 规则与生效状态")
                                         : UiData.pac-effective + (UiData.pac-counts != "" ? " · " + UiData.pac-counts : "");
+                                    stack: root.compact-rows;
                                     ActionButton {
                                         geometry-key: "settings-pac-status";
                                         text: UiData.pac-loaded ? @tr("刷新状态") : @tr("读取状态");
@@ -484,6 +559,7 @@ export component SettingsPage inherits PageSurface {
                                 if UiData.pac-loaded: FormRow {
                                     title: @tr("规则来源");
                                     hint: @tr("使用内置规则或从 HTTPS 订阅生成本机 PAC 脚本");
+                                    stack: root.compact-rows;
                                     ActionButton {
                                         geometry-key: "settings-pac-builtin";
                                         text: @tr("内置 PAC"); compact: true;
@@ -504,9 +580,10 @@ export component SettingsPage inherits PageSurface {
                                 if UiData.pac-loaded && UiData.pac-subscription: Divider { }
                                 if UiData.pac-loaded && UiData.pac-subscription: FormRow {
                                     title: @tr("订阅预设");
+                                    stack: root.compact-rows;
                                     Select {
                                         geometry-key: "pac:subscription-preset";
-                                        width: 272px * Theme.text-scale; horizontal-stretch: 0;
+                                        width: min(272px * Theme.text-scale, root.max-select-width); horizontal-stretch: 0;
                                         enabled: UiData.pac-mutable && !UiData.pac-busy;
                                         options: ["loyalsoldier", "gfwlist", "custom"];
                                         value: UiData.pac-preset;
@@ -565,6 +642,7 @@ export component SettingsPage inherits PageSurface {
                                 if UiData.pac-loaded: FormRow {
                                     title: @tr("保存与验证");
                                     hint: @tr("保存后立即校验并切换来源，可在网络诊断测试域名决策");
+                                    stack: root.compact-rows;
                                     ActionButton {
                                         geometry-key: "settings-pac-preview-jump";
                                         text: @tr("测试决策");
@@ -600,17 +678,19 @@ export component SettingsPage inherits PageSurface {
                             }
                             if !Theme.seasonal: Divider { }
                             if !Theme.seasonal: FormRow { title: @tr("强调色");
+                                stack: root.compact-rows;
                                 AccentSwatches { selected: UiData.accent; enabled: !UiData.exiting; chosen(index) => { UiActions.dispatch(Intent.accent-color, "" + index, ""); } }
                             }
                             Divider { }
                             FormRow { title: @tr("字号");
-                                Select { geometry-key: "text-scale"; width: 100px; horizontal-stretch: 0; value: "" + UiData.text-scale + "%"; options: ["80%", "90%", "100%", "110%", "125%", "150%"]; enabled: !UiData.exiting; selected(index, value) => { UiActions.dispatch(Intent.text-scale, value, ""); } }
+                                Select { geometry-key: "text-scale"; width: 100px * Theme.text-scale; horizontal-stretch: 0; value: "" + UiData.text-scale + "%"; options: ["80%", "90%", "100%", "110%", "125%", "150%"]; enabled: !UiData.exiting; selected(index, value) => { UiActions.dispatch(Intent.text-scale, value, ""); } }
                             }
                             Divider { }
                             FormRow { title: @tr("窗口大小");
-                                Field { width: 76px; horizontal-stretch: 0; text <=> UiData.window-width; enabled: !UiData.exiting; edited(value) => { UiActions.dispatch(Intent.window-width, value, ""); } }
+                                stack: root.compact-rows;
+                                Field { width: 76px * Theme.text-scale; horizontal-stretch: 0; text <=> UiData.window-width; enabled: !UiData.exiting; edited(value) => { UiActions.dispatch(Intent.window-width, value, ""); } }
                                 Caption { text: "×"; horizontal-stretch: 0; }
-                                Field { width: 76px; horizontal-stretch: 0; text <=> UiData.window-height; enabled: !UiData.exiting; edited(value) => { UiActions.dispatch(Intent.window-height, value, ""); } }
+                                Field { width: 76px * Theme.text-scale; horizontal-stretch: 0; text <=> UiData.window-height; enabled: !UiData.exiting; edited(value) => { UiActions.dispatch(Intent.window-height, value, ""); } }
                                 ActionButton { text: @tr("恢复默认"); compact: true; quiet: true; enabled: !UiData.exiting; clicked => { UiActions.dispatch(Intent.reset-window, "", ""); } }
                             }
                         }
@@ -628,6 +708,7 @@ export component SettingsPage inherits PageSurface {
                             title: @tr("应用更新");
                             ListPanel {
                                 FormRow { title: @tr("当前版本 {}", UiData.version); hint: UiData.update-status;
+                                    stack: root.compact-rows;
                                     ActionButton { text: @tr("检查更新"); compact: true; busy: UiData.update-checking; enabled: !UiData.update-checking && !UiData.update-busy && !UiData.protected && !UiData.protection-pending; clicked => { UiActions.dispatch(Intent.check-update, "", ""); } }
                                 }
                                 Divider { }
@@ -636,6 +717,7 @@ export component SettingsPage inherits PageSurface {
                                 }
                                 Divider { }
                                 FormRow { title: @tr("安装包");
+                                    stack: root.compact-rows;
                                     ActionButton { text: @tr("查看 Release"); compact: true; clicked => { UiActions.dispatch(Intent.open-release, "", ""); } }
                                     if UiData.update-installable: ActionButton { text: @tr("下载安装"); compact: true; primary: true; enabled: !UiData.update-checking && !UiData.update-busy && !UiData.protected && !UiData.protection-pending; clicked => { UiActions.dispatch(Intent.install-update, "", ""); } }
                                 }
@@ -661,9 +743,10 @@ export component SettingsPage inherits PageSurface {
                                 FormRow {
                                     title: @tr("Geo 数据源");
                                     hint: @tr("切换数据源时将重新下载并校验完整 Geo 数据");
+                                    stack: root.compact-rows;
                                     Select {
                                         geometry-key: "geo-source";
-                                        width: 180px * Theme.text-scale;
+                                        width: min(180px * Theme.text-scale, root.max-select-width);
                                         horizontal-stretch: 0;
                                         options: UiData.geo-source-options;
                                         value: UiData.geo-source;
@@ -673,6 +756,7 @@ export component SettingsPage inherits PageSurface {
                                 }
                                 Divider { }
                                 FormRow { title: @tr("Geo 数据"); hint: UiData.geo-status;
+                                    stack: root.compact-rows;
                                     ActionButton { text: @tr("更新 Geo 数据"); compact: true; busy: UiData.geo-updating; enabled: UiData.ready && !UiData.working && !UiData.geo-updating && !UiData.protected && !UiData.protection-pending; clicked => { UiActions.dispatch(Intent.update-geo, "", ""); } }
                                 }
                                 Divider { }
@@ -721,9 +805,10 @@ export component SettingsPage inherits PageSurface {
                                 FormRow {
                                     title: @tr("订阅策略组冲突");
                                     hint: @tr("更新订阅时同名策略组的处理方式");
+                                    stack: root.compact-rows;
                                     Select {
                                         geometry-key: "subscription-group-conflict";
-                                        width: 180px * Theme.text-scale;
+                                        width: min(180px * Theme.text-scale, root.max-select-width);
                                         horizontal-stretch: 0;
                                         options: UiData.subscription-group-conflict-options;
                                         value: UiData.subscription-group-conflict;
@@ -784,6 +869,7 @@ export component SettingsPage inherits PageSurface {
                                         : !UiData.pac-subscription ? @tr("当前使用内置 PAC 规则，无需定时拉取")
                                         : UiData.pac-auto-update ? @tr("已开启 · 每 {} 分钟自动更新", UiData.pac-interval)
                                         : @tr("已关闭自动更新");
+                                    stack: root.compact-rows;
                                     ActionButton {
                                         geometry-key: "schedule-open-pac";
                                         text: @tr("前往配置");
@@ -809,6 +895,7 @@ export component SettingsPage inherits PageSurface {
                                 FormRow {
                                     title: @tr("备份文件");
                                     hint: @tr("包含订阅、规则、覆写和可移植设置，可能含节点凭据。");
+                                    stack: root.compact-rows;
                                     ActionButton {
                                         geometry-key: "backup-export";
                                         text: @tr("导出备份"); compact: true; enabled: UiData.backup-available;
@@ -818,12 +905,14 @@ export component SettingsPage inherits PageSurface {
                                 Divider { }
                                 FormRow {
                                     title: @tr("恢复范围");
-                                    BackupScopeSelect { geometry-key: "backup-scope"; }
+                                    stack: root.compact-rows;
+                                    BackupScopeSelect { geometry-key: "backup-scope"; max-width-limit: root.max-select-width; }
                                 }
                                 Divider { }
                                 FormRow {
                                     title: @tr("恢复备份");
                                     hint: UiData.backup-busy ? @tr("正在处理备份…") : "";
+                                    stack: root.compact-rows;
                                     ActionButton {
                                         geometry-key: "backup-preview";
                                         text: @tr("选择备份文件"); compact: true; enabled: UiData.backup-available;

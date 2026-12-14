@@ -1,4 +1,4 @@
-use clash_client_ui::{AppWindow, Motion};
+use peko_client_ui::{AppWindow, Motion};
 use slint::ComponentHandle;
 use std::sync::atomic::{AtomicBool, Ordering};
 

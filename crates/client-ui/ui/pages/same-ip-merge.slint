@@ -4,6 +4,7 @@ import { PageScroll, Label, Caption, Heading, Paragraph, ActionButton, Badge, Di
 
 export component SameIpMergePage inherits Rectangle {
     property <bool> editable: !UiData.working && !UiData.update-busy && !UiData.protected && !UiData.protection-pending;
+    property <bool> compact-rows: root.width < 580px * Theme.text-scale;
     VerticalLayout {
         width: parent.width;
         height: parent.height;
@@ -49,23 +50,30 @@ export component SameIpMergePage inherits Rectangle {
                 spacing: Theme.section-gap;
                 VerticalLayout {
                     spacing: Theme.content-gap;
-                    HorizontalLayout {
-                        cross-axis-alignment: center;
-                        spacing: Theme.content-gap;
-                        Heading { text: @tr("协议优先级"); font-size: Theme.body-size; horizontal-stretch: 1; }
-                        ActionButton {
-                            geometry-key: "same-ip-priority-reset";
-                            text: @tr("恢复推荐顺序");
-                            compact: true; quiet: true;
-                            enabled: root.editable && !UiData.same-ip-priority-recommended;
-                            clicked => { UiActions.dispatch(Intent.same-ip-priority-reset, "", ""); }
-                        }
-                        ActionButton {
-                            geometry-key: "same-ip-priority-apply";
-                            text: @tr("应用顺序");
-                            compact: true; primary: true;
-                            enabled: root.editable && UiData.same-ip-priority-dirty;
-                            clicked => { UiActions.dispatch(Intent.same-ip-priority-apply, "", ""); }
+                    GridLayout {
+                        spacing: root.compact-rows ? 8px : Theme.content-gap;
+                        Heading { col: 0; row: 0; text: @tr("协议优先级"); font-size: Theme.body-size; horizontal-stretch: 1; min-width: 0px; }
+                        HorizontalLayout {
+                            col: root.compact-rows ? 0 : 1;
+                            row: root.compact-rows ? 1 : 0;
+                            spacing: Theme.content-gap;
+                            alignment: root.compact-rows ? start : end;
+                            cross-axis-alignment: center;
+                            horizontal-stretch: root.compact-rows ? 1 : 0;
+                            ActionButton {
+                                geometry-key: "same-ip-priority-reset";
+                                text: @tr("恢复推荐顺序");
+                                compact: true; quiet: true;
+                                enabled: root.editable && !UiData.same-ip-priority-recommended;
+                                clicked => { UiActions.dispatch(Intent.same-ip-priority-reset, "", ""); }
+                            }
+                            ActionButton {
+                                geometry-key: "same-ip-priority-apply";
+                                text: @tr("应用顺序");
+                                compact: true; primary: true;
+                                enabled: root.editable && UiData.same-ip-priority-dirty;
+                                clicked => { UiActions.dispatch(Intent.same-ip-priority-apply, "", ""); }
+                            }
                         }
                     }
                     Caption {
@@ -76,30 +84,43 @@ export component SameIpMergePage inherits Rectangle {
                         for item[index] in UiData.same-ip-protocol-priority: VerticalLayout {
                             spacing: 0px;
                             if index > 0: Divider { }
-                            HorizontalLayout {
-                                height: max(46px, Theme.control-height + 10px);
+                            GridLayout {
                                 padding-left: Theme.card-padding; padding-right: Theme.card-padding;
-                                spacing: Theme.content-gap; cross-axis-alignment: center;
-                                Badge { text: "#" + item.rank; tone: index == 0 ? 1 : 4; compact: true; }
-                                Label { text: item.label; font-weight: 500; horizontal-stretch: 1; }
-                                Caption { text: item.key; horizontal-stretch: 0; }
-                                ActionButton {
-                                    geometry-key: "same-ip-top:" + item.key;
-                                    text: @tr("置顶"); compact: true; quiet: true;
-                                    enabled: root.editable && index > 0;
-                                    clicked => { UiActions.dispatch(Intent.same-ip-priority-move, item.key, "top"); }
+                                padding-top: 8px; padding-bottom: 8px;
+                                spacing: Theme.content-gap;
+                                HorizontalLayout {
+                                    col: 0; row: 0;
+                                    min-width: 0px; horizontal-stretch: 1;
+                                    spacing: Theme.content-gap; cross-axis-alignment: center;
+                                    Badge { text: "#" + item.rank; tone: index == 0 ? 1 : 4; compact: true; }
+                                    Label { text: item.label; font-weight: 500; horizontal-stretch: 1; }
+                                    Caption { text: item.key; horizontal-stretch: 0; }
                                 }
-                                ActionButton {
-                                    geometry-key: "same-ip-up:" + item.key;
-                                    text: @tr("上移"); compact: true; quiet: true;
-                                    enabled: root.editable && index > 0;
-                                    clicked => { UiActions.dispatch(Intent.same-ip-priority-move, item.key, "up"); }
-                                }
-                                ActionButton {
-                                    geometry-key: "same-ip-down:" + item.key;
-                                    text: @tr("下移"); compact: true; quiet: true;
-                                    enabled: root.editable && index + 1 < UiData.same-ip-protocol-priority.length;
-                                    clicked => { UiActions.dispatch(Intent.same-ip-priority-move, item.key, "down"); }
+                                HorizontalLayout {
+                                    col: root.compact-rows ? 0 : 1;
+                                    row: root.compact-rows ? 1 : 0;
+                                    spacing: Theme.content-gap;
+                                    alignment: root.compact-rows ? start : end;
+                                    cross-axis-alignment: center;
+                                    horizontal-stretch: root.compact-rows ? 1 : 0;
+                                    ActionButton {
+                                        geometry-key: "same-ip-top:" + item.key;
+                                        text: @tr("置顶"); compact: true; quiet: true;
+                                        enabled: root.editable && index > 0;
+                                        clicked => { UiActions.dispatch(Intent.same-ip-priority-move, item.key, "top"); }
+                                    }
+                                    ActionButton {
+                                        geometry-key: "same-ip-up:" + item.key;
+                                        text: @tr("上移"); compact: true; quiet: true;
+                                        enabled: root.editable && index > 0;
+                                        clicked => { UiActions.dispatch(Intent.same-ip-priority-move, item.key, "up"); }
+                                    }
+                                    ActionButton {
+                                        geometry-key: "same-ip-down:" + item.key;
+                                        text: @tr("下移"); compact: true; quiet: true;
+                                        enabled: root.editable && index + 1 < UiData.same-ip-protocol-priority.length;
+                                        clicked => { UiActions.dispatch(Intent.same-ip-priority-move, item.key, "down"); }
+                                    }
                                 }
                             }
                         }
@@ -139,7 +160,7 @@ export component SameIpMergePage inherits Rectangle {
                                 HorizontalLayout {
                                     spacing: Theme.content-gap; cross-axis-alignment: center;
                                     Label { text: row.address; font-weight: 600; horizontal-stretch: 1; }
-                                    Badge { text: row.kept; tone: 1; compact: true; width-limit: 420px; }
+                                    Badge { text: row.kept; tone: 1; compact: true; width-limit: min(420px, max(160px, root.width * 0.45)); }
                                 }
                                 Caption { text: row.removed; wrap: word-wrap; }
                             }

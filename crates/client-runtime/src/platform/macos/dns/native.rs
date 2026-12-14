@@ -144,7 +144,7 @@ impl Probe {
 }
 
 pub(super) fn response(packet: &[u8], probes: &Probes) -> Option<Vec<u8>> {
-    const PREFIX: &[u8] = b"\x05probe\x28cor-dns-";
+    const PREFIX: &[u8] = b"\x05probe\x29peko-dns-";
     let nonce_start = 12 + PREFIX.len();
     let mut end = nonce_start + 32;
     if packet.len() < end + 5
@@ -222,9 +222,9 @@ fn check_scope(probes: &Probes, deadline: Instant, scope: &str) -> Result<()> {
     // Only a generated nonce and a configured conflict suffix are queried.
     // The relay terminates them locally even if mDNSResponder retries later.
     let name = if scope.is_empty() {
-        format!("probe.cor-dns-{}.", uuid::Uuid::new_v4().simple())
+        format!("probe.peko-dns-{}.", uuid::Uuid::new_v4().simple())
     } else {
-        format!("probe.cor-dns-{}.{scope}.", uuid::Uuid::new_v4().simple())
+        format!("probe.peko-dns-{}.{scope}.", uuid::Uuid::new_v4().simple())
     };
     ensure!(name.len() <= 254, "保护 DNS 分域过长，无法检查原生解析");
     let probe = Arc::new(Probe::new(&name));
@@ -299,8 +299,8 @@ fn check_scope(probes: &Probes, deadline: Instant, scope: &str) -> Result<()> {
 mod tests {
     use super::*;
 
-    const FIRST: &str = "probe.cor-dns-0123456789abcdef0123456789abcdef.";
-    const SECOND: &str = "probe.cor-dns-fedcba9876543210fedcba9876543210.";
+    const FIRST: &str = "probe.peko-dns-0123456789abcdef0123456789abcdef.";
+    const SECOND: &str = "probe.peko-dns-fedcba9876543210fedcba9876543210.";
 
     fn packet(probe: &Probe, kind: u16) -> Vec<u8> {
         let mut packet = vec![0x12, 0x34, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
@@ -413,10 +413,10 @@ mod tests {
     #[test]
     fn protected_scope_probe_is_local_and_requires_the_matching_nonce() {
         let protected = Arc::new(Probe::new(
-            "probe.cor-dns-0123456789abcdef0123456789abcdef.claude.ai.",
+            "probe.peko-dns-0123456789abcdef0123456789abcdef.claude.ai.",
         ));
         let probes = Arc::new(Mutex::new(Some(protected.clone())));
-        let old = Probe::new("probe.cor-dns-fedcba9876543210fedcba9876543210.claude.ai.");
+        let old = Probe::new("probe.peko-dns-fedcba9876543210fedcba9876543210.claude.ai.");
         assert!(response(&packet(&old, 1), &probes).is_some());
         assert!(!protected.received.load(Ordering::Acquire));
         let request = packet(&protected, 1);
@@ -431,9 +431,9 @@ mod tests {
         let probes = Arc::new(Mutex::new(None));
         for name in [
             "example.com.",
-            "probe.cor-dns-0123456789abcdef0123456789abcdeg.",
-            "probe.cor-dns-0123456789abcdef0123456789abcdef.test.",
-            "probe.cor-dns-0123456789abcdef.",
+            "probe.peko-dns-0123456789abcdef0123456789abcdeg.",
+            "probe.peko-dns-0123456789abcdef0123456789abcdef.test.",
+            "probe.peko-dns-0123456789abcdef.",
         ] {
             assert!(response(&packet(&Probe::new(name), 1), &probes).is_none());
         }

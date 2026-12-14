@@ -6,7 +6,7 @@ use super::{
 use crate::args::Args;
 use crate::messages;
 use anyhow::Result;
-use clash_client_core::{
+use peko_client_core::{
     config::Language,
     ip_report::{self, Counts, Status},
     subscription,
@@ -77,7 +77,7 @@ pub(super) fn ip_results(out: &mut dyn Write, value: &Value, language: Language)
                 && row["summary"].as_str().is_none_or(str::is_empty)
                 && let Some(error) = row["detail"].as_str()
             {
-                clean(&clash_client_core::error_message::localize(error, language))
+                clean(&peko_client_core::error_message::localize(error, language))
             } else if row["summary"].as_str().is_none_or(str::is_empty) {
                 text_in(row, "detail", language)
             } else {

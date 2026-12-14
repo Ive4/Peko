@@ -24,7 +24,7 @@ BUILD_NAMES |= {f'build-android-{arch}' for arch in ('arm64', 'armv7', 'x64')}
 ARCHIVE_NAME = 'build.tar.gz'
 BUILD_SCHEMA = 3
 TEST_NAMES = {'core_integration'}
-RELEASE_BINARIES = {'clash-of-rust', 'clash-desktop-ui', 'clash-tun-launcher', 'cor'}
+RELEASE_BINARIES = {'peko', 'peko-desktop-ui', 'peko-tun-launcher', 'peko-cli'}
 
 
 def require_stripped_linux_binaries(directory):
@@ -40,7 +40,7 @@ def require_stripped_linux_binaries(directory):
 
 
 def commit():
-    if os.environ.get('COR_LINUX_GUEST') == 'true':
+    if os.environ.get('PEKO_LINUX_GUEST') == 'true':
         from linux_guest_environment import is_disposable_test_environment
         source = (ROOT / 'source-commit.txt').read_text().strip()
         if not is_disposable_test_environment() or not re.fullmatch(r'[a-f0-9]{40}', source):
@@ -186,7 +186,7 @@ def export_build(system, arch, tests, output, binaries=None):
             if path.is_file():
                 relative = path.relative_to(root).as_posix()
                 executable = relative.startswith('tests/') or path.name in {
-                    'clash-of-rust'+extension, 'clash-desktop-ui'+extension, 'clash-tun-launcher'+extension, 'cor'+extension, core_filename(system)}
+                    'peko'+extension, 'peko-desktop-ui'+extension, 'peko-tun-launcher'+extension, 'peko-cli'+extension, core_filename(system)}
                 records[relative] = {'sha256': sha256(path), 'size': path.stat().st_size,
                                      'executable': executable}
         manifest = {'schema': BUILD_SCHEMA, 'commit': commit(), 'version': package_version(),
@@ -197,7 +197,7 @@ def export_build(system, arch, tests, output, binaries=None):
         manifest['build_inputs'] = verified_manifest()
         manifest['toolchain'] = toolchain_report(system)
         if system == 'linux' and (os.environ.get('GITHUB_ACTIONS') == 'true'
-                                  or os.environ.get('COR_LINUX_BASELINE')):
+                                  or os.environ.get('PEKO_LINUX_BASELINE')):
             from linux_ci import audit_elf, baseline_report
             manifest['linux_baseline'] = baseline_report()
             manifest['linux_elf'] = audit_elf(root)
@@ -245,8 +245,8 @@ def verify_build(root, system, arch, expected_commit):
                 raise ValueError('Linux build does not match the verified Ubuntu 20.04 baseline')
     records = manifest['files']
     extension = '.exe' if system == 'windows' else ''
-    required = {'payload/LICENSE', 'payload/clash-of-rust'+extension,
-                'payload/clash-desktop-ui'+extension, 'payload/clash-tun-launcher'+extension, 'payload/cor'+extension,
+    required = {'payload/LICENSE', 'payload/peko'+extension,
+                'payload/peko-desktop-ui'+extension, 'payload/peko-tun-launcher'+extension, 'payload/peko-cli'+extension,
                 *(f'payload/resources/{name}' for name in core_resource_names(system)),
                 'payload/resources/core.json', 'payload/resources/geodata.json',
                 *(f'payload/resources/{name}' for name in ('GeoIP.dat', 'GeoSite.dat', 'Country.mmdb', 'ASN.mmdb'))}
@@ -255,8 +255,8 @@ def verify_build(root, system, arch, expected_commit):
     if snapshot and enforce_linux_baseline:
         from linux_ci import glibc_requirements
         audits = manifest.get('linux_elf', {})
-        required_elf = {'payload/clash-of-rust', 'payload/clash-desktop-ui',
-                        'payload/clash-tun-launcher', 'payload/cor',
+        required_elf = {'payload/peko', 'payload/peko-desktop-ui',
+                        'payload/peko-tun-launcher', 'payload/peko-cli',
                         'payload/resources/meow', 'tests/core_integration'}
         if not isinstance(audits, dict) or not required_elf <= audits.keys():
             raise ValueError('Linux ELF compatibility audit is incomplete')
@@ -285,7 +285,7 @@ def verify_build(root, system, arch, expected_commit):
         if os.name != 'nt':
             path.chmod(0o755 if record['executable'] else 0o644)
     payload = root/'payload'
-    for name in ('clash-of-rust', 'clash-desktop-ui', 'clash-tun-launcher', 'cor'):
+    for name in ('peko', 'peko-desktop-ui', 'peko-tun-launcher', 'peko-cli'):
         validate_binary_arch(payload/(name+extension), system, arch)
     validate_binary_arch(payload/'resources'/core_filename(system), system, arch)
     validate_resources(payload/'resources', system)
@@ -296,7 +296,7 @@ def verify_build(root, system, arch, expected_commit):
         if (any(core.get(key) != pin[key] for key in ('repository', 'revision', 'tree', 'version'))
                 or core.get('patch_sha256') != snapshot['constraints'].get('resources/meow-desktop.patch')):
             raise ValueError('Built Meow core differs from the verified dependency snapshot')
-    if system == 'windows' and file_version(payload/'clash-of-rust.exe') != manifest['version']:
+    if system == 'windows' and file_version(payload/'peko.exe') != manifest['version']:
         raise ValueError('Native PE version differs from build metadata')
     return manifest
 
@@ -403,13 +403,13 @@ def fetch_package_inputs(client, run_id, arch, root, expected_commit, expected_c
                          version=None):
     if type(expected_ci_run_id) is not int or expected_ci_run_id <= 0:
         raise ValueError('Package inputs require a verified source CI run')
-    from build_support import validate_version
+    from build_support import validate_version, package_prefix
     version = validate_version(version or package_version())
     wait_package(client, run_id, 'linux', arch, expected_commit, timeout=3600)
     records = client(f'/actions/runs/{run_id}/artifacts?per_page=100')['artifacts']
     records = current_ci_artifacts(client, client(f'/actions/runs/{run_id}'), records)
     suffix = 'amd64' if arch == 'x64' else 'arm64'
-    package = f'Clash-of-Rust-{version}-linux-{suffix}.deb'
+    package = f'{package_prefix(version)}-{version}-linux-{suffix}.deb'
     expected_artifacts = [
             (f'package-linux-{arch}', root/'dist',
              {package, package+'.sha256', 'package-receipt.json'}),

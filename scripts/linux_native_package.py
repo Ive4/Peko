@@ -40,7 +40,7 @@ def arch_filename(version):
 
 def build_rpm(deb, version, output, arch):
     rpm_arch = RPM_ARCHITECTURES[arch]
-    with tempfile.TemporaryDirectory(prefix='cor-rpm-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='peko-rpm-') as temporary:
         work = Path(temporary)
         payload = work/'payload'
         payload.mkdir()
@@ -50,13 +50,13 @@ def build_rpm(deb, version, output, arch):
         with archive.open('wb') as stream:
             run(['ar', 'p', deb, data], stdout=stream)
         run(['tar', 'xf', archive, '-C', payload])
-        marker = payload/'opt/clash-of-rust/package-manager'
+        marker = payload/'opt/peko/package-manager'
         marker.write_text('rpm\n', encoding='ascii')
         marker.chmod(0o644)
-        spec = work/'clash-of-rust.spec'
+        spec = work/'peko.spec'
         spec.write_text(
             '%global __os_install_post %{nil}\n'
-            'Name: clash-of-rust\n'
+            'Name: peko\n'
             f'Version: {native_version(version, "~")}\n'
             'Release: 1\nSummary: Native desktop client for Meow-rs\nLicense: GPL-3.0-only\n'
             f'BuildArch: {rpm_arch}\nAutoReqProv: no\n'
@@ -65,11 +65,11 @@ def build_rpm(deb, version, output, arch):
             '%install\nmkdir -p "%{buildroot}"\n'
             f"cp -a '{payload}/.' \"%{{buildroot}}/\"\n"
             '\n%files\n%defattr(-,root,root,-)\n'
-            '/opt/clash-of-rust\n/usr/bin/cor\n/usr/bin/clash-of-rust\n'
-            '/usr/share/applications/clash-of-rust.desktop\n'
-            '/usr/share/polkit-1/actions/org.clashofrust.tun.policy\n'
-            '/usr/share/icons/hicolor/128x128/apps/clash-of-rust.png\n'
-            '/usr/share/doc/clash-of-rust\n', encoding='utf-8')
+            '/opt/peko\n/usr/bin/peko-cli\n/usr/bin/peko\n'
+            '/usr/share/applications/peko.desktop\n'
+            '/usr/share/polkit-1/actions/org.peko.tun.policy\n'
+            '/usr/share/icons/hicolor/128x128/apps/peko.png\n'
+            '/usr/share/doc/peko\n', encoding='utf-8')
         run(['rpmbuild', '-bb', '--define', f'_topdir {work}', spec])
         packages = list((work/'RPMS'/rpm_arch).glob('*.rpm'))
         if len(packages) != 1:
@@ -84,7 +84,7 @@ def build_arch(deb, version, output, expected_digest):
     if sha256(deb) != expected_digest:
         raise ValueError('Arch recipe source digest mismatch')
     pkgver = native_version(version, 'pre.')
-    with tempfile.TemporaryDirectory(prefix='cor-arch-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='peko-arch-') as temporary:
         directory = Path(temporary)
         shutil.copyfile(deb, directory/'candidate.deb')
         recipe = (ROOT/'installer/arch/PKGBUILD').read_text()
@@ -95,7 +95,7 @@ def build_arch(deb, version, output, expected_digest):
         with info.open('w') as stream:
             subprocess.run(['makepkg', '--printsrcinfo'], cwd=directory, stdout=stream, check=True)
         values = {line.strip() for line in info.read_text().splitlines()}
-        if not {'pkgname = clash-of-rust', 'arch = x86_64', 'source = candidate.deb',
+        if not {'pkgname = peko', 'arch = x86_64', 'source = candidate.deb',
                 f'pkgver = {pkgver}', f'sha256sums = {expected_digest}'} <= values:
             raise ValueError('Arch recipe metadata differs from the verified input')
         subprocess.run(['makepkg', '--cleanbuild', '--noconfirm', '--nodeps'],

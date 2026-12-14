@@ -209,7 +209,7 @@ pub(super) fn protected_scopes(entries: &[ResolverLease]) -> Result<Vec<String>>
 #[cfg(test)]
 mod tests {
     use super::*;
-    const PREFIX: &str = "State:/Network/Service/org.clashofrust.protection.501";
+    const PREFIX: &str = "State:/Network/Service/org.peko.protection.501";
     #[test]
     fn separates_private_dns_and_replaces_every_default_without_changing_preferences() {
         let vpn = json!({

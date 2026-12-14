@@ -567,7 +567,7 @@ impl Engine {
 fn hash_backup_input(hash: &mut Sha256, path: &Path) -> Result<()> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.is_file() => {
-            let (digest, _) = clash_client_core::file_hash::hash_file(path)?;
+            let (digest, _) = peko_client_core::file_hash::hash_file(path)?;
             hash.update([1]);
             hash.update(digest.as_bytes());
         }

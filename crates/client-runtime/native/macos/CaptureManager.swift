@@ -107,10 +107,10 @@ final class CaptureManager: NSObject, @preconcurrency OSSystemExtensionRequestDe
         }
         let tunnel = NETunnelProviderProtocol()
         tunnel.providerBundleIdentifier = CaptureIdentity.extensionID
-        tunnel.serverAddress = "Clash of Rust"
+        tunnel.serverAddress = "Peko"
         tunnel.providerConfiguration = [CapturePreference.key: try preference.encode()]
         manager.protocolConfiguration = tunnel
-        manager.localizedDescription = "Clash of Rust Application Capture"
+        manager.localizedDescription = "Peko Application Capture"
         manager.isOnDemandEnabled = false
         manager.isEnabled = false
         try await manager.saveToPreferences()

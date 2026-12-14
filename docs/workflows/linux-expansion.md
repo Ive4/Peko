@@ -6,7 +6,7 @@
 
 ## Linux 跨版本更新
 
-验证 x64 的公开跨版本更新时，在发行版入口同时填写旧版成功 push CI 的 `update_from_ci` 和目标公开标签 `update_release`。ARM64 继续执行同一套基础容器检查。x64 作业先校验旧候选和目标 Release 的包及摘要，再在一次性 runner 或虚拟机中验证升级。DEB 和 Arch 通过 `cor` 更新；RPM 验证 DNF 或 Zypper 提示并用原生包管理器安装。`published-update.json` 记录实际版本和设置、订阅及原内核状态的保留。旧 CI 附件或 Arch 回执过期后须选择可验证的来源。
+验证 x64 的公开跨版本更新时，在发行版入口同时填写旧版成功 push CI 的 `update_from_ci` 和目标公开标签 `update_release`。ARM64 继续执行同一套基础容器检查。x64 作业先校验旧候选和目标 Release 的包及摘要，再在一次性 runner 或虚拟机中验证升级。DEB 和 Arch 通过 `peko-cli` 更新；RPM 验证 DNF 或 Zypper 提示并用原生包管理器安装。`published-update.json` 记录实际版本和设置、订阅及原内核状态的保留。旧 CI 附件或 Arch 回执过期后须选择可验证的来源。
 
 Ubuntu 24.04 x64 托管 runner 和 Arch x64 来宾在终端验收后补测 GUI。经实际 polkit 授权验证取消、包管理器锁冲突、解锁重试以及升级后的版本与数据。图形结果以 `published-gui-update.json` 为准。
 
@@ -62,13 +62,13 @@ Tumbleweed 的基础验收按架构固定官方镜像清单的摘要。x64 注�
 
 从官方镜像和已核验摘要创建一次性 QEMU/KVM 来宾，基盘只读，系统改动写入独立磁盘。用同提交成功 CI 的候选 DEB、`package-receipt.json` 和 `linux-tun-test`；源码快照中的 `source-commit.txt` 必须与回执提交一致。代理、TUN、真实登录及安装操作均在来宾内执行。
 
-在一次性来宾的初始化阶段创建 `/etc/clash-of-rust-compatibility-vm`，所有者为 `root`、权限为 `0444`，内容为一行 `clash-of-rust disposable compatibility guest v1`，以换行结束。脚本同时要求 `systemd-detect-virt --vm` 返回 `qemu` 或 `kvm`、普通用户身份及 `COR_LINUX_GUEST=true`。完整验收设置 `COR_CI_EXTENDED_TESTS=true`。候选入口为 `scripts/test-release-package.py --linux-compat`，真实登录继续走 `scripts/linux_desktop_login.py`。
+在一次性来宾的初始化阶段创建 `/etc/peko-compatibility-vm`，所有者为 `root`、权限为 `0444`，内容为一行 `peko disposable compatibility guest v1`，以换行结束。脚本同时要求 `systemd-detect-virt --vm` 返回 `qemu` 或 `kvm`、普通用户身份及 `PEKO_LINUX_GUEST=true`。完整验收设置 `PEKO_CI_EXTENDED_TESTS=true`。候选入口为 `scripts/test-release-package.py --linux-compat`，真实登录继续走 `scripts/linux_desktop_login.py`。
 
 真实桌面登录需要为 ARM64 来宾提供图形设备，例如 `virtio-gpu-pci`。Ubuntu 20.04、22.04 和 24.04 走 GDM 的 GNOME X11 登录，26.04 走 GNOME Wayland。隔离 GUI 夹具另测图形授权和窗口。`prepare` 在一次性来宾屏蔽 `sleep.target`，避免桌面空闲后挂起、打断跨重启验收。运行 `prepare` 后重启来宾执行 `first-login`，再重启执行 `background-login`，两次都核对 boot ID。QEMU 应在来宾重启时复位，使用 `-no-reboot` 会使进程退出。
 
 包生命周期可以由宿主下载公开旧版 DEB，再传入来宾。`deb_upgrade_and_uninstall` 和 `native_upgrade_and_uninstall` 的 `previous_deb` 参数只接受一次性本地来宾中与固定发布摘要匹配的文件。
 
-本地逐套运行。下载前、解包后、验收中及清理后记录文件系统余量、镜像与写入盘的实际占用，记录 KVM 或 TCG 及各阶段耗时。本地 TCG 来宾设置 `COR_LINUX_VM_ACCELERATION=tcg`，为 APT 依赖准备预留一小时。ARM64 隔离桌面验收预留 15 分钟，其中 GNOME 合成器启动限时 5 分钟。每套结束关机并回收脱敏报告，清理镜像、写入盘、种子盘和临时固件状态。工具和镜像的临时目录在本轮结束后清理。
+本地逐套运行。下载前、解包后、验收中及清理后记录文件系统余量、镜像与写入盘的实际占用，记录 KVM 或 TCG 及各阶段耗时。本地 TCG 来宾设置 `PEKO_LINUX_VM_ACCELERATION=tcg`，为 APT 依赖准备预留一小时。ARM64 隔离桌面验收预留 15 分钟，其中 GNOME 合成器启动限时 5 分钟。每套结束关机并回收脱敏报告，清理镜像、写入盘、种子盘和临时固件状态。工具和镜像的临时目录在本轮结束后清理。
 
 Ubuntu TCG 来宾可在初始化时跳过命令提示和 MOTD 更新统计索引。这两个钩子与依赖解析无关，仿真时会显著延迟 APT 返回。保留软件源的包索引、签名验证和正常 `dpkg` 配置过程。
 
@@ -112,7 +112,7 @@ Tumbleweed 在来宾关闭预设仓库，使用与云镜像日期一致的签名
 
 来宾的 pacman 按镜像日期使用固定的官方归档。主站不可达时从同日镜像同步数据库。更新来宾、安装测试工具和安装本地候选包共用归档回退。快照包路径下载失败时，根据 pacman 解析出的事务，从镜像的按包名归档补齐仓库依赖及其 `.sig` 文件。逐包核对数据库中的 SHA256，再由 pacman 校验签名并安装。[Arch 官方归档镜像](https://github.com/archlinux/infrastructure/blob/main/docs/servers.md#archive-mirrors)。
 
-发布范围包含 Arch Linux x86_64 时，Release 将提供原生二进制包。首次安装时从包含该包的版本下载 `Clash-of-Rust-<版本>-linux-x86_64.pkg.tar.zst` 及 `.sha256`，核对摘要后执行 `sudo pacman -U ./Clash-of-Rust-<版本>-linux-x86_64.pkg.tar.zst`，其中 `<版本>` 替换为实际版本。包名是 `clash-of-rust`，配方保留 `/opt/clash-of-rust`、随包内核和固定的 polkit 助手路径，并写入 `pacman-release` 标识。
+发布范围包含 Arch Linux x86_64 时，Release 将提供原生二进制包。首次安装时从包含该包的版本下载 `Peko-<版本>-linux-x86_64.pkg.tar.zst` 及 `.sha256`，核对摘要后执行 `sudo pacman -U ./Peko-<版本>-linux-x86_64.pkg.tar.zst`，其中 `<版本>` 替换为实际版本。包名是 `peko`，配方保留 `/opt/peko`、随包内核和固定的 polkit 助手路径，并写入 `pacman-release` 标识。
 
 Arch 工作流使用 CI 的 x64 DEB 在 Arch 环境内重封装，检查安装后的包身份、实际终端更新助手、基础系统代理和 TUN。基础验收使用按摘要固定的 [Arch 官方 OCI 镜像](https://github.com/archlinux/archlinux-docker)，显式跨版本更新使用官方 Cloud 20261115.625457 来宾。Arch 滚动发行版的镜像可能提供 `VERSION_ID`，也可能省略；验收核对系统身份和架构，并在报告中保留实际版本标识。两条路径均校验实际装过的原包与回执再上传。记录作业绑定实际执行验收的 attempt 与归档摘要，发布阶段用同一字节生成校验文件并加入 Release。应用内更新见[版本与更新通道](versions.md#版本与更新通道)。
 

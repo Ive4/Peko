@@ -13,17 +13,17 @@
 </p>
 <p align="center">Native UI · Command line · Per-app routing · Network diagnostics</p>
 <p align="center">
-  <a href="https://github.com/Fu021/Clash-of-Rust/releases/latest"><img src="https://img.shields.io/github/v/release/Fu021/Clash-of-Rust?label=stable&amp;color=2b9b78" alt="Latest stable release"></a>
-  <a href="https://github.com/Fu021/Clash-of-Rust/releases"><img src="https://img.shields.io/github/v/release/Fu021/Clash-of-Rust?include_prereleases&amp;sort=date&amp;label=latest&amp;color=c77d45" alt="Latest release, including pre-releases"></a>
-  <a href="https://github.com/Fu021/Clash-of-Rust/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Fu021/Clash-of-Rust/ci.yml?branch=main&amp;label=CI" alt="CI status for the main branch"></a>
-  <a href="https://github.com/Fu021/Clash-of-Rust/releases"><img src="https://img.shields.io/github/downloads/Fu021/Clash-of-Rust/total?label=downloads&amp;color=577cad" alt="Total downloads across all releases"></a>
+  <a href="https://github.com/Ive4/Peko/releases/latest"><img src="https://img.shields.io/github/v/release/Ive4/Peko?label=stable&amp;color=2b9b78" alt="Latest stable release"></a>
+  <a href="https://github.com/Ive4/Peko/releases"><img src="https://img.shields.io/github/v/release/Ive4/Peko?include_prereleases&amp;sort=date&amp;label=latest&amp;color=c77d45" alt="Latest release, including pre-releases"></a>
+  <a href="https://github.com/Ive4/Peko/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Ive4/Peko/ci.yml?branch=main&amp;label=CI" alt="CI status for the main branch"></a>
+  <a href="https://github.com/Ive4/Peko/releases"><img src="https://img.shields.io/github/downloads/Ive4/Peko/total?label=downloads&amp;color=577cad" alt="Total downloads across all releases"></a>
 </p>
 <p align="center">
-  <a href="https://cor.fu021.uk/en/"><img src="resources/icons/website-button-en.svg" width="176" height="44" alt="Project website — features and downloads"></a>
-  <a href="https://cor.fu021.uk/en/download"><img src="resources/icons/download-button-en.svg" width="136" height="44" alt="Download the installer for your platform and architecture"></a>
+  <a href="https://ive4.github.io/Peko/en/"><img src="resources/icons/website-button-en.svg" width="176" height="44" alt="Project website — features and downloads"></a>
+  <a href="https://ive4.github.io/Peko/en/download"><img src="resources/icons/download-button-en.svg" width="136" height="44" alt="Download the installer for your platform and architecture"></a>
 </p>
 
-Peko (formerly Clash of Rust) is a native proxy client built with **Rust, Slint, and Meow-rs**. The desktop GUI, TUI, and `cor` command line share a backend. Android uses the same Meow source through its system VPN.
+Peko (formerly Clash of Rust) is a native proxy client built with **Rust, Slint, and Meow-rs**. The desktop GUI, TUI, and `peko-cli` command line share a backend. Android uses the same Meow source through its system VPN.
 
 The table lists supported installs and tested environments for **stable release 0.7.5**.
 
@@ -63,29 +63,29 @@ Desktop component previews and an actual terminal frame from an isolated test of
 
 ## Installation and Usage
 
-The table links to stable version 0.7.5. Find `.sha256` files and other versions on the [download page](https://cor.fu021.uk/en/download) and in [GitHub Releases](https://github.com/Fu021/Clash-of-Rust/releases).
+The table links to stable version 0.7.5. Find `.sha256` files and other versions on the [download page](https://ive4.github.io/Peko/en/download) and in [GitHub Releases](https://github.com/Ive4/Peko/releases).
 
 | Platform | Installers and download counts |
 | --- | --- |
-| Windows | [![Windows Setup x64](docs/releases/badges/windows-x64.svg)][windows-x64] [![Windows x64 downloads](https://img.shields.io/github/downloads/Fu021/Clash-of-Rust/v0.7.5/Clash-of-Rust-0.7.5-windows-x64-setup.exe?label=downloads&displayAssetName=false)][windows-x64]<br>[![Windows Setup ARM64](docs/releases/badges/windows-arm64.svg)][windows-arm64] [![Windows ARM64 downloads](https://img.shields.io/github/downloads/Fu021/Clash-of-Rust/v0.7.5/Clash-of-Rust-0.7.5-windows-arm64-setup.exe?label=downloads&displayAssetName=false)][windows-arm64] |
-| Linux | [![Linux DEB x64](docs/releases/badges/linux-x64.svg)][linux-deb-x64] [![Linux DEB x64 downloads](https://img.shields.io/github/downloads/Fu021/Clash-of-Rust/v0.7.5/Clash-of-Rust-0.7.5-linux-amd64.deb?label=downloads&displayAssetName=false)][linux-deb-x64]<br>[![Linux DEB ARM64](docs/releases/badges/linux-arm64.svg)][linux-deb-arm64] [![Linux DEB ARM64 downloads](https://img.shields.io/github/downloads/Fu021/Clash-of-Rust/v0.7.5/Clash-of-Rust-0.7.5-linux-arm64.deb?label=downloads&displayAssetName=false)][linux-deb-arm64]<br>[![Linux RPM x64](docs/releases/badges/linux-rpm-x64.svg)][linux-rpm-x64] [![Linux RPM x64 downloads](https://img.shields.io/github/downloads/Fu021/Clash-of-Rust/v0.7.5/Clash-of-Rust-0.7.5-linux-x86_64.rpm?label=downloads&displayAssetName=false)][linux-rpm-x64]<br>[![Linux RPM ARM64](docs/releases/badges/linux-rpm-arm64.svg)][linux-rpm-arm64] [![Linux RPM ARM64 downloads](https://img.shields.io/github/downloads/Fu021/Clash-of-Rust/v0.7.5/Clash-of-Rust-0.7.5-linux-aarch64.rpm?label=downloads&displayAssetName=false)][linux-rpm-arm64]<br>[![Linux Arch pkg x64](docs/releases/badges/linux-arch-x64.svg)][linux-arch-x64] [![Linux Arch x64 downloads](https://img.shields.io/github/downloads/Fu021/Clash-of-Rust/v0.7.5/Clash-of-Rust-0.7.5-linux-x86_64.pkg.tar.zst?label=downloads&displayAssetName=false)][linux-arch-x64] |
-| macOS | [![macOS DMG Apple Silicon](docs/releases/badges/macos-arm64.svg)][macos-arm64] [![macOS Apple Silicon downloads](https://img.shields.io/github/downloads/Fu021/Clash-of-Rust/v0.7.5/Clash-of-Rust-0.7.5-macos-arm64.dmg?label=downloads&displayAssetName=false)][macos-arm64]<br>[![macOS DMG Intel x64](docs/releases/badges/macos-x64.svg)][macos-x64] [![macOS Intel x64 downloads](https://img.shields.io/github/downloads/Fu021/Clash-of-Rust/v0.7.5/Clash-of-Rust-0.7.5-macos-x64.dmg?label=downloads&displayAssetName=false)][macos-x64] |
-| Android | [![Android APK ARM64](docs/releases/badges/android-arm64.svg)][android-arm64] [![Android ARM64 downloads](https://img.shields.io/github/downloads/Fu021/Clash-of-Rust/v0.7.5/Clash-of-Rust-0.7.5-android-arm64.apk?label=downloads&displayAssetName=false)][android-arm64] (most phones and tablets)<br>[![Android APK ARMv7](docs/releases/badges/android-armv7.svg)][android-armv7] [![Android ARMv7 downloads](https://img.shields.io/github/downloads/Fu021/Clash-of-Rust/v0.7.5/Clash-of-Rust-0.7.5-android-armv7.apk?label=downloads&displayAssetName=false)][android-armv7]<br>[![Android APK x64](docs/releases/badges/android-x64.svg)][android-x64] [![Android x64 downloads](https://img.shields.io/github/downloads/Fu021/Clash-of-Rust/v0.7.5/Clash-of-Rust-0.7.5-android-x64.apk?label=downloads&displayAssetName=false)][android-x64] |
+| Windows | [![Windows Setup x64](docs/releases/badges/windows-x64.svg)][windows-x64] [![Windows x64 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v0.7.5/Clash-of-Rust-0.7.5-windows-x64-setup.exe?label=downloads&displayAssetName=false)][windows-x64]<br>[![Windows Setup ARM64](docs/releases/badges/windows-arm64.svg)][windows-arm64] [![Windows ARM64 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v0.7.5/Clash-of-Rust-0.7.5-windows-arm64-setup.exe?label=downloads&displayAssetName=false)][windows-arm64] |
+| Linux | [![Linux DEB x64](docs/releases/badges/linux-x64.svg)][linux-deb-x64] [![Linux DEB x64 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v0.7.5/Clash-of-Rust-0.7.5-linux-amd64.deb?label=downloads&displayAssetName=false)][linux-deb-x64]<br>[![Linux DEB ARM64](docs/releases/badges/linux-arm64.svg)][linux-deb-arm64] [![Linux DEB ARM64 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v0.7.5/Clash-of-Rust-0.7.5-linux-arm64.deb?label=downloads&displayAssetName=false)][linux-deb-arm64]<br>[![Linux RPM x64](docs/releases/badges/linux-rpm-x64.svg)][linux-rpm-x64] [![Linux RPM x64 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v0.7.5/Clash-of-Rust-0.7.5-linux-x86_64.rpm?label=downloads&displayAssetName=false)][linux-rpm-x64]<br>[![Linux RPM ARM64](docs/releases/badges/linux-rpm-arm64.svg)][linux-rpm-arm64] [![Linux RPM ARM64 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v0.7.5/Clash-of-Rust-0.7.5-linux-aarch64.rpm?label=downloads&displayAssetName=false)][linux-rpm-arm64]<br>[![Linux Arch pkg x64](docs/releases/badges/linux-arch-x64.svg)][linux-arch-x64] [![Linux Arch x64 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v0.7.5/Clash-of-Rust-0.7.5-linux-x86_64.pkg.tar.zst?label=downloads&displayAssetName=false)][linux-arch-x64] |
+| macOS | [![macOS DMG Apple Silicon](docs/releases/badges/macos-arm64.svg)][macos-arm64] [![macOS Apple Silicon downloads](https://img.shields.io/github/downloads/Ive4/Peko/v0.7.5/Clash-of-Rust-0.7.5-macos-arm64.dmg?label=downloads&displayAssetName=false)][macos-arm64]<br>[![macOS DMG Intel x64](docs/releases/badges/macos-x64.svg)][macos-x64] [![macOS Intel x64 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v0.7.5/Clash-of-Rust-0.7.5-macos-x64.dmg?label=downloads&displayAssetName=false)][macos-x64] |
+| Android | [![Android APK ARM64](docs/releases/badges/android-arm64.svg)][android-arm64] [![Android ARM64 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v0.7.5/Clash-of-Rust-0.7.5-android-arm64.apk?label=downloads&displayAssetName=false)][android-arm64] (most phones and tablets)<br>[![Android APK ARMv7](docs/releases/badges/android-armv7.svg)][android-armv7] [![Android ARMv7 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v0.7.5/Clash-of-Rust-0.7.5-android-armv7.apk?label=downloads&displayAssetName=false)][android-armv7]<br>[![Android APK x64](docs/releases/badges/android-x64.svg)][android-x64] [![Android x64 downloads](https://img.shields.io/github/downloads/Ive4/Peko/v0.7.5/Clash-of-Rust-0.7.5-android-x64.apk?label=downloads&displayAssetName=false)][android-x64] |
 
-[windows-x64]: https://github.com/Fu021/Clash-of-Rust/releases/download/v0.7.5/Clash-of-Rust-0.7.5-windows-x64-setup.exe
-[windows-arm64]: https://github.com/Fu021/Clash-of-Rust/releases/download/v0.7.5/Clash-of-Rust-0.7.5-windows-arm64-setup.exe
-[linux-deb-x64]: https://github.com/Fu021/Clash-of-Rust/releases/download/v0.7.5/Clash-of-Rust-0.7.5-linux-amd64.deb
-[linux-deb-arm64]: https://github.com/Fu021/Clash-of-Rust/releases/download/v0.7.5/Clash-of-Rust-0.7.5-linux-arm64.deb
-[linux-rpm-x64]: https://github.com/Fu021/Clash-of-Rust/releases/download/v0.7.5/Clash-of-Rust-0.7.5-linux-x86_64.rpm
-[linux-rpm-arm64]: https://github.com/Fu021/Clash-of-Rust/releases/download/v0.7.5/Clash-of-Rust-0.7.5-linux-aarch64.rpm
-[linux-arch-x64]: https://github.com/Fu021/Clash-of-Rust/releases/download/v0.7.5/Clash-of-Rust-0.7.5-linux-x86_64.pkg.tar.zst
-[macos-arm64]: https://github.com/Fu021/Clash-of-Rust/releases/download/v0.7.5/Clash-of-Rust-0.7.5-macos-arm64.dmg
-[macos-x64]: https://github.com/Fu021/Clash-of-Rust/releases/download/v0.7.5/Clash-of-Rust-0.7.5-macos-x64.dmg
-[android-arm64]: https://github.com/Fu021/Clash-of-Rust/releases/download/v0.7.5/Clash-of-Rust-0.7.5-android-arm64.apk
-[android-armv7]: https://github.com/Fu021/Clash-of-Rust/releases/download/v0.7.5/Clash-of-Rust-0.7.5-android-armv7.apk
-[android-x64]: https://github.com/Fu021/Clash-of-Rust/releases/download/v0.7.5/Clash-of-Rust-0.7.5-android-x64.apk
+[windows-x64]: https://github.com/Ive4/Peko/releases/download/v0.7.5/Clash-of-Rust-0.7.5-windows-x64-setup.exe
+[windows-arm64]: https://github.com/Ive4/Peko/releases/download/v0.7.5/Clash-of-Rust-0.7.5-windows-arm64-setup.exe
+[linux-deb-x64]: https://github.com/Ive4/Peko/releases/download/v0.7.5/Clash-of-Rust-0.7.5-linux-amd64.deb
+[linux-deb-arm64]: https://github.com/Ive4/Peko/releases/download/v0.7.5/Clash-of-Rust-0.7.5-linux-arm64.deb
+[linux-rpm-x64]: https://github.com/Ive4/Peko/releases/download/v0.7.5/Clash-of-Rust-0.7.5-linux-x86_64.rpm
+[linux-rpm-arm64]: https://github.com/Ive4/Peko/releases/download/v0.7.5/Clash-of-Rust-0.7.5-linux-aarch64.rpm
+[linux-arch-x64]: https://github.com/Ive4/Peko/releases/download/v0.7.5/Clash-of-Rust-0.7.5-linux-x86_64.pkg.tar.zst
+[macos-arm64]: https://github.com/Ive4/Peko/releases/download/v0.7.5/Clash-of-Rust-0.7.5-macos-arm64.dmg
+[macos-x64]: https://github.com/Ive4/Peko/releases/download/v0.7.5/Clash-of-Rust-0.7.5-macos-x64.dmg
+[android-arm64]: https://github.com/Ive4/Peko/releases/download/v0.7.5/Clash-of-Rust-0.7.5-android-arm64.apk
+[android-armv7]: https://github.com/Ive4/Peko/releases/download/v0.7.5/Clash-of-Rust-0.7.5-android-armv7.apk
+[android-x64]: https://github.com/Ive4/Peko/releases/download/v0.7.5/Clash-of-Rust-0.7.5-android-x64.apk
 
-On Windows, run the installer. On Linux, choose a DEB, RPM or native Arch package for your distribution and follow the [installation steps](https://cor.fu021.uk/en/download#linux). On macOS, drag the app from the DMG to Applications. On Android, install the APK and approve the first VPN connection. You can add a toggle to Quick Settings.
+On Windows, run the installer. On Linux, choose a DEB, RPM or native Arch package for your distribution and follow the [installation steps](https://ive4.github.io/Peko/en/download#linux). On macOS, drag the app from the DMG to Applications. On Android, install the APK and approve the first VPN connection. You can add a toggle to Quick Settings.
 
 Open the app, import a subscription on the Subscriptions page, and select a node on the Proxies page. From Home, enable System Proxy or TUN. On Android, connect to the VPN from Home.
 
@@ -93,9 +93,9 @@ Upgrades preserve subscriptions and settings. The Windows uninstaller keeps data
 
 ## Command Line
 
-Desktop installers include `cor`. Run `cor` in an interactive terminal to open the terminal interface, `cor start` to start the backend, and `cor help` for available commands. On servers, run `cor proxy tun` to enable TUN. The first use may require system authorization.
+Desktop installers include `peko-cli`. Run `peko-cli` in an interactive terminal to open the terminal interface, `peko-cli start` to start the backend, and `peko-cli help` for available commands. On servers, run `peko-cli proxy tun` to enable TUN. The first use may require system authorization.
 
-When working with an AI agent, ask it to run `cor agent guide` first. The Windows installer adds `cor` to PATH by default. On macOS, launch the app once from Applications to configure PATH for your user. Open a new login shell to run `cor`.
+When working with an AI agent, ask it to run `peko-cli agent guide` first. The Windows installer adds `peko-cli` to PATH by default. On macOS, launch the app once from Applications to configure PATH for your user. Open a new login shell to run `peko-cli`.
 
 ## Memory Usage
 
@@ -122,7 +122,7 @@ Other pages and quick-rule scenarios follow.
 | Back to the home screen after searching | 61.02 | 51.46 | 104.39 |
 | Home screen with all five quick rules enabled | 58.32 | 48.69 | 115.86 |
 
-RSS counts shared pages in full. PSS counts a proportional share. These are short Linux measurements. Actual usage varies with device, configuration and traffic. [Raw 0.7.5 benchmark results](https://github.com/Fu021/Clash-of-Rust/actions/runs/47666287682).
+RSS counts shared pages in full. PSS counts a proportional share. These are short Linux measurements. Actual usage varies with device, configuration and traffic. [Raw 0.7.5 benchmark results](https://github.com/Ive4/Peko/actions/runs/47666287682).
 
 ## Building and Packaging
 
@@ -132,7 +132,7 @@ Install Rust 1.100.1, Python 3.11+, and your platform's native tools. For Window
 
 ```sh
 python3 scripts/prepare-resources.py
-cargo build --target-dir target/desktop -p clash-of-rust -p clash-desktop-ui -p clash-cli --bins --locked
+cargo build --target-dir target/desktop -p peko -p peko-desktop-ui -p peko-cli -p peko-tun-launcher --bins --locked
 ```
 
 Desktop binaries go into `target/desktop/debug/`. Core and Geo resources go into `bundle/`. Keep the desktop host and UI executable in the same directory.
@@ -141,13 +141,17 @@ See the [HarmonyOS H1 build and verification guide](apps/harmonyos/README.md#构
 
 ### GitHub Actions
 
-[CI](https://github.com/Fu021/Clash-of-Rust/actions/workflows/ci.yml) builds and verifies six desktop targets and three Android ABIs. Open **Artifacts** on the successful run and download the `package-*` archive for your platform. It contains the installer and `.sha256` file. **Publish Release** can reuse those artifacts to verify the installers in `check_only` mode.
+[CI](https://github.com/Ive4/Peko/actions/workflows/ci.yml) builds and verifies six desktop targets and three Android ABIs. Open **Artifacts** on the successful run and download the `package-*` archive for your platform. It contains the installer and `.sha256` file. **Publish Release** can reuse those artifacts to verify the installers in `check_only` mode.
 
 ## Contributing
 
-Use the [issue forms](https://github.com/Fu021/Clash-of-Rust/issues/new/choose) to report problems or suggest improvements. To report a failure, export diagnostics from the error notification or Logs page, or run `cor diagnose --output cor-diagnose.json`. Review the JSON before attaching it to the form. AI-assisted PRs are welcome. Run the applicable local checks before submitting.
+Use the [issue forms](https://github.com/Ive4/Peko/issues/new/choose) to report problems or suggest improvements. To report a failure, export diagnostics from the error notification or Logs page, or run `peko-cli diagnose --output peko-diagnose.json`. Review the JSON before attaching it to the form. AI-assisted PRs are welcome. Run the applicable local checks before submitting.
 
 Find detailed usage and development material in the [documentation index](docs/README.md).
+
+## Acknowledgements
+
+Special thanks to the original author [@Fu021](https://github.com/Fu021) for creating and open-sourcing [Fu021/Clash-of-Rust](https://github.com/Fu021/Clash-of-Rust) (GPL-3.0). This project builds upon the upstream repository's architecture, client UI, background runtime, and cross-platform packaging infrastructure.
 
 ## License
 

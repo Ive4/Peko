@@ -4,8 +4,8 @@
   const root = document.documentElement;
   root.classList.add("theme-loading");
   setTimeout(() => root.classList.remove("theme-loading"), 1200);
-  const key = "cor-site-theme";
-  const previewKey = "cor-site-postal-preview";
+  const key = "peko-site-theme";
+  const previewKey = "peko-site-postal-preview";
   const modes = ["auto", "light", "dark"];
   const springAutumn = [7 * 60, 18 * 60];
   const summer = [6 * 60, 20 * 60];
@@ -65,7 +65,7 @@
       apply();
     },
   };
-  window.corPreview = (phrase) => {
+  window.pekoPreview = (phrase) => {
     if (phrase !== undefined && phrase !== "NORTH-POLE") return false;
     preview = phrase !== undefined;
     try {

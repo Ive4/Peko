@@ -354,7 +354,7 @@ impl Protection {
             fixed_groups: Default::default(),
             previous_proxy_selection: None,
             previous_mobile_vpn_plan: None,
-            route: format!("COR-Claude-{}", uuid::Uuid::new_v4().simple()),
+            route: format!("PEKO-Claude-{}", uuid::Uuid::new_v4().simple()),
             previous,
         }
     }
@@ -421,8 +421,8 @@ impl Protection {
             "Claude 保护的代理集合无效"
         );
         ensure!(
-            self.route.starts_with("COR-Claude-")
-                && self.route.len() == 43
+            ((self.route.starts_with("PEKO-Claude-") && self.route.len() == 44)
+                || (self.route.starts_with("COR-Claude-") && self.route.len() == 43))
                 && self
                     .route
                     .bytes()
@@ -1113,7 +1113,7 @@ mod tests {
         .unwrap();
         for domain in ["+.tail-fixture.ts.net", "+.corp.fixture.test"] {
             assert!(
-                runtime["rule-providers"]["COR-FakeIP-Domains"]["payload"]
+                runtime["rule-providers"]["PEKO-FakeIP-Domains"]["payload"]
                     .as_sequence()
                     .unwrap()
                     .contains(&Value::from(domain))
@@ -1314,12 +1314,12 @@ mod tests {
             );
             let probe = if mode == "blacklist" {
                 assert!(
-                    value["rule-providers"]["COR-FakeIP-Domains"]["payload"]
+                    value["rule-providers"]["PEKO-FakeIP-Domains"]["payload"]
                         .as_sequence()
                         .unwrap()
                         .contains(&Value::from("+.bash.ws"))
                 );
-                "rule-set:COR-FakeIP-Domains"
+                "rule-set:PEKO-FakeIP-Domains"
             } else {
                 "+.bash.ws"
             };

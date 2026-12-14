@@ -1,9 +1,9 @@
 use crate::{args::Args, backend, diagnostics, output};
 use anyhow::Result;
-use clash_client_core::doctor::{
+use peko_client_core::doctor::{
     Category, DoctorOptions, DoctorReport, FixReport, FixRequest, SCHEMA,
 };
-use clash_client_runtime::doctor::{DoctorContext, fix, fix_with_callback, run, run_with_callback};
+use peko_client_runtime::doctor::{DoctorContext, fix, fix_with_callback, run, run_with_callback};
 use serde_json::{Value, json};
 use std::io::Write;
 
@@ -227,7 +227,7 @@ mod tests {
         std::fs::write(
             &control,
             serde_json::to_vec(&json!({
-                "protocol": clash_client_runtime::control::PROTOCOL,
+                "protocol": peko_client_runtime::control::PROTOCOL,
                 "port": 65531,
                 "pid": 999_999,
                 "owner": "daemon",

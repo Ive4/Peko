@@ -4,7 +4,7 @@ use super::{
     model::{Page, State},
     render::BodyLine,
 };
-use clash_client_core::config::Language;
+use peko_client_core::config::Language;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PageAction {
@@ -164,7 +164,7 @@ impl PageAction {
                                 .iter()
                                 .find(|connection| connection.id.as_ref() == id)
                         })
-                        .map(clash_client_core::connection::name)
+                        .map(peko_client_core::connection::name)
                         .filter(|name| !name.is_empty())
                         .unwrap_or(id)
                         .into(),
@@ -190,7 +190,7 @@ impl PageAction {
                     .poll
                     .as_ref()
                     .and_then(|poll| poll.meta.profiles.iter().find(|p| p.id == id))
-                    .is_some_and(clash_client_core::config::Profile::is_plugin);
+                    .is_some_and(peko_client_core::config::Profile::is_plugin);
                 form.fields[1].label = language
                     .text("新名称（选填）", "New name (optional)")
                     .into();
@@ -199,8 +199,8 @@ impl PageAction {
                     form.fields[2].locked = true;
                     form.fields[2].label = language
                         .text(
-                            "插件来源（字段与凭据请在 CLI 使用 cor plugin edit）",
-                            "Plugin source (edit fields via `cor plugin edit`)",
+                            "插件来源（字段与凭据请在 CLI 使用 peko-cli plugin edit）",
+                            "Plugin source (edit fields via `peko-cli plugin edit`)",
                         )
                         .into();
                     for idx in [3usize, 4usize] {

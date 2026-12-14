@@ -1,14 +1,14 @@
 use super::*;
 use anyhow::{Context, Result, ensure};
-use clash_client_core::config::rule_set_presets::{
+use peko_client_core::config::rule_set_presets::{
     DUSTINWIN_PRESETS, DUSTINWIN_SCHEMES, find_preset, find_scheme,
 };
-use clash_client_core::config::rule_sets::{
+use peko_client_core::config::rule_sets::{
     Behavior, Catalog, Format, RuleSetBatchImportResult, RuleSetId, RuleSetImport,
     RuleSetRefreshAllResult, RuleSetSource, refresh_error_in,
 };
-use clash_client_runtime::control::Command;
-use clash_desktop_protocol::{Choice, Intent, UiData, models::ViewModels};
+use peko_client_runtime::control::Command;
+use peko_desktop_protocol::{Choice, Intent, UiData, models::ViewModels};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
@@ -293,7 +293,7 @@ impl State {
             if let Some(binding) = bindings.iter_mut().find(|binding| binding.set_id == id) {
                 binding.target.clone_from(target);
             } else {
-                bindings.push(clash_client_core::config::rule_sets::Binding {
+                bindings.push(peko_client_core::config::rule_sets::Binding {
                     set_id: id,
                     target: target.clone(),
                 });
@@ -595,7 +595,7 @@ impl App {
     }
 
     pub(super) fn present_rule_library(&self, data: &UiData, models: &ViewModels) {
-        use clash_desktop_protocol::models::reconcile;
+        use peko_desktop_protocol::models::reconcile;
         use presentation::strings;
         let state = &self.rule_library;
         let language = self.presentation_language;
@@ -651,7 +651,7 @@ impl App {
             &state.error
         };
         data.set_rule_set_error(
-            clash_client_core::error_message::localize(error, language)
+            peko_client_core::error_message::localize(error, language)
                 .as_ref()
                 .into(),
         );
@@ -820,7 +820,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clash_client_core::config::rule_sets::RuleSet;
+    use peko_client_core::config::rule_sets::RuleSet;
 
     #[test]
     fn rule_library_accepts_preview_of_current_revision_on_first_click() {
@@ -919,7 +919,7 @@ mod tests {
 
         catalog.status.insert(
             id,
-            clash_client_core::config::rule_sets::RuleSetStatus {
+            peko_client_core::config::rule_sets::RuleSetStatus {
                 id,
                 last_success_unix: Some(1),
                 last_error: None,

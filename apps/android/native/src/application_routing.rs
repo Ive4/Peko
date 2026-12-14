@@ -1,7 +1,7 @@
 use super::{AndroidData, AndroidIntent, AndroidWindow, ApplicationItem, MobileData, MobileView};
 use crate::{application_routing_mode::selection_after_mode_change, messages};
 use anyhow::{Context, Result, bail};
-use clash_mobile_runtime::{NativeHost, core::config::Language};
+use peko_mobile_runtime::{NativeHost, core::config::Language};
 use serde::Deserialize;
 use serde_json::json;
 use slint::{ComponentHandle, ModelRc, VecModel};

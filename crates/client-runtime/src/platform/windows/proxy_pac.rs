@@ -76,6 +76,31 @@ pub(in crate::platform) fn desired_pac(url: &str) -> ProxyState {
     ])
 }
 
+pub(in crate::platform) fn disable_pac_patch(
+    current: &ProxyState,
+    original: &ProxyState,
+) -> Option<ProxyState> {
+    let Some(Some(ProxyValue::Number(flags))) = current.get(FLAGS_KEY) else {
+        return None;
+    };
+    if flags & PROXY_TYPE_AUTO_PROXY_URL == 0 {
+        return None;
+    }
+    let restored_flags = match original.get(FLAGS_KEY) {
+        Some(Some(ProxyValue::Number(orig_flags)))
+            if orig_flags & PROXY_TYPE_AUTO_PROXY_URL != 0 =>
+        {
+            *orig_flags
+        }
+        _ => (flags & !PROXY_TYPE_AUTO_PROXY_URL) | PROXY_TYPE_DIRECT,
+    };
+    let restored_url = original.get(URL_KEY).cloned().unwrap_or(None);
+    Some(ProxyState::from([
+        (FLAGS_KEY.into(), Some(ProxyValue::Number(restored_flags))),
+        (URL_KEY.into(), restored_url),
+    ]))
+}
+
 pub(super) fn write(state: &ProxyState) -> Result<()> {
     let Some(ProxyValue::Number(flags)) = state.get(FLAGS_KEY).and_then(Option::as_ref) else {
         bail!("无效的 Windows 代理连接标志");
@@ -151,5 +176,32 @@ mod tests {
             Some(ProxyValue::Number(PROXY_TYPE_DIRECT)),
         );
         assert!(!has_enabled_pac_url(&state, app));
+    }
+
+    #[test]
+    fn disable_pac_patch_clears_auto_proxy_flag_while_preserving_auto_detect() {
+        let app = "http://127.0.0.1:7890/app/proxy.pac";
+        let mut current = desired_pac(app);
+        current.insert(
+            FLAGS_KEY.into(),
+            Some(ProxyValue::Number(
+                PROXY_TYPE_DIRECT | PROXY_TYPE_AUTO_PROXY_URL | PROXY_TYPE_AUTO_DETECT,
+            )),
+        );
+        let original = ProxyState::from([
+            (
+                FLAGS_KEY.into(),
+                Some(ProxyValue::Number(PROXY_TYPE_DIRECT)),
+            ),
+            (URL_KEY.into(), None),
+        ]);
+        let patch = disable_pac_patch(&current, &original).unwrap();
+        assert_eq!(
+            patch[FLAGS_KEY],
+            Some(ProxyValue::Number(
+                PROXY_TYPE_DIRECT | PROXY_TYPE_AUTO_DETECT
+            ))
+        );
+        assert_eq!(patch[URL_KEY], None);
     }
 }

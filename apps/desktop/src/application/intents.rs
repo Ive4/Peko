@@ -1,5 +1,5 @@
 use super::*;
-use clash_desktop_protocol::Intent;
+use peko_desktop_protocol::Intent;
 
 fn allowed_during_protection(intent: Intent, value: &str) -> bool {
     matches!(
@@ -110,7 +110,8 @@ fn allowed_during_protection(intent: Intent, value: &str) -> bool {
             | Intent::OpenRelease
             | Intent::OpenGuide
             | Intent::OpenWebsite
-            | Intent::OverviewRefresh
+            | Intent::OverviewNetworkRefresh
+            | Intent::OverviewServicesRefresh
             | Intent::OverviewPrivacy
             | Intent::DoctorOpen
             | Intent::DoctorRun
@@ -263,7 +264,7 @@ impl App {
                 let Some(mode) = b
                     .parse::<usize>()
                     .ok()
-                    .and_then(clash_client_core::desktop_application_rules::MatchMode::from_index)
+                    .and_then(peko_client_core::desktop_application_rules::MatchMode::from_index)
                 else {
                     return Task::none();
                 };
@@ -536,7 +537,8 @@ impl App {
             | Intent::PacStatus => return self.pac_intent(intent, a),
             Intent::NetworkTool => Message::NetworkTool(a.parse().unwrap_or(-1)),
             Intent::ProbeCancel => Message::ProbeCancel,
-            Intent::OverviewRefresh => Message::OverviewRefresh,
+            Intent::OverviewNetworkRefresh => Message::OverviewNetworkRefresh,
+            Intent::OverviewServicesRefresh => Message::OverviewServicesRefresh,
             Intent::OverviewPrivacy => Message::OverviewPrivacy,
             Intent::SiteAll => Message::SiteAll,
             Intent::SiteCancel => Message::SiteCancel,
@@ -570,7 +572,7 @@ impl App {
             Intent::ClaudeProtection => Message::Claude(C::Protection(boolean(a))),
             Intent::ClaudeConfirmProtection => Message::Claude(C::ConfirmProtection),
             Intent::ClaudeFilter => Message::Claude(C::ResultsFilter(
-                clash_of_rust::claude_check::REPORT_SECTIONS
+                peko::claude_check::REPORT_SECTIONS
                     .iter()
                     .position(|section| *section == a),
             )),
@@ -598,7 +600,7 @@ impl App {
                 return Task::none();
             }
             Intent::ThemeChoice => {
-                use clash_client_core::config::appearance::{Appearance, ThemeChoice};
+                use peko_client_core::config::appearance::{Appearance, ThemeChoice};
                 let appearance =
                     Appearance::current(&self.settings, self.installation_root.as_deref());
                 if let Some(choice) = ThemeChoice::from_index(a)
@@ -643,7 +645,7 @@ impl App {
             Intent::FakeIpRemove => Message::FakeIpRemove(a.into()),
             Intent::FakeIpRestoreDefaults => Message::FakeIpRestoreDefaults,
             Intent::FakeIpFilterPreset => {
-                use clash_client_core::config::FakeIpFilterPreset;
+                use peko_client_core::config::FakeIpFilterPreset;
                 let language = self.presentation_language;
                 let Some(preset) = FakeIpFilterPreset::ALL.into_iter().find(|candidate| {
                     candidate.as_str() == a
@@ -669,7 +671,7 @@ impl App {
             )),
             Intent::SameIpMergePreviewRefresh => Message::SameIpMergePreviewRefresh,
             Intent::AutoSwitchPolicy => {
-                use clash_client_core::config::AutoSwitchPolicy;
+                use peko_client_core::config::AutoSwitchPolicy;
                 let language = self.presentation_language;
                 let Some(policy) = AutoSwitchPolicy::ALL
                     .into_iter()
@@ -687,8 +689,27 @@ impl App {
                 }
                 Message::Action(Action::AutoSwitchPolicy(policy))
             }
+            Intent::CoreLogLevel => {
+                use peko_client_core::config::LogLevel;
+                let language = self.presentation_language;
+                let Some(level) = LogLevel::ALL
+                    .into_iter()
+                    .find(|candidate| {
+                        candidate.as_str() == a
+                            || candidate.label(language) == a
+                            || candidate.label(Language::SimplifiedChinese) == a
+                    })
+                    .or_else(|| LogLevel::parse(a))
+                else {
+                    return Task::none();
+                };
+                if level == self.settings.log_level {
+                    return Task::none();
+                }
+                Message::Action(Action::LogLevel(level))
+            }
             Intent::GroupAutoSwitchPolicy => {
-                use clash_client_core::config::AutoSwitchPolicy;
+                use peko_client_core::config::AutoSwitchPolicy;
                 if a.trim().is_empty() {
                     return Task::none();
                 }
@@ -722,7 +743,7 @@ impl App {
                 Message::SaveSubscriptionInterval
             }
             Intent::SubscriptionGroupConflict => {
-                use clash_client_core::config::SubscriptionGroupConflictPolicy;
+                use peko_client_core::config::SubscriptionGroupConflictPolicy;
                 let language = self.presentation_language;
                 let Some(policy) = SubscriptionGroupConflictPolicy::ALL
                     .into_iter()
@@ -741,7 +762,7 @@ impl App {
                 Message::Action(Action::SubscriptionGroupConflict(policy))
             }
             Intent::SubscriptionConflictResolve => {
-                use clash_client_core::config::SubscriptionGroupConflictPolicy;
+                use peko_client_core::config::SubscriptionGroupConflictPolicy;
                 let Some(policy) = SubscriptionGroupConflictPolicy::parse(a) else {
                     return Task::none();
                 };
@@ -770,7 +791,7 @@ impl App {
             }
             Intent::UpdateGeo => Message::UpdateGeo,
             Intent::GeoSource => {
-                use clash_client_core::geodata::GeoSource;
+                use peko_client_core::geodata::GeoSource;
                 let language = self.presentation_language;
                 let Some(source) = GeoSource::ALL.into_iter().find(|candidate| {
                     candidate.as_str() == a
@@ -833,10 +854,10 @@ impl App {
             }
             Intent::TrafficClearRequest => Message::TrafficClearRequest,
             Intent::TrafficToggleDim => {
-                let Some(dim) = clash_client_core::api::TrafficGroupBy::parse(a) else {
+                let Some(dim) = peko_client_core::api::TrafficGroupBy::parse(a) else {
                     return Task::none();
                 };
-                if !clash_client_core::api::TrafficGroupBy::ALL_TABLE_DIMS.contains(&dim) {
+                if !peko_client_core::api::TrafficGroupBy::ALL_TABLE_DIMS.contains(&dim) {
                     return Task::none();
                 }
                 Message::TrafficToggleDim(dim)

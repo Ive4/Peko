@@ -1,5 +1,5 @@
 use super::*;
-use clash_client_core::config::Settings;
+use peko_client_core::config::Settings;
 
 const SOURCE: &str = "proxies: [{name: Node, type: socks5, server: example.test, port: 1080}]\nproxy-groups: [{name: Group, type: select, proxies: [Node]}]\nrules: ['MATCH,DIRECT']\n";
 
@@ -143,12 +143,12 @@ fn harmony_application_outbound_preserves_policy() {
 
     let protected = Settings {
         active_profile: Some("01234567-89ab-4def-8123-456789abcdef".into()),
-        claude_protection: Some(Arc::new(clash_client_core::protection::Protection::new(
+        claude_protection: Some(Arc::new(peko_client_core::protection::Protection::new(
             "01234567-89ab-4def-8123-456789abcdef".into(),
             "Fixture".into(),
-            clash_client_core::protection::Previous {
+            peko_client_core::protection::Previous {
                 mode: "rule".into(),
-                proxy_mode: clash_client_core::model::ProxyMode::Tun,
+                proxy_mode: peko_client_core::model::ProxyMode::Tun,
                 selectors: Default::default(),
             },
         ))),

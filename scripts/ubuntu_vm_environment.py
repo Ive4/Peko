@@ -1,4 +1,4 @@
-"""Freeze disposable Ubuntu guest environments independently of cor builds."""
+"""Freeze disposable Ubuntu guest environments independently of peko-cli builds."""
 import hashlib
 import json
 import os
@@ -128,7 +128,7 @@ def frozen_environments(snapshot):
 
 def freeze(directory, linux, arch='arm64'):
     require(arch in ARCHITECTURES, 'unsupported_image')
-    if os.environ.get('COR_UBUNTU_VM_INPUTS') != 'true':
+    if os.environ.get('PEKO_UBUNTU_VM_INPUTS') != 'true':
         return {'schema': 1, 'status': 'disabled', 'reason': 'not_requested'}
     if os.environ.get('GITHUB_ACTIONS') != 'true' or sys.platform != 'linux':
         raise RuntimeError('VM environment resolution requires a disposable Actions Linux runner')
@@ -253,7 +253,7 @@ def verify_frozen(directory, frozen, linux):
 
 def guest_only(arch=None):
     machine = platform.machine().lower()
-    if (os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('COR_LINUX_GUEST') != 'true'
+    if (os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('PEKO_LINUX_GUEST') != 'true'
             or machine not in ('arm64', 'aarch64', 'x86_64', 'amd64')):
         raise RuntimeError('Ubuntu VM commands require the disposable Actions guest')
     if arch is not None:
@@ -270,10 +270,10 @@ def install_frozen(directory, frozen, linux):
          'apt-daily-upgrade.service unattended-upgrades.service; do '
          'if systemctl cat "$unit" >/dev/null 2>&1; then '
          'systemctl mask --now "$unit" || exit "$?"; fi; done'], timeout=180)
-    run(['sudo', 'mkdir', '-p', '/etc/apt/cor-sources-disabled'])
+    run(['sudo', 'mkdir', '-p', '/etc/apt/peko-sources-disabled'])
     run(['sudo', 'sh', '-c',
          'set -eu; for entry in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; '
-         'do [ ! -f \"$entry\" ] || mv \"$entry\" /etc/apt/cor-sources-disabled/; done'])
+         'do [ ! -f \"$entry\" ] || mv \"$entry\" /etc/apt/peko-sources-disabled/; done'])
     run(['sudo', 'cp', str(apt / 'sources.list'), '/etc/apt/sources.list'])
     run(['sudo', 'find', '/var/lib/apt/lists', '-maxdepth', '1', '-type', 'f', '-delete'])
     for name in frozen['files']:
@@ -305,12 +305,12 @@ def inspect_environment():
     for line in output.splitlines():
         name, version, architecture, status = line.split('\t')
         if status == 'installed':
-            require(name not in ('clash-of-rust', 'cor'), 'application_present')
+            require(name not in ('peko', 'peko-cli'), 'application_present')
             packages.append({'name': name, 'version': version, 'architecture': architecture})
     packages.sort(key=lambda package: (package['name'], package['architecture']))
     return {'kernel_release': platform.release(),
             'python_version': subprocess.check_output(
-                ['/opt/cor-test-python/bin/python3', '-c',
+                ['/opt/peko-test-python/bin/python3', '-c',
                  'import platform; print(platform.python_version())'], text=True).strip(),
             'packages': packages, 'packages_sha256': checksum(packages)}
 

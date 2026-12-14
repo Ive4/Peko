@@ -1,5 +1,5 @@
 import { deviceInfo } from '@kit.BasicServicesKit';
-import native from 'libcor_harmony.so';
+import native from 'libpeko_harmony.so';
 import { ApplicationRule, RuleEdit, RuleTarget, RulesSnapshot, RulesVersion, sameRulesVersion,
   sameTarget } from '../vpn/RuleSettings';
 

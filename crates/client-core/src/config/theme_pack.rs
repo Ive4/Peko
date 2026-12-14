@@ -9,12 +9,13 @@ use std::{
 use zip::{CompressionMethod, ZipArchive};
 
 pub const MAX_BYTES: usize = 2 * 1024 * 1024;
-pub const PROMPT_NAME: &str = "clash-of-rust-theme-agent.md";
+pub const PROMPT_NAME: &str = "peko-theme-agent.md";
 pub const AGENT_PROMPT: &str =
     include_str!("../../../../resources/appearance/agent-theme-prompt.md");
 pub const EXAMPLE: &[u8] =
-    include_bytes!("../../../../resources/appearance/examples/north-pole.cor-theme");
-const FILE_NAME: &str = "appearance.cor-theme";
+    include_bytes!("../../../../resources/appearance/examples/north-pole.peko-theme");
+const FILE_NAME: &str = "appearance.peko-theme";
+const LEGACY_FILE_NAME: &str = "appearance.cor-theme";
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
 const ASSETS: [(&str, u32, u32); 5] = [
     ("assets/cat.svg", 128, 128),
@@ -404,10 +405,15 @@ pub fn read(path: &Path) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+fn resolved_path(root: &Path) -> Option<std::path::PathBuf> {
+    [FILE_NAME, LEGACY_FILE_NAME]
+        .into_iter()
+        .map(|name| root.join(name))
+        .find(|path| path.symlink_metadata().is_ok_and(|meta| meta.is_file()))
+}
+
 pub fn installed(root: &Path) -> bool {
-    root.join(FILE_NAME)
-        .symlink_metadata()
-        .is_ok_and(|meta| meta.is_file())
+    resolved_path(root).is_some()
 }
 
 pub fn revision(root: &Path) -> i32 {
@@ -415,11 +421,13 @@ pub fn revision(root: &Path) -> i32 {
 }
 
 pub fn load(root: &Path) -> Result<Pack> {
-    parse(&read(&root.join(FILE_NAME))?)
+    let path = resolved_path(root).unwrap_or_else(|| root.join(FILE_NAME));
+    parse(&read(&path)?)
 }
 
 pub fn load_preview(root: &Path) -> Result<Preview> {
-    let data = read(&root.join(FILE_NAME))?;
+    let path = resolved_path(root).unwrap_or_else(|| root.join(FILE_NAME));
+    let data = read(&path)?;
     let (mut archive, manifest) = read_manifest(&data)?;
     let (name, width, height) = ASSETS[2];
     let landscape = svg_picture(
@@ -437,14 +445,18 @@ pub fn load_preview(root: &Path) -> Result<Preview> {
 pub fn install(root: &Path, data: &[u8]) -> Result<String> {
     let pack = parse(data)?;
     super::atomic_write(&root.join(FILE_NAME), data)?;
+    let _ = super::remove_file(&root.join(LEGACY_FILE_NAME));
     Ok(pack.name)
 }
 
 pub fn remove(root: &Path) -> Result<()> {
-    match super::remove_file(&root.join(FILE_NAME)) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
-        _ => Ok(()),
+    for name in [FILE_NAME, LEGACY_FILE_NAME] {
+        match super::remove_file(&root.join(name)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+            _ => {}
+        }
     }
+    Ok(())
 }
 
 #[cfg(test)]

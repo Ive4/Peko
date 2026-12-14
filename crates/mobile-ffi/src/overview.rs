@@ -27,7 +27,8 @@ enum ResultEvent {
     Dns(Result<(Vec<String>, u128), String>),
     Exit(Result<core::ip_check::CheckResult, String>),
     Service(usize, Result<Status, String>),
-    Finished,
+    NetworkFinished,
+    ServicesFinished,
 }
 
 pub struct Event {
@@ -36,21 +37,15 @@ pub struct Event {
 }
 
 #[derive(Default)]
-pub struct Monitor {
-    context: Option<Context>,
+struct ProbeLane {
     started: Option<Instant>,
     generation: u64,
     job: Option<JoinHandle<()>>,
     pending: usize,
     dirty: bool,
-    hidden: bool,
-    host: Probe<HostInfo>,
-    dns: Probe<(Vec<String>, u128)>,
-    exit: Probe<core::ip_check::CheckResult>,
-    services: Vec<Probe<Status>>,
 }
 
-impl Drop for Monitor {
+impl Drop for ProbeLane {
     fn drop(&mut self) {
         if let Some(job) = self.job.take() {
             job.abort();
@@ -58,13 +53,9 @@ impl Drop for Monitor {
     }
 }
 
-impl Monitor {
-    pub fn busy(&self) -> bool {
+impl ProbeLane {
+    fn busy(&self) -> bool {
         self.pending > 0
-    }
-
-    pub fn toggle_privacy(&mut self) {
-        self.hidden = !self.hidden;
     }
 
     fn invalidate(&mut self) {
@@ -74,10 +65,66 @@ impl Monitor {
         self.generation = self.generation.wrapping_add(1);
         self.pending = 0;
         self.dirty = true;
+    }
+
+    fn due(&self) -> bool {
+        self.started.is_none_or(|started| {
+            started.elapsed() >= STALE || (self.dirty && started.elapsed() >= DEBOUNCE)
+        })
+    }
+
+    fn begin(&mut self, pending: usize) -> u64 {
+        self.invalidate();
+        self.started = Some(Instant::now());
+        self.dirty = false;
+        self.pending = pending;
+        self.generation
+    }
+
+    fn complete_one(&mut self) {
+        self.pending = self.pending.saturating_sub(1);
+        if !self.busy() {
+            self.job = None;
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Monitor {
+    context: Option<Context>,
+    network: ProbeLane,
+    services_lane: ProbeLane,
+    hidden: bool,
+    host: Probe<HostInfo>,
+    dns: Probe<(Vec<String>, u128)>,
+    exit: Probe<core::ip_check::CheckResult>,
+    services: Vec<Probe<Status>>,
+}
+
+impl Monitor {
+    pub fn busy(&self) -> bool {
+        self.network.busy() || self.services_lane.busy()
+    }
+
+    pub fn toggle_privacy(&mut self) {
+        self.hidden = !self.hidden;
+    }
+
+    fn invalidate_network(&mut self) {
+        self.network.invalidate();
         self.host = None;
         self.dns = None;
         self.exit = None;
+    }
+
+    fn invalidate_services(&mut self) {
+        self.services_lane.invalidate();
         self.services.clear();
+    }
+
+    fn invalidate(&mut self) {
+        self.invalidate_network();
+        self.invalidate_services();
     }
 
     pub fn tick(
@@ -85,68 +132,88 @@ impl Monitor {
         input: Input,
         native: Arc<dyn NativeHost>,
         send: mpsc::Sender<Event>,
-        force: bool,
+        force_network: bool,
+        force_services: bool,
     ) {
         if self.context.as_ref() != Some(&input.context) {
             self.invalidate();
             self.context = Some(input.context.clone());
         }
         if !input.visible {
-            if self.busy() {
-                self.invalidate();
+            if self.network.busy() {
+                self.invalidate_network();
+            }
+            if self.services_lane.busy() {
+                self.invalidate_services();
             }
             return;
         }
-        if !input.idle || self.busy() {
+        if !input.idle {
             return;
         }
-        let due = self.started.is_none_or(|started| {
-            started.elapsed() >= STALE || (self.dirty && started.elapsed() >= DEBOUNCE)
-        });
-        if !force && !due {
-            return;
-        }
-        self.invalidate();
-        self.started = Some(Instant::now());
-        self.dirty = false;
-        let generation = self.generation;
         let running = input.context.running;
         let port = input.context.port;
-        self.pending = if running {
-            3 + core::overview::TARGETS.len()
-        } else {
-            1
-        };
-        self.services = vec![None; core::overview::TARGETS.len()];
-        self.job = Some(tokio::spawn(async move {
-            let mut tasks = tokio::task::JoinSet::new();
-            tasks.spawn(async move {
-                let result = tokio::task::spawn_blocking(move || {
-                    native
-                        .request(serde_json::json!({"op":"network-info"}))
-                        .and_then(|value| serde_json::from_value(value).map_err(Into::into))
-                        .map_err(|error| format!("{error:#}"))
-                })
-                .await
-                .map_err(|error| error.to_string())
-                .and_then(|result| result);
-                ResultEvent::Host(result)
-            });
-            if running {
-                tasks.spawn(async {
-                    ResultEvent::Dns(
-                        core::overview::dns_lookup("github.com")
-                            .await
-                            .map_err(|error| error.to_string()),
-                    )
-                });
+        if !self.network.busy() && (force_network || self.network.due()) {
+            let generation = self.network.begin(if running { 3 } else { 1 });
+            self.host = None;
+            self.dns = None;
+            self.exit = None;
+            let native = native.clone();
+            let send = send.clone();
+            self.network.job = Some(tokio::spawn(async move {
+                let mut tasks = tokio::task::JoinSet::new();
                 tasks.spawn(async move {
-                    ResultEvent::Exit(
-                        core::ip_check::check("exit-ip", port)
-                            .await
-                            .map_err(|error| error.to_string()),
-                    )
+                    let result = tokio::task::spawn_blocking(move || {
+                        native
+                            .request(serde_json::json!({"op":"network-info"}))
+                            .and_then(|value| serde_json::from_value(value).map_err(Into::into))
+                            .map_err(|error| format!("{error:#}"))
+                    })
+                    .await
+                    .map_err(|error| error.to_string())
+                    .and_then(|result| result);
+                    ResultEvent::Host(result)
                 });
+                if running {
+                    tasks.spawn(async {
+                        ResultEvent::Dns(
+                            core::overview::dns_lookup("github.com")
+                                .await
+                                .map_err(|error| error.to_string()),
+                        )
+                    });
+                    tasks.spawn(async move {
+                        ResultEvent::Exit(
+                            core::ip_check::check("exit-ip", port)
+                                .await
+                                .map_err(|error| error.to_string()),
+                        )
+                    });
+                }
+                while let Some(result) = tasks.join_next().await {
+                    let Ok(value) = result else { continue };
+                    if send.send(Event { generation, value }).await.is_err() {
+                        break;
+                    }
+                }
+                let _ = send
+                    .send(Event {
+                        generation,
+                        value: ResultEvent::NetworkFinished,
+                    })
+                    .await;
+            }));
+        }
+        if !self.services_lane.busy() && (force_services || self.services_lane.due()) {
+            if !running {
+                self.services_lane.begin(0);
+                self.services.clear();
+                return;
+            }
+            let generation = self.services_lane.begin(core::overview::TARGETS.len());
+            self.services = vec![None; core::overview::TARGETS.len()];
+            self.services_lane.job = Some(tokio::spawn(async move {
+                let mut tasks = tokio::task::JoinSet::new();
                 let checker = core::overview::Checker::new(port).map_err(|error| error.to_string());
                 for (index, target) in core::overview::TARGETS.iter().enumerate() {
                     let checker = checker.clone();
@@ -163,50 +230,78 @@ impl Monitor {
                         )
                     });
                 }
-            }
-            while let Some(result) = tasks.join_next().await {
-                let Ok(value) = result else { continue };
-                if send.send(Event { generation, value }).await.is_err() {
-                    break;
+                while let Some(result) = tasks.join_next().await {
+                    let Ok(value) = result else { continue };
+                    if send.send(Event { generation, value }).await.is_err() {
+                        break;
+                    }
                 }
-            }
-            let _ = send
-                .send(Event {
-                    generation,
-                    value: ResultEvent::Finished,
-                })
-                .await;
-        }));
+                let _ = send
+                    .send(Event {
+                        generation,
+                        value: ResultEvent::ServicesFinished,
+                    })
+                    .await;
+            }));
+        }
     }
 
     pub fn apply(&mut self, event: Event) {
-        if event.generation != self.generation || !self.busy() {
-            return;
-        }
         match event.value {
-            ResultEvent::Finished => {
+            ResultEvent::NetworkFinished => {
+                if event.generation != self.network.generation || !self.network.busy() {
+                    return;
+                }
                 self.host.get_or_insert_with(|| Err("检测任务中断".into()));
                 if self.context.as_ref().is_some_and(|context| context.running) {
                     self.dns.get_or_insert_with(|| Err("检测任务中断".into()));
                     self.exit.get_or_insert_with(|| Err("检测任务中断".into()));
+                }
+                self.network.pending = 0;
+                self.network.job = None;
+            }
+            ResultEvent::ServicesFinished => {
+                if event.generation != self.services_lane.generation || !self.services_lane.busy() {
+                    return;
+                }
+                if self.context.as_ref().is_some_and(|context| context.running) {
                     for slot in &mut self.services {
                         slot.get_or_insert_with(|| Err("检测任务中断".into()));
                     }
                 }
-                self.pending = 0;
+                self.services_lane.pending = 0;
+                self.services_lane.job = None;
             }
-            ResultEvent::Host(result) => self.host = Some(result),
-            ResultEvent::Dns(result) => self.dns = Some(result),
-            ResultEvent::Exit(result) => self.exit = Some(result),
+            ResultEvent::Host(result) => {
+                if event.generation != self.network.generation || !self.network.busy() {
+                    return;
+                }
+                self.host = Some(result);
+                self.network.complete_one();
+            }
+            ResultEvent::Dns(result) => {
+                if event.generation != self.network.generation || !self.network.busy() {
+                    return;
+                }
+                self.dns = Some(result);
+                self.network.complete_one();
+            }
+            ResultEvent::Exit(result) => {
+                if event.generation != self.network.generation || !self.network.busy() {
+                    return;
+                }
+                self.exit = Some(result);
+                self.network.complete_one();
+            }
             ResultEvent::Service(index, result) => {
+                if event.generation != self.services_lane.generation || !self.services_lane.busy() {
+                    return;
+                }
                 if let Some(slot) = self.services.get_mut(index) {
                     *slot = Some(result);
                 }
+                self.services_lane.complete_one();
             }
-        }
-        self.pending = self.pending.saturating_sub(1);
-        if !self.busy() {
-            self.job = None;
         }
     }
 
@@ -226,9 +321,10 @@ impl Monitor {
     ) -> Presentation {
         View {
             running,
-            busy: self.busy(),
-            dirty: self.dirty,
-            measured: self.started.is_some(),
+            network_busy: self.network.busy(),
+            services_busy: self.services_lane.busy(),
+            services_dirty: self.services_lane.dirty,
+            services_measured: self.services_lane.started.is_some(),
             hidden: self.hidden,
             runtime,
             host: &self.host,
@@ -272,7 +368,7 @@ mod tests {
         let native = Arc::new(Host::default());
         let (send, mut receive) = mpsc::channel(16);
         let mut monitor = Monitor::default();
-        monitor.tick(input(true), native.clone(), send.clone(), false);
+        monitor.tick(input(true), native.clone(), send.clone(), false, false);
         let event = tokio::time::timeout(Duration::from_secs(2), receive.recv())
             .await
             .unwrap()
@@ -284,7 +380,7 @@ mod tests {
         assert_eq!(view.network[0].value, "192.168.1.9");
         assert!(view.services.iter().all(|row| row.value == "未检测"));
         assert!(monitor.dns.is_none());
-        monitor.tick(input(true), native.clone(), send, false);
+        monitor.tick(input(true), native.clone(), send, false, false);
         assert!(!monitor.busy());
         monitor.toggle_privacy();
         let view = monitor.present(false);
@@ -312,20 +408,58 @@ mod tests {
         let native = Arc::new(Host::default());
         let (send, _receive) = mpsc::channel(16);
         let mut monitor = Monitor::default();
-        monitor.tick(input(true), native.clone(), send.clone(), false);
-        let generation = monitor.generation;
-        monitor.tick(input(false), native.clone(), send.clone(), false);
+        monitor.tick(input(true), native.clone(), send.clone(), false, false);
+        let generation = monitor.network.generation;
+        monitor.tick(input(false), native.clone(), send.clone(), false, false);
         assert!(!monitor.busy());
-        assert!(monitor.job.is_none());
+        assert!(monitor.network.job.is_none());
         monitor.apply(Event {
             generation,
             value: ResultEvent::Host(Ok(HostInfo::default())),
         });
         assert!(monitor.host.is_none());
-        monitor.tick(input(true), native.clone(), send.clone(), false);
+        monitor.tick(input(true), native.clone(), send.clone(), false, false);
         assert!(!monitor.busy());
-        monitor.started = Some(Instant::now() - DEBOUNCE);
-        monitor.tick(input(true), native, send, false);
-        assert!(monitor.busy());
+        monitor.network.started = Some(Instant::now() - DEBOUNCE);
+        monitor.tick(input(true), native, send, false, false);
+        assert!(monitor.network.busy());
+        assert!(!monitor.services_lane.busy());
+    }
+
+    #[tokio::test]
+    async fn manual_network_refresh_does_not_clear_or_start_service_probes() {
+        let native = Arc::new(Host::default());
+        let (send, mut receive) = mpsc::channel(16);
+        let mut monitor = Monitor {
+            context: Some(Context {
+                running: true,
+                port: 7897,
+                route: "default".into(),
+            }),
+            services: vec![Some(Ok(Status {
+                health: core::overview::Health::Ok,
+                status: 204,
+                millis: 88,
+            }))],
+            ..Default::default()
+        };
+        monitor.network.started = Some(Instant::now());
+        monitor.services_lane.started = Some(Instant::now());
+
+        let running_input = Input {
+            context: monitor.context.clone().unwrap(),
+            visible: true,
+            idle: true,
+        };
+        monitor.tick(running_input, native.clone(), send, true, false);
+        assert!(monitor.network.busy());
+        assert!(!monitor.services_lane.busy());
+        let view = monitor.present(true);
+        assert!(view.network_busy);
+        assert!(!view.services_busy);
+        assert_eq!(view.services[0].value, "88 ms");
+        // Clean up background network job.
+        monitor.invalidate();
+        let _ = receive.try_recv();
     }
 }

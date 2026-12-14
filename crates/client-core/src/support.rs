@@ -9,18 +9,20 @@ use std::{
 
 const JSON_LIMIT: u64 = 1024 * 1024;
 const LOG_LIMIT: u64 = 64 * 1024;
-pub const BUG_REPORT_URL: &str =
-    "https://github.com/Fu021/Clash-of-Rust/issues/new?template=bug-report.yml";
+pub const BUG_REPORT_URL: &str = "https://github.com/Ive4/Peko/issues/new?template=bug-report.yml";
 
 pub fn gui_guide_url(language: crate::config::Language) -> &'static str {
     language.text(
-        "https://cor.fu021.uk/guide",
-        "https://cor.fu021.uk/en/guide",
+        "https://ive4.github.io/Peko/guide",
+        "https://ive4.github.io/Peko/en/guide",
     )
 }
 
 pub fn website_url(language: crate::config::Language) -> &'static str {
-    language.text("https://cor.fu021.uk/", "https://cor.fu021.uk/en/")
+    language.text(
+        "https://ive4.github.io/Peko/",
+        "https://ive4.github.io/Peko/en/",
+    )
 }
 
 pub fn timestamp() -> String {
@@ -793,7 +795,7 @@ mod tests {
         let url = reqwest::Url::parse(&issue_draft_url(&report)).unwrap();
         assert_eq!(url.scheme(), "https");
         assert_eq!(url.host_str(), Some("github.com"));
-        assert_eq!(url.path(), "/Fu021/Clash-of-Rust/issues/new");
+        assert_eq!(url.path(), "/Ive4/Peko/issues/new");
         let pairs: Vec<_> = url.query_pairs().collect();
         assert_eq!(pairs.len(), 2);
         assert_eq!(pairs[0], ("template".into(), "bug-report.yml".into()));

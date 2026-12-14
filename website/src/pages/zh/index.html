@@ -1,5 +1,5 @@
 <!-- title: Peko：原生界面的 mihomo 客户端 -->
-<!-- description: 用 Rust 和 Slint 写的 mihomo 代理客户端，不带 WebView。支持 Windows、Linux、macOS 和 Android，附带 cor 命令行和按需网络检查。 -->
+<!-- description: 用 Rust 和 Slint 写的 mihomo 代理客户端，不带 WebView。支持 Windows、Linux、macOS 和 Android，附带 peko-cli 命令行和按需网络检查。 -->
 <section class="hero">
   <div class="wrap hero-copy">
     <h1>每一条连接，<br>都有清晰的去向。</h1>
@@ -51,12 +51,12 @@
   <div class="wrap split">
     <div>
       <h2>换到终端，<br>依然顺手。</h2>
-      <p class="lead" style="margin-top:1.1rem">在交互终端运行 <code>cor</code> 打开终端界面。脚本和 AI 可使用命令与 JSON。</p>
-<pre class="term" aria-label="cor 的头几条命令"><span class="p">$ </span>cor profile add home 'https://example.com/subscription'
-<span class="p">$ </span>cor profile use home
-<span class="p">$ </span>cor start            <span class="c"># 在后台运行</span>
-<span class="p">$ </span>cor node select      <span class="c"># 选择策略组和节点</span>
-<span class="p">$ </span>cor status</pre>
+      <p class="lead" style="margin-top:1.1rem">在交互终端运行 <code>peko-cli</code> 打开终端界面。脚本和 AI 可使用命令与 JSON。</p>
+<pre class="term" aria-label="peko-cli 的头几条命令"><span class="p">$ </span>peko-cli profile add home 'https://example.com/subscription'
+<span class="p">$ </span>peko-cli profile use home
+<span class="p">$ </span>peko-cli start            <span class="c"># 在后台运行</span>
+<span class="p">$ </span>peko-cli node select      <span class="c"># 选择策略组和节点</span>
+<span class="p">$ </span>peko-cli status</pre>
       <div class="interface-links"><a class="more" href="tui.html">TUI 手册</a><a class="more" href="cli.html">CLI 手册</a></div>
     </div>
     {{terminal:home}}

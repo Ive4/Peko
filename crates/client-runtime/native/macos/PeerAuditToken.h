@@ -6,7 +6,7 @@
 // The caller owns the connected descriptor and an aligned audit_token_t
 // for the duration of these synchronous calls. The peer address and token
 // are used only after the kernel reports their family and exact size.
-static inline int clash_capture_peer_token(int fd, audit_token_t *token)
+static inline int peko_capture_peer_token(int fd, audit_token_t *token)
 {
     struct sockaddr_storage peer;
     socklen_t peer_len = sizeof(peer);

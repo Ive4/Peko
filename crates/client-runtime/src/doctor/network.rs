@@ -3,7 +3,7 @@ use crate::{
     engine::ProxyMode,
     platform::{self, ProxyJournalStatus},
 };
-use clash_client_core::{
+use peko_client_core::{
     config::{Language, Settings},
     doctor::{ActionKind, Category, CheckResult, EvidenceEntry, FixTier, Remediation, Status},
 };
@@ -84,7 +84,7 @@ pub(super) async fn check_mixed_port(
                     )
                     .to_owned(),
                 steps: vec![],
-                command: Some("cor logs --level error".into()),
+                command: Some("peko-cli logs --level error".into()),
                 blocked_reason: None,
             }),
             Err(_) => CheckResult::issue(
@@ -167,7 +167,7 @@ pub(super) async fn check_mixed_port(
                     }
                 },
                 steps: vec![],
-                command: suggested.map(|p| format!("cor config set mixed_port {p}")),
+                command: suggested.map(|p| format!("peko-cli config set mixed_port {p}")),
                 blocked_reason: claude_protection_blocked.then(|| {
                     language
                         .text(
@@ -288,7 +288,7 @@ pub(super) async fn check_proxy_drift(
                         )
                         .to_owned(),
                     steps: vec![],
-                    command: Some("cor proxy system".into()),
+                    command: Some("peko-cli proxy system".into()),
                     blocked_reason: locked_reason,
                 });
             }
@@ -330,7 +330,7 @@ pub(super) async fn check_proxy_drift(
                         )
                         .to_owned(),
                     steps: vec![],
-                    command: Some("cor proxy off".into()),
+                    command: Some("peko-cli proxy off".into()),
                     blocked_reason: locked_reason,
                 });
             }
@@ -371,7 +371,7 @@ pub(super) async fn check_proxy_drift(
                 )
                 .to_owned(),
             steps: vec![],
-            command: Some("cor proxy off".into()),
+            command: Some("peko-cli proxy off".into()),
             blocked_reason: locked_reason,
         }),
         ProxyJournalStatus::Drifted { expected, .. } => {
@@ -419,11 +419,11 @@ pub(super) async fn check_proxy_drift(
                 steps: vec![],
                 command: Some(
                     if expected == ProxyMode::Pac && running_meta.is_some() {
-                        "cor proxy pac"
+                        "peko-cli proxy pac"
                     } else if running_meta.is_some() {
-                        "cor proxy system"
+                        "peko-cli proxy system"
                     } else {
-                        "cor proxy off"
+                        "peko-cli proxy off"
                     }
                     .into(),
                 ),
@@ -526,7 +526,7 @@ pub(super) async fn check_tun_routes(
                     )
                     .to_owned(),
                 steps: vec![],
-                command: Some("sudo cor status --all-users".into()),
+                command: Some("sudo peko-cli status --all-users".into()),
                 blocked_reason: None,
             });
         }
@@ -565,7 +565,7 @@ pub(super) async fn check_tun_routes(
                     )
                     .to_owned(),
                 steps: vec![],
-                command: Some("cor diagnose --output cor-diagnose.json".into()),
+                command: Some("peko-cli diagnose --output peko-diagnose.json".into()),
                 blocked_reason: None,
             });
         }
@@ -608,7 +608,7 @@ pub(super) async fn check_tun_routes(
         let tun_expected =
             settings.is_some_and(|s| s.proxy_selection().tun || s.claude_protection.is_some());
         let tun_cfg = tokio::task::spawn_blocking(move || {
-            let value = clash_client_core::support::collect(&root, None);
+            let value = peko_client_core::support::collect(&root, None);
             value["tun_configuration"].clone()
         })
         .await
@@ -668,7 +668,7 @@ pub(super) async fn check_dns_coexistence(
                 )
                 .to_owned(),
             steps: vec![],
-            command: Some("cor config set dns_override true".into()),
+            command: Some("peko-cli config set dns_override true".into()),
             blocked_reason: None,
         });
     }

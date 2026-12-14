@@ -27,7 +27,8 @@ pub struct Presentation {
     pub network: Vec<Item>,
     pub services: Vec<Item>,
     pub status: String,
-    pub busy: bool,
+    pub network_busy: bool,
+    pub services_busy: bool,
     pub hidden: bool,
 }
 
@@ -54,9 +55,10 @@ impl RuntimeSummary {
 
 pub struct View<'a> {
     pub running: bool,
-    pub busy: bool,
-    pub dirty: bool,
-    pub measured: bool,
+    pub network_busy: bool,
+    pub services_busy: bool,
+    pub services_dirty: bool,
+    pub services_measured: bool,
     pub hidden: bool,
     pub runtime: RuntimeSummary,
     pub host: &'a Probe<HostInfo>,
@@ -154,7 +156,12 @@ impl View<'_> {
     }
 
     pub fn present_in(&self, language: Language) -> Presentation {
-        let waiting = if self.busy {
+        let network_waiting = if self.network_busy {
+            messages::overview_checking(language)
+        } else {
+            "—"
+        };
+        let service_waiting = if self.services_busy {
             messages::overview_checking(language)
         } else {
             "—"
@@ -166,8 +173,8 @@ impl View<'_> {
         let start_core = messages::overview_start_core(language);
         let (lan, dns_servers) = match self.host {
             None => (
-                item("lan", lan_title, waiting, "", 4),
-                item("dns", dns_title, waiting, "", 4),
+                item("lan", lan_title, network_waiting, "", 4),
+                item("dns", dns_title, network_waiting, "", 4),
             ),
             Some(Err(error)) => (
                 item(
@@ -224,7 +231,7 @@ impl View<'_> {
         };
         let exit = match self.exit {
             _ if !self.running => item("exit", exit_title, "—", start_core, 4),
-            None => item("exit", exit_title, waiting, "", 4),
+            None => item("exit", exit_title, network_waiting, "", 4),
             Some(Err(error)) => item(
                 "exit",
                 exit_title,
@@ -258,7 +265,7 @@ impl View<'_> {
         };
         let lookup = match self.dns {
             _ if !self.running => item("lookup", lookup_title, "—", start_core, 4),
-            None => item("lookup", lookup_title, waiting, "", 4),
+            None => item("lookup", lookup_title, network_waiting, "", 4),
             Some(Err(error)) => item(
                 "lookup",
                 lookup_title,
@@ -347,7 +354,7 @@ impl View<'_> {
                         messages::overview_core_stopped(language),
                         4,
                     ),
-                    None => item(target.id, target.name, waiting, "", 4),
+                    None => item(target.id, target.name, service_waiting, "", 4),
                     Some(Err(error)) => item(
                         target.id,
                         target.name,
@@ -382,13 +389,13 @@ impl View<'_> {
                 }
             })
             .collect();
-        let status = if self.busy {
+        let status = if self.services_busy {
             messages::overview_checking(language).into()
         } else if !self.running {
             messages::overview_core_stopped_local_only(language).into()
-        } else if self.dirty {
+        } else if self.services_dirty {
             messages::overview_waiting_to_recheck(language).into()
-        } else if !self.measured {
+        } else if !self.services_measured {
             String::new()
         } else {
             messages::overview_reachable_count(language, reachable, TARGETS.len())
@@ -397,7 +404,8 @@ impl View<'_> {
             network: vec![lan, exit, dns_servers, lookup, port, stack],
             services,
             status,
-            busy: self.busy,
+            network_busy: self.network_busy,
+            services_busy: self.services_busy,
             hidden: self.hidden,
         }
     }
@@ -428,9 +436,10 @@ mod tests {
         ];
         let report = View {
             running: true,
-            busy: false,
-            dirty: false,
-            measured: true,
+            network_busy: false,
+            services_busy: false,
+            services_dirty: false,
+            services_measured: true,
             hidden: false,
             runtime: RuntimeSummary::default(),
             host: &None,
@@ -473,9 +482,10 @@ mod tests {
         ];
         let view = View {
             running: true,
-            busy: false,
-            dirty: false,
-            measured: true,
+            network_busy: false,
+            services_busy: false,
+            services_dirty: false,
+            services_measured: true,
             hidden: false,
             runtime: RuntimeSummary::default(),
             host: &host,
@@ -505,9 +515,10 @@ mod tests {
         let dns = Some(Ok((vec!["198.18.0.18".into()], 12)));
         let view = View {
             running: true,
-            busy: false,
-            dirty: false,
-            measured: true,
+            network_busy: false,
+            services_busy: false,
+            services_dirty: false,
+            services_measured: true,
             hidden: true,
             runtime: RuntimeSummary {
                 mixed_port: 7897,
@@ -556,9 +567,10 @@ mod tests {
         };
         let view = View {
             running: true,
-            busy: false,
-            dirty: false,
-            measured: true,
+            network_busy: false,
+            services_busy: false,
+            services_dirty: false,
+            services_measured: true,
             hidden: false,
             runtime,
             host: &host,

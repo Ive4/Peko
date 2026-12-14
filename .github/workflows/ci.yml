@@ -120,11 +120,11 @@ jobs:
       - name: Select target platform matrix
         id: matrix
         env:
-          COR_CI_PLATFORMS: ${{ inputs.platforms || 'all' }}
+          PEKO_CI_PLATFORMS: ${{ inputs.platforms || 'all' }}
         shell: python
         run: |
           import json, os
-          platforms = os.environ['COR_CI_PLATFORMS']
+          platforms = os.environ['PEKO_CI_PLATFORMS']
           if platforms not in ('all', 'mac-win'):
               raise ValueError('Unsupported CI platforms: ' + platforms)
           rows = [
@@ -142,15 +142,15 @@ jobs:
       - name: Select optional regression tests
         id: test_policy
         env:
-          COR_CI_EXTENDED_TESTS: ${{ inputs.extended_tests && 'true' || 'false' }}
-          COR_CI_PROXY_BENCHMARK: ${{ inputs.proxy_benchmark && 'true' || 'false' }}
+          PEKO_CI_EXTENDED_TESTS: ${{ inputs.extended_tests && 'true' || 'false' }}
+          PEKO_CI_PROXY_BENCHMARK: ${{ inputs.proxy_benchmark && 'true' || 'false' }}
         run: python3 scripts/ci_test_policy.py
       - name: Load approved tool versions
         id: versions
         run: python3 scripts/build_inputs.py versions
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
-          python-version: ${{ env.COR_PYTHON }}
+          python-version: ${{ env.PEKO_PYTHON }}
       - name: Validate common build and package logic
         env:
           PYTHONDONTWRITEBYTECODE: '1'
@@ -160,7 +160,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
         if: inputs.refresh_dependencies
         with:
-          toolchain: ${{ env.COR_RUST }}
+          toolchain: ${{ env.PEKO_RUST }}
       - name: Resolve updated source lockfiles
         if: inputs.refresh_dependencies
         run: python3 scripts/build_inputs.py refresh --directory target/dependency-updates
@@ -177,7 +177,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PYTHONDONTWRITEBYTECODE: '1'
-          COR_UBUNTU_VM_INPUTS: 'true'
+          PEKO_UBUNTU_VM_INPUTS: 'true'
         run: python3 scripts/build_inputs.py resolve
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: ${{ !inputs.refresh_dependencies }}
@@ -201,7 +201,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Set the isolated Gradle home
-        run: printf 'GRADLE_USER_HOME=%s/cor-android-gradle\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+        run: printf 'GRADLE_USER_HOME=%s/peko-android-gradle\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Look up Android Maven dependencies
         if: ${{ !inputs.cold_cache }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -236,7 +236,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         if: steps.maven_cache.outputs.cache-hit != 'true'
         with:
-          python-version: ${{ env.COR_PYTHON }}
+          python-version: ${{ env.PEKO_PYTHON }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         if: steps.maven_cache.outputs.cache-hit != 'true'
         with:
@@ -253,7 +253,7 @@ jobs:
       - name: Prepare Gradle from a verified distribution
         if: steps.maven_cache.outputs.cache-hit != 'true'
         run: |
-          python3 scripts/build_inputs.py prepare-gradle --directory "$RUNNER_TEMP/cor-gradle"
+          python3 scripts/build_inputs.py prepare-gradle --directory "$RUNNER_TEMP/peko-gradle"
       - name: Prepare Android SDK and NDK for the dependency build
         if: steps.maven_cache.outputs.cache-hit != 'true'
         shell: python
@@ -311,10 +311,10 @@ jobs:
       PYTHONDONTWRITEBYTECODE: '1'
       ANDROID_CI_TEST: '1'
       WORKSPACE_SOURCE_CACHE: ${{ github.workspace }}/.workspace-sources/source.json
-      COR_CI_EXTENDED_TESTS: ${{ needs.inputs.outputs.extended_tests }}
-      COR_CI_ANDROID_ROUTING_TESTS: ${{ needs.inputs.outputs.android_routing_tests }}
-      COR_CI_ANDROID_DIAGNOSTICS_TESTS: ${{ needs.inputs.outputs.android_diagnostics_tests }}
-      COR_CI_MOBILE_UI_TESTS: ${{ needs.inputs.outputs.mobile_ui_tests }}
+      PEKO_CI_EXTENDED_TESTS: ${{ needs.inputs.outputs.extended_tests }}
+      PEKO_CI_ANDROID_ROUTING_TESTS: ${{ needs.inputs.outputs.android_routing_tests }}
+      PEKO_CI_ANDROID_DIAGNOSTICS_TESTS: ${{ needs.inputs.outputs.android_diagnostics_tests }}
+      PEKO_CI_MOBILE_UI_TESTS: ${{ needs.inputs.outputs.mobile_ui_tests }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -328,7 +328,7 @@ jobs:
           subprocess.run([sys.executable, 'scripts/build_inputs.py', 'versions'], check=True)
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
-          python-version: ${{ env.COR_PYTHON }}
+          python-version: ${{ env.PEKO_PYTHON }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: dependency-snapshot
@@ -340,7 +340,7 @@ jobs:
           subprocess.run([sys.executable, 'scripts/build_inputs.py', 'apply'], check=True)
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
         with:
-          toolchain: ${{ env.COR_RUST }}
+          toolchain: ${{ env.PEKO_RUST }}
           targets: ${{ matrix.target }}
           components: clippy
       - name: Identify compatible Android compiler objects
@@ -394,9 +394,9 @@ jobs:
             ${{ steps.rust_identity.outputs.legacy_prefix }}-
           cleanup: compiler
       - name: Prepare Gradle from a verified distribution
-        run: python3 scripts/build_inputs.py prepare-gradle --directory '${{ runner.temp }}/cor-gradle'
+        run: python3 scripts/build_inputs.py prepare-gradle --directory '${{ runner.temp }}/peko-gradle'
       - name: Set the isolated Gradle home
-        run: printf 'GRADLE_USER_HOME=%s/cor-android-gradle\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+        run: printf 'GRADLE_USER_HOME=%s/peko-android-gradle\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Load the shared Maven dependencies
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -405,7 +405,7 @@ jobs:
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78
         with:
           distribution: temurin
-          java-version: ${{ env.COR_JAVA }}
+          java-version: ${{ env.PEKO_JAVA }}
       - name: Verify approved Android build tools before compiling
         run: python3 scripts/build_inputs.py check-tools --tools java gradle
       - name: Load stable development signature when configured
@@ -423,7 +423,7 @@ jobs:
               path.chmod(0o600)
               with open(os.environ['GITHUB_ENV'],'a') as out:
                   out.write('ANDROID_KEYSTORE_PATH='+str(path)+'\n')
-                  out.write('ANDROID_KEY_ALIAS=cor-android-dev\n')
+                  out.write('ANDROID_KEY_ALIAS=peko-android-dev\n')
                   out.write('ANDROID_KEYSTORE_PASSWORD='+password+'\n')
                   out.write('ANDROID_KEY_PASSWORD='+password+'\n')
           else:
@@ -513,11 +513,11 @@ jobs:
       PYTHONDONTWRITEBYTECODE: '1'
       MACOSX_DEPLOYMENT_TARGET: '14.0'
       PYTHONUTF8: '1'
-      COR_CI_EXTENDED_TESTS: ${{ needs.inputs.outputs.extended_tests }}
-      COR_CI_LINUX_USER_TESTS: ${{ needs.inputs.outputs.linux_user_tests }}
-      COR_CI_DESKTOP_UI_TESTS: ${{ needs.inputs.outputs.desktop_ui_tests }}
-      COR_CI_PROXY_BENCHMARK: ${{ needs.inputs.outputs.proxy_benchmark }}
-      COR_CI_UPDATE_TESTS: ${{ needs.inputs.outputs.update_tests }}
+      PEKO_CI_EXTENDED_TESTS: ${{ needs.inputs.outputs.extended_tests }}
+      PEKO_CI_LINUX_USER_TESTS: ${{ needs.inputs.outputs.linux_user_tests }}
+      PEKO_CI_DESKTOP_UI_TESTS: ${{ needs.inputs.outputs.desktop_ui_tests }}
+      PEKO_CI_PROXY_BENCHMARK: ${{ needs.inputs.outputs.proxy_benchmark }}
+      PEKO_CI_UPDATE_TESTS: ${{ needs.inputs.outputs.update_tests }}
     defaults:
       run:
         shell: python
@@ -533,7 +533,7 @@ jobs:
           subprocess.run([sys.executable, 'scripts/build_inputs.py', 'versions'], check=True)
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
-          python-version: ${{ runner.os == 'Windows' && runner.arch == 'ARM64' && env.COR_PYTHON_WINDOWS_ARM64 || env.COR_PYTHON }}
+          python-version: ${{ runner.os == 'Windows' && runner.arch == 'ARM64' && env.PEKO_PYTHON_WINDOWS_ARM64 || env.PEKO_PYTHON }}
           architecture: ${{ matrix.arch }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -546,7 +546,7 @@ jobs:
           subprocess.run([sys.executable, 'scripts/build_inputs.py', 'apply'], check=True)
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
         with:
-          toolchain: ${{ env.COR_RUST }}-${{ matrix.target }}
+          toolchain: ${{ env.PEKO_RUST }}-${{ matrix.target }}
           components: rustfmt, clippy
       - name: Prepare pinned native LLVM-MinGW tools
         if: runner.os == 'Windows'
@@ -562,7 +562,7 @@ jobs:
           assert host_arch() == '${{ matrix.arch }}'
           rustc = subprocess.check_output(['rustc', '-vV'], text=True).splitlines()
           assert 'host: ${{ matrix.target }}' in rustc
-          assert 'release: ' + os.environ['COR_RUST'] in rustc
+          assert 'release: ' + os.environ['PEKO_RUST'] in rustc
       - name: Prepare Ubuntu baseline download paths
         if: runner.os == 'Linux'
         uses: ./.github/actions/linux-download-cache

@@ -90,7 +90,7 @@ impl<T: Clone> List<T> {
 }
 include!(concat!(env!("OUT_DIR"), "/contract.rs"));
 
-pub const PROTOCOL: u32 = 54;
+pub const PROTOCOL: u32 = 57;
 pub const LIMIT: usize = 8 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Size {
@@ -506,6 +506,7 @@ mod tests {
         data.set_core_reloading(true);
         data.set_edit_is_plugin(true);
         data.set_notice_reauth_profile("sub-plugin".into());
+        data.set_notice_update_actions(true);
         data.set_profiles(
             vec![ProfileItem {
                 id: "sub-plugin".into(),
@@ -669,6 +670,7 @@ mod tests {
         assert!(decoded.core_reloading);
         assert!(decoded.edit_is_plugin);
         assert_eq!(decoded.notice_reauth_profile, "sub-plugin");
+        assert!(decoded.notice_update_actions);
         let profile = decoded.profiles.row_data(0).unwrap();
         assert!(profile.plugin);
         assert_eq!(profile.plugin_label, "ive4.nextin");

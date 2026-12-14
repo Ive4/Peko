@@ -5,8 +5,8 @@ use super::{
 };
 use crate::messages;
 use anyhow::{Context, Result, ensure};
-use clash_client_core::config::Language;
-use clash_client_core::network_tools::{Options, Report, Tool};
+use peko_client_core::config::Language;
+use peko_client_core::network_tools::{Options, Report, Tool};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Editor {
@@ -221,7 +221,7 @@ pub(super) fn export_editor(language: Language) -> Form {
     editor.network = Some(Editor::Export);
     editor.fields.retain(|field| field.option == Some("output"));
     editor.fields[0].label = language.text("JSON 文件", "JSON file").into();
-    editor.fields[0].value = "cor-network-report.json".into();
+    editor.fields[0].value = "peko-cli-network-report.json".into();
     editor
 }
 

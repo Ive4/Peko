@@ -125,7 +125,7 @@ test("a cache deleted during download is cleaned before a confirmed miss", async
 });
 
 test("the pinned-action process receives inputs and returns its actual matched key", async () => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "cor-cache-test-"));
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "peko-cache-test-"));
   const entry = path.join(directory, "fixture.cjs");
   try {
     fs.writeFileSync(entry, `
@@ -147,7 +147,7 @@ test("the pinned-action process receives inputs and returns its actual matched k
 });
 
 test("the action locates the pinned cache in a runner workspace and exports a miss", () => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "cor-cache-runner-"));
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "peko-cache-runner-"));
   const runnerWorkspace = path.join(directory, "work", "repo");
   const workspace = path.join(runnerWorkspace, "repo");
   const entry = path.join(directory, "work", "_actions", "actions", "cache", CACHE_ACTION,

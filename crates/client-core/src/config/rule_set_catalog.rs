@@ -367,7 +367,7 @@ impl Catalog {
                     && self.view(profile).bindings.iter().any(|b| {
                         self.find(b.set_id).is_ok_and(|s| {
                             kind == "file"
-                                && name == format!("cor-set-{}", s.id.0)
+                                && name == format!("peko-set-{}", s.id.0)
                                 && Path::new(&path)
                                     .components()
                                     .filter(|c| *c != std::path::Component::CurDir)

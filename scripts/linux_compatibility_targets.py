@@ -150,7 +150,7 @@ class Target:
         if self.hosted:
             return UBUNTU_ARM_RUNNER_CONTAINERS[self.release] if self.arch == 'arm64' else ''
         if self.family == 'fedora':
-            return f'cor-fedora-compatibility:{self.release}-{self.arch}'
+            return f'peko-fedora-compatibility:{self.release}-{self.arch}'
         return BASIC_CONTAINER_IMAGES.get((self.family, self.release), '')
 
     def container_image_archive(self):

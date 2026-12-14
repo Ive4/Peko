@@ -1,13 +1,13 @@
 use super::*;
 use crate::messages;
-use clash_client_core::config::Language;
-use clash_client_core::config::rule_set_presets::{
+use peko_client_core::config::Language;
+use peko_client_core::config::rule_set_presets::{
     DUSTINWIN_PRESETS, DUSTINWIN_SCHEMES, PresetTargetRole, RuleSetScheme, find_preset, find_scheme,
 };
-use clash_client_core::config::rule_sets::{
+use peko_client_core::config::rule_sets::{
     Behavior, Binding, Catalog, Format, RuleSetId, RuleSetImport, RuleSetSource,
 };
-use clash_client_runtime::{
+use peko_client_runtime::{
     control::RuleChange,
     rule_manager::{Document, ProfileRules, ShortcutStatus, warning_in},
 };
@@ -35,7 +35,7 @@ pub(super) async fn execute(args: &Args) -> Result<()> {
                         .text("未知快捷规则", "Unknown rule shortcut")
                 );
             }
-            let rules = clash_client_core::config::subscription_rules_for(meta.settings.geo_source);
+            let rules = peko_client_core::config::subscription_rules_for(meta.settings.geo_source);
             return output::emit(args,json!(SHORTCUTS.iter().enumerate().filter(|(_,name)|selected.is_none_or(|v|v==*name))
                 .map(|(i,name)|json!({"name":name,"enabled":draft.enabled[i],"already_in_subscription":status.included[i],"rule":rules[i]})).collect::<Vec<_>>()));
         }

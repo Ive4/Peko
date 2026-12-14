@@ -253,7 +253,7 @@ fn sanitize_snapshot_config(
             Sha256::digest(bytes).as_slice() == expected.as_slice(),
             "Windows capture's prepared configuration changed"
         );
-        let parsed = clash_client_core::config::rule_sets::parse_compiled_payload(
+        let parsed = peko_client_core::config::rule_sets::parse_compiled_payload(
             std::str::from_utf8(bytes)?,
         )?;
         ensure!(
@@ -265,7 +265,7 @@ fn sanitize_snapshot_config(
             "Windows capture's prepared configuration requires TUN off"
         );
     }
-    clash_client_core::config::rule_sets::private_snapshot_payload(bytes, original)
+    peko_client_core::config::rule_sets::private_snapshot_payload(bytes, original)
 }
 
 impl Snapshot {
@@ -340,7 +340,7 @@ fn cache_files(directory: &Path) -> Result<Vec<(PathBuf, File, u64)>> {
     let mut files = Vec::new();
     collect(directory, Path::new(""), &mut files, &mut 0, &mut 0)?;
     files.retain(|(path, _, _)| {
-        if clash_client_core::config::rule_sets::is_snapshot_file(path) {
+        if peko_client_core::config::rule_sets::is_snapshot_file(path) {
             return false;
         }
         path.components().count() > 1
@@ -509,7 +509,7 @@ impl Core {
         if let Some(instance) = capture_instance {
             environment.extend(wide(format!(
                 "{}={instance}",
-                clash_client_core::capture_wire::ENV_CAPTURE_INSTANCE
+                peko_client_core::capture_wire::ENV_CAPTURE_INSTANCE
             )));
         }
         for (key, value) in [

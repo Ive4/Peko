@@ -100,7 +100,7 @@ pub fn launch_update_installer(
         let directory = directory.to_str().context("安装交接路径无效")?;
         anyhow::ensure!(!directory.contains('"'), "安装交接路径无效");
         parameters.push_str(&format!(
-            " /CORWAITDIR=\"{directory}\" /CORWAITPID={parent}"
+            " /PEKOWAITDIR=\"{directory}\" /PEKOWAITPID={parent}"
         ));
     }
     let parameters: Vec<u16> = parameters.encode_utf16().chain([0]).collect();
@@ -411,8 +411,8 @@ unsafe extern "system" {
 }
 pub fn initialize_events() -> Result<()> {
     for (target, name) in [
-        (&EXIT_EVENT, "Local\\ClashOfRust.Exit"),
-        (&SHOW_EVENT, "Local\\ClashOfRust.Show"),
+        (&EXIT_EVENT, "Local\\Peko.Exit"),
+        (&SHOW_EVENT, "Local\\Peko.Show"),
     ] {
         let handle = if name.ends_with(".Show") {
             create_show_event(name).with_context(|| format!("创建唤醒事件 {name} 失败"))?
@@ -492,7 +492,7 @@ pub fn signal_show() {
     let window = unsafe {
         FindWindowW(
             std::ptr::null(),
-            wide(clash_client_core::WINDOW_TITLE).as_ptr(),
+            wide(peko_client_core::WINDOW_TITLE).as_ptr(),
         )
     };
     if !window.is_null() {
@@ -504,7 +504,7 @@ pub fn signal_show() {
             SetForegroundWindow(window);
         }
     }
-    let event = unsafe { OpenEventW(2, 0, wide("Local\\ClashOfRust.Show").as_ptr()) };
+    let event = unsafe { OpenEventW(2, 0, wide("Local\\Peko.Show").as_ptr()) };
     if !event.is_null() {
         unsafe {
             SetEvent(event);
@@ -520,7 +520,7 @@ mod show_event_tests {
     #[test]
     fn wake_event_is_signalable_and_consumed_once() {
         use std::os::windows::process::CommandExt;
-        if let Ok(name) = std::env::var("CLASH_TEST_WAKE_EVENT") {
+        if let Ok(name) = std::env::var("PEKO_TEST_WAKE_EVENT") {
             let sender = unsafe { OpenEventW(2, 0, wide(&name).as_ptr()) };
             assert!(!sender.is_null());
             unsafe {
@@ -529,7 +529,7 @@ mod show_event_tests {
             }
             return;
         }
-        let name = format!("Local\\ClashOfRust.Show.Test.{}", uuid::Uuid::new_v4());
+        let name = format!("Local\\Peko.Show.Test.{}", uuid::Uuid::new_v4());
         let owner = create_show_event(&name).unwrap();
         // Opening an existing event must also work for an ordinary user,
         // whose advertised DACL rights do not include EVENT_ALL_ACCESS.
@@ -540,7 +540,7 @@ mod show_event_tests {
                 "--exact",
                 "platform::windows::show_event_tests::wake_event_is_signalable_and_consumed_once",
             ])
-            .env("CLASH_TEST_WAKE_EVENT", name)
+            .env("PEKO_TEST_WAKE_EVENT", name)
             .creation_flags(0x08000000)
             .output()
             .unwrap();
@@ -565,7 +565,7 @@ pub fn description() -> &'static str {
 }
 
 mod proxy_pac;
-pub(super) use proxy_pac::{desired_pac, has_enabled_pac_url, read_pac};
+pub(super) use proxy_pac::{desired_pac, disable_pac_patch, has_enabled_pac_url, read_pac};
 
 pub fn read() -> Result<ProxyState> {
     let key = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(KEY, KEY_READ)?;

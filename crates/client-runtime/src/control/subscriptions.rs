@@ -1,5 +1,5 @@
 use crate::engine::Engine;
-use clash_client_core::subscription::schedule::Schedule;
+use peko_client_core::subscription::schedule::Schedule;
 use std::{
     sync::Weak,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -12,7 +12,7 @@ pub(super) fn start(
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut schedule = Schedule::default();
-        let mut geo_schedule = clash_client_core::geodata::Schedule::default();
+        let mut geo_schedule = peko_client_core::geodata::Schedule::default();
         let mut tick = tokio::time::interval(Duration::from_secs(30));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {

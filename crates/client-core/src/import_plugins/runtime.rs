@@ -20,8 +20,8 @@ const STEP_TIMEOUT: Duration = Duration::from_millis(150);
 const MAX_RESPONSE_BYTES: usize = 10 * 1024 * 1024;
 const MAX_OUTPUT_BYTES: usize = 12 * 1024 * 1024;
 
-const COR_BOOTSTRAP: &str = r#"
-globalThis.cor = Object.freeze({
+const PEKO_BOOTSTRAP: &str = r#"
+globalThis.peko = Object.freeze({
   urlParse(input) {
     return JSON.parse(__cor_url_parse(String(input)));
   },
@@ -41,6 +41,7 @@ globalThis.cor = Object.freeze({
     return __cor_sha256_hex(String(input));
   }
 });
+globalThis.cor = globalThis.peko;
 "#;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -468,7 +469,7 @@ fn eval_step(script: &str, context_json: Vec<u8>) -> Result<StepAction> {
 
     let output_value = context.with(|ctx| -> Result<Value> {
         register_host_helpers(&ctx)?;
-        ctx.eval::<(), _>(COR_BOOTSTRAP)
+        ctx.eval::<(), _>(PEKO_BOOTSTRAP)
             .map_err(|_| anyhow!("无法初始化插件宿主辅助对象"))?;
         let input = ctx
             .json_parse(context_json)

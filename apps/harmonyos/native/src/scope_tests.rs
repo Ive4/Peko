@@ -1,6 +1,6 @@
 use crate::receipt::{self, Control, Lease, Phase, StopAction};
 use crate::scope::{ScopeCandidate, read_draft, verified_scope};
-use clash_client_core::application_scope::{Scope, ScopeMode};
+use peko_client_core::application_scope::{Scope, ScopeMode};
 use std::collections::BTreeSet;
 use std::fs::{File, OpenOptions};
 use std::path::Path;

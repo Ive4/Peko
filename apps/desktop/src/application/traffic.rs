@@ -1,11 +1,11 @@
 //! Desktop application state, query orchestration, and presentation for the Traffic Statistics page.
 use super::*;
-use clash_client_core::api::{
+use peko_client_core::api::{
     TrafficDateRange, TrafficGroupBy, TrafficLedgerQuery, TrafficLedgerReport, TrafficScope,
     display_policy_name,
 };
-use clash_client_runtime::control::{Command, TrafficLedgerEnvelope, desktop_traffic_request};
-use clash_desktop_protocol::{TrafficChipItem, TrafficDetailItem, TrafficTableRow, UiData};
+use peko_client_runtime::control::{Command, TrafficLedgerEnvelope, desktop_traffic_request};
+use peko_desktop_protocol::{TrafficChipItem, TrafficDetailItem, TrafficTableRow, UiData};
 use std::collections::BTreeMap;
 
 const TABLE_QUERY_LIMIT: usize = 500;
@@ -225,6 +225,13 @@ fn format_share(part: u64, whole: u64) -> String {
     } else {
         format!("{pct:.1}%")
     }
+}
+
+fn share_fraction(part: u64, whole: u64) -> f32 {
+    if whole == 0 {
+        return 0.0;
+    }
+    ((part as f64) / (whole as f64)).clamp(0.0, 1.0) as f32
 }
 
 fn dim_label(dim: TrafficGroupBy, language: Language) -> &'static str {
@@ -542,6 +549,7 @@ fn breakdown_items(
                 subtitle: subtitle.into(),
                 total_text: bytes(row.total()).into(),
                 share_text: format_share(row.total(), grand_total).into(),
+                share_fraction: share_fraction(row.total(), grand_total),
                 connections_text: messages::traffic_connections_count(language, row.requests)
                     .into(),
             }
@@ -1212,6 +1220,7 @@ impl App {
             data.set_traffic_upload_text(bytes(0).into());
             data.set_traffic_proxy_text(bytes(0).into());
             data.set_traffic_direct_text(bytes(0).into());
+            data.set_traffic_proxy_fraction(-1.0);
             data.set_traffic_connections_text("0".into());
             data.set_traffic_others_text("".into());
             data.set_traffic_page_label("".into());
@@ -1244,43 +1253,66 @@ impl App {
         );
 
         let search_active = !self.traffic.search.trim().is_empty();
-        let (summary_down, summary_up, summary_reqs, proxy_text, direct_text) = if search_active {
-            let down: u64 = prepared.iter().map(|row| row.download).sum();
-            let up: u64 = prepared.iter().map(|row| row.upload).sum();
-            let reqs: u64 = prepared.iter().map(|row| row.requests).sum();
-            let (proxy_str, direct_str) = if self.traffic.has_dim(TrafficGroupBy::Group) {
-                let direct_bytes: u64 = prepared
-                    .iter()
-                    .filter(|row| {
-                        row.raw_group.is_empty() || row.raw_group.eq_ignore_ascii_case("DIRECT")
-                    })
-                    .map(|row| row.total)
-                    .sum();
-                let proxy_bytes = down.saturating_add(up).saturating_sub(direct_bytes);
-                (bytes(proxy_bytes), bytes(direct_bytes))
-            } else if self.traffic.scope == TrafficScope::Proxy {
-                (bytes(down.saturating_add(up)), bytes(0))
-            } else if self.traffic.scope == TrafficScope::Direct {
-                (bytes(0), bytes(down.saturating_add(up)))
+        let (summary_down, summary_up, summary_reqs, proxy_text, direct_text, split_bytes) =
+            if search_active {
+                let down: u64 = prepared.iter().map(|row| row.download).sum();
+                let up: u64 = prepared.iter().map(|row| row.upload).sum();
+                let reqs: u64 = prepared.iter().map(|row| row.requests).sum();
+                let (proxy_str, direct_str, split) = if self.traffic.has_dim(TrafficGroupBy::Group)
+                {
+                    let direct_bytes: u64 = prepared
+                        .iter()
+                        .filter(|row| {
+                            row.raw_group.is_empty() || row.raw_group.eq_ignore_ascii_case("DIRECT")
+                        })
+                        .map(|row| row.total)
+                        .sum();
+                    let proxy_bytes = down.saturating_add(up).saturating_sub(direct_bytes);
+                    (
+                        bytes(proxy_bytes),
+                        bytes(direct_bytes),
+                        Some((proxy_bytes, direct_bytes)),
+                    )
+                } else if self.traffic.scope == TrafficScope::Proxy {
+                    let total = down.saturating_add(up);
+                    (bytes(total), bytes(0), Some((total, 0)))
+                } else if self.traffic.scope == TrafficScope::Direct {
+                    let total = down.saturating_add(up);
+                    (bytes(0), bytes(total), Some((0, total)))
+                } else {
+                    ("—".to_owned(), "—".to_owned(), None)
+                };
+                (down, up, reqs, proxy_str, direct_str, split)
             } else {
-                ("—".to_owned(), "—".to_owned())
+                let proxy_bytes = report.proxy_download.saturating_add(report.proxy_upload);
+                let direct_bytes = report.direct_download.saturating_add(report.direct_upload);
+                (
+                    report.download,
+                    report.upload,
+                    report.requests,
+                    bytes(proxy_bytes),
+                    bytes(direct_bytes),
+                    Some((proxy_bytes, direct_bytes)),
+                )
             };
-            (down, up, reqs, proxy_str, direct_str)
-        } else {
-            (
-                report.download,
-                report.upload,
-                report.requests,
-                bytes(report.proxy_download.saturating_add(report.proxy_upload)),
-                bytes(report.direct_download.saturating_add(report.direct_upload)),
-            )
-        };
         let summary_total = summary_down.saturating_add(summary_up);
+        let proxy_fraction = match split_bytes {
+            Some((proxy_bytes, direct_bytes)) => {
+                let split_total = proxy_bytes.saturating_add(direct_bytes);
+                if split_total > 0 {
+                    share_fraction(proxy_bytes, split_total)
+                } else {
+                    -1.0
+                }
+            }
+            None => -1.0,
+        };
         data.set_traffic_total_text(bytes(summary_total).into());
         data.set_traffic_download_text(bytes(summary_down).into());
         data.set_traffic_upload_text(bytes(summary_up).into());
         data.set_traffic_proxy_text(proxy_text.into());
         data.set_traffic_direct_text(direct_text.into());
+        data.set_traffic_proxy_fraction(proxy_fraction);
         data.set_traffic_connections_text(summary_reqs.to_string().into());
 
         let others_text = report
@@ -1333,6 +1365,7 @@ impl App {
                 host: row.host.as_str().into(),
                 total_text: bytes(row.total).into(),
                 share_text: format_share(row.total, summary_total).into(),
+                share_fraction: share_fraction(row.total, summary_total),
                 download_text: bytes(row.download).into(),
                 upload_text: bytes(row.upload).into(),
                 connections_text: row.requests.to_string().into(),
@@ -1372,10 +1405,16 @@ impl App {
         data.set_traffic_detail_host(detail.host_label.as_str().into());
         data.set_traffic_detail_host_raw(detail.host_raw.as_deref().unwrap_or("").into());
 
-        data.set_traffic_detail_total(bytes(detail.download.saturating_add(detail.upload)).into());
+        let detail_total = detail.download.saturating_add(detail.upload);
+        data.set_traffic_detail_total(bytes(detail_total).into());
         data.set_traffic_detail_download(bytes(detail.download).into());
         data.set_traffic_detail_upload(bytes(detail.upload).into());
         data.set_traffic_detail_share(detail.share_text.as_str().into());
+        data.set_traffic_detail_down_fraction(if detail_total > 0 {
+            share_fraction(detail.download, detail_total)
+        } else {
+            -1.0
+        });
         data.set_traffic_detail_connections(
             messages::traffic_connections_count(language, detail.requests).into(),
         );
@@ -1440,13 +1479,13 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clash_client_core::api::TrafficLedgerRow;
+    use peko_client_core::api::TrafficLedgerRow;
     use sha2::Digest;
 
     fn sample_envelope() -> TrafficLedgerEnvelope {
         let mut profile_labels = BTreeMap::new();
         profile_labels.insert("sec1".to_owned(), "BackupSub".to_owned());
-        let sec_hash = clash_client_core::file_hash::hex(sha2::Sha256::digest(b"sec1"));
+        let sec_hash = peko_client_core::file_hash::hex(sha2::Sha256::digest(b"sec1"));
         TrafficLedgerEnvelope {
             enabled: true,
             record_hosts: true,
@@ -1478,7 +1517,7 @@ mod tests {
                     TrafficLedgerRow {
                         app: "chrome.exe".into(),
                         group: "Proxy → Auto".into(),
-                        policy: format!("cor-sub-{}-Tokyo 01", &sec_hash[..8]),
+                        policy: format!("peko-sub-{}-Tokyo 01", &sec_hash[..8]),
                         source: "sec1".into(),
                         download: 1800 * 1024,
                         upload: 400 * 1024,

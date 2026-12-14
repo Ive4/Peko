@@ -29,6 +29,12 @@ fn date(seconds: u64, pattern: &str) -> Option<String> {
         .map(|date| date.format(pattern).to_string())
 }
 
+pub fn updated_timestamp(updated: u64) -> Option<String> {
+    (updated != 0)
+        .then(|| date(updated, "%m-%d %H:%M"))
+        .flatten()
+}
+
 pub enum SummaryPart {
     Usage(String),
     Expiry { label: String, date: Option<String> },

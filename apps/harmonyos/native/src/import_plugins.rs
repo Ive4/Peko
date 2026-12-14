@@ -2,7 +2,7 @@
 
 use crate::profile::{IMPORTED_PROFILE, lock_profile, prepare_profile_yaml, profile_settings};
 use anyhow::{Context, Result, bail, ensure};
-use clash_client_core::{
+use peko_client_core::{
     config::{self, Language, Store},
     import_plugins::{
         FieldSpec, FieldType, InstalledPlugin, MatchSpec, PluginEvent, PluginManifest,
@@ -117,7 +117,7 @@ pub fn handle_plugin_action(root: &Path, request_json: &str) -> String {
         Err(error) => {
             let reauth = reauth_error_message(&error);
             let message =
-                clash_client_core::error_message::localize(&format!("{error:#}"), language)
+                peko_client_core::error_message::localize(&format!("{error:#}"), language)
                     .into_owned();
             json!({
                 "ok": false,
@@ -465,7 +465,7 @@ async fn run_refresh(
                 let _ = store.save_profile_plugin_binding(HARMONY_PROFILE_ID, binding);
             }
             Err(anyhow::Error::new(
-                clash_client_core::import_plugins::ReauthRequiredError {
+                peko_client_core::import_plugins::ReauthRequiredError {
                     plugin_id: plugin.manifest.id.clone(),
                     plugin_name: plugin.manifest.name.clone(),
                     profile_id: Some(HARMONY_PROFILE_ID.to_owned()),

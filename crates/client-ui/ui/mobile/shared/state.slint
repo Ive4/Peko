@@ -5,13 +5,13 @@ import { ControlAccess } from "../../components/control-access.slint";
 import { YamlDocument } from "../../components/yaml-document.slint";
 
 export enum MobileIntent {
-    navigate, connect, disconnect, restart-core, mode, overview-refresh, overview-privacy, query, node-sort, node-page, group-expansion, group-page, group-pagination, profile-page, profile-pagination, connection-page, rule-page, rule-text-mode, select-node, node-delay, group-delay, delay-all, system-notification,
+    navigate, connect, disconnect, restart-core, mode, overview-network-refresh, overview-services-refresh, overview-privacy, query, node-sort, node-page, group-expansion, group-page, group-pagination, profile-page, profile-pagination, connection-page, rule-page, rule-text-mode, select-node, node-delay, group-delay, delay-all, system-notification,
     import-profile, profile-new, profile-close, pick-file, profile-clear-file, activate-profile, update-profile, save-profile, delete-profile, application-policy,
     connection-sort, connection-detail, close-connection, close-all, copy,
     rule-set, rule-select, rule-edit, rule-add, rule-save, rule-move, rule-drop, rule-enable, rule-restore, rule-filter, rule-delete, rule-apply, rule-discard,
     rule-shortcut, log-level, clear-logs, export-logs, export-diagnostics, copy-diagnostics, report-issue, probe, network-tool, probe-cancel,
     site-start, site-cancel, site-category, site-filter, site-retest, site-probe, site-detail, claude-start, claude-browser-retry, claude-cancel, claude-protection, export-report,
-    appearance, appearance-style, theme-choice, accent, text-scale, language, dns-override, ipv6, udp, auto-switch-policy, group-auto-switch-policy, same-ip-merge, same-ip-merge-domains, same-ip-priority-reset, same-ip-editor, same-ip-priority-move, same-ip-priority-apply, same-ip-preview-refresh, save-ports, interval, subscription-interval, subscription-group-conflict, subscription-conflict-resolve, update-interval, geo-interval, update-geo, geo-source, check-update, install-update, cancel-update, open-release, update-prereleases, fake-ip, fake-ip-add, fake-ip-remove, fake-ip-restore-defaults, fake-ip-filter-preset, open-guide,
+    appearance, appearance-style, theme-choice, accent, text-scale, core-log-level, language, dns-override, ipv6, udp, auto-switch-policy, group-auto-switch-policy, same-ip-merge, same-ip-merge-domains, same-ip-priority-reset, same-ip-editor, same-ip-priority-move, same-ip-priority-apply, same-ip-preview-refresh, save-ports, interval, subscription-interval, subscription-group-conflict, subscription-conflict-resolve, update-interval, geo-interval, update-geo, geo-source, check-update, install-update, cancel-update, open-release, update-prereleases, fake-ip, fake-ip-add, fake-ip-remove, fake-ip-restore-defaults, fake-ip-filter-preset, open-guide,
     hide-seasonal-greeting, open-website, import-theme, remove-theme, export-theme-prompt,
     import-plugin-open, import-plugin-action, import-mode, import-plugin-select, import-plugin-input, import-plugin-field, import-plugin-clear-secret, import-plugin-reauth, edit-profile-open,
     request-diagnostics,
@@ -80,7 +80,8 @@ export global MobileData {
     in-out property <[OverviewItem]> overview-network;
     in-out property <[OverviewItem]> overview-services;
     in-out property <string> overview-status;
-    in-out property <bool> overview-busy;
+    in-out property <bool> overview-network-busy;
+    in-out property <bool> overview-services-busy;
     in-out property <bool> overview-hidden;
     in-out property <int> mode;
     in-out property <[GroupItem]> groups;
@@ -165,6 +166,10 @@ export global MobileData {
     in-out property <string> auto-switch-policy;
     in-out property <string> auto-switch-policy-label;
     in-out property <string> auto-switch-policy-hint;
+    in-out property <[SelectOption]> core-log-level-options;
+    in-out property <string> core-log-level;
+    in-out property <string> core-log-level-label;
+    in-out property <string> core-log-level-hint;
     in-out property <bool> same-ip-merge;
     in-out property <bool> same-ip-merge-domains: true;
     in-out property <string> same-ip-priority-summary;
@@ -312,6 +317,7 @@ export global MobileView {
     in-out property <bool> notice-critical;
     in-out property <bool> notice-recover-network;
     in-out property <string> notice-reauth-profile;
+    in-out property <bool> notice-update-actions;
     out property <bool> notice-modal: self.notice != "" && self.notice-critical;
     in-out property <int> notice-revision;
     in-out property <float> notice-elapsed;

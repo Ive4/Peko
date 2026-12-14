@@ -1,5 +1,5 @@
 use crate::messages;
-use clash_mobile_runtime::core::{claude_check::Report, config::Language};
+use peko_mobile_runtime::core::{claude_check::Report, config::Language};
 use std::sync::{
     Mutex,
     atomic::{AtomicI64, Ordering},
@@ -145,7 +145,7 @@ impl BrowserStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clash_mobile_runtime::core::claude_check::{Environment, Group, Signal};
+    use peko_mobile_runtime::core::claude_check::{Environment, Group, Signal};
 
     fn report(environment: Environment, title: &str) -> Report {
         let mut report = Report::new(environment, "fixture");

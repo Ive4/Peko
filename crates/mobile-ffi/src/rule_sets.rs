@@ -417,7 +417,7 @@ impl Session {
 mod tests {
     use super::*;
     use crate::NativeHost;
-    use clash_client_core::config::rule_sets::{
+    use peko_client_core::config::rule_sets::{
         Behavior, Format, MANAGED_HEADER, RuleSetSource, parse_compiled_payload,
     };
     use serde_json::Value;
@@ -589,7 +589,7 @@ rules: ['RULE-SET,<<,DIRECT', 'MATCH,DIRECT']
         let path = session.store.runtime().join("config.yaml");
         let before = std::fs::read_to_string(&path).unwrap();
         assert!(before.starts_with(MANAGED_HEADER));
-        assert!(before.contains("RULE-SET,cor-set-"));
+        assert!(before.contains("RULE-SET,peko-set-"));
         let successful = session.rule_set_catalog().unwrap().status[&id].last_success_unix;
         assert!(successful.is_some());
         assert_eq!(session.preview_rule_set(3, id).unwrap(), bytes);
@@ -669,7 +669,7 @@ rules: ['RULE-SET,<<,DIRECT', 'MATCH,DIRECT']
         let raw = session.runtime(&session.settings).unwrap();
         let runtime = parse_compiled_payload(&raw).unwrap();
         assert_eq!(runtime["rule-providers"]["<<"]["type"], "inline");
-        let managed = format!("cor-set-{}", id.0);
+        let managed = format!("peko-set-{}", id.0);
         assert_eq!(runtime["rule-providers"][managed.as_str()]["type"], "file");
         assert_eq!(runtime["tun"]["enable"], false);
         assert_eq!(runtime["dns"]["listen"], "127.0.0.1:0");

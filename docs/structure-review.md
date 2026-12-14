@@ -50,7 +50,7 @@
 
 实际 workspace 成员以 [Cargo.toml](../Cargo.toml) 为准。新增功能按以下所有权放置：
 
-- `client-core` 负责各端共用的业务与数据，不依赖 GUI。桌面 GUI 和 `cor` 共用 `client-runtime` 的后台所有者与内核，TUI 复用 CLI 分发。窗口进程可以关闭、重建并重新附加，不拥有常驻后台。
+- `client-core` 负责各端共用的业务与数据，不依赖 GUI。桌面 GUI 和 `peko-cli` 共用 `client-runtime` 的后台所有者与内核，TUI 复用 CLI 分发。窗口进程可以关闭、重建并重新附加，不拥有常驻后台。
 - 移动端通过 `mobile-ffi` 的 `NativeHost` 接入原生能力。JNI、Slint 和 SDK 留在[平台宿主](../apps/android/README.md)，iOS 仅有占位和原型。通用 Slint 组件及模型可分别编译，所属端的状态、动作和测试保持隔离。
 - 查看[界面入口](../crates/client-ui/README.md)、[翻译资源](development.md#翻译资源)、[脚本调用](../scripts/README.md)和[工作流](workflows.md)定位其他职责。第三方快照和补丁的来源、许可证与退役条件见[文档导航](README.md#复盘与第三方来源)。
 

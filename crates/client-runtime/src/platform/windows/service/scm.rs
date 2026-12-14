@@ -340,7 +340,7 @@ fn configure_service(helper: &Path) -> Result<()> {
         CreateServiceW(
             manager.0,
             wide(NAME).as_ptr(),
-            wide("Clash of Rust Network").as_ptr(),
+            wide("Peko Network").as_ptr(),
             SERVICE_ALL_ACCESS,
             SERVICE_WIN32_OWN_PROCESS,
             SERVICE_DEMAND_START,
@@ -408,7 +408,7 @@ pub fn install() -> Result<()> {
         "网络助手目录不能是链接"
     );
     security::protect(&root, true)?;
-    let helper = root.join("clash-tun-launcher.exe");
+    let helper = root.join("peko-tun-launcher.exe");
     ensure!(source != helper, "请从客户端安装目录运行助手安装或修复");
     let staged = tempfile::Builder::new()
         .prefix("install-")
@@ -416,7 +416,7 @@ pub fn install() -> Result<()> {
     security::protect(staged.path(), false)?;
     let resources = bundle.join("resources");
     let artifacts = [CORE_EXE, WINTUN_DLL, CORE_MANIFEST];
-    for (from, name) in std::iter::once((source.clone(), "clash-tun-launcher.exe"))
+    for (from, name) in std::iter::once((source.clone(), "peko-tun-launcher.exe"))
         .chain(artifacts.map(|name| (resources.join(name), name)))
     {
         ensure!(from.is_file(), "网络助手安装资源缺失：{}", from.display());
@@ -431,12 +431,7 @@ pub fn install() -> Result<()> {
         .prefix("backup-")
         .tempdir_in(&root)?;
     security::protect(backup.path(), false)?;
-    let names = [
-        "clash-tun-launcher.exe",
-        CORE_EXE,
-        WINTUN_DLL,
-        CORE_MANIFEST,
-    ];
+    let names = ["peko-tun-launcher.exe", CORE_EXE, WINTUN_DLL, CORE_MANIFEST];
     replace_and_commit(
         &root,
         staged.path(),
@@ -531,7 +526,7 @@ unsafe extern "system" fn service_main(_: u32, _: *mut *mut u16) {
         let root = security::installed_directory()?;
         ensure!(
             std::env::current_exe()?.canonicalize()?
-                == root.join("clash-tun-launcher.exe").canonicalize()?,
+                == root.join("peko-tun-launcher.exe").canonicalize()?,
             "助手安装路径无效"
         );
         runtime::verify_core(&root)?;
@@ -574,7 +569,7 @@ mod tests {
     use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
     const TEST_FILES: [&str; 4] = [
-        "clash-tun-launcher.exe",
+        "peko-tun-launcher.exe",
         "meow.exe",
         "wintun.dll",
         "meow.manifest.json",
@@ -619,7 +614,7 @@ mod tests {
         setup_pair(
             &root,
             &staged,
-            &["clash-tun-launcher.exe", "meow.exe", "meow.manifest.json"],
+            &["peko-tun-launcher.exe", "meow.exe", "meow.manifest.json"],
             &TEST_FILES,
         );
         let backup = tempfile::Builder::new()
@@ -639,8 +634,8 @@ mod tests {
         .unwrap_err();
         assert!(format!("{err:#}").contains("simulated scm failure"));
         assert_eq!(
-            std::fs::read(root.join("clash-tun-launcher.exe")).unwrap(),
-            b"old-clash-tun-launcher.exe"
+            std::fs::read(root.join("peko-tun-launcher.exe")).unwrap(),
+            b"old-peko-tun-launcher.exe"
         );
         assert_eq!(
             std::fs::read(root.join("meow.exe")).unwrap(),
@@ -697,8 +692,8 @@ mod tests {
 
         // Other files were still restored, and the old meow.exe survives inside backup_path.
         assert_eq!(
-            std::fs::read(root.join("clash-tun-launcher.exe")).unwrap(),
-            b"old-clash-tun-launcher.exe"
+            std::fs::read(root.join("peko-tun-launcher.exe")).unwrap(),
+            b"old-peko-tun-launcher.exe"
         );
         assert_eq!(
             std::fs::read(root.join("wintun.dll")).unwrap(),

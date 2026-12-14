@@ -170,7 +170,7 @@ fn application_routes(document: &mut Value) -> Result<HashMap<u32, ApplicationRo
     let value = document
         .as_object_mut()
         .context("Invalid Android runtime configuration")?
-        .remove("cor-application-rules");
+        .remove("peko-application-rules");
     let Some(value) = value else {
         return Ok(HashMap::new());
     };
@@ -231,7 +231,7 @@ impl InboundOwners {
             }
             match proxy.unwrap_proxy(metadata, false) {
                 Some(next) => proxy = next,
-                None if depth == 0 && route.target.starts_with("cor-application-") => {
+                None if depth == 0 && route.target.starts_with("peko-application-") => {
                     return TargetStatus::Missing;
                 }
                 None if supports_udp => return TargetStatus::Available,
@@ -291,16 +291,16 @@ impl OwnerResolver for InboundOwners {
                 return Some(owner);
             }
             ApplicationDecision::Match if route.target != "REJECT" => route.package.clone(),
-            ApplicationDecision::Match => format!("cor-reject:{}", route.package),
+            ApplicationDecision::Match => format!("peko-reject:{}", route.package),
             ApplicationDecision::RejectUdp => {
                 APPLICATION_UDP_REJECTED.fetch_add(1, Relaxed);
-                format!("cor-reject:{}", route.package)
+                format!("peko-reject:{}", route.package)
             }
             ApplicationDecision::RejectMissing => {
                 APPLICATION_MISSING.fetch_add(1, Relaxed);
                 APPLICATION_MISSING_REJECTED.fetch_add(1, Relaxed);
                 warn_once(&LAST_MISSING_WARNING, "APP_TARGET_MISSING_REJECTED");
-                format!("cor-reject:{}", route.package)
+                format!("peko-reject:{}", route.package)
             }
         };
         APPLICATION_MATCHES.fetch_add(1, Relaxed);
@@ -395,7 +395,7 @@ pub(crate) fn resume_request_diagnostics(suspended: RecordingSuspension) -> Resu
 }
 
 pub(crate) fn validate_backup_runtime(home: &std::path::Path, raw: &str) -> Result<()> {
-    let yaml = clash_client_core::config::rule_sets::parse_compiled_payload(raw)?;
+    let yaml = peko_client_core::config::rule_sets::parse_compiled_payload(raw)?;
     let mut document = serde_json::to_value(yaml)?;
     application_routes(&mut document)?;
     document["tun"] = json!({"enable":false});
@@ -405,7 +405,7 @@ pub(crate) fn validate_backup_runtime(home: &std::path::Path, raw: &str) -> Resu
 }
 
 async fn apply(home: PathBuf, raw: &str) -> Result<()> {
-    let yaml = clash_client_core::config::rule_sets::parse_compiled_payload(raw)?;
+    let yaml = peko_client_core::config::rule_sets::parse_compiled_payload(raw)?;
     let mut document = serde_json::to_value(yaml)?;
     let controller: SocketAddr = document["external-controller"]
         .as_str()
@@ -460,7 +460,7 @@ async fn apply(home: PathBuf, raw: &str) -> Result<()> {
         current.system_dns_template = system_dns_template;
     } else {
         let logs = LOGS.clone();
-        if let Err(error) = clash_client_core::legacy_selections::migrate(&home) {
+        if let Err(error) = peko_client_core::legacy_selections::migrate(&home) {
             tracing::warn!("Could not migrate previous node selections: {error:#}");
         }
         let engine = Engine::create(&document, &home, logs).await?;
@@ -631,7 +631,7 @@ fn set_callback(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_clashofrust_android_MobileCore_nativeApply(
+pub extern "system" fn Java_org_peko_android_MobileCore_nativeApply(
     mut env: EnvUnowned<'_>,
     _: JClass<'_>,
     home: JString<'_>,
@@ -651,7 +651,7 @@ pub extern "system" fn Java_org_clashofrust_android_MobileCore_nativeApply(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_clashofrust_android_MobileCore_updateSystemDns(
+pub extern "system" fn Java_org_peko_android_MobileCore_updateSystemDns(
     mut env: EnvUnowned<'_>,
     _: JClass<'_>,
     dns: JString<'_>,
@@ -669,7 +669,7 @@ pub extern "system" fn Java_org_clashofrust_android_MobileCore_updateSystemDns(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_clashofrust_android_MobileCore_nativeStartTun(
+pub extern "system" fn Java_org_peko_android_MobileCore_nativeStartTun(
     mut env: EnvUnowned<'_>,
     _: JClass<'_>,
     fd: jint,
@@ -684,7 +684,7 @@ pub extern "system" fn Java_org_clashofrust_android_MobileCore_nativeStartTun(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_clashofrust_android_MobileCore_nativeStopTun(
+pub extern "system" fn Java_org_peko_android_MobileCore_nativeStopTun(
     mut env: EnvUnowned<'_>,
     _: JClass<'_>,
 ) -> jstring {
@@ -697,7 +697,7 @@ pub extern "system" fn Java_org_clashofrust_android_MobileCore_nativeStopTun(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_clashofrust_android_MobileCore_nativeSetProtector(
+pub extern "system" fn Java_org_peko_android_MobileCore_nativeSetProtector(
     mut env: EnvUnowned<'_>,
     _: JClass<'_>,
     callback: JObject<'_>,
@@ -707,7 +707,7 @@ pub extern "system" fn Java_org_clashofrust_android_MobileCore_nativeSetProtecto
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_clashofrust_android_MobileCore_nativeSetConnectionOwner(
+pub extern "system" fn Java_org_peko_android_MobileCore_nativeSetConnectionOwner(
     mut env: EnvUnowned<'_>,
     _: JClass<'_>,
     callback: JObject<'_>,
@@ -717,7 +717,7 @@ pub extern "system" fn Java_org_clashofrust_android_MobileCore_nativeSetConnecti
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_clashofrust_android_MobileCore_ready(
+pub extern "system" fn Java_org_peko_android_MobileCore_ready(
     _: EnvUnowned<'_>,
     _: JClass<'_>,
 ) -> jboolean {
@@ -729,7 +729,7 @@ pub extern "system" fn Java_org_clashofrust_android_MobileCore_ready(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_clashofrust_android_MobileCore_socketDiagnostics(
+pub extern "system" fn Java_org_peko_android_MobileCore_socketDiagnostics(
     mut env: EnvUnowned<'_>,
     _: JClass<'_>,
 ) -> jstring {
@@ -745,7 +745,7 @@ pub extern "system" fn Java_org_clashofrust_android_MobileCore_socketDiagnostics
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_clashofrust_android_MobileCore_applicationRoutingDiagnostics(
+pub extern "system" fn Java_org_peko_android_MobileCore_applicationRoutingDiagnostics(
     mut env: EnvUnowned<'_>,
     _: JClass<'_>,
 ) -> jstring {
@@ -765,7 +765,7 @@ pub extern "system" fn Java_org_clashofrust_android_MobileCore_applicationRoutin
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_clashofrust_android_MobileCore_notificationStatus(
+pub extern "system" fn Java_org_peko_android_MobileCore_notificationStatus(
     mut env: EnvUnowned<'_>,
     _: JClass<'_>,
 ) -> jstring {

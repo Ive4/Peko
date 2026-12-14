@@ -4,7 +4,7 @@ use super::{
     pointer::{Click, Hits},
 };
 use crate::messages;
-use clash_client_core::config::Language;
+use peko_client_core::config::Language;
 use unicode_width::UnicodeWidthStr;
 
 mod footer;
@@ -281,10 +281,10 @@ pub(super) fn interactive_frame(state: &State, columns: usize, rows: usize) -> (
         } else {
             state.language.text("本机控制台", "Local console")
         };
-        let title = format!("  CLASH OF RUST   /   TERMINAL   {status}");
+        let title = format!("  PEKO   /   TERMINAL   {status}");
         lines.push(line(
             if title.width() > width {
-                format!("  CLASH OF RUST · {status}")
+                format!("  PEKO · {status}")
             } else {
                 title
             },
@@ -470,7 +470,7 @@ fn focus_line(state: &State, width: usize) -> BodyLine {
                             format!(
                                 "{} · {}",
                                 super::network::title(
-                                    clash_client_core::network_tools::Tool::ALL[state.network_tool],
+                                    peko_client_core::network_tools::Tool::ALL[state.network_tool],
                                     state.language
                                 ),
                                 state.query
@@ -539,11 +539,11 @@ fn notice(state: &State) -> (String, Tone) {
         }
         let text = match state.language {
             Language::SimplifiedChinese => format!(
-                "执行 cor {}？Enter 确认 · Esc 取消；授权和结果将在普通终端显示",
+                "执行 peko-cli {}？Enter 确认 · Esc 取消；授权和结果将在普通终端显示",
                 operation.path
             ),
             _ => format!(
-                "Run cor {}? Enter confirm · Esc cancel; authorization and results appear in the terminal",
+                "Run peko-cli {}? Enter confirm · Esc cancel; authorization and results appear in the terminal",
                 operation.path
             ),
         };
@@ -575,7 +575,7 @@ fn notice(state: &State) -> (String, Tone) {
             Language::SimplifiedChinese => format!(
                 "{}安装{} {}？继续后在普通终端确认与授权。",
                 if available.preview {
-                    clash_client_core::update::channel::PRERELEASE_WARNING
+                    peko_client_core::update::channel::PRERELEASE_WARNING
                 } else {
                     ""
                 },
@@ -655,13 +655,13 @@ fn notice(state: &State) -> (String, Tone) {
 }
 
 fn network(state: &State, width: usize, height: usize) -> Vec<BodyLine> {
-    let tool = clash_client_core::network_tools::Tool::ALL[state.network_tool];
+    let tool = peko_client_core::network_tools::Tool::ALL[state.network_tool];
     let mut lines = vec![BodyLine::from((
         format!(
             "{}  {}/{}",
             super::network::title(tool, state.language),
             state.network_tool + 1,
-            clash_client_core::network_tools::Tool::ALL.len()
+            peko_client_core::network_tools::Tool::ALL.len()
         ),
         Tone::Accent,
     ))];
@@ -745,14 +745,14 @@ fn nodes(state: &State, width: usize, height: usize, spacious: bool) -> Vec<Body
         .as_deref()
         .unwrap_or(language.text("策略组", "Group"));
     let sort = match poll.meta.settings.tui_node_sort {
-        clash_client_core::proxy_order::NodeSort::LatencyAscending => {
+        peko_client_core::proxy_order::NodeSort::LatencyAscending => {
             language.text("延迟从低到高", "Lowest latency first")
         }
-        clash_client_core::proxy_order::NodeSort::LatencyDescending => {
+        peko_client_core::proxy_order::NodeSort::LatencyDescending => {
             language.text("延迟从高到低", "Highest latency first")
         }
-        clash_client_core::proxy_order::NodeSort::Name => language.text("名称排序", "Name"),
-        clash_client_core::proxy_order::NodeSort::Original => {
+        peko_client_core::proxy_order::NodeSort::Name => language.text("名称排序", "Name"),
+        peko_client_core::proxy_order::NodeSort::Original => {
             language.text("默认排序", "Config order")
         }
     };
@@ -832,7 +832,7 @@ fn nodes(state: &State, width: usize, height: usize, spacious: bool) -> Vec<Body
                         .unwrap_or_else(|| language.text("未测速", "Not tested").into())
                 } else if state.group.is_some() {
                     let members = messages::tui_node_member_count(language, proxy.all.len());
-                    match clash_client_core::proxy_order::entry_delay(
+                    match peko_client_core::proxy_order::entry_delay(
                         name,
                         &poll.snapshot.proxies,
                         |entry| proxies.get(entry).and_then(|item| item.delay),
@@ -925,7 +925,7 @@ fn connections(state: &State, width: usize, height: usize) -> Vec<BodyLine> {
             .iter()
             .find(|connection| connection.id.as_ref() == *id)
             .unwrap();
-        let name = clash_client_core::connection::name(connection);
+        let name = peko_client_core::connection::name(connection);
         let name = if name.is_empty() {
             language.text("未提供", "Not provided")
         } else {

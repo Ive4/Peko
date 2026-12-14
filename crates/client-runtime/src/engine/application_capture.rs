@@ -5,8 +5,8 @@ use crate::control::{
 };
 use crate::profile_transaction::Transaction;
 use anyhow::{Context, Result, ensure};
-use clash_client_core::application_scope::{Scope, ScopeMode};
 use futures_util::future::BoxFuture;
+use peko_client_core::application_scope::{Scope, ScopeMode};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs, io};
 

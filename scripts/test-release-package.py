@@ -40,13 +40,13 @@ PREVIOUS_DEB_SHA256 = {
 
 def prepare_guest_package_environment():
     """Keep disposable old-kernel VMs from indexing unrelated documentation."""
-    if os.environ.get('COR_LINUX_GUEST') != 'true':
+    if os.environ.get('PEKO_LINUX_GUEST') != 'true':
         return
     # man-db caches this debconf value in a marker file. Disable both so an
     # upgraded package cannot re-enable the expensive full index trigger.
     run(['sudo', 'debconf-set-selections'],
         input='man-db man-db/auto-update boolean false\n', text=True)
-    run(['sudo', 'tee', '/etc/dpkg/dpkg.cfg.d/99-cor-ci-no-docs'],
+    run(['sudo', 'tee', '/etc/dpkg/dpkg.cfg.d/99-peko-ci-no-docs'],
         input=GUEST_PACKAGE_CONFIG, text=True)
     run(['sudo', 'rm', '-f', GUEST_MAN_DB_MARKER])
 
@@ -56,7 +56,7 @@ def linux_gui_smoke():
     if os.environ.get('GITHUB_ACTIONS') != 'true':
         raise RuntimeError('Installed GUI tests require a disposable GitHub Actions runner')
     processes = []
-    with tempfile.TemporaryDirectory(prefix='cor-linux-gui-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='peko-linux-gui-') as temporary:
         with (Path(temporary)/'startup.log').open('w+') as log:
             try:
                 read_fd, write_fd = os.pipe()
@@ -76,12 +76,12 @@ def linux_gui_smoke():
                 if not number.isdecimal() or display.poll() is not None:
                     raise RuntimeError('Xvfb failed to initialize')
                 env = dict(os.environ, DISPLAY=':'+number,
-                           CLASH_OF_RUST_DATA_DIR=str(Path(temporary)/'profile'),
+                           PEKO_DATA_DIR=str(Path(temporary)/'profile'),
                            GSETTINGS_BACKEND='memory')
                 for key in ('WAYLAND_DISPLAY', 'WAYLAND_SOCKET', 'DBUS_SESSION_BUS_ADDRESS'):
                     env.pop(key, None)
                 application = subprocess.Popen(
-                    ['dbus-run-session', '--', '/opt/clash-of-rust/clash-of-rust'],
+                    ['dbus-run-session', '--', '/opt/peko/peko'],
                     env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
                 processes.append(application)
                 deadline = time.monotonic()+45
@@ -90,7 +90,7 @@ def linux_gui_smoke():
                         raise RuntimeError(f'Installed GUI exited with status {application.returncode}')
                     tree = subprocess.check_output(
                         ['xwininfo', '-root', '-tree'], env=env, text=True, timeout=5)
-                    windows = re.findall(r'^\s*(0x[0-9a-fA-F]+)\s+"Clash of Rust', tree, re.M)
+                    windows = re.findall(r'^\s*(0x[0-9a-fA-F]+)\s+"Peko', tree, re.M)
                     for window in windows:
                         info = subprocess.check_output(
                             ['xwininfo', '-id', window], env=env, text=True, timeout=5)
@@ -136,12 +136,12 @@ def install_linux_deb(package):
     run(['sudo', 'chmod', '0755', '/opt'])
     package_argument = './'+str(package.relative_to(ROOT))
     if (os.environ.get('GITHUB_ACTIONS') == 'true'
-            and os.environ.get('COR_LINUX_BASELINE') == '20.04' and host_arch() == 'x64'):
+            and os.environ.get('PEKO_LINUX_BASELINE') == '20.04' and host_arch() == 'x64'):
         try:
             update_indexes(90, retry_delays=())
         except subprocess.CalledProcessError:
             return install_linux_focal_mirror(package_argument)
-    elif os.environ.get('COR_LINUX_BASELINE'):
+    elif os.environ.get('PEKO_LINUX_BASELINE'):
         # The build image removes package indexes after installing build tools.
         update_indexes()
     install_packages([package_argument])
@@ -150,7 +150,7 @@ def install_linux_deb(package):
 def install_linux_focal_mirror(package):
     print('::warning::Ubuntu Focal archive refresh failed; trying the signed Ubuntu OSU mirror.',
           flush=True)
-    with tempfile.TemporaryDirectory(prefix='cor-focal-apt-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='peko-focal-apt-') as temporary:
         directory = Path(temporary)
         directory.chmod(0o755)
         sources = directory/'focal.list'
@@ -171,7 +171,7 @@ def linux_package_tests(package, tun_test, structure=True):
         # Build/manifest checks already verify payload identity and resources.
         run(['dpkg-deb', '--info', package])
     install_linux_deb(package)
-    if os.environ.get('COR_LINUX_BASELINE'):
+    if os.environ.get('PEKO_LINUX_BASELINE'):
         require_linux_polkit_tools()
     if not any(Path(path).is_file() for path in (
             '/usr/lib/systemd/systemd-resolved', '/lib/systemd/systemd-resolved')):
@@ -179,7 +179,7 @@ def linux_package_tests(package, tun_test, structure=True):
         install_packages(['systemd' if 'VERSION_ID="20.04"' in release else 'systemd-resolved'])
     if not shutil.which('resolvectl'):
         raise RuntimeError('Installed distribution has no resolvectl')
-    if extended_tests() and os.environ.get('COR_LINUX_BASELINE'):
+    if extended_tests() and os.environ.get('PEKO_LINUX_BASELINE'):
         # This checks old user-space libraries; its host kernel is recorded
         # separately and never presented as minimum-kernel evidence.
         linux_gui_smoke()
@@ -188,9 +188,9 @@ def linux_package_tests(package, tun_test, structure=True):
         if release.get('ID') != 'linuxmint' and (release.get('ID'), release.get('VERSION_ID')) != ('pop', '24.04'):
             from linux_gui import installed_tests
             installed_tests()
-    if not os.environ.get('COR_LINUX_BASELINE'):
+    if not os.environ.get('PEKO_LINUX_BASELINE'):
         run([sys.executable, ROOT/'scripts/test-proxy-modes.py',
-             '--test-binary', tun_test, '--bundle', '/opt/clash-of-rust'])
+             '--test-binary', tun_test, '--bundle', '/opt/peko'])
         if update_tests():
             run([sys.executable, ROOT/'scripts/test-cli-update.py', '--package', package], timeout=900)
 
@@ -211,9 +211,9 @@ def compatibility_dependencies(*, release=None, extended=None):
                     'x11-utils', 'xdotool', 'wmctrl']
         return list(TEST_PACKAGES)
     basic = ['dbus', 'iproute2', 'util-linux', 'libcap2-bin']
-    if os.environ.get('COR_LINUX_COMPAT_CONTAINER') == 'true':
+    if os.environ.get('PEKO_LINUX_COMPAT_CONTAINER') == 'true':
         return basic
-    if os.environ.get('COR_LINUX_GUEST') == 'true':
+    if os.environ.get('PEKO_LINUX_GUEST') == 'true':
         release = release if release is not None else platform.freedesktop_os_release()
         if (release.get('ID'), release.get('VERSION_ID')) == ('ubuntu', UBUNTU_BASELINE):
             return list(TEST_PACKAGES)
@@ -231,7 +231,7 @@ def compatibility_download_dependencies():
 def prepare_compatibility_environment():
     if not is_disposable_test_environment():
         raise RuntimeError('Compatibility preparation requires a disposable Actions runner or VM')
-    if os.environ.get('COR_UBUNTU_VM_FROZEN') == 'true':
+    if os.environ.get('PEKO_UBUNTU_VM_FROZEN') == 'true':
         from build_inputs import manifest
         from ubuntu_vm_environment import (
             check_environment, frozen_environments, inspect_environment, verify_frozen,
@@ -258,7 +258,7 @@ def prepare_compatibility_environment():
                 ubuntu_mirrors.append(path)
                 run(['sudo', 'tee', path], input=mirror+'\n', text=True)
     prepare_guest_package_environment()
-    if not os.environ.get('COR_LINUX_GUEST'):
+    if not os.environ.get('PEKO_LINUX_GUEST'):
         if ubuntu_mirrors and host_arch() == 'x64':
             try:
                 update_indexes(90, retry_delays=())
@@ -271,7 +271,7 @@ def prepare_compatibility_environment():
         else:
             update_indexes()
     package_timeout = 1800 if platform.machine().lower() in ('aarch64', 'arm64') else 900
-    if os.environ.get('COR_LINUX_VM_ACCELERATION') == 'tcg' and is_local_guest():
+    if os.environ.get('PEKO_LINUX_VM_ACCELERATION') == 'tcg' and is_local_guest():
         package_timeout = 3600
     install_packages(compatibility_dependencies(), package_timeout, no_recommends=True)
 
@@ -279,7 +279,7 @@ def prepare_compatibility_environment():
 def run_upgrade_cli(data, report, phase, *commands):
     from linux_gui import process, wait_for
 
-    command = ['/usr/bin/cor', '--data-dir', data]
+    command = ['/usr/bin/peko-cli', '--data-dir', data]
     with (report/(phase+'-daemon.log')).open('w') as log:
         with process([*command, 'run', '--no-core', '--quiet'], log) as daemon:
             def ready():
@@ -319,21 +319,21 @@ def stage_previous_deb(directory, architecture, source=None):
 def deb_upgrade_and_uninstall(package, *, previous_deb=None):
     distribution = platform.freedesktop_os_release().get('ID')
     supported = distribution in ('ubuntu', 'debian', 'linuxmint', 'pop', 'zorin')
-    if (os.geteuid() == 0 or os.environ.get('COR_LINUX_GUEST') != 'true'
+    if (os.geteuid() == 0 or os.environ.get('PEKO_LINUX_GUEST') != 'true'
             or not is_disposable_test_environment() or not supported):
         raise RuntimeError('DEB installation lifecycle requires an ordinary user in a disposable compatibility VM')
     architecture = subprocess.check_output(['dpkg-deb', '--field', package, 'Architecture'], text=True).strip()
     report = ROOT/'target/linux-report'/f'{distribution}-lifecycle'
     report.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='cor-deb-lifecycle-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='peko-deb-lifecycle-') as temporary:
         directory = Path(temporary)
         directory.chmod(0o755)
         previous, previous_digest = stage_previous_deb(directory, architecture, previous_deb)
         candidate_version = subprocess.check_output(
             ['dpkg-deb', '--field', package, 'Version'], text=True).strip()
         run(['dpkg', '--compare-versions', PREVIOUS_DEB_VERSION, 'lt', candidate_version])
-        installed_version = ['dpkg-query', '--show', '--showformat=${Version}', 'clash-of-rust']
-        purge = [*APT_OPTIONS, 'purge', '-y', 'clash-of-rust']
+        installed_version = ['dpkg-query', '--show', '--showformat=${Version}', 'peko']
+        purge = [*APT_OPTIONS, 'purge', '-y', 'peko']
         verify_package_lifecycle(
             package, previous, candidate_version, PREVIOUS_DEB_VERSION, directory, report,
             lambda path: install_packages([path]), lambda: run_privileged_with_timeout(purge, 300),
@@ -379,9 +379,9 @@ def verify_package_lifecycle(package, previous, candidate_version, previous_vers
     user_files = [data/'settings.json', data/'profiles.json', profile_file]
     contents = [path.read_bytes() for path in user_files]
     remove()
-    artifacts = ('/opt/clash-of-rust', '/usr/bin/cor', '/usr/bin/clash-of-rust',
-                 '/usr/share/applications/clash-of-rust.desktop',
-                 '/usr/share/polkit-1/actions/org.clashofrust.tun.policy')
+    artifacts = ('/opt/peko', '/usr/bin/peko-cli', '/usr/bin/peko',
+                 '/usr/share/applications/peko.desktop',
+                 '/usr/share/polkit-1/actions/org.peko.tun.policy')
     if any(os.path.lexists(path) for path in artifacts):
         raise RuntimeError('Package uninstall left installed application files')
     if [path.read_bytes() for path in user_files] != contents:
@@ -415,7 +415,7 @@ def native_upgrade_and_uninstall(deb, *, previous_deb=None):
     else:
         candidate, = (deb.parent/'linux-arch').glob('*.pkg.tar.zst')
     architecture = {'x64': 'amd64', 'arm64': 'arm64'}[arch]
-    with tempfile.TemporaryDirectory(prefix='cor-native-lifecycle-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='peko-native-lifecycle-') as temporary:
         directory = Path(temporary)
         previous_source, previous_digest = stage_previous_deb(directory, architecture, previous_deb)
         previous = (build_rpm(previous_source, PREVIOUS_DEB_VERSION, directory, arch) if distro in RPM
@@ -449,7 +449,7 @@ def native_package_tests(deb, receipt, binary):
         from linux_gui import installed_tests
         installed_tests()
     run([sys.executable, ROOT/'scripts/test-proxy-modes.py',
-         '--test-binary', binary, '--bundle', '/opt/clash-of-rust'])
+         '--test-binary', binary, '--bundle', '/opt/peko'])
     digest = sha256(package)
     write_json(ROOT/'target/linux-report/native-package.json',
                {'candidate': package.name, 'sha256': digest,
@@ -478,7 +478,7 @@ def run_compatibility(distribution, version, arch, *, prepare_desktop_login=Fals
     actual = (release.get('ID'), release.get('VERSION_ID', ''), host_arch())
     if not compatibility_identity_matches(actual, (distribution, version, arch)):
         raise ValueError(f'Compatibility test expected {(distribution, version, arch)}, got {actual}')
-    if prepare_desktop_login and (distribution != 'ubuntu' or os.environ.get('COR_LINUX_GUEST') != 'true'):
+    if prepare_desktop_login and (distribution != 'ubuntu' or os.environ.get('PEKO_LINUX_GUEST') != 'true'):
         raise RuntimeError('Desktop login preparation requires a disposable Ubuntu compatibility VM')
     packages = list((ROOT/'dist').glob('*.deb'))
     if len(packages) != 1:
@@ -515,8 +515,8 @@ def run_compatibility(distribution, version, arch, *, prepare_desktop_login=Fals
     extended = extended_tests()
     if extended:
         from cli_tui import verify
-        installed = Path('/opt/clash-of-rust')
-        verify(installed/'cor', installed/'resources', ROOT/'target/linux-report/tui')
+        installed = Path('/opt/peko')
+        verify(installed/'peko-cli', installed/'resources', ROOT/'target/linux-report/tui')
     write_json(report, {'schema': 1, 'distribution': actual[0], 'version_id': actual[1], 'arch': actual[2],
                         'kernel': platform.release(), 'commit': receipt['commit'], 'ci_run_id': receipt['ci_run_id'],
                         'package': receipt['package'], 'package_sha256': receipt['sha256'],

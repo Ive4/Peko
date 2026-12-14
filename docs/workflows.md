@@ -5,6 +5,7 @@
 | 工作流 | 触发与职责 | 产物 |
 | --- | --- | --- |
 | [CI](workflows/ci.md) | main push、PR 或手动；源码检查、编译、九组候选包验收与网站验证 | 九组 `build-*`、九组 `package-*`、SHA256 和收据，保留 3 天 |
+| [Deploy Website to GitHub Pages](../.github/workflows/pages.yml) | main 上网站与共享外观资源变更或手动；静态校验、构建 `website/dist/` 并发布至 GitHub Pages | GitHub Pages 静态站点产物（`github-pages` 环境） |
 | [Publish Release](workflows/release.md) | 手动；核验同提交 CI 及发布范围所需的兼容回执；公开模式另验 Android 发行签名并发布 | 桌面复用 CI 附件；公开模式追加三组发行签名 APK，保留 3 天 |
 | [Memory Benchmark](workflows/memory.md) | 手动；指定提交的轻负载或压力内存采样 | 原始数据、报告和日志，保留 3 天 |
 | [Android Compatibility](workflows/android-compatibility.md) | 手动；复用成功 CI 的 x64 APK，Android 8.0～16 基础代理/TUN，截图与诊断可选 | 状态和日志保留 7 天，发布回执保留 3 天 |

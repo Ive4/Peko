@@ -3,10 +3,10 @@ use crate::tui::{
     model::{Action, Page, State, demo_poll},
     render, settings,
 };
-use clash_client_core::config::{
+use peko_client_core::config::{
     DEFAULT_FAKE_IP_EXCLUSIONS, FAKE_IP_EXCLUSION_LIMIT, Language, LanguagePreference,
 };
-use clash_client_runtime::control::Command;
+use peko_client_runtime::control::Command;
 
 fn editor() -> State {
     let mut state = State::new(false);
@@ -314,7 +314,7 @@ fn disabled_dns_allows_inspection_but_rejects_writes_without_losing_input() {
 
 #[test]
 fn protection_keeps_the_list_readable_and_rejects_exclusion_changes() {
-    use clash_client_core::claude_check::protection::{Previous, Protection};
+    use peko_client_core::claude_check::protection::{Previous, Protection};
     let mut state = editor();
     let mut poll = demo_poll();
     poll.meta.settings.claude_protection = Some(std::sync::Arc::new(Protection::new(
@@ -322,7 +322,7 @@ fn protection_keeps_the_list_readable_and_rejects_exclusion_changes() {
         "protected".into(),
         Previous {
             mode: "rule".into(),
-            proxy_mode: clash_client_runtime::engine::ProxyMode::Off,
+            proxy_mode: peko_client_runtime::engine::ProxyMode::Off,
             selectors: Default::default(),
         },
     )));

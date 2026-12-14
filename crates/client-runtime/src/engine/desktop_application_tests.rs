@@ -4,7 +4,7 @@ mod capture_tests;
 use crate::control::{
     DesktopApplicationRulesChange as Change, DesktopApplicationRulesStatus as Status,
 };
-use clash_client_core::{
+use peko_client_core::{
     application_rules::{Target, TargetKind},
     desktop_application_rules::{MatchMode, Rule},
 };
@@ -93,7 +93,7 @@ async fn application_capture_windows_rule_mode_uses_managed_payload_without_tun(
 
 #[tokio::test]
 async fn desktop_application_rules_global_scope_persists_across_profile_switches() {
-    use clash_client_core::desktop_application_rules::GLOBAL_PROFILE_ID;
+    use peko_client_core::desktop_application_rules::GLOBAL_PROFILE_ID;
     let (_root, mut engine, id_a) = fixture();
     engine.settings.desktop_application_rules.clear();
     let id_b = uuid::Uuid::new_v4().to_string();
@@ -1272,7 +1272,7 @@ async fn check_system_switch_rollback(fail_commit: bool) {
 
 #[tokio::test]
 async fn desktop_application_rules_default_target_and_multi_subscription_roundtrip() {
-    use clash_client_core::config::load_balance_groups::{CrossSubLoadBalanceGroup, LbStrategy};
+    use peko_client_core::config::load_balance_groups::{CrossSubLoadBalanceGroup, LbStrategy};
 
     let (_root, mut engine, id) = fixture();
     let controller = attach(&mut engine, &id).await;

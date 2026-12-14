@@ -21,7 +21,7 @@ Android VPN 由系统建立接口和应用范围，内核新 socket 通过 `prot
 
 ## 桌面代理模式
 
-Windows、macOS、GNOME 和 KDE 可在首页、托盘、TUI 或通过 `cor proxy pac` 启用 PAC。桌面首页与托盘支持独立开关系统代理、TUN 与 PAC 模式：TUN 可与系统代理或 PAC 模式同时生效，三种方式均可单独开启与关闭；受操作系统系统代理状态约束，系统代理与 PAC 模式互相排斥，切换二者时保持 TUN 状态不变。遵循系统代理设置的应用从本机回环地址获取自动配置脚本。PAC 返回代理时，请求进入 Meow 的混合端口，实际出站由当前内核模式与规则决定。
+Windows、macOS、GNOME 和 KDE 可在首页、托盘、TUI 或通过 `peko-cli proxy pac` 启用 PAC。桌面首页与托盘支持独立开关系统代理、TUN 与 PAC 模式：TUN 可与系统代理或 PAC 模式同时生效，三种方式均可单独开启与关闭；受操作系统系统代理状态约束，系统代理与 PAC 模式互相排斥，切换二者时保持 TUN 状态不变。遵循系统代理设置的应用从本机回环地址获取自动配置脚本。PAC 返回代理时，请求进入 Meow 的混合端口，实际出站由当前内核模式与规则决定。
 
 ### PAC 规则订阅
 
@@ -37,7 +37,7 @@ Windows、macOS、GNOME 和 KDE 可在首页、托盘、TUI 或通过 `cor proxy
 
 ### 桌面仅端口代理与 VPN 总开关
 
-桌面全新安装默认混合端口为 `7890`（已存在的旧配置保留原端口）。「系统代理」、「TUN」与「PAC」仅控制系统流量接管方式，与 VPN 内核运行状态解耦：关闭全部三项接管开关不会关闭 VPN 内核，Meow 继续在配置的混合端口上提供 HTTP 和 SOCKS5 代理服务，使用该端口的应用继续走当前规则；托盘与终端分别显示或执行仅本地端口接管。首页电源按钮与托盘「开启 VPN / 关闭 VPN」控制 VPN 内核启停：关闭 VPN 会释放系统代理与 TUN 接管但保留用户上次的接管偏好（首页置灰并保留灰态指示圆点），下次开启 VPN 时按保存的偏好自动恢复。终端可使用 `cor proxy off` 解除系统接管，`cor stop` 用于停止内核。
+桌面全新安装默认混合端口为 `7890`（已存在的旧配置保留原端口）。「系统代理」、「TUN」与「PAC」仅控制系统流量接管方式，与 VPN 内核运行状态解耦：关闭全部三项接管开关不会关闭 VPN 内核，Meow 继续在配置的混合端口上提供 HTTP 和 SOCKS5 代理服务，使用该端口的应用继续走当前规则；托盘与终端分别显示或执行仅本地端口接管。首页电源按钮与托盘「开启 VPN / 关闭 VPN」控制 VPN 内核启停：关闭 VPN 会释放系统代理与 TUN 接管但保留用户上次的接管偏好（首页置灰并保留灰态指示圆点），下次开启 VPN 时按保存的偏好自动恢复。终端可使用 `peko-cli proxy off` 解除系统接管，`peko-cli stop` 用于停止内核。
 
 ### 桌面应用接管事务
 
@@ -65,9 +65,9 @@ Linux 手动更新 Geo 时，后台等待托管内核退出后再替换或恢复
 
 ### 多源 Geo 数据与 Fake-IP 过滤预设
 
-设置中的 `geo_source` 默认保持随包提供的 `metacubex`，可在设置页或 `cor geo update --source` 显式切换为 `dustinwin-all` 或 `dustinwin-lite`（来自 `DustinWin/ruleset_geodata` 的 `mihomo-geodata` 发布）。无论选择哪个数据源，`ASN.mmdb` 仍固定使用 MetaCubeX 的 `GeoLite2-ASN.mmdb`。客户端在 `geodata.json` 中记录 `source` 与上游资产 `updated_at` 语义版本；冷启动比对随包升级包时只会在 `source` 同样为 `metacubex` 时执行覆盖更新，避免用户切换为 DustinWin 数据源后被冷启动还原。切换或更新 Geo 数据源时沿用暂存验证、持久化设置与原子回滚事务，仅通过专用操作入口切换，不可通过通用配置键值直接改写。
+设置中的 `geo_source` 默认保持随包提供的 `metacubex`，可在设置页或 `peko-cli geo update --source` 显式切换为 `dustinwin-all` 或 `dustinwin-lite`（来自 `DustinWin/ruleset_geodata` 的 `mihomo-geodata` 发布）。无论选择哪个数据源，`ASN.mmdb` 仍固定使用 MetaCubeX 的 `GeoLite2-ASN.mmdb`。客户端在 `geodata.json` 中记录 `source` 与上游资产 `updated_at` 语义版本；冷启动比对随包升级包时只会在 `source` 同样为 `metacubex` 时执行覆盖更新，避免用户切换为 DustinWin 数据源后被冷启动还原。切换或更新 Geo 数据源时沿用暂存验证、持久化设置与原子回滚事务，仅通过专用操作入口切换，不可通过通用配置键值直接改写。
 
-开启「DNS 覆盖」后，可在桌面「Fake-IP 排除项」、Android DNS/Fake-IP 编辑器或 `cor fake-ip preset` 中选用 `DustinWin/ruleset_geodata` 提供的可选 Fake-IP 过滤预设（`none`、`dustinwin`、`dustinwin-lite`）。启用预设时客户端从官方 GitHub Release 下载经 SHA256 校验与 Meow 校验的 `.mrs` 快照保存至运行目录 `fakeip-presets/` 及配套 `.sha256` 校验文件，生成运行配置时通过 `rule-providers` 与 `dns.response-rules`（`!rule-set` 映射 `real-ip`）注入，并与客户端内置 `DEFAULT_FAKE_IP_EXCLUSIONS` 及用户自定义 `fake_ip_exclusions` 叠加生效。预设选项保存在设置及可移植备份的只读配置项中，通过专用预设入口切换并在保存前校验与按事务回滚。
+开启「DNS 覆盖」后，可在桌面「Fake-IP 排除项」、Android DNS/Fake-IP 编辑器或 `peko-cli fake-ip preset` 中选用 `DustinWin/ruleset_geodata` 提供的可选 Fake-IP 过滤预设（`none`、`dustinwin`、`dustinwin-lite`）。启用预设时客户端从官方 GitHub Release 下载经 SHA256 校验与 Meow 校验的 `.mrs` 快照保存至运行目录 `fakeip-presets/` 及配套 `.sha256` 校验文件，生成运行配置时通过 `rule-providers` 与 `dns.response-rules`（`!rule-set` 映射 `real-ip`）注入，并与客户端内置 `DEFAULT_FAKE_IP_EXCLUSIONS` 及用户自定义 `fake_ip_exclusions` 叠加生效。预设选项保存在设置及可移植备份的只读配置项中，通过专用预设入口切换并在保存前校验与按事务回滚。
 
 ## 测速与下载为何不能直接比较
 

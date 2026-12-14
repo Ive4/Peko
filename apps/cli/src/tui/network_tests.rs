@@ -3,8 +3,8 @@ use crate::tui::{
     model::{Action, Page, State, demo_poll},
     network, render, settings,
 };
-use clash_client_core::config::{Language, LanguagePreference};
-use clash_client_core::network_tools::{Entry, Options, Report, Tool};
+use peko_client_core::config::{Language, LanguagePreference};
+use peko_client_core::network_tools::{Entry, Options, Report, Tool};
 use unicode_width::UnicodeWidthStr;
 
 fn state(tool: Tool) -> State {

@@ -1,4 +1,4 @@
-use clash_mobile_runtime::core::config::Language;
+use peko_mobile_runtime::core::config::Language;
 use serde_json::Value;
 use std::collections::BTreeSet;
 

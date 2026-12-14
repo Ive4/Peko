@@ -5,11 +5,11 @@ mod compile_catalog;
 
 fn main() {
     println!(
-        "cargo:rustc-env=CLASH_OF_RUST_BUILD_VERSION={}",
+        "cargo:rustc-env=PEKO_BUILD_VERSION={}",
         build_version::resolve()
     );
     println!(
-        "cargo:rustc-env=CLASH_OF_RUST_MEOW_VERSION={}",
+        "cargo:rustc-env=PEKO_MEOW_VERSION={}",
         build_version::resolve_meow()
     );
     let output = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));

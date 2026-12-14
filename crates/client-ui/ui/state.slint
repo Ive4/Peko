@@ -32,7 +32,7 @@ export enum Intent {
     claude-start, claude-cancel, claude-close-session, claude-protection, claude-confirm-protection,
     claude-filter, claude-page, claude-guide, claude-browser, claude-copy-script,
     claude-import, claude-export,
-    appearance, theme-choice, text-scale, accent-picker, accent-color, tray-speed, language, dns-override, fake-ip,
+    appearance, theme-choice, text-scale, accent-picker, accent-color, tray-speed, core-log-level, language, dns-override, fake-ip,
     fake-ip-editor, fake-ip-input, fake-ip-add, fake-ip-remove, fake-ip-restore-defaults, fake-ip-filter-preset, ipv6, udp,
     same-ip-merge, same-ip-merge-domains, same-ip-merge-editor, same-ip-priority-move, same-ip-priority-reset, same-ip-priority-apply, same-ip-merge-preview-refresh,
     auto-switch-policy, group-auto-switch-policy,
@@ -42,7 +42,7 @@ export enum Intent {
     check-update, install-update, cancel-update, open-release, update-prereleases, open-guide,
     backup-scope, backup-export, backup-preview, backup-webdav-url, save-backup-webdav-url,
     confirm, cancel-confirm, close-detail, copy, escape, focus-search, quit, rule-drop,
-    overview-refresh, overview-privacy, group-pagination, profile-pagination,
+    overview-network-refresh, overview-services-refresh, overview-privacy, group-pagination, profile-pagination,
     dismiss-seasonal-greeting, open-website, import-theme, remove-theme, export-theme-prompt,
     profile-extension,
     application-rules-open, application-rules-profile, application-rules-search,
@@ -164,6 +164,7 @@ export global UiData {
     in-out property <bool> notice-error;
     in-out property <bool> notice-critical;
     in-out property <bool> notice-recover-network;
+    in-out property <bool> notice-update-actions;
     out property <bool> notice-modal: self.notice != "" && self.notice-critical;
     in-out property <bool> diagnosing;
     in-out property <int> notice-revision;
@@ -185,6 +186,13 @@ export global UiData {
     in-out property <string> connection-count: "0";
     in-out property <string> upload-total: "0 B";
     in-out property <string> download-total: "0 B";
+    in-out property <string> home-node-delay: "—";
+    in-out property <int> home-node-delay-tone: 4;
+    in-out property <string> home-node-route;
+    in-out property <string> home-profile-usage: "—";
+    in-out property <string> home-profile-detail;
+    in-out property <string> home-profile-updated: "—";
+    in-out property <int> home-profile-update-interval: -1;
     in-out property <int> node-sort;
     in-out property <string> proxy-sub-filter;
     in-out property <string> proxy-sub-filter-label;
@@ -346,7 +354,8 @@ export global UiData {
     in-out property <int> claude-result-page;
     in-out property <[OverviewItem]> overview-network;
     in-out property <[OverviewItem]> overview-services;
-    in-out property <bool> overview-busy;
+    in-out property <bool> overview-network-busy;
+    in-out property <bool> overview-services-busy;
     in-out property <bool> privacy-hidden;
     in-out property <string> overview-status;
     in-out property <string> site-progress;
@@ -381,6 +390,9 @@ export global UiData {
     in-out property <bool> autostart;
     in-out property <bool> tray-speed;
     in-out property <bool> tray-speed-supported: true;
+    in-out property <[string]> core-log-level-options;
+    in-out property <string> core-log-level;
+    in-out property <string> core-log-level-hint;
     in-out property <bool> update-prereleases;
     in-out property <bool> dns-override;
     in-out property <bool> fake-ip;
@@ -563,6 +575,7 @@ export global UiData {
     in-out property <string> traffic-upload-text: "0 B";
     in-out property <string> traffic-proxy-text: "0 B";
     in-out property <string> traffic-direct-text: "0 B";
+    in-out property <float> traffic-proxy-fraction: -1;
     in-out property <string> traffic-connections-text: "0";
     in-out property <string> traffic-live-down-text: "0 B/s";
     in-out property <string> traffic-live-up-text: "0 B/s";
@@ -588,6 +601,7 @@ export global UiData {
     in-out property <string> traffic-detail-download;
     in-out property <string> traffic-detail-upload;
     in-out property <string> traffic-detail-share;
+    in-out property <float> traffic-detail-down-fraction: -1;
     in-out property <string> traffic-detail-connections;
     in-out property <bool> traffic-detail-busy;
     in-out property <string> traffic-detail-primary-title;

@@ -16,8 +16,8 @@ import uuid
 from build_support import ROOT, sha256, write_json
 
 
-APP = Path('/opt/clash-of-rust')
-CLI = APP/'cor'
+APP = Path('/opt/peko')
+CLI = APP/'peko-cli'
 REPORT = ROOT/'target/linux-report'
 
 
@@ -52,7 +52,7 @@ def endpoint(data):
 
 
 def stage(package, data, running, user_service=None, start_after_install=None, *, arch_version=None):
-    directory = Path(tempfile.mkdtemp(prefix='clash-of-rust-update-'))
+    directory = Path(tempfile.mkdtemp(prefix='peko-update-'))
     staged = directory/(package.name if arch_version else 'package.deb')
     shutil.copy2(package, staged)
     shutil.copy2(CLI, directory/'update-helper')
@@ -60,7 +60,7 @@ def stage(package, data, running, user_service=None, start_after_install=None, *
     settings_bytes = json.dumps(settings, ensure_ascii=False, separators=(',', ':')).encode()
     version = arch_version or invoke(['dpkg-deb', '-f', package, 'Version']).stdout.strip()
     plan = {
-        'package': str(staged), 'executable': str(APP/'clash-of-rust'),
+        'package': str(staged), 'executable': str(APP/'peko'),
         'sha256': sha256(staged), 'version': version, 'parent': endpoint(data)['pid'],
         'restart': False, 'require_commit': True, 'data_dir': str(data),
         'terminal': {
@@ -112,7 +112,7 @@ def phase_environment(user, uid, home):
         'DBUS_SESSION_BUS_ADDRESS': f'unix:path=/run/user/{uid}/bus',
         'PYTHONDONTWRITEBYTECODE': '1',
     }
-    for key in ('LD_LIBRARY_PATH', 'SYSTEMROOT', 'GITHUB_ACTIONS', 'COR_LINUX_GUEST'):
+    for key in ('LD_LIBRARY_PATH', 'SYSTEMROOT', 'GITHUB_ACTIONS', 'PEKO_LINUX_GUEST'):
         if key in os.environ:
             environment[key] = os.environ[key]
     return environment
@@ -289,7 +289,7 @@ def exercise_service(package, report):
     report.mkdir(parents=True, exist_ok=True)
     data = report/'profile'
     data.mkdir(mode=0o700, exist_ok=True)
-    service = 'clash-of-rust-cli.service'
+    service = 'peko-cli.service'
     unit = Path.home()/'.config/systemd/user'/service
     directories = []
     checks = {}
@@ -375,7 +375,7 @@ def exercise_service(package, report):
 def exercise_arch(package, version, report):
     require(os.geteuid() != 0, 'Arch update must be tested as an ordinary user')
     report.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='cor-arch-update-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='peko-arch-update-') as temporary:
         data = Path(temporary)/'profile'
         log_path = report/'arch-update-daemon.log'
         with log_path.open('w') as log:
@@ -432,7 +432,7 @@ def main():
     user = 'corupdate'+uuid.uuid4().hex[:8]
     uid = None
     sudoers = Path('/etc/sudoers.d')/user
-    with tempfile.TemporaryDirectory(prefix='cor-installed-update-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='peko-installed-update-') as temporary:
         staging = Path(temporary)
         staging.chmod(0o755)
         staged = staging/package.name

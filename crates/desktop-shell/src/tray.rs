@@ -162,7 +162,7 @@ pub struct Guard {
     thread_id: u32,
 }
 
-pub use clash_client_runtime::tray_model::Nodes;
+pub use peko_client_runtime::tray_model::Nodes;
 
 #[derive(Clone, PartialEq, Eq)]
 struct State {

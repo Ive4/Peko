@@ -143,7 +143,7 @@ impl UserService {
         anyhow::ensure!(matches, "CLI 自启动服务与当前程序或数据目录不匹配");
         Ok(Some(Self {
             unit_file,
-            unit_sha256: clash_client_core::file_hash::hex(Sha256::digest(bytes)),
+            unit_sha256: peko_client_core::file_hash::hex(Sha256::digest(bytes)),
             enabled: state.enabled.clone(),
             tun_authorization,
         }))
@@ -152,7 +152,7 @@ impl UserService {
     fn validate(&self, state: &State) -> Result<()> {
         let bytes = fs::read(&self.unit_file).context("CLI 自启动服务配置已无法读取")?;
         anyhow::ensure!(
-            clash_client_core::file_hash::hex(Sha256::digest(bytes)) == self.unit_sha256
+            peko_client_core::file_hash::hex(Sha256::digest(bytes)) == self.unit_sha256
                 && state.file == self.unit_file
                 && state.enabled == self.enabled
                 && !state.overrides,
@@ -218,16 +218,14 @@ mod tests {
     #[test]
     fn service_cgroup_requires_the_exact_unit_in_either_hierarchy() {
         assert!(in_service(
-            "0::/user.slice/user@1000.service/app.slice/clash-of-rust-cli.service\n"
+            "0::/user.slice/user@1000.service/app.slice/peko-cli.service\n"
         ));
-        assert!(in_service(
-            "1:name=systemd:/user.slice/clash-of-rust-cli.service\n"
-        ));
+        assert!(in_service("1:name=systemd:/user.slice/peko-cli.service\n"));
         for value in [
             "",
             "0::/other.service",
-            "0::/clash-of-rust-cli.service-extra",
-            "0::/clash-of-rust-cli.service/child",
+            "0::/peko-cli.service-extra",
+            "0::/peko-cli.service/child",
         ] {
             assert!(!in_service(value), "{value}");
         }
@@ -260,8 +258,8 @@ mod tests {
     fn adoption_requires_the_enabled_exact_instance_without_overrides() {
         let data = tempfile::tempdir().unwrap();
         let file = data.path().join(cli_service::NAME);
-        let executable = Path::new("/opt/clash-of-rust/cor");
-        let resources = Path::new("/opt/clash-of-rust/resources");
+        let executable = Path::new("/opt/peko/peko-cli");
+        let resources = Path::new("/opt/peko/resources");
         let bytes = cli_service::definition(executable, data.path(), Some(resources)).unwrap();
         let definitions = [
             bytes.clone(),
@@ -284,7 +282,8 @@ mod tests {
         state.pid = 0;
         let other = cli_service::definition(executable, Path::new("/other/profile"), None).unwrap();
         assert!(select(&state, other.as_bytes(), false).is_err());
-        let other = cli_service::definition(Path::new("/other/cor"), data.path(), None).unwrap();
+        let other =
+            cli_service::definition(Path::new("/other/peko-cli"), data.path(), None).unwrap();
         assert!(select(&state, other.as_bytes(), false).is_err());
     }
 
@@ -295,7 +294,7 @@ mod tests {
         fs::write(&file, b"original").unwrap();
         let service = UserService {
             unit_file: file.clone(),
-            unit_sha256: clash_client_core::file_hash::hex(Sha256::digest(b"original")),
+            unit_sha256: peko_client_core::file_hash::hex(Sha256::digest(b"original")),
             enabled: "enabled".into(),
             tun_authorization: false,
         };

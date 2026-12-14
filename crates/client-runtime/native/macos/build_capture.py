@@ -8,11 +8,11 @@ import subprocess
 import sys
 
 SOURCE = Path(__file__).resolve().parent
-APP = 'Clash of Rust.app'
-EXTENSION_ID = 'org.clashofrust.desktop.capture'
-MODULE = 'ClashCapture'
+APP = 'Peko.app'
+EXTENSION_ID = 'org.peko.desktop.capture'
+MODULE = 'PekoCapture'
 MINIMUM_MACOS = '14.0'
-USAGE = 'Clash of Rust uses a transparent proxy to route selected applications.'
+USAGE = 'Peko uses a transparent proxy to route selected applications.'
 
 
 def target(architecture):
@@ -33,7 +33,7 @@ def write_metadata(output, team, version):
     executable.parent.mkdir(parents=True)
     info = {
         'CFBundleIdentifier': EXTENSION_ID,
-        'CFBundleName': 'Clash of Rust Application Capture',
+        'CFBundleName': 'Peko Application Capture',
         'CFBundleExecutable': executable.name,
         'CFBundlePackageType': 'SYSX',
         'CFBundleShortVersionString': version,

@@ -1,11 +1,11 @@
 [package]
-name = "clash-desktop-shell"
+name = "peko-desktop-shell"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
-clash-client-runtime = { path = "../client-runtime" }
+peko-client-runtime = { path = "../client-runtime" }
 anyhow.workspace = true
 tokio.workspace = true
 futures-util.workspace = true

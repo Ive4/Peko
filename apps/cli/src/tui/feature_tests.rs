@@ -67,7 +67,7 @@ fn automatic_groups_do_not_offer_invalid_manual_actions() {
 
 #[test]
 fn node_sort_cycles_preserve_selection_and_show_only_the_saved_mode() {
-    use clash_client_core::proxy_order::NodeSort;
+    use peko_client_core::proxy_order::NodeSort;
 
     let mut state = State::new(true);
     state.page = Page::Nodes;
@@ -170,7 +170,7 @@ fn subscription_documents_and_guide_have_direct_terminal_entries() {
     let mut state = State::new(true);
     state.page = Page::Profiles;
     let profile = "test-profile";
-    state.poll.as_mut().unwrap().meta.profiles = vec![clash_client_core::config::Profile {
+    state.poll.as_mut().unwrap().meta.profiles = vec![peko_client_core::config::Profile {
         age_secret_key: None,
         id: profile.into(),
         name: "Fixture subscription".into(),
@@ -188,7 +188,7 @@ fn subscription_documents_and_guide_have_direct_terminal_entries() {
     assert_eq!(arguments.positional, [profile]);
     assert_eq!(arguments.get("view"), Some("runtime"));
 
-    state.language = clash_client_core::config::Language::English;
+    state.language = peko_client_core::config::Language::English;
     assert!(
         render::frame(&state, 100, 28)
             .iter()
@@ -209,7 +209,7 @@ fn subscription_documents_and_guide_have_direct_terminal_entries() {
 fn settings_and_operations_follow_the_shared_command_catalogue() {
     let mut state = State::new(true);
     state.page = Page::Settings;
-    state.poll.as_mut().unwrap().meta.profiles = vec![clash_client_core::config::Profile {
+    state.poll.as_mut().unwrap().meta.profiles = vec![peko_client_core::config::Profile {
         age_secret_key: None,
         id: "test-profile".into(),
         name: "测试订阅".into(),
@@ -238,7 +238,7 @@ fn settings_and_operations_follow_the_shared_command_catalogue() {
                 .any(|spec| spec.path == args.path)
         );
         if args.path == "config set" {
-            assert!(clash_client_core::config::MUTABLE_SETTINGS.contains(key));
+            assert!(peko_client_core::config::MUTABLE_SETTINGS.contains(key));
             assert_eq!(form.fields[0].value, *key);
         }
     }
@@ -307,7 +307,7 @@ fn command_forms_label_options_required_by_the_shared_parser() {
 
 #[test]
 fn english_forms_localize_labels_and_validation_without_changing_arguments() {
-    use clash_client_core::config::Language;
+    use peko_client_core::config::Language;
 
     let spec = form::commands()
         .find(|spec| spec.path == "profile update")
@@ -526,7 +526,7 @@ fn connection_details_keep_identity_when_a_connection_disappears() {
 #[test]
 fn english_node_and_connection_pages_keep_names_and_live_identity() {
     let mut state = State::new(true);
-    state.language = clash_client_core::config::Language::English;
+    state.language = peko_client_core::config::Language::English;
     state.page = Page::Nodes;
     state.group = Some("PROXY".into());
     let nodes = render::frame(&state, 120, 30)
@@ -599,7 +599,7 @@ fn settings_secrets_and_large_rule_collections_do_not_leak_into_frames() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(!text.contains("new-hidden-token"));
-    for key in clash_client_core::config::READABLE_SETTINGS {
+    for key in peko_client_core::config::READABLE_SETTINGS {
         if !matches!(*key, "theme_mode" | "active_profile") {
             assert!(
                 !form::setting_value(
@@ -674,7 +674,7 @@ fn every_management_form_fits_supported_terminal_sizes_and_keeps_execution_visib
 
 #[test]
 fn wrapped_operation_rows_show_commands_before_descriptions_and_preserve_selection() {
-    use clash_client_core::config::Language;
+    use peko_client_core::config::Language;
 
     let compact = |text: &str| {
         text.chars()
@@ -712,7 +712,7 @@ fn wrapped_operation_rows_show_commands_before_descriptions_and_preserve_selecti
 
 #[test]
 fn profile_list_localizes_only_the_builtin_default_name() {
-    use clash_client_core::config::{Language, Profile};
+    use peko_client_core::config::{Language, Profile};
 
     let mut state = State::new(true);
     state.page = Page::Profiles;
@@ -793,7 +793,7 @@ fn profile_list_localizes_only_the_builtin_default_name() {
 #[test]
 fn profile_list_keeps_localized_usage_and_expiry_visible_beside_long_names() {
     use chrono::{DateTime, Local};
-    use clash_client_core::config::{Language, LanguagePreference, Profile};
+    use peko_client_core::config::{Language, LanguagePreference, Profile};
     use unicode_width::UnicodeWidthStr;
 
     let mut state = State::new(true);
@@ -903,7 +903,7 @@ fn profile_list_keeps_localized_usage_and_expiry_visible_beside_long_names() {
 
 #[test]
 fn short_profile_list_keeps_partial_usage_expiry_and_update_visible() {
-    use clash_client_core::config::{Language, Profile};
+    use peko_client_core::config::{Language, Profile};
 
     let mut state = State::new(true);
     state.page = Page::Profiles;
@@ -944,7 +944,7 @@ fn short_profile_list_keeps_partial_usage_expiry_and_update_visible() {
                 .join("\n");
             assert!(selected.contains("Selected"), "{columns}: {selected}");
             let updated_prefix = language.text("更新", "Updated");
-            let summary = clash_client_core::subscription::summary(Some(usage), updated, language);
+            let summary = peko_client_core::subscription::summary(Some(usage), updated, language);
             for part in summary
                 .split(" · ")
                 .filter(|part| !part.starts_with(updated_prefix))
@@ -960,7 +960,7 @@ fn short_profile_list_keeps_partial_usage_expiry_and_update_visible() {
 
 #[test]
 fn very_short_profile_list_prioritizes_expiry_over_update_after_language_switch() {
-    use clash_client_core::config::{Language, LanguagePreference, Profile};
+    use peko_client_core::config::{Language, LanguagePreference, Profile};
     use unicode_width::UnicodeWidthStr;
 
     let mut state = State::new(true);
@@ -991,7 +991,7 @@ fn very_short_profile_list_prioritizes_expiry_over_update_after_language_switch(
         crate::tui::settings::sync_language(&mut state, &mut args, true, 31);
         assert_eq!(state.language, language);
         assert_eq!(state.items()[state.selected], "travel");
-        let expiry = clash_client_core::subscription::summary(Some(usage), 0, language);
+        let expiry = peko_client_core::subscription::summary(Some(usage), 0, language);
         let frame = render::frame(&state, 32, 4);
         let selected = frame
             .iter()
@@ -1004,7 +1004,7 @@ fn very_short_profile_list_prioritizes_expiry_over_update_after_language_switch(
         assert!(frame.iter().all(|line| line.text.width() < 32));
     }
     state.poll.as_mut().unwrap().meta.settings.active_profile = Some("travel".into());
-    let expiry = clash_client_core::subscription::summary(Some(usage), 0, Language::English);
+    let expiry = peko_client_core::subscription::summary(Some(usage), 0, Language::English);
     for (columns, title, date) in [
         (13, "› 旅行", expiry.strip_prefix("Expires ").unwrap()),
         (24, "› [Current] 旅行", expiry.as_str()),
@@ -1030,7 +1030,7 @@ fn very_short_profile_list_prioritizes_expiry_over_update_after_language_switch(
 
 #[test]
 fn profile_scroll_never_displays_expiry_without_its_subscription_title() {
-    use clash_client_core::config::{Language, Profile};
+    use peko_client_core::config::{Language, Profile};
 
     let mut state = State::new(true);
     state.page = Page::Profiles;
@@ -1103,7 +1103,7 @@ fn long_profile_node_and_connection_names_wrap_and_keep_the_original_target() {
         match page {
             Page::Profiles => {
                 poll.meta.profiles = (0..50)
-                    .map(|index| clash_client_core::config::Profile {
+                    .map(|index| peko_client_core::config::Profile {
                         age_secret_key: None,
                         id: format!("profile-{index}"),
                         name: format!("{index:03} {name}"),
@@ -1185,7 +1185,7 @@ fn english_profile_and_shortcut_guidance_remains_readable_at_narrow_widths() {
         ),
     ] {
         let mut state = State::new(true);
-        state.language = clash_client_core::config::Language::English;
+        state.language = peko_client_core::config::Language::English;
         state.page = page;
         state.shortcuts_open = page == Page::Rules;
         let compact = |text: &str| {
@@ -1205,7 +1205,7 @@ fn english_profile_and_shortcut_guidance_remains_readable_at_narrow_widths() {
         }
     }
     let mut state = State::new(false);
-    state.language = clash_client_core::config::Language::English;
+    state.language = peko_client_core::config::Language::English;
     assert_eq!(
         crate::tui::catalog::open_shortcut(&state, "shortcut_ads")
             .err()
@@ -1218,7 +1218,7 @@ fn english_profile_and_shortcut_guidance_remains_readable_at_narrow_widths() {
 #[test]
 fn subscription_toolbar_works_when_empty_and_locks_the_filtered_target() {
     use crate::tui::{input::Pointer, page_actions::PageAction, pointer::Click};
-    use clash_client_core::config::{Language, Profile};
+    use peko_client_core::config::{Language, Profile};
     use unicode_width::UnicodeWidthStr;
 
     let mut state = State::new(false);
@@ -1333,7 +1333,7 @@ fn page_shortcuts_prefill_scope_without_editable_target_fields() {
 
 #[test]
 fn protected_tui_hides_locked_page_actions_and_arranges_active_proxy_groups() {
-    use clash_client_core::{
+    use peko_client_core::{
         api::Proxies,
         claude_check::protection::{Previous, Protection},
         model::ProxyMode,
@@ -1342,7 +1342,7 @@ fn protected_tui_hides_locked_page_actions_and_arranges_active_proxy_groups() {
 
     let mut state = State::new(false);
     let mut poll = crate::tui::model::demo_poll();
-    poll.meta.profiles = vec![clash_client_core::config::Profile {
+    poll.meta.profiles = vec![peko_client_core::config::Profile {
         id: "00000000-0000-0000-0000-000000000001".into(),
         name: "ProtectedSub".into(),
         source: "/tmp/protected.yaml".into(),

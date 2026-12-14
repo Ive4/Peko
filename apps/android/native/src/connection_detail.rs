@@ -1,5 +1,5 @@
 use crate::messages;
-use clash_mobile_runtime::core::{
+use peko_mobile_runtime::core::{
     api::{Connection, ConnectionDiagnostic, ConnectionDns, ConnectionOutcome, RecordedConnection},
     config::Language,
     connection::{detail_values_in, hostname},
@@ -499,7 +499,7 @@ pub(crate) mod ui {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clash_mobile_runtime::core::api::Metadata;
+    use peko_mobile_runtime::core::api::Metadata;
 
     fn selection(id: &str, request: i32) -> Selection {
         Selection {

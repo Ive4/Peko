@@ -581,21 +581,32 @@ export component SettingRow inherits Rectangle {
 export component FormRow inherits Rectangle {
     in property <string> title;
     in property <string> hint;
+    in property <bool> stack: false;
     vertical-stretch: 0;
     height: max(55px, content.preferred-height);
-    content := HorizontalLayout {
+    content := GridLayout {
         padding-left: Theme.card-padding; padding-right: Theme.card-padding;
         padding-top: 13px; padding-bottom: 13px;
-        cross-axis-alignment: center;
-        spacing: Theme.card-padding;
+        spacing: root.stack ? 10px : Theme.card-padding;
         VerticalLayout {
+            col: 0; row: 0;
+            min-width: 0px;
             horizontal-stretch: 1; spacing: 3px; alignment: center;
-            Label { text: root.title; font-weight: 500; }
+            Label {
+                text: root.title;
+                font-weight: 500;
+                wrap: root.stack ? word-wrap : no-wrap;
+                height: self.preferred-height;
+            }
             if root.hint != "": Paragraph { text: root.hint; color: Theme.secondary; font-size: Theme.detail-size; }
         }
         HorizontalLayout {
-            spacing: Theme.content-gap; alignment: end;
-            cross-axis-alignment: center; horizontal-stretch: 0;
+            col: root.stack ? 0 : 1;
+            row: root.stack ? 1 : 0;
+            spacing: Theme.content-gap;
+            alignment: root.stack ? start : end;
+            cross-axis-alignment: center;
+            horizontal-stretch: root.stack ? 1 : 0;
             @children
         }
     }

@@ -16,7 +16,8 @@ mod service;
 use service::UserService;
 
 const SUDO: &str = "/usr/bin/sudo";
-const SUDO_REQUIRED: &str = "纯终端安装需要 sudo；可使用 cor update download 下载，再由管理员安装";
+const SUDO_REQUIRED: &str =
+    "纯终端安装需要 sudo；可使用 peko-cli update download 下载，再由管理员安装";
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Recovery {
@@ -31,7 +32,7 @@ pub(super) struct Recovery {
 }
 
 fn settings_sha256(engine: &Engine) -> Result<String> {
-    Ok(clash_client_core::file_hash::hex(Sha256::digest(
+    Ok(peko_client_core::file_hash::hex(Sha256::digest(
         serde_json::to_vec(&engine.settings)?,
     )))
 }
@@ -46,7 +47,7 @@ fn session_lock(data_dir: &Path) -> Result<fs::File> {
         .mode(0o600)
         .open(data_dir.join("update-terminal.lock"))?;
     lock.try_lock()
-        .context("已有终端安装正在进行，请先运行 cor update status")?;
+        .context("已有终端安装正在进行，请先运行 peko-cli update status")?;
     Ok(lock)
 }
 
@@ -64,7 +65,7 @@ pub(crate) fn prepare_terminal_install(
     );
     anyhow::ensure!(
         control::gui_pid(&engine.store)?.is_none(),
-        "桌面客户端正在运行，请从桌面更新，或退出窗口后重新运行 cor update install"
+        "桌面客户端正在运行，请从桌面更新，或退出窗口后重新运行 peko-cli update install"
     );
     let (mut plan, directory) = prepare_plan(
         &download,
@@ -74,8 +75,8 @@ pub(crate) fn prepare_terminal_install(
         Some(engine.store.root.clone()),
     )?;
     anyhow::ensure!(
-        executable == Path::new("/opt/clash-of-rust/cor"),
-        "终端自动安装需要通过官方 Linux 软件包安装的 cor"
+        executable == Path::new("/opt/peko/peko-cli"),
+        "终端自动安装需要通过官方 Linux 软件包安装的 peko-cli"
     );
     let user_service = UserService::capture(engine, &executable)?;
     plan.terminal = Some(Recovery {
@@ -125,7 +126,7 @@ fn read_plan(directory: &Path) -> Result<Plan> {
                 .as_ref()
                 .is_some_and(|path| path.is_absolute())
             && plan.terminal.as_ref().is_some_and(|recovery| {
-                recovery.executable == Path::new("/opt/clash-of-rust/cor")
+                recovery.executable == Path::new("/opt/peko/peko-cli")
                     && recovery.resources.is_absolute()
             }),
         "终端安装交接信息无效"
@@ -141,7 +142,7 @@ fn check_record(plan: &Plan, directory: &Path, data_dir: &Path) -> Result<()> {
             && status.state == "preparing"
             && status.version == plan.version
             && !directory.join("commit").exists(),
-        "安装交接已失效，请重新运行 cor update install"
+        "安装交接已失效，请重新运行 peko-cli update install"
     );
     Ok(())
 }
@@ -154,7 +155,7 @@ fn check_current(plan: &Plan, directory: &Path, engine: &Engine) -> Result<()> {
         control::gui_pid(&engine.store)?.is_none()
             && recovery.running == engine.running()
             && recovery.settings_sha256 == settings_sha256(engine)?,
-        "后台、窗口或设置已变化，已取消安装；请重新运行 cor update install"
+        "后台、窗口或设置已变化，已取消安装；请重新运行 peko-cli update install"
     );
     Ok(())
 }
@@ -166,7 +167,7 @@ fn check_owner(plan: &Plan, endpoint: Option<&control::Endpoint>) -> Result<()> 
                 && endpoint.pid == std::process::id()
                 && endpoint.owner == control::Owner::Daemon
         }),
-        "原后台已变化，已取消安装；请重新运行 cor update install"
+        "原后台已变化，已取消安装；请重新运行 peko-cli update install"
     );
     Ok(())
 }
@@ -200,7 +201,7 @@ pub fn run_terminal_install(directory: &Path) -> Result<InstallationStatus> {
             && status.directory == directory
             && status.version == plan.version
             && matches!(status.state.as_str(), "succeeded" | "failed"),
-        "安装助手已中断，尚未确认结果；请运行 cor update status 并检查 cor status"
+        "安装助手已中断，尚未确认结果；请运行 peko-cli update status 并检查 peko-cli status"
     );
     Ok(status)
 }
@@ -388,7 +389,7 @@ fn wait_command(command: &mut Command, timeout: &str) -> Result<std::process::Ex
         if Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
-            bail!("{timeout}，请运行 cor status");
+            bail!("{timeout}，请运行 peko-cli status");
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -422,7 +423,7 @@ fn verify_owner(plan: &Plan, recovery: &Recovery) -> Result<()> {
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        bail!("等待原后台及内核恢复超时，请运行 cor status")
+        bail!("等待原后台及内核恢复超时，请运行 peko-cli status")
     })
 }
 
@@ -432,7 +433,7 @@ fn recovered_core_ready(running: bool, recovery: &Recovery) -> Result<bool> {
     }
     anyhow::ensure!(
         !running,
-        "后台已恢复，但原来关闭的内核被启动，请运行 cor status"
+        "后台已恢复，但原来关闭的内核被启动，请运行 peko-cli status"
     );
     Ok(true)
 }
@@ -441,7 +442,7 @@ fn failure_message(error: &anyhow::Error, recovery: Option<Result<()>>) -> Strin
     let recovery = match recovery {
         None => "本次未停止原后台".into(),
         Some(Ok(())) => "已恢复更新前的后台和内核状态".into(),
-        Some(Err(error)) => format!("恢复后台也失败：{error:#}；请运行 cor start"),
+        Some(Err(error)) => format!("恢复后台也失败：{error:#}；请运行 peko-cli start"),
     };
     format!("更新失败：{error:#}；{recovery}")
 }
@@ -482,7 +483,7 @@ fn transaction<Package>(
             },
             Err(error) => Outcome {
                 message: format!(
-                    "已安装 {version}，但恢复后台失败：{error:#}；请运行 cor status 检查后重试"
+                    "已安装 {version}，但恢复后台失败：{error:#}；请运行 peko-cli status 检查后重试"
                 ),
                 error: true,
             },
@@ -503,7 +504,7 @@ pub(super) fn helper(directory: &Path) {
     let (plan, _lock) = match result {
         Ok(prepared) => prepared,
         Err(error) => {
-            eprintln!("cor: 无法准备终端安装：{error:#}");
+            eprintln!("peko-cli: 无法准备终端安装：{error:#}");
             return;
         }
     };
@@ -517,7 +518,7 @@ pub(super) fn helper(directory: &Path) {
             .as_ref()
             .is_some_and(|recovery| recovery.running || recovery.start_after_install),
         || {
-            let installer = Installer::for_executable(Path::new("/opt/clash-of-rust/cor"))?;
+            let installer = Installer::for_executable(Path::new("/opt/peko/peko-cli"))?;
             let verified = verify(&plan, directory)?;
             installer.validate(&plan, &verified)?;
             authorize(installer, &verified.path, interactive)?;
@@ -561,7 +562,7 @@ pub(super) fn helper(directory: &Path) {
         )
     });
     if let Err(error) = saved {
-        eprintln!("cor: 保存安装结果失败：{error:#}；{}", outcome.message);
+        eprintln!("peko-cli: 保存安装结果失败：{error:#}；{}", outcome.message);
     } else if let Some(owned) = owned_update_directory(directory) {
         let _ = fs::remove_dir_all(owned);
     }
@@ -575,16 +576,16 @@ mod tests {
     fn plan(data_dir: &Path, directory: &Path) -> Plan {
         Plan {
             package: directory.join("package.deb"),
-            executable: "/opt/clash-of-rust/clash-of-rust".into(),
-            sha256: clash_client_core::file_hash::hex(Sha256::digest(b"verified package")),
+            executable: "/opt/peko/peko".into(),
+            sha256: peko_client_core::file_hash::hex(Sha256::digest(b"verified package")),
             version: "0.6.7".into(),
             parent: std::process::id(),
             restart: false,
             require_commit: true,
             data_dir: Some(data_dir.into()),
             terminal: Some(Recovery {
-                executable: "/opt/clash-of-rust/cor".into(),
-                resources: "/opt/clash-of-rust/resources".into(),
+                executable: "/opt/peko/peko-cli".into(),
+                resources: "/opt/peko/resources".into(),
                 running: true,
                 start_after_install: false,
                 settings_sha256: "0".repeat(64),
@@ -788,8 +789,8 @@ mod tests {
     #[test]
     fn old_recovery_records_without_service_metadata_remain_compatible() {
         let recovery: Recovery = serde_json::from_value(serde_json::json!({
-            "executable": "/opt/clash-of-rust/cor",
-            "resources": "/opt/clash-of-rust/resources",
+            "executable": "/opt/peko/peko-cli",
+            "resources": "/opt/peko/resources",
             "running": true,
             "settings_sha256": "0".repeat(64)
         }))
@@ -874,7 +875,7 @@ mod tests {
         let failed = failure_message(&error, Some(Err(anyhow::anyhow!("core failed"))));
         assert!(failed.contains("dpkg failed"));
         assert!(failed.contains("core failed"));
-        assert!(failed.contains("cor start"));
+        assert!(failed.contains("peko-cli start"));
         assert!(failure_message(&error, None).contains("未停止原后台"));
     }
 }

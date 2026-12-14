@@ -5,21 +5,21 @@ use std::{
     path::Path,
 };
 
-const BIN: &str = ".local/share/clash-of-rust/bin";
-const MARKER: &str = "# >>> Clash of Rust cor >>>";
+const BIN: &str = ".local/share/peko/bin";
+const MARKER: &str = "# >>> Peko CLI >>>";
 const SH_CONFIG: &str = r#"
-# >>> Clash of Rust cor >>>
-if [ -x "$HOME/.local/share/clash-of-rust/bin/cor" ] && ! command -v cor >/dev/null 2>&1; then
-    export PATH="${PATH:+$PATH:}$HOME/.local/share/clash-of-rust/bin"
+# >>> Peko CLI >>>
+if [ -x "$HOME/.local/share/peko/bin/peko-cli" ] && ! command -v peko-cli >/dev/null 2>&1; then
+    export PATH="${PATH:+$PATH:}$HOME/.local/share/peko/bin"
 fi
-# <<< Clash of Rust cor <<<
+# <<< Peko CLI <<<
 "#;
 const FISH_CONFIG: &str = r#"
-# >>> Clash of Rust cor >>>
-if test -x "$HOME/.local/share/clash-of-rust/bin/cor"; and not type -q cor
-    set -gx PATH $PATH "$HOME/.local/share/clash-of-rust/bin"
+# >>> Peko CLI >>>
+if test -x "$HOME/.local/share/peko/bin/peko-cli"; and not type -q peko-cli
+    set -gx PATH $PATH "$HOME/.local/share/peko/bin"
 end
-# <<< Clash of Rust cor <<<
+# <<< Peko CLI <<<
 "#;
 
 #[cfg(target_os = "macos")]
@@ -38,7 +38,11 @@ pub(crate) fn install() {
         return;
     };
     if app.extension().is_none_or(|extension| extension != "app")
-        || executable != app.join("Contents/MacOS/clash-of-rust")
+        || !matches!(
+            executable.file_name().and_then(|name| name.to_str()),
+            Some("peko" | "clash-of-rust")
+        )
+        || executable.parent() != Some(&app.join("Contents/MacOS"))
         || ![
             Path::new("/Applications").to_path_buf(),
             home.join("Applications"),
@@ -66,7 +70,7 @@ pub(crate) fn install() {
         home,
         shell,
         config_root.as_deref().map(Path::new),
-        &app.join("Contents/MacOS/cor"),
+        &app.join("Contents/MacOS/peko-cli"),
     );
 }
 
@@ -77,7 +81,7 @@ fn configure(
     executable: &Path,
 ) -> io::Result<()> {
     let bin = home.join(BIN);
-    let link = bin.join("cor");
+    let link = bin.join("peko-cli");
     if !executable.is_file() {
         return Ok(());
     }
@@ -96,7 +100,7 @@ fn configure(
         "fish" => (
             config_root
                 .unwrap_or(&home.join(".config"))
-                .join("fish/conf.d/clash-of-rust.fish"),
+                .join("fish/conf.d/peko.fish"),
             FISH_CONFIG,
         ),
         _ => return Ok(()),
@@ -147,14 +151,14 @@ mod tests {
     fn creates_one_profile_entry_and_preserves_existing_profile() -> io::Result<()> {
         let root = tempfile::tempdir()?;
         let home = root.path();
-        let executable = home.join("Clash of Rust.app/Contents/MacOS/cor");
+        let executable = home.join("Peko.app/Contents/MacOS/peko-cli");
         fs::create_dir_all(executable.parent().unwrap())?;
         fs::write(&executable, b"fixture")?;
         let profile = home.join(".bash_login");
         fs::write(&profile, "export EXISTING=1")?;
         configure(home, "bash", None, &executable)?;
         configure(home, "bash", None, &executable)?;
-        assert_eq!(fs::read_link(home.join(BIN).join("cor"))?, executable);
+        assert_eq!(fs::read_link(home.join(BIN).join("peko-cli"))?, executable);
         assert_eq!(
             fs::read_to_string(profile)?,
             format!("export EXISTING=1{SH_CONFIG}")
@@ -167,11 +171,11 @@ mod tests {
     fn leaves_a_different_cor_and_profile_unchanged() -> io::Result<()> {
         let root = tempfile::tempdir()?;
         let home = root.path();
-        let executable = home.join("cor");
+        let executable = home.join("peko-cli");
         fs::write(&executable, b"fixture")?;
         let bin = home.join(BIN);
         fs::create_dir_all(&bin)?;
-        let link = bin.join("cor");
+        let link = bin.join("peko-cli");
         fs::write(&link, b"user command")?;
         configure(home, "zsh", None, &executable)?;
         assert_eq!(fs::read(&link)?, b"user command");
@@ -187,7 +191,7 @@ mod tests {
         let home = root.path().join("home with spaces");
         fs::create_dir(&home)?;
         let config = home.join("shell config");
-        let executable = home.join("original cor");
+        let executable = home.join("original peko-cli");
         fs::write(&executable, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n")?;
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o755))?;
         configure(&home, "zsh", Some(&config), &executable)?;
@@ -202,10 +206,11 @@ mod tests {
                 .args(["-c", line])
                 .output()
         };
-        let launched = shell(r#". "$ZDOTDIR/.zprofile"; cor 'argument with spaces'"#)?;
+        let launched = shell(r#". "$ZDOTDIR/.zprofile"; peko-cli 'argument with spaces'"#)?;
         assert!(launched.status.success(), "{:?}", launched.stderr);
         assert_eq!(launched.stdout, b"argument with spaces\n");
-        let existing = shell(r#"cor() { printf '%s\n' existing; }; . "$ZDOTDIR/.zprofile"; cor"#)?;
+        let existing =
+            shell(r#"peko-cli() { printf '%s\n' existing; }; . "$ZDOTDIR/.zprofile"; peko-cli"#)?;
         assert!(existing.status.success(), "{:?}", existing.stderr);
         assert_eq!(existing.stdout, b"existing\n");
         fs::remove_file(&executable)?;

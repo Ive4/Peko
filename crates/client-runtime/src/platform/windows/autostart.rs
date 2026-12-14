@@ -134,10 +134,10 @@ impl Backend {
         Ok(Self {
             executable: crate::platform::autostart_executable()?,
             arguments: "--background".into(),
-            task_name: format!("ClashOfRust-{sid}"),
+            task_name: format!("Peko-{sid}"),
             sid,
-            marker_key: "Software\\ClashOfRust\\Autostart".into(),
-            run_name: "ClashOfRust".into(),
+            marker_key: "Software\\Peko\\Autostart".into(),
+            run_name: "Peko".into(),
         })
     }
 
@@ -148,9 +148,9 @@ impl Backend {
     pub fn headless(data: &Path, resources: Option<&Path>) -> Result<Self> {
         let mut backend = Self::current()?;
         backend.executable = crate::platform::autostart_executable()?;
-        backend.task_name = format!("ClashOfRustCLI-{}", backend.sid);
-        backend.marker_key = "Software\\ClashOfRust\\CLIStartup".into();
-        backend.run_name = "ClashOfRustCLI".into();
+        backend.task_name = format!("PekoCLI-{}", backend.sid);
+        backend.marker_key = "Software\\Peko\\CLIStartup".into();
+        backend.run_name = "PekoCLI".into();
         let path = data.to_string_lossy();
         anyhow::ensure!(!path.contains(['\"', '\n', '\r', '\0']), "后台数据目录无效");
         let trailing = path.chars().rev().take_while(|c| *c == '\\').count();
@@ -183,7 +183,7 @@ impl Backend {
     }
 
     fn matches_legacy_run(&self, command: &str) -> bool {
-        if self.run_name == "ClashOfRustCLI" {
+        if self.run_name == "PekoCLI" {
             command.starts_with(&format!(
                 "\"{}\" --cli-background ",
                 self.executable.display()
@@ -256,7 +256,7 @@ impl Backend {
         else {
             return Ok(false);
         };
-        let matches = if self.run_name == "ClashOfRustCLI" {
+        let matches = if self.run_name == "PekoCLI" {
             command == self.command()
                 || self.legacy_executable().is_some_and(|legacy| {
                     command == format!("\"{}\" {}", legacy.display(), self.arguments)
@@ -436,10 +436,10 @@ mod tests {
     #[test]
     fn scheduler_access_denied_falls_back_to_working_user_startup() {
         let mut backend = Backend::current().unwrap();
-        let name = format!("ClashOfRust.CI.{}", uuid::Uuid::new_v4());
+        let name = format!("Peko.CI.{}", uuid::Uuid::new_v4());
         backend.task_name = name.clone();
         backend.run_name = name.clone();
-        backend.marker_key = format!("Software\\ClashOfRust\\Tests\\{name}");
+        backend.marker_key = format!("Software\\Peko\\Tests\\{name}");
         let cleanup = Cleanup(backend);
         let backend = &cleanup.0;
         let root = RegKey::predef(HKEY_CURRENT_USER);

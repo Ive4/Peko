@@ -27,9 +27,9 @@ import time
 from build_support import ROOT, run, sha256, write_json
 from cli_tui import Session
 
-APP = Path('/opt/clash-of-rust')
+APP = Path('/opt/peko')
 REPORT = ROOT/'target/linux-report'
-ACTION = 'org.clashofrust.tun.authorize'
+ACTION = 'org.peko.tun.authorize'
 DESKTOP_TIMEOUT = 360
 DESKTOP_UPDATE_TIMEOUT = 1050
 PRERELEASE_CONFIRMATION_SECONDS = 3
@@ -70,7 +70,7 @@ def dbus(destination, path, method, *arguments):
                        '--object-path', path, '--method', method, *arguments],
                       stderr=subprocess.PIPE)
     except subprocess.CalledProcessError as error:
-        directory = Path(os.environ.get('COR_GUI_REPORT', REPORT))
+        directory = Path(os.environ.get('PEKO_GUI_REPORT', REPORT))
         directory.mkdir(parents=True, exist_ok=True)
         with (directory/'dbus-probes.log').open('a') as log:
             log.write(f'{time.monotonic():.3f} {destination} {method}: {error.stderr or error}\n')
@@ -141,7 +141,7 @@ def gtk_authorization_window():
 
 
 def tun_permissions():
-    return (output(['getcap', APP/'clash-tun-launcher']), (APP/'libexec/resolvectl').stat().st_mode & 0o7777)
+    return (output(['getcap', APP/'peko-tun-launcher']), (APP/'libexec/resolvectl').stat().st_mode & 0o7777)
 
 
 def respond_authorization(window, password_file, allow):
@@ -169,7 +169,7 @@ def respond_authorization(window, password_file, allow):
 
 
 def verify_authorization(log, password_file, locate, *, respond=None, restart_agent=None):
-    helper = APP/'clash-of-rust'
+    helper = APP/'peko'
     before = tun_permissions()
     for allow in (False, True):
         phase = 'accept' if allow else 'cancel'
@@ -237,7 +237,7 @@ def authentication(update_test=None):
         prompt_debug, prompt_marker = {'G_MESSAGES_DEBUG': 'all'}, b'\nVisibility: 0\n'
     elif mate:
         prompt_debug, prompt_marker = {'POLKIT_DEBUG': '1'}, b"read `PAM_PROMPT_ECHO_OFF "
-    with (Path(os.environ['COR_GUI_REPORT'])/'authentication.log').open('w') as log, \
+    with (Path(os.environ['PEKO_GUI_REPORT'])/'authentication.log').open('w') as log, \
             (tempfile.TemporaryFile() if prompt_debug else contextlib.nullcontext()) as agent_log, \
             contextlib.ExitStack() as processes:
         print(f'Graphical authorization agent: {agent}', file=log, flush=True)
@@ -268,7 +268,7 @@ def authentication(update_test=None):
                 agent_log.truncate()
             registered = launch()
 
-        password_file = Path(os.environ['COR_GUI_AUTH_PASSWORD_FILE'])
+        password_file = Path(os.environ['PEKO_GUI_AUTH_PASSWORD_FILE'])
         if update_test:
             return update_test(locate, restart, password_file)
         return verify_authorization(log, password_file, locate,
@@ -331,7 +331,7 @@ def activate_tray(item):
 
 def window_script():
     return ('global.get_window_actors().map(a=>a.meta_window)'
-            '.filter(w=>w && (w.get_title()||"").indexOf("Clash of Rust")>=0)'
+            '.filter(w=>w && (w.get_title()||"").indexOf("Peko")>=0)'
             '.map(w=>{let r=w.get_frame_rect(); return {pid:w.get_pid(),'
             'sequence:w.get_stable_sequence(),'
             'wayland:w.get_client_type()===imports.gi.Meta.WindowClientType.WAYLAND,'
@@ -356,7 +356,7 @@ def inspect(backend, evaluate_window=evaluate):
         return evaluate_window(window_script())
     tree = output(['xwininfo', '-root', '-tree'])
     import re
-    windows = re.findall(r'^\s*(0x[0-9a-fA-F]+)\s+"(Clash of Rust[^"]*)"', tree, re.M)
+    windows = re.findall(r'^\s*(0x[0-9a-fA-F]+)\s+"(Peko[^"]*)"', tree, re.M)
     result = []
     for window, title in windows:
         info = output(['xwininfo', '-id', window])
@@ -404,7 +404,7 @@ def verify_x11_minimize(window):
 def gnome_command(help_text, major):
     command = ['gnome-shell', '--wayland']
     if '--wayland-display' in help_text:
-        command.append('--wayland-display=cor-wayland')
+        command.append('--wayland-display=peko-wayland')
     if '--headless' in help_text:
         command.extend(['--headless', '--virtual-monitor=1280x900'])
     else:
@@ -418,11 +418,11 @@ def gnome_command(help_text, major):
 
 def wayland_sockets(runtime):
     return {path.name for path in runtime.iterdir()
-            if (path.name.startswith('wayland-') or path.name == 'cor-wayland') and path.is_socket()}
+            if (path.name.startswith('wayland-') or path.name == 'peko-wayland') and path.is_socket()}
 
 
 def tcg_guest():
-    return os.environ.get('COR_LINUX_VM_ACCELERATION') == 'tcg'
+    return os.environ.get('PEKO_LINUX_VM_ACCELERATION') == 'tcg'
 
 
 def arm_tcg_guest():
@@ -448,7 +448,7 @@ def timeout_evidence(error):
 
 
 def cli(*arguments):
-    value = json.loads(output([APP/'cor', '--json', *arguments]))
+    value = json.loads(output([APP/'peko-cli', '--json', *arguments]))
     return value['data']
 
 
@@ -490,19 +490,19 @@ def gui(backend, report, evaluate_window=evaluate, *, force_wayland=False, verif
         inspect_window=None, close_window=None):
     data = report/('profile-'+backend)
     data.mkdir()
-    env = dict(os.environ, CLASH_OF_RUST_DATA_DIR=str(data), SLINT_BACKEND='winit-software')
+    env = dict(os.environ, PEKO_DATA_DIR=str(data), SLINT_BACKEND='winit-software')
     if backend == 'x11':
         env.pop('WAYLAND_DISPLAY', None)
         env.pop('WAYLAND_SOCKET', None)
     elif force_wayland:
         env.pop('DISPLAY', None)
         env.pop('XAUTHORITY', None)
-    os.environ['CLASH_OF_RUST_DATA_DIR'] = str(data)
+    os.environ['PEKO_DATA_DIR'] = str(data)
     fixture = report/'local.yaml'
     fixture.write_text("proxies: []\nproxy-groups: []\nrules: ['MATCH,DIRECT']\n")
     mixed_port = available_mixed_port()
     write_json(data/'settings.json', {'mixed_port': mixed_port})
-    with (report/(backend+'.log')).open('w') as log, process([APP/'clash-of-rust'], log, env) as owner:
+    with (report/(backend+'.log')).open('w') as log, process([APP/'peko'], log, env) as owner:
         observed = []
         renderer_pids = []
 
@@ -526,7 +526,7 @@ def gui(backend, report, evaluate_window=evaluate, *, force_wayland=False, verif
                                    f'renderer PIDs: {renderer_pids}; '
                                    f'WAYLAND_DISPLAY={env.get("WAYLAND_DISPLAY")}') from error
             raise
-        if any(window['title'] != 'Clash of Rust' for window in windows):
+        if any(window['title'] != 'Peko' for window in windows):
             raise RuntimeError(f'Unexpected {backend} window title: {windows}')
         def gui_owner_ready():
             try:
@@ -552,8 +552,8 @@ def gui(backend, report, evaluate_window=evaluate, *, force_wayland=False, verif
         proxy_result = {}
         if verify_proxy:
             proxy_result = verify_proxy(mixed_port) or {'desktop_system_proxy_restored': True}
-        with Session([APP/'cor', 'ui', '--lang=zh-CN'], env=env) as terminal:
-            terminal.wait('CLASH OF RUST')
+        with Session([APP/'peko-cli', 'ui', '--lang=zh-CN'], env=env) as terminal:
+            terminal.wait('PEKO')
             terminal.send(terminal.page_key('订阅'))
             terminal.wait('GUI fixture')
             if core_processes() != processes:
@@ -575,7 +575,7 @@ def gui(backend, report, evaluate_window=evaluate, *, force_wayland=False, verif
             elif backend == 'wayland':
                 evaluate_window('global.get_window_actors().map(a=>a.meta_window)'
                                 f'.filter(w=>w && w.get_stable_sequence()==={windows[0]["sequence"]}'
-                                ' && (w.get_title()||"").indexOf("Clash of Rust")>=0)'
+                                ' && (w.get_title()||"").indexOf("Peko")>=0)'
                                 '.forEach(w=>w.delete(global.get_current_time())); ""')
             else:
                 run(['wmctrl', '-ic', windows[0]['id']])
@@ -599,7 +599,7 @@ def gui(backend, report, evaluate_window=evaluate, *, force_wayland=False, verif
 def _renderer(path, owner):
     try:
         return (path.stat().st_uid == os.getuid()
-                and (path/'exe').resolve().name == 'clash-desktop-ui'
+                and (path/'exe').resolve().name == 'peko-desktop-ui'
                 and int((path/'stat').read_text().rsplit(')', 1)[1].split()[1]) == owner)
     except (OSError, ValueError, RuntimeError):
         return False
@@ -847,7 +847,7 @@ class UpdateNavigation:
         if self.focus() != self.window:
             return False
         self.lines = []
-        with tempfile.TemporaryDirectory(prefix='cor-update-frame-', dir=self.report) as temporary:
+        with tempfile.TemporaryDirectory(prefix='peko-update-frame-', dir=self.report) as temporary:
             image = Path(temporary)/'update-screen.png'
             run(['scrot', '-a', ','.join(map(str, self.geometry)), image], timeout=15)
             if self.focus() != self.window:
@@ -1027,7 +1027,7 @@ def pending_gui_authorization(status_file, completed_attempts, locate, *, versio
 
 def verified_gui_download(status, published, owner, work, data):
     directory = Path(status['directory'])
-    if (directory.parent != work or not directory.name.startswith('clash-of-rust-update-')
+    if (directory.parent != work or not directory.name.startswith('peko-update-')
             or directory.resolve(strict=True) != directory or directory.stat().st_uid != os.getuid()):
         raise RuntimeError('Unexpected graphical update staging directory')
     plan_path = directory/'plan.json'
@@ -1036,7 +1036,7 @@ def verified_gui_download(status, published, owner, work, data):
     if (package.parent != directory
             or status['version'] != published['version'] or plan.get('version') != published['version']
             or plan.get('parent') != owner or plan.get('restart') is not True
-            or plan.get('executable') != str(APP/'clash-of-rust')
+            or plan.get('executable') != str(APP/'peko')
             or plan.get('data_dir') != str(data)
             or plan.get('terminal') is not None or plan.get('package') != str(package)
             or plan.get('sha256') != published['sha256'] or not owned_regular_file(package)
@@ -1097,10 +1097,10 @@ def verify_gui_pkexec(package, tool, digest, proc=Path('/proc')):
     if (fields['PPid'].strip() != helper_pid or helper.stat().st_uid != os.getuid()
             or (helper/'cmdline').read_bytes().split(b'\0') != helper_args
             or not owned_regular_file(executable) or not (helper/'exe').samefile(executable)
-            or sha256(executable) != sha256(APP/'clash-of-rust')):
+            or sha256(executable) != sha256(APP/'peko')):
         raise RuntimeError('pkexec is not a child of the staged GUI installer')
     with (helper/'fd'/number).open('rb') as stream:
-        if (os.readlink(f'/proc/self/fd/{stream.fileno()}') != '/memfd:cor-update (deleted)'
+        if (os.readlink(f'/proc/self/fd/{stream.fileno()}') != '/memfd:peko-update (deleted)'
                 or fcntl.fcntl(stream, LINUX_F_GET_SEALS) & LINUX_UPDATE_SEALS != LINUX_UPDATE_SEALS):
             raise RuntimeError('The GUI installer did not pass a sealed package snapshot')
         if hashlib.file_digest(stream, 'sha256').hexdigest() != digest:
@@ -1110,19 +1110,19 @@ def verify_gui_pkexec(package, tool, digest, proc=Path('/proc')):
 
 def verify_installed_package(package_format, version):
     if package_format == 'pkg':
-        if output(['pacman', '-Q', '--', 'clash-of-rust']) != f'clash-of-rust {version}':
+        if output(['pacman', '-Q', '--', 'peko']) != f'peko {version}':
             raise RuntimeError(f'Arch package version differs from {version}')
-        audit = output(['pacman', '-Qk', '--quiet', '--', 'clash-of-rust'], stderr=subprocess.STDOUT)
+        audit = output(['pacman', '-Qk', '--quiet', '--', 'peko'], stderr=subprocess.STDOUT)
         if audit:
             raise RuntimeError(f'Arch package files are incomplete: {audit}')
     else:
-        status = output(['dpkg-query', '--show', '--showformat=${Status}\t${Version}', 'clash-of-rust'])
-        audit = output(['dpkg', '--audit', 'clash-of-rust'], stderr=subprocess.STDOUT)
+        status = output(['dpkg-query', '--show', '--showformat=${Status}\t${Version}', 'peko'])
+        audit = output(['dpkg', '--audit', 'peko'], stderr=subprocess.STDOUT)
         if status != f'install ok installed\t{version}' or audit:
             raise RuntimeError(f'DEB is not fully installed at {version}: {status}; {audit}')
     record = json.loads((APP/'resources/core.json').read_text(encoding='utf-8'))
     core = 'resources/meow' if record.get('engine') == 'meow' else 'resources/mihomo'
-    for name in ('clash-of-rust', 'cor', 'clash-desktop-ui', core):
+    for name in ('peko', 'peko-cli', 'peko-desktop-ui', core):
         if not (APP/name).is_file() or not os.access(APP/name, os.X_OK):
             raise RuntimeError(f'Installed native package is missing executable {name}')
 
@@ -1166,7 +1166,7 @@ def gui_update_session(report, case, checks, locate, restart_agent, password_fil
     data.mkdir(mode=0o700)
     work = report/'downloads'
     work.mkdir(mode=0o700)
-    os.environ['CLASH_OF_RUST_DATA_DIR'] = str(data)
+    os.environ['PEKO_DATA_DIR'] = str(data)
     env = update_gui_environment(work)
     write_json(data/'settings.json', {'language': 'zh-CN', 'accent_color': UPDATE_FIXTURE_ACCENT[0],
                                     'update_prereleases': published['prerelease'],
@@ -1221,7 +1221,7 @@ def gui_update_session(report, case, checks, locate, restart_agent, password_fil
     status_file = data/'update-install.json'
     navigation = UpdateNavigation(report, published['version'])
     with (report/'update.log').open('w') as log, \
-            process([APP/'clash-of-rust'], log, env, stop_group=False) as owner:
+            process([APP/'peko'], log, env, stop_group=False) as owner:
         navigation.phase = 'startup'
         with navigation.diagnose_failure():
             pid, window = ready()
@@ -1335,7 +1335,7 @@ def gui_update_session(report, case, checks, locate, restart_agent, password_fil
 def session():
     if os.geteuid() == 0:
         raise RuntimeError('GUI must run as an ordinary user')
-    report = Path(os.environ['COR_GUI_REPORT'])
+    report = Path(os.environ['PEKO_GUI_REPORT'])
     result = {'status': 'running', 'checks': {}}
     case_file = report.parent/'published-update-case.json'
     try:
@@ -1406,8 +1406,8 @@ def session():
                 if shell.poll() is not None or display.poll() is not None:
                     raise RuntimeError('Desktop compositor exited')
                 sockets = wayland_sockets(runtime)-existing_sockets
-                if '--wayland-display=cor-wayland' in command:
-                    sockets &= {'cor-wayland'}
+                if '--wayland-display=peko-wayland' in command:
+                    sockets &= {'peko-wayland'}
                 if len(sockets) > 1:
                     raise RuntimeError(f'GNOME created multiple Wayland sockets: {sorted(sockets)}')
                 if not sockets:
@@ -1490,10 +1490,10 @@ def launch_session():
                'XDG_RUNTIME_DIR', 'XDG_SEAT', 'XDG_VTNR', 'XDG_SESSION_TYPE',
                'XDG_SESSION_CLASS', 'XDG_CONFIG_HOME', 'XDG_CURRENT_DESKTOP',
                'GNOME_SHELL_SESSION_MODE', 'LIBGL_ALWAYS_SOFTWARE', 'GSETTINGS_BACKEND',
-               'COR_GUI_REPORT', 'COR_GUI_AUTH_PASSWORD_FILE', 'COR_LINUX_VM_ACCELERATION', 'PYTHONDONTWRITEBYTECODE',
-               'GITHUB_ACTIONS', 'COR_LINUX_GUEST', 'NO_AT_BRIDGE')
+               'PEKO_GUI_REPORT', 'PEKO_GUI_AUTH_PASSWORD_FILE', 'PEKO_LINUX_VM_ACCELERATION', 'PYTHONDONTWRITEBYTECODE',
+               'GITHUB_ACTIONS', 'PEKO_LINUX_GUEST', 'NO_AT_BRIDGE')
     env = {key: os.environ[key] for key in allowed if key in os.environ}
-    home = Path(env['COR_GUI_REPORT']).parent/'home'
+    home = Path(env['PEKO_GUI_REPORT']).parent/'home'
     env.update(HOME=str(home), XDG_CONFIG_HOME=str(home/'.config'),
                XDG_DATA_HOME=str(home/'.local/share'), XDG_CACHE_HOME=str(home/'.cache'))
     command = ['/usr/bin/dbus-run-session', '--', sys.executable, '-E', '-s', '-B',
@@ -1501,7 +1501,7 @@ def launch_session():
     try:
         os.execve(command[0], command, env)
     except OSError as error:
-        report = Path(env['COR_GUI_REPORT'])
+        report = Path(env['PEKO_GUI_REPORT'])
         reason = type(error).__name__ if (report.parent/'published-update-case.json').is_file() else str(error)
         write_json(report/'gui.json', {'status': 'failed', 'checks': {}, 'error': reason})
         raise
@@ -1839,7 +1839,7 @@ def installed_tests(*, update_case=None, package_lock=None, update_report=None, 
         from linux_ci import require_actions
         require_actions()
     if update_case and (not package_lock or update_report is None or not (
-            os.environ.get('COR_LINUX_GUEST') == 'true'
+            os.environ.get('PEKO_LINUX_GUEST') == 'true'
             or os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted')):
         raise RuntimeError('Graphical update requires a disposable runner or compatibility VM')
     REPORT.mkdir(parents=True, exist_ok=True)
@@ -1848,7 +1848,7 @@ def installed_tests(*, update_case=None, package_lock=None, update_report=None, 
     password = secrets.token_hex(12)
     signals = fixture_signals() if check_interrupted is None else contextlib.nullcontext(check_interrupted)
     with signals as check_interrupted:
-        temporary = tempfile.TemporaryDirectory(prefix='cor-desktop-')
+        temporary = tempfile.TemporaryDirectory(prefix='peko-desktop-')
         home = Path(temporary.name)
         report = home/'report'
         uid = None
@@ -1889,15 +1889,15 @@ def installed_tests(*, update_case=None, package_lock=None, update_report=None, 
                    'XDG_CONFIG_HOME': str(home/'home/.config'),
                    'XDG_CURRENT_DESKTOP': 'GNOME', 'GNOME_SHELL_SESSION_MODE': 'user',
                    'LIBGL_ALWAYS_SOFTWARE': '1', 'GSETTINGS_BACKEND': 'dconf',
-                   'COR_GUI_REPORT': str(report), 'COR_GUI_AUTH_PASSWORD_FILE': str(password_file),
-                   'COR_LINUX_VM_ACCELERATION': os.environ.get('COR_LINUX_VM_ACCELERATION', ''),
+                   'PEKO_GUI_REPORT': str(report), 'PEKO_GUI_AUTH_PASSWORD_FILE': str(password_file),
+                   'PEKO_LINUX_VM_ACCELERATION': os.environ.get('PEKO_LINUX_VM_ACCELERATION', ''),
                    'PYTHONDONTWRITEBYTECODE': '1', 'LANG': 'C.UTF-8', 'NO_AT_BRIDGE': '1'}
-            for key in ('GITHUB_ACTIONS', 'COR_LINUX_GUEST'):
+            for key in ('GITHUB_ACTIONS', 'PEKO_LINUX_GUEST'):
                 if os.environ.get(key) == 'true':
                     env[key] = 'true'
             # PAM registers a real logind session for the graphical polkit agent.
-            unit = 'cor-desktop-'+fixture_id+'.service'
-            description = f'Clash of Rust desktop fixture {home}'
+            unit = 'peko-desktop-'+fixture_id+'.service'
+            description = f'Peko desktop fixture {home}'
             timeout = desktop_update_timeout() if update_case else DESKTOP_TIMEOUT
             if not update_case and arm_tcg_guest():
                 timeout = 900

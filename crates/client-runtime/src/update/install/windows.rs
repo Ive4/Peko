@@ -25,6 +25,9 @@ pub(super) fn read_failure(directory: &Path) -> Option<Failure> {
         Some((".", name)) => matches!(
             name,
             "peko.exe"
+                | "peko-desktop-ui.exe"
+                | "peko-cli.exe"
+                | "peko-tun-launcher.exe"
                 | "clash-of-rust.exe"
                 | "clash-desktop-ui.exe"
                 | "cor.exe"
@@ -53,7 +56,7 @@ pub(super) fn read_failure(directory: &Path) -> Option<Failure> {
                     | "SourceHanSans-LICENSE.txt"
                     | "NotoEmoji-LICENSE.txt"
                     | "Unicode-LICENSE.txt"
-            ) || (name.starts_with("clash-of-rust-")
+            ) || ((name.starts_with("peko-") || name.starts_with("clash-of-rust-"))
                 && name.ends_with(".ico")
                 && name.len() <= 160
                 && name
@@ -154,7 +157,7 @@ mod tests {
             ("stage", serde_json::json!("preflight")),
             ("file", serde_json::json!("../private/token")),
             ("file", serde_json::json!("resources/../../secret.ico")),
-            ("file", serde_json::json!("resources/clash-of-rust-\".ico")),
+            ("file", serde_json::json!("resources/peko-\".ico")),
             ("extra", serde_json::json!("unexpected")),
         ] {
             let mut invalid = valid.clone();

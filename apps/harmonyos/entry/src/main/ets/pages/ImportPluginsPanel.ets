@@ -1,4 +1,4 @@
-import profile from 'libcor_harmony.so';
+import profile from 'libpeko_harmony.so';
 
 export interface PluginMatcherSpec {
   schemes?: string[];

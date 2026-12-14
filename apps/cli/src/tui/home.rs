@@ -8,8 +8,8 @@ use super::{
 };
 use crate::messages;
 use anyhow::{Context, Result, ensure};
-use clash_client_core::{network::DownloadPorts, update::schedule::Schedule};
-use clash_client_runtime::update::{
+use peko_client_core::{network::DownloadPorts, update::schedule::Schedule};
+use peko_client_runtime::update::{
     Available, Check, CheckErrorText, check_error_text, incomplete_preview,
 };
 use std::time::Instant;
@@ -135,7 +135,7 @@ pub(super) fn due(state: &mut State, now: Instant) -> bool {
         || state
             .poll
             .as_ref()
-            .is_some_and(|poll| poll.meta.owner == clash_client_runtime::control::Owner::Gui)
+            .is_some_and(|poll| poll.meta.owner == peko_client_runtime::control::Owner::Gui)
     {
         return false;
     }
@@ -383,7 +383,7 @@ fn update_status(state: &State) -> String {
                 messages::tui_update_release_available(language, &update.version)
             };
             let status = match update.package_manager.map(|manager| {
-                clash_client_runtime::update::package_manager_update_hint_in(manager, language)
+                peko_client_runtime::update::package_manager_update_hint_in(manager, language)
             }) {
                 Some(hint) => format!("{offer} · {hint}"),
                 None if update.package.is_none() => {
@@ -430,12 +430,10 @@ pub(super) fn panel(state: &State, width: usize, height: usize) -> Vec<BodyLine>
     )];
     if let Some(poll) = &state.poll {
         let owner = match poll.meta.owner {
-            clash_client_runtime::control::Owner::Gui => {
+            peko_client_runtime::control::Owner::Gui => {
                 language.text("桌面后台", "Desktop backend")
             }
-            clash_client_runtime::control::Owner::Daemon => {
-                language.text("CLI 后台", "CLI backend")
-            }
+            peko_client_runtime::control::Owner::Daemon => language.text("CLI 后台", "CLI backend"),
         };
         blocks.push((
             format!(

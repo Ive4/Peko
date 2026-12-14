@@ -27,7 +27,7 @@ ARCH_ARCHIVE_MIRROR = 'https://umea.archive.pkgbuild.com'
 
 def distribution():
     distro = platform.freedesktop_os_release().get('ID')
-    if (distro not in DISTROS or os.environ.get('COR_LINUX_GUEST') != 'true'
+    if (distro not in DISTROS or os.environ.get('PEKO_LINUX_GUEST') != 'true'
             or not is_disposable_test_environment() or os.geteuid() == 0):
         raise RuntimeError('Native package commands require an ordinary user in an isolated compatibility VM')
     return distro
@@ -51,7 +51,7 @@ def refresh_tumbleweed(package_command=None):
     package_command = package_command or privileged
     snapshot = platform.freedesktop_os_release()['VERSION_ID']
     datetime.strptime(snapshot, '%Y%m%d')
-    alias = 'cor-tumbleweed-snapshot'
+    alias = 'peko-tumbleweed-snapshot'
     source = f'https://download.opensuse.org/history/{snapshot}/tumbleweed/repo/oss/'
     machine = platform.machine()
     digest = TUMBLEWEED_REPOMD[machine][snapshot]
@@ -78,7 +78,7 @@ def refresh_tumbleweed(package_command=None):
 
 def refresh_tumbleweed_container():
     if (os.geteuid() != 0 or os.environ.get('GITHUB_ACTIONS') != 'true'
-            or os.environ.get('COR_LINUX_COMPAT_CONTAINER') != 'true'
+            or os.environ.get('PEKO_LINUX_COMPAT_CONTAINER') != 'true'
             or platform.freedesktop_os_release().get('ID') != 'opensuse-tumbleweed'):
         raise RuntimeError('Tumbleweed bootstrap requires a disposable Actions container')
 
@@ -120,7 +120,7 @@ def arch_transaction(*arguments, local_package=None):
         transaction = run([*manager(), *arguments, '--print', '--print-format', '%r\t%n\t%f\t%h'],
                           capture_output=True, text=True, timeout=60).stdout
         cache = Path('/var/cache/pacman/pkg')
-        with tempfile.TemporaryDirectory(prefix='cor-arch-archive-') as temporary:
+        with tempfile.TemporaryDirectory(prefix='peko-arch-archive-') as temporary:
             for package in transaction.splitlines():
                 repository, name, filename, digest = package.split('\t')
                 if repository == 'local' and local_package is not None and filename == str(local_package):
@@ -203,7 +203,7 @@ def install_appindicator():
     target = Path('/usr/share/gnome-shell/extensions')/APPINDICATOR
     if target.is_dir():
         return
-    with tempfile.TemporaryDirectory(prefix='cor-appindicator-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='peko-appindicator-') as temporary:
         directory = Path(temporary)
         archive = directory/'extension.zip'
         download(APPINDICATOR_URL, archive, digest=APPINDICATOR_SHA256)
@@ -244,22 +244,22 @@ def install_package(package):
 
 def remove_package():
     command = '-R' if distribution() == 'arch' else 'remove'
-    privileged(command, 'clash-of-rust', timeout=300)
+    privileged(command, 'peko', timeout=300)
 
 
 def package_version(package=None):
     distro = distribution()
     if distro == 'arch':
-        arguments = ['pacman', '-Qp', package] if package else ['pacman', '-Q', 'clash-of-rust']
+        arguments = ['pacman', '-Qp', package] if package else ['pacman', '-Q', 'peko']
         value = subprocess.check_output(arguments, text=True).strip().split()
-        if len(value) != 2 or value[0] != 'clash-of-rust':
+        if len(value) != 2 or value[0] != 'peko':
             raise ValueError('Incorrect Arch package identity')
         return value[1]
     arguments = ['rpm', '-qp'] if package else ['rpm', '-q']
     name, version = subprocess.check_output(
-        [*arguments, '--qf', '%{NAME}\n%{VERSION}-%{RELEASE}', package or 'clash-of-rust'],
+        [*arguments, '--qf', '%{NAME}\n%{VERSION}-%{RELEASE}', package or 'peko'],
         text=True).splitlines()
-    if name != 'clash-of-rust':
+    if name != 'peko':
         raise ValueError('Incorrect RPM package identity')
     return version
 

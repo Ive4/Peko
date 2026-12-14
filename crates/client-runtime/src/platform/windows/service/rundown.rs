@@ -1,6 +1,6 @@
 use super::{application_capture::wfp::Filters, security};
 use anyhow::{Context, Result, ensure};
-use clash_client_core::config::atomic_write;
+use peko_client_core::config::atomic_write;
 use std::{
     fs::{self, OpenOptions},
     io::{self, Read},
@@ -15,7 +15,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 fn path() -> Result<PathBuf> {
     // The service installation directory can be replaced or removed while
     // BFE is still running down a crashed service's dynamic session.
-    Ok(security::program_files()?.join("Clash of Rust Capture Rundown"))
+    Ok(security::program_files()?.join("Peko Capture Rundown"))
 }
 
 fn read(path: &Path) -> Result<Option<Uuid>> {

@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use clash_client_core::config::PROFILE_LIMIT;
+use peko_client_core::config::PROFILE_LIMIT;
 use serde::{Deserialize, Deserializer, de};
 use serde_saphyr::{Spanned, Tagged};
 use std::{fmt, thread};

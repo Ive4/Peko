@@ -14,7 +14,7 @@ use std::{
 };
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_import_profile(root: *const c_char, fd: c_int) -> c_int {
+extern "C" fn peko_harmony_import_profile(root: *const c_char, fd: c_int) -> c_int {
     // SAFETY: The N-API worker transfers a live, owned duplicate exactly once.
     let source = unsafe { File::from_raw_fd(fd) };
     run_profile_operation(root, |root| {
@@ -24,12 +24,12 @@ extern "C" fn cor_harmony_import_profile(root: *const c_char, fd: c_int) -> c_in
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_saved_profile(root: *const c_char) -> c_int {
+extern "C" fn peko_harmony_saved_profile(root: *const c_char) -> c_int {
     run_profile_operation(root, saved_profile)
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_plugin_action(
+extern "C" fn peko_harmony_plugin_action(
     root: *const c_char,
     request_json: *const c_char,
 ) -> *mut c_char {
@@ -71,11 +71,11 @@ extern "C" fn cor_harmony_plugin_action(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_string_free(ptr: *mut c_char) {
+extern "C" fn peko_harmony_string_free(ptr: *mut c_char) {
     if ptr.is_null() {
         return;
     }
-    // SAFETY: `ptr` came from `CString::into_raw` in `cor_harmony_plugin_action` and is freed once.
+    // SAFETY: `ptr` came from `CString::into_raw` in `peko_harmony_plugin_action` and is freed once.
     let _ = unsafe { CString::from_raw(ptr) };
 }
 

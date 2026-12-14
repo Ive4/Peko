@@ -6,12 +6,12 @@ mod application;
     reason = "The generated host catalog includes platform-specific messages"
 )]
 mod messages {
-    use clash_of_rust::config::Language;
+    use peko::config::Language;
     include!(concat!(env!("OUT_DIR"), "/messages.rs"));
 }
 
 fn main() -> anyhow::Result<()> {
-    if let Some(result) = clash_client_runtime::profile_script_worker::helper_main() {
+    if let Some(result) = peko_client_runtime::profile_script_worker::helper_main() {
         return result;
     }
     application::run()

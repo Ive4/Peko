@@ -3,11 +3,6 @@ mod discovery;
 mod install;
 use crate::messages;
 use anyhow::{Context, Result, bail};
-pub use clash_client_core::update::channel;
-use clash_client_core::update::metadata::{self, CHECKSUM_LIMIT, PACKAGE_LIMIT, Release};
-pub use clash_client_core::update::metadata::{Asset, RELEASES as RELEASES_URL};
-pub use clash_client_core::update::schedule;
-pub use clash_client_core::update::{Check, CheckErrorText, Progress, incomplete_preview};
 use futures_util::future::{AbortHandle, AbortRegistration};
 #[cfg(target_os = "macos")]
 pub use install::handoff_deferred_at;
@@ -22,6 +17,14 @@ pub use install::{
 pub(crate) use install::{commit_terminal_install, prepare_terminal_install};
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) use install::{handoff_owner_deferred_at, supports_deferred_install};
+pub use peko_client_core::update::channel;
+use peko_client_core::update::metadata::{self, CHECKSUM_LIMIT, PACKAGE_LIMIT, Release};
+pub use peko_client_core::update::metadata::{Asset, RELEASES as RELEASES_URL};
+pub use peko_client_core::update::schedule;
+pub use peko_client_core::update::{
+    Check, CheckErrorText, Progress, check_failure_guidance, extract_github_releases_redirect,
+    incomplete_preview,
+};
 use reqwest::{Client, StatusCode, Url};
 use semver::Version;
 use sha2::{Digest, Sha256};
@@ -89,13 +92,13 @@ pub struct Available {
 pub fn package_manager_update_hint(manager: &str) -> String {
     package_manager_update_hint_in(
         manager,
-        clash_client_core::config::Language::SimplifiedChinese,
+        peko_client_core::config::Language::SimplifiedChinese,
     )
 }
 
 pub fn package_manager_update_hint_in(
     manager: &str,
-    language: clash_client_core::config::Language,
+    language: peko_client_core::config::Language,
 ) -> String {
     if manager == "pacman" {
         crate::messages::update_pacman_hint(language).into()
@@ -141,16 +144,16 @@ pub struct State {
 
 pub fn localize_check_error(
     error: &str,
-    language: clash_client_core::config::Language,
+    language: peko_client_core::config::Language,
 ) -> Cow<'_, str> {
     check_error_text(error, language).into_text()
 }
 
 pub fn check_error_text(
     error: &str,
-    language: clash_client_core::config::Language,
+    language: peko_client_core::config::Language,
 ) -> CheckErrorText<'_> {
-    clash_client_core::update::localize_check_error_with(
+    peko_client_core::update::localize_check_error_with(
         error,
         language,
         install::localize_installation_reason,
@@ -158,8 +161,8 @@ pub fn check_error_text(
 }
 
 impl State {
-    pub fn status_in(&self, language: clash_client_core::config::Language) -> Cow<'_, str> {
-        use clash_client_core::config::Language;
+    pub fn status_in(&self, language: peko_client_core::config::Language) -> Cow<'_, str> {
+        use peko_client_core::config::Language;
         match self.status.as_str() {
             "更新通道已更改，请检查更新" => {
                 return messages::update_channel_changed(language).into();
@@ -370,7 +373,7 @@ impl State {
                 };
                 if check.preview_incomplete {
                     let warning =
-                        incomplete_preview(clash_client_core::config::Language::SimplifiedChinese);
+                        incomplete_preview(peko_client_core::config::Language::SimplifiedChinese);
                     if description.is_empty() {
                         warning.into()
                     } else {
@@ -413,7 +416,7 @@ impl UpdateSource {
             Self::ArchRelease => "linux-x86_64.pkg.tar.zst",
             Self::External(_) => return None,
         };
-        let prefix = clash_client_core::update::package_prefix(version);
+        let prefix = peko_client_core::update::package_prefix(version);
         Some(format!("{prefix}-{version}-{suffix}"))
     }
 }
@@ -461,7 +464,7 @@ impl UpdateSource {
         let Some(directory) = executable.parent() else {
             return Self::Standard;
         };
-        if directory != Path::new("/opt/clash-of-rust") {
+        if directory != Path::new("/opt/peko") {
             return Self::Standard;
         }
         let marker = directory.join("package-manager");
@@ -538,9 +541,9 @@ fn download_client(proxy_port: Option<u16>) -> Result<Client> {
 }
 
 fn download_client_via(proxy: Option<&str>, timeout: Duration) -> Result<Client> {
-    let mut builder = clash_client_core::network::client_builder()
+    let mut builder = peko_client_core::network::client_builder()
         .no_proxy()
-        .user_agent(format!("Clash-of-Rust/{}", crate::VERSION))
+        .user_agent(format!("Peko/{}", crate::VERSION))
         .connect_timeout(Duration::from_secs(10))
         .read_timeout(Duration::from_secs(30))
         .timeout(timeout)
@@ -608,7 +611,7 @@ async fn download_routes(
                 available.clone(),
                 route.proxy.as_deref(),
                 api,
-                clash_client_core::download::monitor_slow(has_fallback, attempt),
+                peko_client_core::download::monitor_slow(has_fallback, attempt),
                 |mut value| {
                     value.route = route.label;
                     report(value);
@@ -618,7 +621,7 @@ async fn download_routes(
             {
                 Ok(downloaded) => return Ok(downloaded),
                 Err(error) => {
-                    let reconnect = clash_client_core::download::retry_same_route(&error, attempt);
+                    let reconnect = peko_client_core::download::retry_same_route(&error, attempt);
                     errors.push(format!("{}：{error:#}", route.label));
                     if !reconnect {
                         break;
@@ -642,7 +645,7 @@ async fn download_package(
         .package
         .context("该版本缺少本平台安装包或校验文件")?;
     let client = download_client_via(proxy, Duration::from_secs(30 * 60))?;
-    let mut response = clash_client_core::download::response(
+    let mut response = peko_client_core::download::response(
         client
             .get(&package.checksum_url)
             .timeout(Duration::from_secs(30)),
@@ -666,7 +669,7 @@ async fn download_package(
         bail!("Release 校验信息不一致");
     }
     let directory = tempfile::Builder::new()
-        .prefix("clash-of-rust-update-")
+        .prefix("peko-update-")
         .tempdir()
         .context("无法创建下载目录，请检查磁盘权限")?;
     let path = directory.path().join(&package.asset.name);
@@ -697,7 +700,7 @@ async fn transfer(
     observe: (Option<crate::api::Api>, bool),
     mut report: impl FnMut(Progress),
 ) -> Result<()> {
-    let mut response = clash_client_core::download::response(client.get(url))
+    let mut response = peko_client_core::download::response(client.get(url))
         .await
         .context("安装包下载失败")?;
     if response.status() != StatusCode::OK {
@@ -712,15 +715,15 @@ async fn transfer(
         bail!("安装包大小与 Release 不一致");
     }
     let (api, retry_slow) = observe;
-    let observer = clash_client_core::update::RouteObserver::new(&response, api);
+    let observer = peko_client_core::update::RouteObserver::new(&response, api);
     let file = tokio::fs::File::create(path)
         .await
         .context("无法写入安装包，请检查磁盘空间与权限")?;
     // TLS/network chunks can be tiny. Batch them before tokio::fs offloads a
     // write, rather than serially scheduling a disk operation for every chunk.
     let mut file =
-        tokio::io::BufWriter::with_capacity(clash_client_core::download::BUFFER_CAPACITY, file);
-    let mut watchdog = clash_client_core::download::Watchdog::new(retry_slow);
+        tokio::io::BufWriter::with_capacity(peko_client_core::download::BUFFER_CAPACITY, file);
+    let mut watchdog = peko_client_core::download::Watchdog::new(retry_slow);
     let mut received = 0;
     let mut digest = Sha256::new();
     let mut last_report = std::time::Instant::now();
@@ -763,7 +766,7 @@ async fn transfer(
     if received != size {
         bail!("安装包下载不完整");
     }
-    if clash_client_core::file_hash::hex(digest.finalize()) != expected {
+    if peko_client_core::file_hash::hex(digest.finalize()) != expected {
         bail!("安装包 SHA256 校验失败，请重试");
     }
     Ok(())
@@ -781,14 +784,14 @@ pub async fn check_with_prereleases(
 
 #[cfg(test)]
 async fn fetch(client: &Client, endpoint: &str, current: &str) -> Result<Option<Available>> {
-    let release = clash_client_core::update::metadata::request(client, endpoint).await?;
+    let release = peko_client_core::update::metadata::request(client, endpoint).await?;
     newest_channel(Some(release), current, false, UpdateSource::Standard)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clash_client_core::update::metadata::RESPONSE_LIMIT;
+    use peko_client_core::update::metadata::RESPONSE_LIMIT;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     #[test]
@@ -827,7 +830,7 @@ mod tests {
         let mut state = State::default();
         state.finish(Ok(Some(available.clone())));
         assert!(state.status.contains(&hint));
-        let displayed = state.status_in(clash_client_core::config::Language::English);
+        let displayed = state.status_in(peko_client_core::config::Language::English);
         assert!(displayed.contains("AUR") && displayed.contains("makepkg -si"));
         assert!(displayed.contains("use pacman"));
         assert!(state.status.contains(&hint));
@@ -842,7 +845,7 @@ mod tests {
 
     #[test]
     fn update_check_status_localizes_known_results_and_keeps_original_details() {
-        use clash_client_core::config::Language;
+        use peko_client_core::config::Language;
         let mut state = State::default();
         state.finish(Ok(None));
         assert!(
@@ -952,7 +955,7 @@ mod tests {
     #[test]
     fn preparation_retry_reuses_only_the_same_verified_download_and_cleans_it_on_drop() {
         let directory = tempfile::Builder::new()
-            .prefix("clash-of-rust-update-")
+            .prefix("peko-update-")
             .tempdir()
             .unwrap();
         let root = directory.path().to_owned();
@@ -961,7 +964,7 @@ mod tests {
         let download = Arc::new(Downloaded {
             directory: Mutex::new(Some(directory)),
             package,
-            sha256: clash_client_core::file_hash::hex(Sha256::digest(b"verified installer")),
+            sha256: peko_client_core::file_hash::hex(Sha256::digest(b"verified installer")),
             version: "0.5.7".into(),
         });
         let mut state = State::default();
@@ -1119,7 +1122,7 @@ mod tests {
     async fn canceling_a_partial_download_closes_the_connection_and_removes_its_files() {
         use futures_util::future::Abortable;
         let body = vec![42; 256 * 1024];
-        let expected = clash_client_core::file_hash::hex(Sha256::digest(&body));
+        let expected = peko_client_core::file_hash::hex(Sha256::digest(&body));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/package", listener.local_addr().unwrap());
         let server = tokio::spawn(async move {
@@ -1216,7 +1219,7 @@ mod tests {
     #[tokio::test]
     async fn streams_progress_and_verifies_the_exact_downloaded_bytes() {
         let body = vec![42; 256 * 1024];
-        let expected = clash_client_core::file_hash::hex(Sha256::digest(&body));
+        let expected = peko_client_core::file_hash::hex(Sha256::digest(&body));
         let wire = [
             format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len()).into_bytes(),
             body.clone(),
@@ -1295,7 +1298,7 @@ mod tests {
 
     #[tokio::test]
     async fn http_package_error_is_localized_from_the_failed_response() {
-        use clash_client_core::config::Language;
+        use peko_client_core::config::Language;
 
         let wire = b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".to_vec();
         let (url, server) = mock(wire, Duration::ZERO).await;
@@ -1354,7 +1357,7 @@ mod tests {
             &download_client(Some(port)).unwrap(),
             "http://download.invalid/package",
             3,
-            &clash_client_core::file_hash::hex(Sha256::digest(b"abc")),
+            &peko_client_core::file_hash::hex(Sha256::digest(b"abc")),
             &directory.path().join("package"),
             (None, false),
             |_| {},
@@ -1415,7 +1418,7 @@ mod tests {
     async fn interrupted_proxy_reconnects_before_direct_and_exhaustion_falls_back() {
         use crate::network::Route;
         let body = b"verified installer bytes after the automatic node switch";
-        let expected = clash_client_core::file_hash::hex(Sha256::digest(body));
+        let expected = peko_client_core::file_hash::hex(Sha256::digest(body));
         for interruptions in [1, 2] {
             let (proxy, task) =
                 reconnecting_package_proxy(body.to_vec(), expected.clone(), interruptions).await;
@@ -1478,7 +1481,7 @@ mod tests {
     async fn corrupt_proxy_download_restarts_and_verifies_using_the_next_route() {
         use crate::network::Route;
         let body = b"valid installer bytes";
-        let expected = clash_client_core::file_hash::hex(Sha256::digest(body));
+        let expected = peko_client_core::file_hash::hex(Sha256::digest(body));
         let (bad_proxy, bad_task) = package_proxy(vec![0; body.len()], expected.clone()).await;
         let (good_proxy, good_task) = package_proxy(body.to_vec(), expected.clone()).await;
         let available = Available {
@@ -1533,10 +1536,10 @@ mod tests {
     #[tokio::test]
     async fn failed_download_routes_are_localized_without_changing_the_error() {
         use crate::network::Route;
-        use clash_client_core::config::Language;
+        use peko_client_core::config::Language;
 
         let body = b"valid installer bytes";
-        let expected = clash_client_core::file_hash::hex(Sha256::digest(body));
+        let expected = peko_client_core::file_hash::hex(Sha256::digest(body));
         let mut routes = Vec::new();
         let mut tasks = Vec::new();
         for label in ["内核代理", "系统代理", "内核直连"] {
@@ -1728,9 +1731,9 @@ mod tests {
     }
 
     fn client(timeout: Duration) -> Client {
-        clash_client_core::network::client_builder()
+        peko_client_core::network::client_builder()
             .no_proxy()
-            .user_agent(format!("Clash-of-Rust/{}", crate::VERSION))
+            .user_agent(format!("Peko/{}", crate::VERSION))
             .timeout(timeout)
             .build()
             .unwrap()

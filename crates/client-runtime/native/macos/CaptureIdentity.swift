@@ -3,9 +3,9 @@ import Foundation
 import Security
 
 enum CaptureIdentity {
-    static let appID = "org.clashofrust.desktop"
+    static let appID = "org.peko.desktop"
     static let extensionID = appID + ".capture"
-    static let helperID = "clash-tun-launcher"
+    static let helperID = "peko-tun-launcher"
 
     private static let flags = SecCSFlags(rawValue: 0)
     private static let strict = SecCSFlags(rawValue: kSecCSStrictValidate)
@@ -94,7 +94,7 @@ enum CaptureIdentity {
         var token = audit_token_t()
         var actualUID: uid_t = 0
         var group: gid_t = 0
-        guard clash_capture_peer_token(socket, &token) == 1,
+        guard peko_capture_peer_token(socket, &token) == 1,
               getpeereid(socket, &actualUID, &group) == 0,
               actualUID == uid else { throw CaptureError.peerIdentity }
         let bytes = withUnsafeBytes(of: &token) { Data($0) }

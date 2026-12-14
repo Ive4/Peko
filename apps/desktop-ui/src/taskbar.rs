@@ -1,6 +1,6 @@
 //! Windows taskbar status overlay badge and progress indicator.
-use clash_client_ui::AppWindow;
-use clash_desktop_shell::icons::{OVERLAY_SIZE, TrayVisual, overlay_pixels};
+use peko_client_ui::AppWindow;
+use peko_desktop_shell::icons::{OVERLAY_SIZE, TrayVisual, overlay_pixels};
 use slint::ComponentHandle;
 use slint::winit_030::{
     WinitWindowAccessor,

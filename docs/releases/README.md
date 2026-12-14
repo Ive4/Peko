@@ -2,7 +2,7 @@
 
 [文档导航](../README.md) · [发布流程](../workflows/release.md) · [文案模板](TEMPLATE.md) · [下载徽章来源](badges/SOURCE.md)
 
-发布脚本从来源提交读取与版本号完全匹配的文案。本目录也保留历史预发布文案，公开状态和附件以 [GitHub Releases](https://github.com/Ive4/Clash-of-Rust/releases) 为准，正式版可从[官网版本记录](https://cor.fu021.uk/releases)查阅。
+发布脚本从来源提交读取与版本号完全匹配的文案。本目录也保留历史预发布文案，公开状态和附件以 [GitHub Releases](https://github.com/Ive4/Peko/releases) 为准，正式版可从[官网版本记录](https://ive4.github.io/Peko/releases)查阅。
 
 | 系列 | 正式版文案 | 预发布文案 |
 | --- | --- | --- |

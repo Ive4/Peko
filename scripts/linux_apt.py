@@ -67,7 +67,7 @@ def install(packages, timeout=900, no_recommends=False, *, options=OPTIONS):
     if no_recommends:
         arguments.append('--no-install-recommends')
     arguments.extend(map(str, packages))
-    configured = os.environ.get('COR_LINUX_APT_CACHE')
+    configured = os.environ.get('PEKO_LINUX_APT_CACHE')
     if not configured:
         return privileged([*options, *arguments], timeout)
     if not is_disposable_test_environment():
@@ -80,7 +80,7 @@ def install(packages, timeout=900, no_recommends=False, *, options=OPTIONS):
         return privileged([*options, *arguments], timeout)
     # A separate empty archive directory makes print-uris include every needed
     # package, including downloads already present in our untrusted cache.
-    directory = Path(tempfile.mkdtemp(prefix='cor-apt-archives-'))
+    directory = Path(tempfile.mkdtemp(prefix='peko-apt-archives-'))
     directory.chmod(0o755)
     command = [*options, '-o', 'Dir::Cache::archives='+str(directory),
                '-o', 'Acquire::ForceHash=SHA256',
@@ -156,7 +156,7 @@ def install_vm_tools(packages):
     archive = 'https://ports.ubuntu.com/ubuntu-ports' if use_ports else 'https://archive.ubuntu.com/ubuntu'
     security = archive if use_ports else 'https://security.ubuntu.com/ubuntu'
     signing = '/usr/share/keyrings/ubuntu-archive-keyring.gpg'
-    with tempfile.TemporaryDirectory(prefix='cor-host-apt-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='peko-host-apt-') as temporary:
         directory = Path(temporary)
         directory.chmod(0o755)
         sources = directory/'ubuntu.list'

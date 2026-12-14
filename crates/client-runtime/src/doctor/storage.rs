@@ -1,4 +1,4 @@
-use clash_client_core::{
+use peko_client_core::{
     config::{Language, Settings, Store, overrides::GlobalOverride, parse_profile, read_profile},
     doctor::{ActionKind, Category, CheckResult, EvidenceEntry, FixTier, Remediation, Status},
 };
@@ -161,7 +161,7 @@ fn check_data_dir_sync(root: &Path, language: Language) -> CheckResult {
                     )
                     .to_owned(),
                 steps: vec![],
-                command: Some("sudo cor --user <USER> doctor".into()),
+                command: Some("sudo peko-cli --user <USER> doctor".into()),
                 blocked_reason: None,
             });
         }
@@ -248,7 +248,7 @@ pub(super) async fn check_effective_config(
     data_root: &Path,
     remote: Option<&crate::control::Remote>,
     settings: Option<&Settings>,
-    profiles: Option<&[clash_client_core::config::Profile]>,
+    profiles: Option<&[peko_client_core::config::Profile]>,
     language: Language,
 ) -> CheckResult {
     let started = Instant::now();
@@ -315,9 +315,9 @@ pub(super) async fn check_effective_config(
                     steps: vec![],
                     command: Some(
                         if is_override {
-                            "cor config override check"
+                            "peko-cli config override check"
                         } else {
-                            "cor config check"
+                            "peko-cli config check"
                         }
                         .into(),
                     ),
@@ -368,7 +368,7 @@ pub(super) async fn check_effective_config(
 fn offline_config_check(
     root: &Path,
     settings: Option<&Settings>,
-    profiles: Option<&[clash_client_core::config::Profile]>,
+    profiles: Option<&[peko_client_core::config::Profile]>,
     language: Language,
     started: Instant,
 ) -> CheckResult {
@@ -464,7 +464,7 @@ fn offline_config_check(
                     )
                     .to_owned(),
                 steps: vec![],
-                command: Some("cor profile list".into()),
+                command: Some("peko-cli profile list".into()),
                 blocked_reason: None,
             });
         }
@@ -494,7 +494,7 @@ fn offline_config_check(
                 )
                 .to_owned(),
             steps: vec![],
-            command: Some("cor profile update".into()),
+            command: Some("peko-cli profile update".into()),
             blocked_reason: None,
         });
     }
@@ -530,7 +530,7 @@ fn offline_config_check(
                 )
                 .to_owned(),
             steps: vec![],
-            command: Some("cor config override check".into()),
+            command: Some("peko-cli config override check".into()),
             blocked_reason: None,
         });
     }

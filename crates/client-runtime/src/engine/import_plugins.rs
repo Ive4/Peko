@@ -1,5 +1,5 @@
 use super::*;
-use clash_client_core::import_plugins::{
+use peko_client_core::import_plugins::{
     FieldType, InstalledPlugin, PluginEvent, PluginManifest, PluginOutcome, PluginRunInput,
     ProfilePluginBinding, ProfilePluginBindingView, ReauthRequiredError, apply_session_update,
     run_plugin, split_fields,
@@ -438,10 +438,10 @@ impl Engine {
             },
             Refresh {
                 job: downloads::UpdateJob,
-                pending: clash_client_core::subscription::schedule::PendingUpdate,
+                pending: peko_client_core::subscription::schedule::PendingUpdate,
                 plugin: Box<InstalledPlugin>,
                 next_binding: ProfilePluginBinding,
-                routes: Vec<clash_client_core::network::Route>,
+                routes: Vec<peko_client_core::network::Route>,
                 event: PluginEvent,
             },
         }
@@ -511,7 +511,7 @@ impl Engine {
                     )?;
                 }
                 let job = engine.subscription_updates.begin("订阅正在更新，请稍候")?;
-                let pending = clash_client_core::subscription::schedule::PendingUpdate::capture(
+                let pending = peko_client_core::subscription::schedule::PendingUpdate::capture(
                     profile,
                     &engine.store,
                 )?;
@@ -862,7 +862,7 @@ impl Engine {
                 .find(|profile| profile.id == id)
                 .context("订阅不存在")?
                 .clone();
-            let pending = clash_client_core::subscription::schedule::PendingUpdate::capture(
+            let pending = peko_client_core::subscription::schedule::PendingUpdate::capture(
                 profile,
                 &engine.store,
             )?;
@@ -1456,7 +1456,7 @@ function resolve(ctx) {
         .await
         .unwrap_err();
         assert_eq!(
-            clash_client_core::import_plugins::reauth_error_message(&refresh_err).as_deref(),
+            peko_client_core::import_plugins::reauth_error_message(&refresh_err).as_deref(),
             Some("need reauth")
         );
 

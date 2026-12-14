@@ -1,7 +1,7 @@
 //! Serialized engine commands; no window, toolkit or drawing types.
 use super::*;
-use clash_client_core::subscription::{AgeKeyUpdate, AgeSecretKey};
-use clash_client_runtime::control::Command;
+use peko_client_core::subscription::{AgeKeyUpdate, AgeSecretKey};
+use peko_client_runtime::control::Command;
 use rule_library::Effect;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,7 +25,7 @@ pub(super) enum Action {
         expected: u64,
     },
     Appearance(ThemeMode),
-    ThemeChoice(clash_client_core::config::appearance::ThemeChoice),
+    ThemeChoice(peko_client_core::config::appearance::ThemeChoice),
     HideSeasonalGreeting,
     Accent(AccentColor),
     TextScale(u16),
@@ -37,19 +37,20 @@ pub(super) enum Action {
     FakeIpAdd(Vec<String>),
     FakeIpRemove(String),
     FakeIpRestoreDefaults,
-    FakeIpFilterPreset(clash_client_core::config::FakeIpFilterPreset),
+    FakeIpFilterPreset(peko_client_core::config::FakeIpFilterPreset),
     Ipv6(bool),
     Udp(bool),
     SameIpMerge(bool),
     SameIpMergeDomains(bool),
     SameIpProtocolPriority(Vec<String>),
-    AutoSwitchPolicy(clash_client_core::config::AutoSwitchPolicy),
-    GroupAutoSwitchPolicy(String, Option<clash_client_core::config::AutoSwitchPolicy>),
+    AutoSwitchPolicy(peko_client_core::config::AutoSwitchPolicy),
+    GroupAutoSwitchPolicy(String, Option<peko_client_core::config::AutoSwitchPolicy>),
+    LogLevel(peko_client_core::config::LogLevel),
     ClaudeProtection(bool),
     Autostart(bool),
     DelayInterval(u32),
     SubscriptionInterval(u32),
-    SubscriptionGroupConflict(clash_client_core::config::SubscriptionGroupConflictPolicy),
+    SubscriptionGroupConflict(peko_client_core::config::SubscriptionGroupConflictPolicy),
     UpdateInterval(u32),
     GeoInterval(u32),
     PacInterval(u32),
@@ -66,7 +67,7 @@ pub(super) enum Action {
     },
     EditProfile(String, String, String, AgeKeyUpdate),
     EditProfilePlugin {
-        request: clash_of_rust::engine::EditProfilePluginRequest,
+        request: peko::engine::EditProfilePluginRequest,
         retry_activate: bool,
     },
     RefreshTray,
@@ -155,7 +156,7 @@ pub(super) struct Reply {
     pub(super) rule_document: Option<Arc<rule_manager::Document>>,
     pub(super) rules_applied: bool,
     pub(super) rule_library: Option<rule_library::Reply>,
-    pub(super) application_capture: Option<clash_of_rust::control::CaptureState>,
+    pub(super) application_capture: Option<peko::control::CaptureState>,
     pub(super) notice: Result<String, String>,
     pub(super) running: bool,
     pub(super) geo_status: String,
@@ -364,6 +365,7 @@ pub(super) async fn execute(
             | Action::SameIpMergeDomains(_)
             | Action::SameIpProtocolPriority(_)
             | Action::AutoSwitchPolicy(_)
+            | Action::LogLevel(_)
             | Action::TrafficStatsEnabled(_)
             | Action::TrafficStatsRecordHosts(_)
             | Action::TrafficStatsRecordApps(_)
@@ -506,6 +508,14 @@ pub(super) async fn execute(
                 };
                 engine.save_settings(settings).await?;
                 Ok(messages::action_tray_display_saved(language).into())
+            }
+            Action::LogLevel(log_level) => {
+                let settings = Settings {
+                    log_level,
+                    ..engine.settings.clone()
+                };
+                engine.save_settings(settings).await?;
+                Ok(messages::action_log_level_saved(language).into())
             }
             Action::SetLanguage(language) => {
                 if engine.settings.language != language {
@@ -879,7 +889,7 @@ pub(super) async fn execute(
     let reauth_error = result
         .as_ref()
         .err()
-        .and_then(clash_client_core::import_plugins::reauth_error_message)
+        .and_then(peko_client_core::import_plugins::reauth_error_message)
         .is_some();
     let mut notice = result.map_err(|e| format!("{e:#}"));
     // The editor uses the original YAML, not the lossy core rule API. Avoid
@@ -919,7 +929,7 @@ pub(super) async fn execute(
         .as_ref()
         .and_then(|effect| effect.as_ref().err());
     let library_critical = library_failure
-        .and_then(|error| error.downcast_ref::<clash_client_core::config::documents::Recovery>())
+        .and_then(|error| error.downcast_ref::<peko_client_core::config::documents::Recovery>())
         .is_some_and(|recovery| recovery.critical());
     if let Some(error) = library_failure {
         engine.record_failure(&format!("{error:#}"));
@@ -1022,8 +1032,8 @@ mod synchronization_tests {
             Action::ExportLogs,
             Action::ClearLogs,
             Action::ClaudeProtection(false),
-            Action::Appearance(clash_client_core::config::ThemeMode::Dark),
-            Action::Accent(clash_client_core::config::AccentColor::Blue),
+            Action::Appearance(peko_client_core::config::ThemeMode::Dark),
+            Action::Accent(peko_client_core::config::AccentColor::Blue),
             Action::TextScale(125),
             Action::TraySpeed(true),
             Action::SetLanguage(LanguagePreference::English),
@@ -1045,7 +1055,7 @@ mod synchronization_tests {
             Action::SameIpMerge(true),
             Action::SameIpMergeDomains(true),
             Action::SameIpProtocolPriority(vec!["vless".into()]),
-            Action::AutoSwitchPolicy(clash_client_core::config::AutoSwitchPolicy::Conservative),
+            Action::AutoSwitchPolicy(peko_client_core::config::AutoSwitchPolicy::Conservative),
             Action::Import("fixture".into(), "https://example.test".into(), None),
             Action::EditProfile(
                 "fixture".into(),
@@ -1060,7 +1070,7 @@ mod synchronization_tests {
             Action::UpdateInterval(360),
             Action::GeoInterval(1440),
             Action::PacInterval(360),
-            Action::BackupWebDavUrl(clash_client_core::config::DEFAULT_WEBDAV_BACKUP_URL.into()),
+            Action::BackupWebDavUrl(peko_client_core::config::DEFAULT_WEBDAV_BACKUP_URL.into()),
             Action::Mode("rule".into()),
             Action::ProxyMode(ProxyMode::Tun),
             Action::Stop,

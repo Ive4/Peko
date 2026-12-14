@@ -18,14 +18,14 @@ mod tests;
 
 use crate::{args::Args, backend};
 use anyhow::{Context, Result, ensure};
-use clash_client_core::config::{Language, LanguagePreference, Store};
-use clash_client_runtime::{
+use input::Key;
+use model::{Action, Page, State, Target};
+use peko_client_core::config::{Language, LanguagePreference, Store};
+use peko_client_runtime::{
     control::{Command, Poll},
     engine::Scope,
     update::{Available, Check},
 };
-use input::Key;
-use model::{Action, Page, State, Target};
 use pointer::{Click, Hits};
 use std::{io::IsTerminal, time::Duration};
 use tokio::task::JoinHandle;
@@ -35,7 +35,7 @@ enum Reply {
     Saved(Box<Poll>, Option<catalog::Shortcuts>),
     LanguageSaved(LanguagePreference),
     ProfileSaved(page_actions::PageAction, Option<Box<Poll>>),
-    Network(Box<Result<clash_client_core::network_tools::Report>>),
+    Network(Box<Result<peko_client_core::network_tools::Report>>),
     Exported(Result<String>),
 }
 
@@ -50,7 +50,7 @@ impl<T> Drop for Request<T> {
 fn check_update(state: &mut State) -> Result<Request<Check<Available>>> {
     let (ports, channel) = home::begin_check(state, std::time::Instant::now())?;
     Ok(Request(tokio::spawn(async move {
-        clash_client_runtime::update::check_with_prereleases(ports, channel).await
+        peko_client_runtime::update::check_with_prereleases(ports, channel).await
     })))
 }
 
@@ -114,7 +114,7 @@ async fn select(args: &Args, target: Target, language: Language) -> Result<Optio
 
 async fn set_node_sort(
     args: &Args,
-    mode: clash_client_core::proxy_order::NodeSort,
+    mode: peko_client_core::proxy_order::NodeSort,
     language: Language,
 ) -> Result<Option<Poll>> {
     tokio::time::timeout(Duration::from_secs(10), async {
@@ -214,8 +214,8 @@ async fn save_command(
                     .is_some_and(|cause| cause.kind() == std::io::ErrorKind::UnexpectedEof)
             {
                 error.context(language.text(
-                    "后台已断开；若仍为旧版，请退出旧版 GUI／cor 后台后重试",
-                    "Backend disconnected; close an older GUI or cor backend and retry",
+                    "后台已断开；若仍为旧版，请退出旧版 GUI／peko-cli 后台后重试",
+                    "Backend disconnected; close an older GUI or peko-cli backend and retry",
                 ))
             } else {
                 error
@@ -286,7 +286,7 @@ async fn save_profile(args: &Args, action: page_actions::PageAction) -> Result<R
         let command = match action {
             RemoveProfile => Command::DeleteProfile { id: id.clone() },
             EditProfile | UpdateProfile => {
-                let meta: clash_client_runtime::control::Meta =
+                let meta: peko_client_runtime::control::Meta =
                     remote.request(Command::Meta).await?;
                 let profile = meta
                     .profiles
@@ -371,8 +371,8 @@ pub async fn edit_override(args: &Args) -> Result<()> {
             && std::io::stdout().is_terminal(),
         "{}",
         language.text(
-            "交互编辑需要终端；脚本可用 cor config override apply -",
-            "Editing requires an interactive terminal; scripts can use cor config override apply -"
+            "交互编辑需要终端；脚本可用 peko-cli config override apply -",
+            "Editing requires an interactive terminal; scripts can use peko-cli config override apply -"
         )
     );
     let mut terminal = terminal::Terminal::enter(!args.flag("no-color"), language, false)?;
@@ -391,8 +391,8 @@ pub async fn run(args: &Args) -> Result<()> {
         std::io::stdin().is_terminal() && std::io::stdout().is_terminal(),
         "{}",
         args.language().text(
-            "cor ui 需要交互终端；脚本请使用 cor --json status",
-            "cor ui requires an interactive terminal; scripts can use cor --json status"
+            "peko-cli ui 需要交互终端；脚本请使用 peko-cli --json status",
+            "peko-cli ui requires an interactive terminal; scripts can use peko-cli --json status"
         )
     );
     let mut terminal = Some(terminal::Terminal::enter(
@@ -557,8 +557,8 @@ pub async fn run(args: &Args) -> Result<()> {
                         eprintln!(
                             "\n{}",
                             state.language.text(
-                                "已退出 TUI 以释放程序文件；安装结果请用 cor update status 查看",
-                                "TUI closed for installation; check the result with cor update status"
+                                "已退出 TUI 以释放程序文件；安装结果请用 peko-cli update status 查看",
+                                "TUI closed for installation; check the result with peko-cli update status"
                             )
                         );
                         return result;
@@ -700,8 +700,8 @@ pub async fn run(args: &Args) -> Result<()> {
                     eprintln!(
                         "\n{}",
                         language.text(
-                            "已退出 TUI；安装结果请用 cor update status 查看",
-                            "TUI closed; check the result with cor update status"
+                            "已退出 TUI；安装结果请用 peko-cli update status 查看",
+                            "TUI closed; check the result with peko-cli update status"
                         )
                     );
                     return result;
@@ -777,7 +777,7 @@ pub async fn run(args: &Args) -> Result<()> {
                                 .rows
                                 .iter()
                                 .find(|row| {
-                                    row.source == clash_client_core::rule_manager::Source::Custom
+                                    row.source == peko_client_core::rule_manager::Source::Custom
                                         && row.enabled
                                         && added_rule.as_deref() == Some(row.raw.as_ref())
                                 })

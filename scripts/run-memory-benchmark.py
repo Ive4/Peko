@@ -135,7 +135,7 @@ def client_fixture(data, workload, rule_overrides=None, pagination=None):
             profiles.append({'id': identifier, 'name': f'Memory profile {index:03}', 'updated': index,
                              'source': str(local)})
     write_json(data/'profiles.json', profiles)
-    env['CLASH_OF_RUST_DATA_DIR'] = str(data)
+    env['PEKO_DATA_DIR'] = str(data)
     return env, controller_port
 
 
@@ -353,7 +353,7 @@ def renderer_running(pid):
             continue
         for child in children:
             try:
-                if Path(os.readlink(f'/proc/{child}/exe')).name == 'clash-desktop-ui':
+                if Path(os.readlink(f'/proc/{child}/exe')).name == 'peko-desktop-ui':
                     return True
             except (FileNotFoundError, ProcessLookupError):
                 continue
@@ -409,7 +409,7 @@ def gui_scenes(executable, benchmark, output, seconds, modern_layout=False, slin
         app = subprocess.Popen(command, env=env, stdout=log, stderr=log, start_new_session=True)
 
         def windows_of_app(*options):
-            found = subprocess.run(['xdotool', 'search', *options, '--name', '^Clash of Rust'],
+            found = subprocess.run(['xdotool', 'search', *options, '--name', '^Peko'],
                                    env=env, capture_output=True, text=True)
             if found.returncode not in (0, 1):
                 raise RuntimeError('Could not inspect window visibility')
@@ -482,7 +482,7 @@ def gui_scenes(executable, benchmark, output, seconds, modern_layout=False, slin
                                               capture_output=True).returncode != 0
                     if expect_destroy:
                         wait_until(gone, 'native window destruction')
-                    if (executable.parent/'clash-desktop-ui').is_file():
+                    if (executable.parent/'peko-desktop-ui').is_file():
                         wait_until(lambda: not renderer_running(app.pid), 'renderer exit')
                     destroyed.append(gone())
 
@@ -592,7 +592,7 @@ def gui_scenes(executable, benchmark, output, seconds, modern_layout=False, slin
 
 def headless_scene(console, resources, benchmark, output, seconds, workload, rule_overrides=None,
                    prefix='background-', tui=False, native_settings=False, tui_catalog=False):
-    with tempfile.TemporaryDirectory(prefix='memory-cli-') as directory, (output/(prefix+'cor.log')).open('x') as log:
+    with tempfile.TemporaryDirectory(prefix='memory-cli-') as directory, (output/(prefix+'peko-cli.log')).open('x') as log:
         data = Path(directory)
         env, port = client_fixture(data, workload, rule_overrides)
         for key in ('DISPLAY', 'WAYLAND_DISPLAY', 'DBUS_SESSION_BUS_ADDRESS'):
@@ -739,7 +739,7 @@ def summarize(output, metadata):
         lines += ['', 'Background measurements use separate fresh clients and the same subscription. '
                   'The tray pair has an isolated StatusNotifier host; close sends WM_DELETE_WINDOW, '
                   'then checks that the window is hidden, the original core remains alive, and the app can reopen. '
-                  'Headless uses cor start without DISPLAY, Wayland or a session bus. '
+                  'Headless uses peko-cli start without DISPLAY, Wayland or a session bus. '
                   'Each tray variant also searches nodes and completes 20 close/reopen cycles. '
                   'Proof files record native window destruction and relaunch-to-visible times (not first-paint latency). '
                   'Mapping files separate anonymous, heap and file-backed pages without exposing paths. '
@@ -751,10 +751,10 @@ def summarize(output, metadata):
             samples = read_scene(output/(scene+'.jsonl'), metadata['gui_sample_seconds'], role)
             values = [f"{max(row[key][field] for row in samples)/1048576:.2f}"
                       for key, field in ((role, 'rss_bytes'), ('core', 'rss_bytes'), ('total', 'pss_bytes'))]
-            lines.append(f'| {scene} | {"cor" if role == "daemon" else "GUI"} | '+ ' | '.join(values)+' |')
+            lines.append(f'| {scene} | {"peko-cli" if role == "daemon" else "GUI"} | '+ ' | '.join(values)+' |')
     if metadata.get('terminal_scenes'):
         lines += ['', 'TUI scenes keep the same daemon/core and fixture as their preceding headless baseline. '
-                  'The PTY driver is outside the measured trees; the frontend is an additional identified cor process. '
+                  'The PTY driver is outside the measured trees; the frontend is an additional identified peko-cli process. '
                   'Total PSS sums each process once; RSS may double-count shared executable pages.',
                   '', '| Scene | TUI RSS MiB | Daemon RSS MiB | Core RSS MiB | Total PSS MiB |',
                   '| --- | ---: | ---: | ---: | ---: |']
@@ -846,7 +846,7 @@ def prepare(args, directory, output):
         destination.parent.mkdir(parents=True, exist_ok=True)
         text = benchmark_source.read_text()
         if core_directory(source) == source:
-            text = text.replace('clash_client_core::', 'clash_of_rust::')
+            text = text.replace('peko_client_core::', 'peko::')
         destination.write_text(text)
     metadata = {'source_commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=source, text=True).strip(),
                 'benchmark_commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
@@ -883,7 +883,7 @@ def prepare(args, directory, output):
     write_json(output/'metadata.json', metadata)
     target = source/'target'/('release' if args.profile == 'release' else 'debug')
     shutil.copytree(resources, bundle/'resources')
-    for name in ('clash-of-rust', 'clash-tun-launcher', *(['clash-desktop-ui'] if (source/'apps/desktop-ui/Cargo.toml').is_file() else [])):
+    for name in ('peko', 'peko-tun-launcher', *(['peko-desktop-ui'] if (source/'apps/desktop-ui/Cargo.toml').is_file() else [])):
         shutil.copy2(target/name, bundle/name)
     benchmark = bundle/'memory_benchmark'
     shutil.copy2(target/'examples/memory_benchmark', benchmark)
@@ -906,8 +906,8 @@ def prepare(args, directory, output):
         page = pages/file
         capabilities[kind] = slint_layout and page.is_file() and marker in page.read_text()
     if capabilities['cli']:
-        shutil.copy2(target/'cor', bundle/'cor')
-        version = subprocess.check_output([str(bundle/'cor'), '--json', 'version'], text=True)
+        shutil.copy2(target/'peko-cli', bundle/'peko-cli')
+        version = subprocess.check_output([str(bundle/'peko-cli'), '--json', 'version'], text=True)
         if json.loads(version)['data']['version'] != metadata['version']:
             raise ValueError('Headless executable differs from the selected source version')
     metadata['capabilities'] = capabilities
@@ -942,26 +942,26 @@ def measure_shard(directory, output, shard, digest):
         tray_output.mkdir(parents=True)
         with TrayHost(tray_output) as tray:
             for mode in ('paged', 'all'):
-                gui_scenes(bundle/'clash-of-rust', benchmark, output, seconds, True, True,
+                gui_scenes(bundle/'peko', benchmark, output, seconds, True, True,
                            prefix=f'{shard}-{mode}-', workload=workload, tray=tray,
                            expect_destroy=capabilities['destroy'], pagination=(setting, mode == 'paged', profiles_list))
     elif shard.endswith('-cli'):
-        headless_scene(bundle/'cor', bundle/'resources', benchmark, output, seconds, workload, overrides,
+        headless_scene(bundle/'peko-cli', bundle/'resources', benchmark, output, seconds, workload, overrides,
                        background, capabilities['tui'], capabilities['settings'], capabilities['catalog'])
     else:
-        gui_scenes(bundle/'clash-of-rust', benchmark, output, seconds, capabilities['modern'],
+        gui_scenes(bundle/'peko', benchmark, output, seconds, capabilities['modern'],
                    capabilities['slint'], overrides, prefix, workload)
         if capabilities['slint']:
             tray_output = output/'tray-hosts'/shard
             tray_output.mkdir(parents=True)
             if capabilities['cli']:
-                headless_scene(bundle/'cor', bundle/'resources', benchmark, output, seconds,
+                headless_scene(bundle/'peko-cli', bundle/'resources', benchmark, output, seconds,
                                workload, overrides, background+'gui-')
             with TrayHost(tray_output) as tray:
                 if capabilities.get('desktop_background'):
-                    gui_scenes(bundle/'clash-of-rust', benchmark, output, seconds, workload=workload,
+                    gui_scenes(bundle/'peko', benchmark, output, seconds, workload=workload,
                                rule_overrides=overrides, prefix=background, tray=tray, background_only=True)
-                gui_scenes(bundle/'clash-of-rust', benchmark, output, seconds, capabilities['modern'],
+                gui_scenes(bundle/'peko', benchmark, output, seconds, capabilities['modern'],
                            True, overrides, background, workload, tray, capabilities['destroy'])
     write_json(output/'receipt.json', dict(shard=shard, digest=digest, scenes=manifest['shards'][shard],
                                            runner=memory_shards.runner(), started_at=started.isoformat(),

@@ -1,5 +1,5 @@
 //! Native resolver coexistence in disposable macOS CI, without a tailnet login.
-use clash_of_rust::{
+use peko::{
     engine::{Engine, ProxyMode},
     platform::macos::{dns, service},
 };
@@ -71,7 +71,7 @@ impl SavedSetup {
         let backup = String::from_utf8_lossy(&shown.stdout)
             .contains("<dictionary>")
             .then(|| {
-                let backup = format!("State:/ClashOfRust/Test/{suffix}/OriginalDNS");
+                let backup = format!("State:/Peko/Test/{suffix}/OriginalDNS");
                 scutil(&format!("get {key}\nset {backup}\nquit\n"));
                 backup
             });
@@ -324,9 +324,9 @@ pub async fn run(engine: &mut Engine, profile: &Path) {
     let tail = format!("tail-{suffix}.ts.net");
     let corp = format!("{suffix}.corp.test");
     let new_search = format!("{suffix}.new-search.test");
-    let key = format!("State:/Network/Service/cor-dns-fixture-{suffix}/DNS");
-    let search_key = format!("State:/Network/Service/cor-dns-search-{suffix}/DNS");
-    let fallback_key = format!("State:/Network/Service/cor-dns-fallback-{suffix}/DNS");
+    let key = format!("State:/Network/Service/peko-dns-fixture-{suffix}/DNS");
+    let search_key = format!("State:/Network/Service/peko-dns-search-{suffix}/DNS");
+    let fallback_key = format!("State:/Network/Service/peko-dns-fallback-{suffix}/DNS");
     let _cleanup = Cleanup(key.clone());
     let _cleanup_search = Cleanup(search_key.clone());
     let _cleanup_fallback = Cleanup(fallback_key.clone());
@@ -410,7 +410,7 @@ pub async fn run(engine: &mut Engine, profile: &Path) {
     let (mut expected_vpn, mut expected_search) = install(&tail, false);
     wait_resolver("claude.ai", "100.100.100.100", false).await;
     // Non-Quad100 split resolvers are subject to the same safety check.
-    let non_quad_key = format!("State:/Network/Service/cor-dns-nonquad-{suffix}/DNS");
+    let non_quad_key = format!("State:/Network/Service/peko-dns-nonquad-{suffix}/DNS");
     let _cleanup_non_quad = Cleanup(non_quad_key.clone());
     scutil(&format!(
         "d.init\nd.add ServerAddresses * 127.0.0.1\nd.add ServerPort # {fallback_port}\n\
@@ -568,7 +568,7 @@ pub async fn run(engine: &mut Engine, profile: &Path) {
             .lock()
             .unwrap()
             .iter()
-            .filter(|host| host.starts_with("probe.cor-dns-"))
+            .filter(|host| host.starts_with("probe.peko-dns-"))
             .cloned()
             .collect::<Vec<_>>();
         assert!(

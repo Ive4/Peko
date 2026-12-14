@@ -26,7 +26,7 @@ unsafe extern "C" {
 }
 
 fn preferences() -> Result<Owned> {
-    let name = cf::string("Clash of Rust")?;
+    let name = cf::string("Peko")?;
     // SAFETY: name is an owned CFString throughout this synchronous creation;
     // null allocator/ID select defaults. The new session reference is owned.
     Owned::new(unsafe { SCPreferencesCreate(ptr::null(), name.0, ptr::null()) })

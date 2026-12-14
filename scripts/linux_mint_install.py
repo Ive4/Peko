@@ -8,14 +8,14 @@ from linux_apt import INDEX_RETRY_DELAYS
 
 FIRMWARE = '/usr/share/OVMF/OVMF_CODE_4M.fd'
 FIRMWARE_VARS = '/usr/share/OVMF/OVMF_VARS_4M.fd'
-INSTALL_MARKER = 'cor-mint-install-complete'
+INSTALL_MARKER = 'peko-mint-install-complete'
 INSTALL_FAILURES = {
-    'cor-mint-installer-prompt': 'Mint installer required manual input',
-    'cor-mint-installer-failure': 'Mint installer reported an unrecoverable error',
-    'cor-mint-finish-failure': 'Mint installer could not provision the installed guest',
+    'peko-mint-installer-prompt': 'Mint installer required manual input',
+    'peko-mint-installer-failure': 'Mint installer reported an unrecoverable error',
+    'peko-mint-finish-failure': 'Mint installer could not provision the installed guest',
 }
 INSTALLED_READY = (
-    'test -f /var/lib/cor-mint-install-complete && '
+    'test -f /var/lib/peko-mint-install-complete && '
     'test "$(findmnt -n -o FSTYPE --target /)" = ext4'
 )
 
@@ -27,7 +27,7 @@ d-i time/zone string Etc/UTC
 d-i clock-setup/utc boolean true
 d-i clock-setup/ntp boolean false
 d-i netcfg/enable boolean false
-d-i netcfg/get_hostname string cor-linux-test
+d-i netcfg/get_hostname string peko-linux-test
 d-i netcfg/get_domain string local
 d-i passwd/user-fullname string Compatibility Test
 d-i passwd/username string ubuntu
@@ -46,14 +46,14 @@ d-i apt-setup/use_mirror boolean false
 ubiquity ubiquity/use_nonfree boolean false
 ubiquity ubiquity/download_updates boolean false
 ubiquity ubiquity/reboot boolean true
-ubiquity ubiquity/automation_failure_command string /bin/sh /cdrom/preseed/cor-install-failed cor-mint-installer-prompt
-ubiquity ubiquity/failure_command string /bin/sh /cdrom/preseed/cor-install-failed cor-mint-installer-failure
-ubiquity ubiquity/success_command string /bin/sh /cdrom/preseed/cor-install-done
+ubiquity ubiquity/automation_failure_command string /bin/sh /cdrom/preseed/peko-install-failed peko-mint-installer-prompt
+ubiquity ubiquity/failure_command string /bin/sh /cdrom/preseed/peko-install-failed peko-mint-installer-failure
+ubiquity ubiquity/success_command string /bin/sh /cdrom/preseed/peko-install-done
 """
 
 FINISH = """\
 set -eu
-trap 'if [ "$?" -ne 0 ]; then /bin/sh /cdrom/preseed/cor-install-failed cor-mint-finish-failure; fi' EXIT
+trap 'if [ "$?" -ne 0 ]; then /bin/sh /cdrom/preseed/peko-install-failed peko-mint-finish-failure; fi' EXIT
 target=/target
 seed=/cdrom/preseed
 mountpoint -q "$target"
@@ -73,22 +73,22 @@ elif [ "$distribution" = zorin ]; then
     for pocket in "$suite" "$suite-updates"; do
         printf 'deb [signed-by=%s] https://archive.ubuntu.com/ubuntu %s main restricted universe multiverse\\n' \\
             "$keyring" "$pocket"
-    done > "$target/etc/apt/sources.list.d/cor-ubuntu-base.list"
+    done > "$target/etc/apt/sources.list.d/peko-ubuntu-base.list"
 fi
 install -d -m 0755 "$target/etc/ssh/sshd_config.d" "$target/etc/sudoers.d" \\
     "$target/etc/systemd/system/multi-user.target.wants" "$target/usr/local/sbin"
 chroot "$target" install -d -m 0700 -o ubuntu -g ubuntu /home/ubuntu/.ssh
-install -m 0600 "$seed/cor-authorized-key" "$target/home/ubuntu/.ssh/authorized_keys"
+install -m 0600 "$seed/peko-authorized-key" "$target/home/ubuntu/.ssh/authorized_keys"
 chroot "$target" chown ubuntu:ubuntu /home/ubuntu/.ssh/authorized_keys
 printf '%s\\n' 'PermitRootLogin no' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' \\
-    > "$target/etc/ssh/sshd_config.d/00-cor-compatibility.conf"
-printf '%s\\n' 'ubuntu ALL=(ALL) NOPASSWD:ALL' > "$target/etc/sudoers.d/80-cor-compatibility"
-chmod 0440 "$target/etc/sudoers.d/80-cor-compatibility"
-install -m 0700 "$seed/cor-install-ssh" "$target/usr/local/sbin/cor-install-ssh"
-install -m 0644 "$seed/cor-guest-ssh.service" "$target/etc/systemd/system/cor-guest-ssh.service"
-ln -s ../cor-guest-ssh.service "$target/etc/systemd/system/multi-user.target.wants/cor-guest-ssh.service"
-touch "$target/var/lib/cor-mint-install-complete"
-printf '\\n%s\\n' 'cor-mint-install-complete' > /dev/ttyS0
+    > "$target/etc/ssh/sshd_config.d/00-peko-compatibility.conf"
+printf '%s\\n' 'ubuntu ALL=(ALL) NOPASSWD:ALL' > "$target/etc/sudoers.d/80-peko-compatibility"
+chmod 0440 "$target/etc/sudoers.d/80-peko-compatibility"
+install -m 0700 "$seed/peko-install-ssh" "$target/usr/local/sbin/peko-install-ssh"
+install -m 0644 "$seed/peko-guest-ssh.service" "$target/etc/systemd/system/peko-guest-ssh.service"
+ln -s ../peko-guest-ssh.service "$target/etc/systemd/system/multi-user.target.wants/peko-guest-ssh.service"
+touch "$target/var/lib/peko-mint-install-complete"
+printf '\\n%s\\n' 'peko-mint-install-complete' > /dev/ttyS0
 """
 
 INSTALL_FAILED = """\
@@ -101,11 +101,11 @@ SSH_UNIT = """\
 Description=Provision SSH for the disposable compatibility guest
 Wants=network-online.target
 After=network-online.target
-ConditionPathExists=!/var/lib/cor-guest-ssh-ready
+ConditionPathExists=!/var/lib/peko-guest-ssh-ready
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/sbin/cor-install-ssh
+ExecStart=/usr/local/sbin/peko-install-ssh
 TimeoutStartSec=600
 StandardOutput=tty
 StandardError=inherit
@@ -138,7 +138,7 @@ apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Ti
 if ! systemctl is-active --quiet ssh.service ssh.socket; then
     systemctl enable --now ssh.service
 fi
-touch /var/lib/cor-guest-ssh-ready
+touch /var/lib/peko-guest-ssh-ready
 """.replace('@INDEX_RETRY_DELAYS@', ' '.join(map(str, INDEX_RETRY_DELAYS)))
 
 
@@ -158,7 +158,7 @@ def automatic_grub(source, initrd='/casper/initrd.lz'):
         arguments.insert(0, 'boot=casper')
     return ('set default=0\nset timeout=0\nmenuentry "Install compatibility guest" {\n'
             f'  linux /casper/vmlinuz {" ".join(arguments)} automatic-ubiquity only-ubiquity '
-            'file=/cdrom/preseed/cor.cfg noprompt console=tty0 console=ttyS0,115200n8 '
+            'file=/cdrom/preseed/peko.cfg noprompt console=tty0 console=ttyS0,115200n8 '
             'systemd.journald.forward_to_console=1 --\n'
             f'  initrd {initrd}\n}}\n')
 
@@ -173,12 +173,12 @@ def installation_media(iso, directory, public_key, initrd='/casper/initrd.lz'):
     seed.mkdir()
     password = subprocess.check_output(['openssl', 'passwd', '-6', '-stdin'],
                                        text=True, input=secrets.token_hex(24)+'\n', timeout=10).strip()
-    (seed/'cor.cfg').write_text(PRESEED.format(password=password))
-    (seed/'cor-install-done').write_text(FINISH)
-    (seed/'cor-install-failed').write_text(INSTALL_FAILED)
-    (seed/'cor-install-ssh').write_text(INSTALL_SSH)
-    (seed/'cor-guest-ssh.service').write_text(SSH_UNIT)
-    (seed/'cor-authorized-key').write_text(public_key+'\n')
+    (seed/'peko.cfg').write_text(PRESEED.format(password=password))
+    (seed/'peko-install-done').write_text(FINISH)
+    (seed/'peko-install-failed').write_text(INSTALL_FAILED)
+    (seed/'peko-install-ssh').write_text(INSTALL_SSH)
+    (seed/'peko-guest-ssh.service').write_text(SSH_UNIT)
+    (seed/'peko-authorized-key').write_text(public_key+'\n')
     media = directory/'installer.iso'
     run(['xorriso', '-indev', iso, '-outdev', media, '-map', grub, '/boot/grub/grub.cfg',
          '-map', seed, '/preseed', '-boot_image', 'any', 'replay'], timeout=300)

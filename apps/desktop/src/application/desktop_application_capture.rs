@@ -1,11 +1,11 @@
 use super::*;
-use clash_client_core::{
+use peko::control::{CaptureChange, CaptureSnapshot, CaptureState, CaptureStatus};
+use peko_client_core::{
     application_rules::{LIMIT, Target},
     application_scope::{Scope, ScopeMode},
     desktop_application_rules::{Rule, validate},
 };
-use clash_desktop_protocol::{ApplicationCaptureItem, UiData};
-use clash_of_rust::control::{CaptureChange, CaptureSnapshot, CaptureState, CaptureStatus};
+use peko_desktop_protocol::{ApplicationCaptureItem, UiData};
 use std::path::PathBuf;
 
 #[derive(Debug, Clone)]

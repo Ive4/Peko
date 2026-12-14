@@ -15,7 +15,7 @@ cargo build --release --locked --manifest-path apps/harmonyos/native/Cargo.toml 
   --target aarch64-unknown-linux-ohos --target-dir "$CARGO_TARGET_DIR"
 ```
 
-把 `COR_HARMONY_NATIVE_ARCHIVE` 设为该目录下 `aarch64-unknown-linux-ohos/release/libclash_harmonyos_native.a` 的绝对路径，再从 `apps/harmonyos` 运行 Hvigor。
+把 `PEKO_HARMONY_NATIVE_ARCHIVE` 设为该目录下 `aarch64-unknown-linux-ohos/release/libpeko_harmonyos_native.a` 的绝对路径，再从 `apps/harmonyos` 运行 Hvigor。
 
 ```sh
 ohpm install --all
@@ -23,7 +23,7 @@ hvigorw assembleHap --mode module -p product=default -p module=entry@default \
   -p buildMode=debug --type-check --no-daemon
 ```
 
-默认产物为 `entry/build/default/outputs/default/entry-default-unsigned.hap`。应用图标沿用仓库的 [Clash of Rust 图标](../../resources/icons/app.png)。
+默认产物为 `entry/build/default/outputs/default/entry-default-unsigned.hap`。应用图标沿用仓库的 [Peko 图标](../../resources/icons/app.png)。
 
 ## H1 VPN 候选
 
@@ -58,7 +58,7 @@ SDK 26.0.0 的未签名 ARM64 HAP 来自 Clash `913e685aa38aeb94d710ddc3631185bb
 | 文件 | SHA-256 |
 | --- | --- |
 | `entry-default-unsigned.hap` | `15fd1d9b5578cce23634b31270e82566c0ed0494ece9e4bbee4476ee5d533358` |
-| `libclash_harmonyos_native.a` | `5c18fe6d20d5dbe8e9bc9f768d15b1ab435704568bff0b7db9efe6cd79b8ddc5` |
+| `libpeko_harmonyos_native.a` | `5c18fe6d20d5dbe8e9bc9f768d15b1ab435704568bff0b7db9efe6cd79b8ddc5` |
 | Meow 原始 `libflclash_rust.so` | `9d3d45a39548dc1ea3df892e477feb4303cabfe1b1321a46d4093adc80800e4c` |
 | HAP 内 `libflclash_rust.so` | `bf80a10c0bd00d257164bf0b09ca0e3b93c9cde4f514232a39e9315ff9f0531d` |
 

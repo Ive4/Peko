@@ -54,7 +54,7 @@ def meow_source():
     if local and os.environ.get('GITHUB_ACTIONS') == 'true':
         raise ValueError('CI requires the pinned Meow source repository')
     repository = Path(local).resolve(strict=True).as_uri() if local else pin['repository']
-    with tempfile.TemporaryDirectory(prefix='cor-meow-') as directory:
+    with tempfile.TemporaryDirectory(prefix='peko-meow-') as directory:
         source = Path(directory)
         git = ['git', '-C', directory, '-c', 'core.autocrlf=false']
         subprocess.run([*git, 'init', '--quiet'], check=True)

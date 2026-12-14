@@ -3,13 +3,14 @@ use chrono::{Local, NaiveDate};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{File, symlink_metadata},
-    io::{self, Read},
+    io::Read,
     path::Path,
 };
 
 const START: NaiveDate = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
 const END: NaiveDate = NaiveDate::from_ymd_opt(2026, 12, 27).unwrap();
-const PREVIEW: &[u8; 17] = b"# COR: NORTH-POLE";
+const PREVIEW: &[u8; 18] = b"# PEKO: NORTH-POLE";
+const LEGACY_PREVIEW: &[u8; 17] = b"# COR: NORTH-POLE";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -131,19 +132,18 @@ fn has_preview(root: &Path) -> bool {
     let Ok(mut file) = File::open(path) else {
         return false;
     };
-    let mut prefix = [0; PREVIEW.len()];
-    if file.read_exact(&mut prefix).is_err() || &prefix != PREVIEW {
+    let mut buffer = [0; 32];
+    let Ok(read) = file.read(&mut buffer) else {
         return false;
-    }
-    let mut ending = [0];
-    match file.read_exact(&mut ending) {
-        Ok(()) => match ending[0] {
-            b'\n' => true,
-            b'\r' => file.read_exact(&mut ending).is_ok() && ending[0] == b'\n',
-            _ => false,
-        },
-        Err(error) => error.kind() == io::ErrorKind::UnexpectedEof,
-    }
+    };
+    let rest = if buffer[..read].starts_with(PREVIEW) {
+        &buffer[PREVIEW.len()..read]
+    } else if buffer[..read].starts_with(LEGACY_PREVIEW) {
+        &buffer[LEGACY_PREVIEW.len()..read]
+    } else {
+        return false;
+    };
+    matches!(rest.first(), None | Some(b'\n')) || rest.starts_with(b"\r\n")
 }
 
 #[cfg(test)]
@@ -199,11 +199,13 @@ mod tests {
         settings.global_override_enabled = true;
         assert!(preview(&settings).christmas);
         for (text, expected) in [
+            ("# PEKO: NORTH-POLE\r\n{}\r\n", true),
+            ("# PEKO: NORTH-POLE\n{}\n", true),
             ("# COR: NORTH-POLE\r\n{}\r\n", true),
             ("# COR: NORTH-POLE\n{}\n", true),
-            ("\n# COR: NORTH-POLE\n", false),
-            ("# COR: NORTH-POLE extra", false),
-            (" # COR: NORTH-POLE", false),
+            ("\n# PEKO: NORTH-POLE\n", false),
+            ("# PEKO: NORTH-POLE extra", false),
+            (" # PEKO: NORTH-POLE", false),
         ] {
             std::fs::write(&path, text).unwrap();
             let appearance = preview(&settings);

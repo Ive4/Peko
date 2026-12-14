@@ -1,10 +1,10 @@
 {
   "zh": {
     "home": {
-      "source": "actual-cor-pty",
+      "source": "actual-peko-pty",
       "lines": [
         {
-          "text": "  CLASH OF RUST   /   TERMINAL   本机控制台",
+          "text": "  PEKO   /   TERMINAL   本机控制台",
           "tone": "accent"
         },
         {
@@ -128,10 +128,10 @@
       "commit": "d5c13ea07184863a2bc09e5f661000735d6f23d2"
     },
     "network": {
-      "source": "actual-cor-pty",
+      "source": "actual-peko-pty",
       "lines": [
         {
-          "text": "  CLASH OF RUST   /   TERMINAL   本机控制台",
+          "text": "  PEKO   /   TERMINAL   本机控制台",
           "tone": "accent"
         },
         {
@@ -257,10 +257,10 @@
   },
   "en": {
     "home": {
-      "source": "actual-cor-pty",
+      "source": "actual-peko-pty",
       "lines": [
         {
-          "text": "  CLASH OF RUST   /   TERMINAL   Local console",
+          "text": "  PEKO   /   TERMINAL   Local console",
           "tone": "accent"
         },
         {
@@ -384,10 +384,10 @@
       "commit": "d5c13ea07184863a2bc09e5f661000735d6f23d2"
     },
     "network": {
-      "source": "actual-cor-pty",
+      "source": "actual-peko-pty",
       "lines": [
         {
-          "text": "  CLASH OF RUST   /   TERMINAL   Local console",
+          "text": "  PEKO   /   TERMINAL   Local console",
           "tone": "accent"
         },
         {

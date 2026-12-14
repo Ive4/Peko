@@ -2025,8 +2025,15 @@ impl Api {
         Ok(())
     }
     pub async fn logs(&self) -> Result<reqwest::Response> {
+        self.logs_with_level(crate::config::LogLevel::Info).await
+    }
+
+    pub async fn logs_with_level(
+        &self,
+        level: crate::config::LogLevel,
+    ) -> Result<reqwest::Response> {
         let mut url = self.url(&["logs"])?;
-        url.query_pairs_mut().append_pair("level", "info");
+        url.query_pairs_mut().append_pair("level", level.as_str());
         let client = crate::network::client_builder()
             .no_proxy()
             .pool_max_idle_per_host(0)
@@ -2098,6 +2105,24 @@ mod tests {
                 .unwrap(),
             ["GET", "GET", "PATCH"]
         );
+    }
+
+    #[tokio::test]
+    async fn logs_with_level_queries_expected_controller_level() {
+        let (api, server) = recovery_controller(vec![("200 OK", ""), ("200 OK", "")]).await;
+        assert!(
+            api.logs_with_level(crate::config::LogLevel::Warn)
+                .await
+                .is_ok()
+        );
+        assert!(
+            api.logs_with_level(crate::config::LogLevel::Debug)
+                .await
+                .is_ok()
+        );
+        let requests = server.await.unwrap();
+        assert!(requests[0].starts_with("GET /logs?level=warning "));
+        assert!(requests[1].starts_with("GET /logs?level=debug "));
     }
 
     #[tokio::test]

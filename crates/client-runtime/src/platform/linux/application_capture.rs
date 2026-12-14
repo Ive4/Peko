@@ -3,7 +3,7 @@
 //! The fixed supervisor owns the root cgroups and the private TUN queues. A
 //! user-delegated cgroup or a PID moved after launch cannot attest a socket.
 use anyhow::{Context, Result, bail, ensure};
-use clash_client_core::capture_wire::{
+use peko_client_core::capture_wire::{
     UNIX_CAPTURE_WIRE_CONTRACT, UnixTransportContract, encode_activate, encode_control_hello,
     encode_flow_header,
 };

@@ -1,6 +1,6 @@
 //! Exercise production component callbacks, model projection and application state.
 use super::*;
-use clash_client_ui::{
+use peko_client_ui::{
     AppWindow, Intent, IpStatusText, NetworkTools, UiActions, UiData, UiGeometry,
     models::ViewModels,
 };
@@ -55,9 +55,9 @@ fn desktop_application_rules_editor_opens_from_network_settings() {
 }
 
 fn desktop_application_document(
-    status: clash_of_rust::control::DesktopApplicationRulesStatus,
-) -> clash_of_rust::control::DesktopApplicationRulesDocument {
-    clash_of_rust::control::DesktopApplicationRulesDocument {
+    status: peko::control::DesktopApplicationRulesStatus,
+) -> peko::control::DesktopApplicationRulesDocument {
+    peko::control::DesktopApplicationRulesDocument {
         profile: "fixture".into(),
         source_digest: "source-1".into(),
         rules_revision: "r1".into(),
@@ -65,7 +65,7 @@ fn desktop_application_document(
         rules: Vec::new(),
         default_target: Default::default(),
         default_reject_missing: true,
-        targets: clash_client_core::desktop_application_rules::targets(
+        targets: peko_client_core::desktop_application_rules::targets(
             "proxies: []\nrules: ['MATCH,DIRECT']\n",
         )
         .unwrap(),
@@ -75,9 +75,9 @@ fn desktop_application_document(
 
 fn desktop_applied_rules_document(
     revision: &str,
-) -> clash_of_rust::control::DesktopApplicationRulesDocument {
-    use clash_client_core::desktop_application_rules::Rule;
-    use clash_of_rust::control::DesktopApplicationRulesStatus as Status;
+) -> peko::control::DesktopApplicationRulesDocument {
+    use peko::control::DesktopApplicationRulesStatus as Status;
+    use peko_client_core::desktop_application_rules::Rule;
     let mut doc = desktop_application_document(Status::Applied);
     doc.rules_revision = revision.into();
     doc.applied_rules_revision = Some(revision.into());
@@ -132,7 +132,7 @@ fn desktop_application_rules_editor_requires_a_trusted_poll_after_configs_failur
 
 #[test]
 fn desktop_application_rules_editor_refreshes_a_save_observed_before_a_newer_poll() {
-    use clash_of_rust::control::DesktopApplicationRulesReceipt as Receipt;
+    use peko::control::DesktopApplicationRulesReceipt as Receipt;
 
     ui_testing::initialize(950, 700);
     let window = AppWindow::new().unwrap();
@@ -300,12 +300,12 @@ fn desktop_application_rules_editor_rejects_a_click_on_an_open_stale_target_popu
     let _ = app.update(Message::ApplicationRulesLoaded(2, Ok(Some(replacement))));
     // The pipe's watch channel can skip the intervening busy frame. Deliver only
     // the final writable frame, then hit the previously painted coordinates.
-    let projection = clash_desktop_protocol::UiData::default();
-    let mut projected = clash_desktop_protocol::models::ViewModels::default();
+    let projection = peko_desktop_protocol::UiData::default();
+    let mut projected = peko_desktop_protocol::models::ViewModels::default();
     projected.attach(&projection);
     app.present(&projection, &mut projected);
     assert!(
-        clash_desktop_ui::apply_if_current(&projection.snapshot(), &data, &mut models, 1, 1)
+        peko_desktop_ui::apply_if_current(&projection.snapshot(), &data, &mut models, 1, 1)
             .unwrap()
     );
     assert!(data.get_application_rules_writable());
@@ -345,8 +345,8 @@ fn desktop_application_rules_editor_rejects_a_click_on_an_open_stale_target_popu
 
 #[test]
 fn desktop_application_rules_editor_preserves_draft() {
-    use clash_of_rust::control::DesktopApplicationRulesStatus as Status;
     use desktop_view::Picker;
+    use peko::control::DesktopApplicationRulesStatus as Status;
 
     ui_testing::initialize(950, 700);
     let window = AppWindow::new().unwrap();
@@ -474,8 +474,8 @@ fn desktop_application_rules_editor_preserves_draft() {
 
 #[test]
 fn desktop_application_rules_editor_keeps_a_null_save_ack_unconfirmed() {
-    use clash_client_core::{application_rules::Target, desktop_application_rules::Rule};
-    use clash_of_rust::control::DesktopApplicationRulesStatus as Status;
+    use peko::control::DesktopApplicationRulesStatus as Status;
+    use peko_client_core::{application_rules::Target, desktop_application_rules::Rule};
 
     ui_testing::initialize(950, 700);
     let window = AppWindow::new().unwrap();
@@ -511,10 +511,10 @@ fn desktop_application_rules_editor_keeps_a_null_save_ack_unconfirmed() {
 
 #[test]
 fn desktop_application_rules_editor_explains_availability() {
-    use clash_client_core::{application_rules::Target, desktop_application_rules::Rule};
-    use clash_of_rust::control::{
+    use peko::control::{
         DesktopApplicationRulesReceipt as Receipt, DesktopApplicationRulesStatus as Status,
     };
+    use peko_client_core::{application_rules::Target, desktop_application_rules::Rule};
 
     ui_testing::initialize(950, 700);
     let window = AppWindow::new().unwrap();
@@ -645,8 +645,8 @@ fn desktop_application_rules_editor_explains_availability() {
 
 #[test]
 fn desktop_application_rules_editor_supports_three_matching_strategies() {
-    use clash_of_rust::control::DesktopApplicationRulesStatus as Status;
     use desktop_view::Picker;
+    use peko::control::DesktopApplicationRulesStatus as Status;
 
     ui_testing::initialize(950, 700);
     let window = AppWindow::new().unwrap();
@@ -783,10 +783,10 @@ fn desktop_application_rules_editor_supports_three_matching_strategies() {
 
 #[test]
 fn desktop_application_rules_editor_edits_saves_and_reverts_default_target() {
-    use clash_client_core::application_rules::{Target, TargetKind};
-    use clash_of_rust::control::{
+    use peko::control::{
         DesktopApplicationRulesReceipt as Receipt, DesktopApplicationRulesStatus as Status,
     };
+    use peko_client_core::application_rules::{Target, TargetKind};
 
     ui_testing::initialize(950, 700);
     let window = AppWindow::new().unwrap();
@@ -872,15 +872,15 @@ fn desktop_application_rules_editor_edits_saves_and_reverts_default_target() {
 }
 
 fn capture_state(
-    status: clash_of_rust::control::CaptureStatus,
-    modes: Vec<clash_client_core::application_scope::ScopeMode>,
+    status: peko::control::CaptureStatus,
+    modes: Vec<peko_client_core::application_scope::ScopeMode>,
     reason: Option<&str>,
-    saved: clash_client_core::application_scope::Scope,
-    applied: Option<clash_client_core::application_scope::Scope>,
+    saved: peko_client_core::application_scope::Scope,
+    applied: Option<peko_client_core::application_scope::Scope>,
     revision: u64,
     selected: bool,
-) -> clash_of_rust::control::CaptureState {
-    use clash_of_rust::control::{CaptureCapability, CaptureSnapshot, CaptureState, CaptureStatus};
+) -> peko::control::CaptureState {
+    use peko::control::{CaptureCapability, CaptureSnapshot, CaptureState, CaptureStatus};
     let applied_revision =
         (status == CaptureStatus::Applied && applied.is_some()).then_some(revision);
     CaptureState {
@@ -927,8 +927,8 @@ fn desktop_application_capture_editor_opens_from_network_settings() {
 
 #[test]
 fn desktop_application_capture_editor_explains_unqualified_and_protected_states() {
-    use clash_client_core::application_scope::{Scope, ScopeMode};
-    use clash_of_rust::control::CaptureStatus;
+    use peko::control::CaptureStatus;
+    use peko_client_core::application_scope::{Scope, ScopeMode};
 
     ui_testing::initialize(950, 700);
     let window = AppWindow::new().unwrap();
@@ -1022,8 +1022,8 @@ fn desktop_application_capture_editor_explains_unqualified_and_protected_states(
 
 #[test]
 fn desktop_application_capture_editor_waits_for_effective_state() {
-    use clash_client_core::application_scope::{Scope, ScopeMode};
-    use clash_of_rust::control::CaptureStatus;
+    use peko::control::CaptureStatus;
+    use peko_client_core::application_scope::{Scope, ScopeMode};
 
     ui_testing::initialize(950, 700);
     let window = AppWindow::new().unwrap();
@@ -1189,7 +1189,7 @@ fn desktop_application_capture_editor_waits_for_effective_state() {
 
 #[test]
 fn profile_extension_preview_reports_stale_candidate() {
-    use clash_client_runtime::engine::{ProfileExtensionDocument, ProfileExtensionPreviewResult};
+    use peko_client_runtime::engine::{ProfileExtensionDocument, ProfileExtensionPreviewResult};
 
     let mut editor = profile_extension::Editor::new("fixture".into());
     editor.load(ProfileExtensionDocument {
@@ -1212,7 +1212,7 @@ fn profile_extension_preview_reports_stale_candidate() {
     assert!(editor.accept_preview(editor.revision(), preview(4)));
     assert!(matches!(
         editor.apply_request(),
-        Some(clash_client_runtime::control::Command::ProfileExtensionApply {
+        Some(peko_client_runtime::control::Command::ProfileExtensionApply {
             profile_id, expected: 4, preview_sha256, ..
         }) if profile_id == "fixture" && preview_sha256 == "a".repeat(64)
     ));
@@ -1220,10 +1220,10 @@ fn profile_extension_preview_reports_stale_candidate() {
 
 #[test]
 fn profile_extension_renderer_projects_only_reviewable_metadata() {
-    use clash_client_core::config::profile_extensions::{
+    use peko_client_core::config::profile_extensions::{
         CustomProfile, ExtensionMode, ProfileExtension, ProviderRef, ProviderSource, ScriptDraft,
     };
-    use clash_client_runtime::engine::ProfileExtensionDocument;
+    use peko_client_runtime::engine::ProfileExtensionDocument;
 
     let mut app = fixture(Page::Profiles);
     let script_id = uuid::Uuid::new_v4();
@@ -1257,8 +1257,8 @@ fn profile_extension_renderer_projects_only_reviewable_metadata() {
         content_sha256: digest.clone(),
     });
     app.profile_extension = Some(editor);
-    let data = clash_desktop_protocol::UiData::default();
-    let mut models = clash_desktop_protocol::models::ViewModels::default();
+    let data = peko_desktop_protocol::UiData::default();
+    let mut models = peko_desktop_protocol::models::ViewModels::default();
     models.attach(&data);
     app.present(&data, &mut models);
     let frame = serde_json::to_string(&data.snapshot()).unwrap();
@@ -1270,8 +1270,8 @@ fn profile_extension_renderer_projects_only_reviewable_metadata() {
 
 #[test]
 fn profile_age_key_drafts_are_absent_from_renderer_frames() {
-    let data = clash_desktop_protocol::UiData::default();
-    let mut models = clash_desktop_protocol::models::ViewModels::default();
+    let data = peko_desktop_protocol::UiData::default();
+    let mut models = peko_desktop_protocol::models::ViewModels::default();
     models.attach(&data);
     let mut app = fixture(Page::Profiles);
 
@@ -1564,14 +1564,54 @@ fn english_update_results_localize_projection_without_changing_failure_state() {
     let _ = app.update(Message::UpdateChecked(check_id, Err(reason.into())));
     app.present_slint(&data, &mut models);
     let expected = "Update check failed after 4 attempts: The checksum file is invalid: 東京";
-    assert_eq!(data.get_notice(), expected);
+    assert!(
+        data.get_notice().starts_with(expected),
+        "{}",
+        data.get_notice()
+    );
+    assert!(data.get_notice().contains("How to resolve:"));
+    assert!(data.get_notice_update_actions());
     assert!(data.get_update_status().ends_with(expected));
     assert!(app.updates.status.contains(reason));
     app.presentation_language = Language::SimplifiedChinese;
     app.present_slint(&data, &mut models);
-    assert_eq!(data.get_notice(), reason);
+    assert!(
+        data.get_notice().starts_with(reason),
+        "{}",
+        data.get_notice()
+    );
+    assert!(data.get_notice().contains("处理建议："));
+    assert!(data.get_notice_update_actions());
     assert!(data.get_update_status().ends_with(reason));
     assert!(!data.get_update_status().contains("检查失败：检查更新失败"));
+
+    assert!(app.updates.begin());
+    let redirect_id = app.updates.check_id;
+    let redirect_reason = "检查更新失败（已尝试 4 次）：内核代理：GitHub 返回 HTTP 301 Moved Permanently；Release 订阅返回 HTTP 301 Moved Permanently，重定向至 https://github.com/Ive4/Peko-Moved/releases/latest（已尝试可用代理和直连）";
+    let _ = app.update(Message::UpdateChecked(
+        redirect_id,
+        Err(redirect_reason.into()),
+    ));
+    app.present_slint(&data, &mut models);
+    assert!(data.get_notice().contains("处理建议："));
+    assert!(
+        data.get_notice()
+            .contains("https://github.com/Ive4/Peko-Moved/releases")
+    );
+    assert!(data.get_notice_update_actions());
+    assert_eq!(
+        app.update_check_notice
+            .as_ref()
+            .and_then(|notice| notice.release_url()),
+        Some("https://github.com/Ive4/Peko-Moved/releases")
+    );
+    app.presentation_language = Language::English;
+    app.present_slint(&data, &mut models);
+    assert!(data.get_notice().contains("How to resolve:"));
+    assert!(
+        data.get_notice()
+            .contains("Detected releases page: https://github.com/Ive4/Peko-Moved/releases")
+    );
 }
 
 #[test]
@@ -1669,23 +1709,23 @@ fn network_tools_remain_reachable_after_scrolling_other_pages() {
     let data = window.global::<UiData>();
     let mut models = ViewModels::default();
     models.attach(&data);
-    let groups: clash_desktop_protocol::List<_> = (0..100)
-        .map(|index| clash_desktop_protocol::GroupItem {
+    let groups: peko_desktop_protocol::List<_> = (0..100)
+        .map(|index| peko_desktop_protocol::GroupItem {
             id: format!("group-{index}").into(),
             title: format!("Group {index}").into(),
             ..Default::default()
         })
         .collect::<Vec<_>>()
         .into();
-    let profiles: clash_desktop_protocol::List<_> = (0..100)
-        .map(|index| clash_desktop_protocol::ProfileItem {
+    let profiles: peko_desktop_protocol::List<_> = (0..100)
+        .map(|index| peko_desktop_protocol::ProfileItem {
             id: format!("profile-{index}").into(),
             name: format!("Profile {index}").into(),
             ..Default::default()
         })
         .collect::<Vec<_>>()
         .into();
-    let frame = |page, text_scale| clash_desktop_protocol::Frame {
+    let frame = |page, text_scale| peko_desktop_protocol::Frame {
         page,
         text_scale,
         ready: true,
@@ -1712,7 +1752,7 @@ fn network_tools_remain_reachable_after_scrolling_other_pages() {
                 .map(|index| format!("Previous diagnostic result {index}").into())
                 .collect::<Vec<_>>()
                 .into();
-            clash_desktop_ui::apply(&previous_network, &data, &mut models);
+            peko_desktop_ui::apply(&previous_network, &data, &mut models);
             data.set_scroll_network(0.);
             motion_frame(&window, 0);
             let viewport = target_bounds("network-detail-viewport");
@@ -1732,7 +1772,7 @@ fn network_tools_remain_reachable_after_scrolling_other_pages() {
                 "{width}x{height}: previous network results must scroll"
             );
 
-            clash_desktop_ui::apply(&frame(page, text_scale), &data, &mut models);
+            peko_desktop_ui::apply(&frame(page, text_scale), &data, &mut models);
             motion_frame(&window, 0);
             let content = target_bounds("content");
             window
@@ -1753,7 +1793,7 @@ fn network_tools_remain_reachable_after_scrolling_other_pages() {
             };
             assert!(offset < 0., "{width}x{height} page {page}: {offset}");
 
-            clash_desktop_ui::apply(&frame(6, text_scale), &data, &mut models);
+            peko_desktop_ui::apply(&frame(6, text_scale), &data, &mut models);
             TARGETS.with(|targets| targets.borrow_mut().clear());
             motion_frame(&window, 0);
             let geometry = window.global::<UiGeometry>();
@@ -1804,9 +1844,9 @@ fn network_tools_remain_reachable_after_scrolling_other_pages() {
                 events.borrow().last(),
                 Some(&(Intent::NetworkTool, "11".into(), "".into()))
             );
-            clash_desktop_ui::apply(&frame(page, text_scale), &data, &mut models);
+            peko_desktop_ui::apply(&frame(page, text_scale), &data, &mut models);
             motion_frame(&window, 0);
-            clash_desktop_ui::apply(&frame(6, text_scale), &data, &mut models);
+            peko_desktop_ui::apply(&frame(6, text_scale), &data, &mut models);
             motion_frame(&window, 0);
             let reopened = target_bounds("network-tool:0");
             assert!(
@@ -1829,20 +1869,20 @@ fn remounted_subscription_list_clamps_a_stale_scroll_position() {
     models.attach(&data);
     pointer_events(&window);
     let profiles = (0..100)
-        .map(|index| clash_desktop_protocol::ProfileItem {
+        .map(|index| peko_desktop_protocol::ProfileItem {
             id: format!("profile-{index}").into(),
             name: format!("Profile {index}").into(),
             ..Default::default()
         })
         .collect::<Vec<_>>();
-    let mut profile_frame = clash_desktop_protocol::Frame {
+    let mut profile_frame = peko_desktop_protocol::Frame {
         page: 2,
         text_scale: 100,
         ready: true,
         profiles: profiles.clone().into(),
         ..Default::default()
     };
-    clash_desktop_ui::apply(&profile_frame, &data, &mut models);
+    peko_desktop_ui::apply(&profile_frame, &data, &mut models);
     window.show().unwrap();
     motion_frame(&window, 0);
     let content = target_bounds("content");
@@ -1858,15 +1898,15 @@ fn remounted_subscription_list_clamps_a_stale_scroll_position() {
         });
     motion_frame(&window, 50);
     assert!(data.get_scroll_profiles() < 0.);
-    let network = clash_desktop_protocol::Frame {
+    let network = peko_desktop_protocol::Frame {
         page: 6,
         text_scale: 100,
         ..Default::default()
     };
-    clash_desktop_ui::apply(&network, &data, &mut models);
+    peko_desktop_ui::apply(&network, &data, &mut models);
     motion_frame(&window, 0);
     profile_frame.profiles = profiles[..12].to_vec().into();
-    clash_desktop_ui::apply(&profile_frame, &data, &mut models);
+    peko_desktop_ui::apply(&profile_frame, &data, &mut models);
     TARGETS.with(|targets| targets.borrow_mut().clear());
     motion_frame(&window, 0);
     let geometry = window.global::<UiGeometry>();
@@ -1879,10 +1919,10 @@ fn remounted_subscription_list_clamps_a_stale_scroll_position() {
         "last profile {last:?} is outside {content:?}"
     );
     assert!(data.get_scroll_profiles() < 0.);
-    clash_desktop_ui::apply(&network, &data, &mut models);
+    peko_desktop_ui::apply(&network, &data, &mut models);
     motion_frame(&window, 0);
     profile_frame.profiles = vec![profiles[0].clone()].into();
-    clash_desktop_ui::apply(&profile_frame, &data, &mut models);
+    peko_desktop_ui::apply(&profile_frame, &data, &mut models);
     TARGETS.with(|targets| targets.borrow_mut().clear());
     motion_frame(&window, 0);
     let geometry = window.global::<UiGeometry>();
@@ -1906,7 +1946,7 @@ fn remounted_long_pages_preserve_valid_scroll_positions() {
     let mut models = ViewModels::default();
     models.attach(&data);
     pointer_events(&window);
-    let mut network = clash_desktop_protocol::Frame {
+    let mut network = peko_desktop_protocol::Frame {
         page: 6,
         text_scale: 100,
         ready: true,
@@ -1916,12 +1956,12 @@ fn remounted_long_pages_preserve_valid_scroll_positions() {
         .map(|index| format!("Diagnostic result {index}").into())
         .collect::<Vec<_>>()
         .into();
-    let profiles = clash_desktop_protocol::Frame {
+    let profiles = peko_desktop_protocol::Frame {
         page: 2,
         text_scale: 100,
         ready: true,
         profiles: (0..100)
-            .map(|index| clash_desktop_protocol::ProfileItem {
+            .map(|index| peko_desktop_protocol::ProfileItem {
                 id: format!("profile-{index}").into(),
                 name: format!("Profile {index}").into(),
                 ..Default::default()
@@ -1930,14 +1970,14 @@ fn remounted_long_pages_preserve_valid_scroll_positions() {
             .into(),
         ..Default::default()
     };
-    let home = clash_desktop_protocol::Frame {
+    let home = peko_desktop_protocol::Frame {
         text_scale: 100,
         ready: true,
         ..Default::default()
     };
     window.show().unwrap();
     for (page, network_page) in [(&network, true), (&profiles, false)] {
-        clash_desktop_ui::apply(page, &data, &mut models);
+        peko_desktop_ui::apply(page, &data, &mut models);
         motion_frame(&window, 5);
         if network_page {
             data.set_scroll_network(-100.);
@@ -1951,9 +1991,9 @@ fn remounted_long_pages_preserve_valid_scroll_positions() {
             data.get_scroll_profiles()
         };
         assert_eq!(offset, -100.);
-        clash_desktop_ui::apply(&home, &data, &mut models);
+        peko_desktop_ui::apply(&home, &data, &mut models);
         motion_frame(&window, 5);
-        clash_desktop_ui::apply(page, &data, &mut models);
+        peko_desktop_ui::apply(page, &data, &mut models);
         motion_frame(&window, 5);
         let restored = if network_page {
             data.get_scroll_network()
@@ -1982,9 +2022,9 @@ fn window_controls_remain_available_during_subscription_and_proxy_updates() {
     window.window().set_maximized(false);
     window.window().set_minimized(false);
     window.show().unwrap();
-    let profiles: clash_desktop_protocol::List<_> = ["original", "temporary"]
+    let profiles: peko_desktop_protocol::List<_> = ["original", "temporary"]
         .into_iter()
-        .map(|name| clash_desktop_protocol::ProfileItem {
+        .map(|name| peko_desktop_protocol::ProfileItem {
             id: name.into(),
             name: name.into(),
             source: "https://example.test/subscription".into(),
@@ -1993,8 +2033,8 @@ fn window_controls_remain_available_during_subscription_and_proxy_updates() {
         .collect::<Vec<_>>()
         .into();
     let nodes = (0..4)
-        .map(|index| clash_desktop_protocol::NodePair {
-            left: clash_desktop_protocol::NodeItem {
+        .map(|index| peko_desktop_protocol::NodePair {
+            left: peko_desktop_protocol::NodeItem {
                 name: format!("fixture-node-{index}").into(),
                 valid: true,
                 ..Default::default()
@@ -2002,8 +2042,8 @@ fn window_controls_remain_available_during_subscription_and_proxy_updates() {
             ..Default::default()
         })
         .collect::<Vec<_>>();
-    let groups: clash_desktop_protocol::List<_> = (0..4)
-        .map(|index| clash_desktop_protocol::GroupItem {
+    let groups: peko_desktop_protocol::List<_> = (0..4)
+        .map(|index| peko_desktop_protocol::GroupItem {
             id: format!("group-{index}").into(),
             title: format!("Group {index}").into(),
             expanded: true,
@@ -2023,7 +2063,7 @@ fn window_controls_remain_available_during_subscription_and_proxy_updates() {
     .into_iter()
     .enumerate()
     {
-        let frame = clash_desktop_protocol::Frame {
+        let frame = peko_desktop_protocol::Frame {
             page,
             working,
             modal,
@@ -2042,7 +2082,7 @@ fn window_controls_remain_available_during_subscription_and_proxy_updates() {
             },
             ..Default::default()
         };
-        clash_desktop_ui::apply(&frame, &data, &mut models);
+        peko_desktop_ui::apply(&frame, &data, &mut models);
         motion_frame(&window, 0);
         if modal == 0 {
             ui_testing::advance(1000);
@@ -2068,7 +2108,7 @@ fn window_controls_remain_available_during_subscription_and_proxy_updates() {
 
 #[test]
 fn home_overview_reports_host_exit_dns_and_each_service_without_overclaiming() {
-    use clash_of_rust::overview::{Health, Status, TARGETS};
+    use peko::overview::{Health, Status, TARGETS};
     ui_testing::initialize(950, 700);
     let ip = |text: &str| text.parse::<std::net::IpAddr>().unwrap();
     let mut app = fixture(Page::Home);
@@ -2172,7 +2212,8 @@ fn home_overview_reports_host_exit_dns_and_each_service_without_overclaiming() {
     assert_eq!((item(2).tone, item(2).value.as_str()), (3, "服务异常"));
     assert_eq!((item(3).tone, item(3).value.as_str()), (3, "无法连接"));
     assert_eq!((item(4).tone, item(4).value.as_str()), (4, "检测中…"));
-    assert!(data.get_overview_busy());
+    assert!(!data.get_overview_network_busy());
+    assert!(data.get_overview_services_busy());
 
     let _ = app.ui_intent(Intent::OverviewPrivacy, "", "");
     app.present_slint(&data, &mut models);
@@ -2266,16 +2307,148 @@ fn leaving_home_aborts_overview_and_late_results_do_not_repopulate_it() {
     assert!(!app.overview.busy());
     let _ = app.update(Message::OverviewDns(1, Ok((vec!["198.18.0.9".into()], 12))));
     assert!(app.overview.dns.is_none());
-    let _ = app.update(Message::OverviewRefresh);
+    let _ = app.update(Message::OverviewNetworkRefresh);
+    assert!(!app.overview.busy());
+    let _ = app.update(Message::OverviewServicesRefresh);
     assert!(!app.overview.busy());
     app.page = Page::Home;
     app.visible = false;
-    let _ = app.update(Message::OverviewRefresh);
+    let _ = app.update(Message::OverviewNetworkRefresh);
+    let _ = app.update(Message::OverviewServicesRefresh);
     assert!(!app.overview.busy());
     app.visible = true;
     app.working = true;
-    let _ = app.update(Message::OverviewRefresh);
+    let _ = app.update(Message::OverviewNetworkRefresh);
+    let _ = app.update(Message::OverviewServicesRefresh);
     assert!(!app.overview.busy());
+}
+
+#[test]
+fn home_network_and_service_refreshes_are_independent() {
+    use peko::overview::{Health, Status, TARGETS};
+
+    ui_testing::initialize(950, 700);
+    let ip = |text: &str| text.parse::<std::net::IpAddr>().unwrap();
+    let mut app = fixture(Page::Home);
+    app.visible = true;
+    let _ = app.overview_tick();
+    assert!(app.overview.busy());
+
+    let generation = 1;
+    let _ = app.update(Message::OverviewHost(
+        generation,
+        Ok(platform::HostInfo {
+            addresses: vec![ip("192.168.1.23")],
+            dns: vec![ip("223.5.5.5")],
+        }),
+    ));
+    let _ = app.update(Message::OverviewDns(
+        generation,
+        Ok((vec!["198.18.0.9".into()], 12)),
+    ));
+    let _ = app.update(Message::OverviewExit(
+        generation,
+        Ok(ip_check::CheckResult {
+            state: ip_check::State::Identified,
+            summary: "203.0.113.2".into(),
+            country: "🇩🇪 德国".into(),
+            millis: Some(188),
+            authentication_check_skipped: false,
+            detail: String::new(),
+            target_exit: None,
+        }),
+    ));
+    for index in 0..TARGETS.len() {
+        let _ = app.update(Message::OverviewService(
+            generation,
+            index,
+            Ok(Status {
+                health: Health::Ok,
+                status: 204,
+                millis: 100 + index as u128,
+            }),
+        ));
+    }
+    assert!(!app.overview.busy());
+
+    let window = AppWindow::new().unwrap();
+    let data = window.global::<UiData>();
+    let mut models = ViewModels::default();
+    models.attach(&data);
+    app.present_slint(&data, &mut models);
+    assert!(!data.get_overview_network_busy());
+    assert!(!data.get_overview_services_busy());
+    assert_eq!(data.get_overview_status().as_str(), "可访问 8 / 8");
+
+    // Refreshing network only clears network probes while keeping service status intact.
+    let _ = app.ui_intent(Intent::OverviewNetworkRefresh, "", "");
+    app.present_slint(&data, &mut models);
+    assert!(data.get_overview_network_busy());
+    assert!(!data.get_overview_services_busy());
+    assert_eq!(data.get_overview_status().as_str(), "可访问 8 / 8");
+    assert_eq!(
+        data.get_overview_network()
+            .row_data(0)
+            .unwrap()
+            .value
+            .as_str(),
+        "检测中…"
+    );
+    assert_eq!(
+        data.get_overview_services()
+            .row_data(0)
+            .unwrap()
+            .value
+            .as_str(),
+        "100 ms"
+    );
+
+    // Finish network refresh, then refresh services independently.
+    let net_generation = 2;
+    let _ = app.update(Message::OverviewHost(
+        net_generation,
+        Ok(platform::HostInfo {
+            addresses: vec![ip("192.168.1.24")],
+            dns: vec![ip("223.5.5.5")],
+        }),
+    ));
+    let _ = app.update(Message::OverviewDns(
+        net_generation,
+        Ok((vec!["198.18.0.10".into()], 15)),
+    ));
+    let _ = app.update(Message::OverviewExit(
+        net_generation,
+        Ok(ip_check::CheckResult {
+            state: ip_check::State::Identified,
+            summary: "203.0.113.3".into(),
+            country: "🇩🇪 德国".into(),
+            millis: Some(150),
+            authentication_check_skipped: false,
+            detail: String::new(),
+            target_exit: None,
+        }),
+    ));
+    let _ = app.ui_intent(Intent::OverviewServicesRefresh, "", "");
+    app.present_slint(&data, &mut models);
+    assert!(!data.get_overview_network_busy());
+    assert!(data.get_overview_services_busy());
+    assert_eq!(data.get_overview_status().as_str(), "检测中…");
+    assert_eq!(
+        data.get_overview_network()
+            .row_data(0)
+            .unwrap()
+            .value
+            .as_str(),
+        "192.168.1.24"
+    );
+    assert_eq!(
+        data.get_overview_services()
+            .row_data(0)
+            .unwrap()
+            .value
+            .as_str(),
+        "检测中…"
+    );
 }
 
 #[test]
@@ -2657,7 +2830,7 @@ fn desktop_rule_handle_edges_lift_the_real_row_and_follow_the_pointer() {
             renderer.set_repaint_buffer_type(RepaintBufferType::ReusedBuffer);
             renderer.render(&mut pixels, 950);
         }));
-        let accent = window.global::<clash_client_ui::Theme>().get_accent();
+        let accent = window.global::<peko_client_ui::Theme>().get_accent();
         let accent = slint::Rgb8Pixel::new(accent.red(), accent.green(), accent.blue());
         (0..700)
             .find(|&y| (350..600).all(|x| pixels[y * 950 + x] == accent))
@@ -3204,8 +3377,8 @@ fn request_diagnostics_queued_opt_in_is_discarded_after_core_revision_changes() 
 #[test]
 fn request_diagnostics_rejects_recording_click_from_previous_render() {
     let mut app = fixture(Page::Connections);
-    let data = clash_desktop_protocol::UiData::default();
-    let mut models = clash_desktop_protocol::models::ViewModels::default();
+    let data = peko_desktop_protocol::UiData::default();
+    let mut models = peko_desktop_protocol::models::ViewModels::default();
     app.present(&data, &mut models);
     let old_view = data.get_connection_recording_view();
     let replacement = synchronized_reply(&app);
@@ -3344,7 +3517,7 @@ fn request_diagnostics_live_search_uses_app_and_protocol_while_recording() {
 fn request_diagnostics_host_dns_cache_is_available_with_recording_off() {
     let mut app = fixture(Page::Connections);
     let _ = app.ui_intent(Intent::ConnectionView, "dns", "");
-    let cache = vec![clash_of_rust::api::DnsCacheRecord {
+    let cache = vec![peko::api::DnsCacheRecord {
         name: "cached.test".into(),
         ips: vec!["203.0.113.4".parse().unwrap()],
         from_server: None,
@@ -3354,10 +3527,10 @@ fn request_diagnostics_host_dns_cache_is_available_with_recording_off() {
         app.connection_diagnostics.generation,
         Ok(request_diagnostics::Contents::Dns(cache)),
     ));
-    let data = clash_desktop_protocol::UiData::default();
+    let data = peko_desktop_protocol::UiData::default();
     app.present(
         &data,
-        &mut clash_desktop_protocol::models::ViewModels::default(),
+        &mut peko_desktop_protocol::models::ViewModels::default(),
     );
     assert!(!data.get_connection_recording());
     assert!(
@@ -3386,7 +3559,7 @@ fn request_diagnostics_replaces_stale_dns_search_results() {
     let _ = app.update(Message::ConnectionRecordsLoaded(
         old_generation,
         Ok(request_diagnostics::Contents::Dns(vec![
-            clash_of_rust::api::DnsCacheRecord {
+            peko::api::DnsCacheRecord {
                 name: "old-cache.test".into(),
                 ips: vec![],
                 from_server: None,
@@ -3401,7 +3574,7 @@ fn request_diagnostics_replaces_stale_dns_search_results() {
     let _ = app.update(Message::ConnectionRecordsLoaded(
         app.connection_diagnostics.generation,
         Ok(request_diagnostics::Contents::Dns(vec![
-            clash_of_rust::api::DnsCacheRecord {
+            peko::api::DnsCacheRecord {
                 name: "query-matched-address.test".into(),
                 ips: vec!["192.0.2.7".parse().unwrap()],
                 from_server: None,
@@ -3409,10 +3582,10 @@ fn request_diagnostics_replaces_stale_dns_search_results() {
             },
         ])),
     ));
-    let data = clash_desktop_protocol::UiData::default();
+    let data = peko_desktop_protocol::UiData::default();
     app.present(
         &data,
-        &mut clash_desktop_protocol::models::ViewModels::default(),
+        &mut peko_desktop_protocol::models::ViewModels::default(),
     );
     data.get_dns_cache_items().with_rows(|rows| {
         assert_eq!(rows.len(), 1);
@@ -3580,7 +3753,7 @@ fn imported_file_reaches_dialog_and_cancel_or_exit_requires_confirmation() {
 
 #[test]
 fn clicking_a_node_selects_it_but_its_latency_button_only_tests_it() {
-    use clash_client_ui::{GroupItem, NodeItem, NodePair};
+    use peko_client_ui::{GroupItem, NodeItem, NodePair};
     ui_testing::initialize(950, 700);
     let app = fixture(Page::Proxies);
     let window = AppWindow::new().unwrap();
@@ -3690,7 +3863,7 @@ fn clicking_a_node_selects_it_but_its_latency_button_only_tests_it() {
 
 #[test]
 fn node_card_footer_stays_aligned_across_delay_labels_and_views() {
-    use clash_client_ui::{GroupItem, NodeItem, NodePair};
+    use peko_client_ui::{GroupItem, NodeItem, NodePair};
     let _surface = ui_testing::initialize(950, 700);
     let app = fixture(Page::Proxies);
     let window = AppWindow::new().unwrap();
@@ -3827,7 +4000,7 @@ fn node_card_footer_stays_aligned_across_delay_labels_and_views() {
 
 #[test]
 fn resizing_a_node_grid_preserves_odd_tail_nodes_and_their_own_actions() {
-    use clash_client_ui::{GroupItem, NodeItem, NodePair};
+    use peko_client_ui::{GroupItem, NodeItem, NodePair};
     let surface = ui_testing::initialize(1600, 900);
     let app = fixture(Page::Proxies);
     let window = AppWindow::new().unwrap();
@@ -3861,7 +4034,7 @@ fn resizing_a_node_grid_preserves_odd_tail_nodes_and_their_own_actions() {
     )]);
     let events = pointer_events(&window);
     window.show().unwrap();
-    window.global::<clash_client_ui::Motion>().set_enabled(true);
+    window.global::<peko_client_ui::Motion>().set_enabled(true);
     motion_frame(&window, 250);
     let geometry = window.global::<UiGeometry>();
     geometry.set_enabled(false);
@@ -3923,7 +4096,7 @@ fn resizing_a_node_grid_preserves_odd_tail_nodes_and_their_own_actions() {
     motion_frame(&window, 250);
     assert!(
         window
-            .global::<clash_client_ui::PageViews>()
+            .global::<peko_client_ui::PageViews>()
             .get_nodes_list()
     );
     let first = target_bounds("node:node-0");
@@ -3950,7 +4123,7 @@ fn resizing_a_node_grid_preserves_odd_tail_nodes_and_their_own_actions() {
     motion_frame(&window, 250);
     assert!(
         !window
-            .global::<clash_client_ui::PageViews>()
+            .global::<peko_client_ui::PageViews>()
             .get_nodes_list()
     );
     window.hide().unwrap();
@@ -3986,7 +4159,7 @@ fn sidebar_toggle_keeps_manual_choice_across_breakpoints_and_respects_reduced_mo
     click_target(&window, "sidebar-toggle");
     motion_frame(&window, 0);
     assert!(!window.get_compact_sidebar());
-    let motion = window.global::<clash_client_ui::Motion>();
+    let motion = window.global::<peko_client_ui::Motion>();
     motion.set_enabled(true);
     motion_frame(&window, 250);
     click_target(&window, "sidebar-toggle");
@@ -4017,7 +4190,7 @@ fn sidebar_toggle_does_not_replay_animation_when_returning_to_toggled_width() {
     window.show().unwrap();
     motion_frame(&window, 0);
     let expanded = target_bounds("content");
-    let motion = window.global::<clash_client_ui::Motion>();
+    let motion = window.global::<peko_client_ui::Motion>();
     motion.set_enabled(true);
     motion.set_reduced_motion(false);
     motion_frame(&window, 250);
@@ -4246,7 +4419,7 @@ fn profile_views_keep_local_actions_available_and_builtin_actions_disabled() {
     motion_frame(&window, 0);
     assert!(
         window
-            .global::<clash_client_ui::PageViews>()
+            .global::<peko_client_ui::PageViews>()
             .get_profiles_list()
     );
     let first = target_bounds("profile:fixture");
@@ -4276,7 +4449,7 @@ fn profile_views_keep_local_actions_available_and_builtin_actions_disabled() {
     assert!(app.profile_editor.as_ref().unwrap().error.is_empty());
     assert!(app.queued_actions.iter().any(|action| matches!(
         action,
-        Action::EditProfile(id, name, source, clash_client_core::subscription::AgeKeyUpdate::Keep)
+        Action::EditProfile(id, name, source, peko_client_core::subscription::AgeKeyUpdate::Keep)
             if id == "fixture" && name == "Renamed local file" && source == "/fixture/imported.yaml"
     )));
     events.borrow_mut().clear();
@@ -4354,7 +4527,14 @@ fn pointer_keyboard_escape_and_modal_input_use_the_production_callbacks() {
     data.set_notice("检查更新失败：测试网络不可用".into());
     data.set_notice_error(true);
     data.set_notice_critical(false);
+    data.set_notice_update_actions(true);
     let _ = window.window().take_snapshot().unwrap();
+    events.borrow_mut().clear();
+    click_target(&window, "notice-open-release");
+    assert_eq!(events.borrow().last().unwrap().0, Intent::OpenRelease);
+    click_target(&window, "notice-retry-update");
+    assert_eq!(events.borrow().last().unwrap().0, Intent::CheckUpdate);
+    data.set_notice_update_actions(false);
     events.borrow_mut().clear();
     click_target(&window, "nav:代理");
     assert_eq!(
@@ -4394,7 +4574,7 @@ fn pointer_keyboard_escape_and_modal_input_use_the_production_callbacks() {
 
 #[test]
 fn yaml_draft_requires_confirmation_before_desktop_navigation() {
-    use clash_client_ui::YamlDocument;
+    use peko_client_ui::YamlDocument;
     use slint::platform::{Key, WindowEvent};
 
     ui_testing::initialize(950, 700);
@@ -4499,7 +4679,6 @@ thread_local! {
 
 fn track_targets(window: &AppWindow) {
     TARGETS.with(|targets| targets.borrow_mut().clear());
-    window.global::<UiGeometry>().set_enabled(true);
     window.global::<UiGeometry>().on_measured(|key, bounds| {
         let bounds: Vec<f32> = bounds.iter().collect();
         if let [horizontal, vertical, width, height] = bounds.as_slice()
@@ -4514,6 +4693,7 @@ fn track_targets(window: &AppWindow) {
         }
     });
     let geometry = window.global::<UiGeometry>();
+    geometry.set_enabled(true);
     geometry.set_revision(geometry.get_revision().wrapping_add(1));
 }
 
@@ -4572,9 +4752,7 @@ fn pointer_events(window: &AppWindow) -> UiEventLog {
     track_targets(window);
     // Existing interaction assertions intentionally inspect the settled UI.
     // Dedicated motion tests below enable animations and advance the clock.
-    window
-        .global::<clash_client_ui::Motion>()
-        .set_enabled(false);
+    window.global::<peko_client_ui::Motion>().set_enabled(false);
     let events = std::rc::Rc::new(RefCell::new(Vec::new()));
     let recorded = events.clone();
     window
@@ -4796,7 +4974,7 @@ fn appearance_remains_interactive_while_geo_owns_the_engine_and_late_reply_canno
 
 #[test]
 fn font_popup_changes_the_saved_request_and_rendered_font_at_fractional_scale() {
-    use clash_client_ui::Theme;
+    use peko_client_ui::Theme;
     ui_testing::initialize(950, 700);
     let mut app = fixture(Page::Settings);
     app.busy = true;
@@ -4846,13 +5024,13 @@ fn rule_header_groups_override_and_shortcuts_and_the_row_opens_a_drawer() {
     let row_key = format!("rule-detail:{}", app.rule_state.rows[0].id);
     let window = AppWindow::new().unwrap();
     let data = window.global::<UiData>();
-    let document = window.global::<clash_client_ui::YamlDocument>();
+    let document = window.global::<peko_client_ui::YamlDocument>();
     document.set_available(true);
     let mut models = ViewModels::default();
     models.attach(&data);
     app.present_slint(&data, &mut models);
     let events = pointer_events(&window);
-    window.global::<clash_client_ui::Motion>().set_enabled(true);
+    window.global::<peko_client_ui::Motion>().set_enabled(true);
     window.show().unwrap();
     motion_frame(&window, 300);
     let override_button = target_bounds("rules-global-override");
@@ -5029,12 +5207,6 @@ fn setting_and_toolbar_intents_preserve_their_values_in_the_command_queue() {
             "",
             Action::Activate("fixture".into()),
         ),
-        (
-            Intent::UpdateProfile,
-            "fixture",
-            "",
-            Action::UpdateProfile("fixture".into()),
-        ),
     ];
     for (intent, a, b, expected) in cases {
         let mut app = fixture(match intent {
@@ -5048,6 +5220,11 @@ fn setting_and_toolbar_intents_preserve_their_values_in_the_command_queue() {
             format!("{expected:?}")
         );
     }
+    let mut app = fixture(Page::Settings);
+    app.busy = true;
+    app.subscription_busy = true;
+    let _ = app.ui_intent(Intent::UpdateProfile, "fixture", "");
+    assert!(app.queued_actions.is_empty());
     let mut app = fixture(Page::Settings);
     app.busy = true;
     let _ = app.ui_intent(Intent::MixedPort, "7899", "");
@@ -5100,7 +5277,7 @@ fn setting_and_toolbar_intents_preserve_their_values_in_the_command_queue() {
 fn desktop_language_menu_dispatches_stable_tags_in_both_catalogs() {
     ui_testing::initialize(800, 450);
     let window = AppWindow::new().unwrap();
-    clash_desktop_ui::install_localized_names(&window);
+    peko_desktop_ui::install_localized_names(&window);
     let data = window.global::<UiData>();
     data.set_page(9);
     data.set_ready(true);
@@ -5175,14 +5352,14 @@ fn desktop_language_menu_dispatches_stable_tags_in_both_catalogs() {
         assert_eq!(app.profile_name, "Unsaved draft");
         assert_eq!(app.page, Page::Settings);
         assert!(app.snapshot.running);
-        let projection = clash_desktop_protocol::UiData::default();
-        let mut projected = clash_desktop_protocol::models::ViewModels::default();
+        let projection = peko_desktop_protocol::UiData::default();
+        let mut projected = peko_desktop_protocol::models::ViewModels::default();
         projected.attach(&projection);
         app.present(&projection, &mut projected);
         let frame = projection.snapshot();
-        assert!(!clash_desktop_ui::apply_if_current(&frame, &data, &mut models, 1, 2).unwrap());
+        assert!(!peko_desktop_ui::apply_if_current(&frame, &data, &mut models, 1, 2).unwrap());
         assert_eq!(window.get_page_title(), title);
-        assert!(clash_desktop_ui::apply_if_current(&frame, &data, &mut models, 2, 2).unwrap());
+        assert!(peko_desktop_ui::apply_if_current(&frame, &data, &mut models, 2, 2).unwrap());
         assert_eq!(
             window.get_page_title(),
             if expected == "en" {
@@ -5234,12 +5411,12 @@ fn desktop_language_menu_dispatches_stable_tags_in_both_catalogs() {
     assert_eq!(app.profile_name, "Unsaved draft");
     data.set_language("en".into());
     slint::select_bundled_translation("en").unwrap();
-    let projection = clash_desktop_protocol::UiData::default();
-    let mut projected = clash_desktop_protocol::models::ViewModels::default();
+    let projection = peko_desktop_protocol::UiData::default();
+    let mut projected = peko_desktop_protocol::models::ViewModels::default();
     projected.attach(&projection);
     app.present(&projection, &mut projected);
     assert!(
-        clash_desktop_ui::apply_if_current(&projection.snapshot(), &data, &mut models, 3, 3)
+        peko_desktop_ui::apply_if_current(&projection.snapshot(), &data, &mut models, 3, 3)
             .unwrap()
     );
     assert_eq!(
@@ -5258,9 +5435,7 @@ fn english_sample_actions_fit_and_dispatch_in_a_scaled_dialog() {
     data.set_text_scale(130);
     data.set_modal(8);
     data.set_browser_session(true);
-    window
-        .global::<clash_client_ui::Motion>()
-        .set_enabled(false);
+    window.global::<peko_client_ui::Motion>().set_enabled(false);
     track_targets(&window);
     let events = pointer_events(&window);
     window.show().unwrap();
@@ -5754,7 +5929,7 @@ fn node_names_reach_all_views_without_rewriting_prefixes_or_emoji() {
 
 #[test]
 fn claude_report_rows_keep_titles_and_labeled_explanations() {
-    use clash_of_rust::claude_check::{Environment, Group, Report, Route, Signal};
+    use peko::claude_check::{Environment, Group, Report, Route, Signal};
 
     ui_testing::initialize(950, 700);
     let mut app = fixture(Page::Claude);
@@ -5808,7 +5983,7 @@ fn claude_report_rows_keep_titles_and_labeled_explanations() {
 
 #[test]
 fn english_claude_report_keeps_original_keys_and_evidence() {
-    use clash_of_rust::claude_check::{Environment, Evidence, Group, Report, Route, Signal};
+    use peko::claude_check::{Environment, Evidence, Group, Report, Route, Signal};
 
     ui_testing::initialize(950, 700);
     let mut app = fixture(Page::Claude);
@@ -5818,8 +5993,8 @@ fn english_claude_report_keeps_original_keys_and_evidence() {
     let settings = config.join("settings.json");
     std::fs::create_dir(&config).unwrap();
     std::fs::write(&settings, r#"{"env":{"NO_PROXY":"claude.ai"}}"#).unwrap();
-    let audit = clash_of_rust::claude_check::audit::scan(
-        clash_of_rust::claude_check::audit::Inputs {
+    let audit = peko::claude_check::audit::scan(
+        peko::claude_check::audit::Inputs {
             home: home.path().to_owned(),
             config,
             current: None,
@@ -5902,7 +6077,7 @@ fn english_claude_report_keeps_original_keys_and_evidence() {
 
 #[test]
 fn claude_route_section_keeps_each_domain_and_failure() {
-    use clash_of_rust::claude_check::{Environment, Evidence, Group, Report, Route, Signal};
+    use peko::claude_check::{Environment, Evidence, Group, Report, Route, Signal};
 
     let preview = std::env::var_os("COR_CLAUDE_REPORT_PREVIEW");
     ui_testing::initialize(1100, if preview.is_some() { 1200 } else { 1000 });
@@ -6021,7 +6196,7 @@ fn claude_route_section_keeps_each_domain_and_failure() {
             outcome: "异常连接已关闭".into(),
             ..Default::default()
         };
-        let snapshot = clash_of_rust::claude_check::guard::Snapshot {
+        let snapshot = peko::claude_check::guard::Snapshot {
             total: 8,
             blocked: 1,
             connected: true,
@@ -6030,7 +6205,7 @@ fn claude_route_section_keeps_each_domain_and_failure() {
         };
         guard
             .signals
-            .push(clash_of_rust::claude_check::guard::report_signal(&snapshot));
+            .push(peko::claude_check::guard::report_signal(&snapshot));
         guard.routes.push(route);
         app.claude.reports[2] = Some(guard);
         app.claude.reports[0]
@@ -6114,7 +6289,7 @@ fn claude_route_section_keeps_each_domain_and_failure() {
 
 #[test]
 fn claude_guard_block_keeps_status_and_interceptions_together() {
-    use clash_of_rust::claude_check::{Environment, Evidence, Report, Route, guard};
+    use peko::claude_check::{Environment, Evidence, Report, Route, guard};
 
     ui_testing::initialize(1100, 1000);
     let mut app = fixture(Page::Claude);
@@ -6245,7 +6420,7 @@ fn claude_guard_block_keeps_status_and_interceptions_together() {
 
 #[test]
 fn claude_summary_keeps_quality_disagreements_visible_with_many_risks() {
-    use clash_of_rust::claude_check::{Environment, Evidence, Group, Report, Signal};
+    use peko::claude_check::{Environment, Evidence, Group, Report, Signal};
 
     ui_testing::initialize(950, 700);
     let mut app = fixture(Page::Claude);
@@ -6315,7 +6490,7 @@ fn claude_summary_keeps_quality_disagreements_visible_with_many_risks() {
 
 #[test]
 fn recursive_dns_flags_follow_the_country_without_changing_risk_or_other_signals() {
-    use clash_of_rust::claude_check::{Environment, Evidence, Group, Report, Signal};
+    use peko::claude_check::{Environment, Evidence, Group, Report, Signal};
 
     ui_testing::initialize(950, 700);
     let mut app = fixture(Page::Claude);
@@ -6725,9 +6900,7 @@ fn a_new_log_detail_resets_the_previous_dialog_scroll_and_shows_what_it_copies()
     ui_testing::initialize(950, 700);
     let mut app = fixture(Page::Logs);
     let window = AppWindow::new().unwrap();
-    window
-        .global::<clash_client_ui::Motion>()
-        .set_enabled(false);
+    window.global::<peko_client_ui::Motion>().set_enabled(false);
     let data = window.global::<UiData>();
     let mut models = ViewModels::default();
     models.attach(&data);
@@ -6764,13 +6937,11 @@ fn a_new_log_detail_resets_the_previous_dialog_scroll_and_shows_what_it_copies()
 
 #[test]
 fn list_navigation_resets_scroll_but_background_refresh_preserves_reading_position() {
-    use clash_client_ui::LogItem;
+    use peko_client_ui::LogItem;
     ui_testing::initialize(950, 700);
     let app = fixture(Page::Logs);
     let window = AppWindow::new().unwrap();
-    window
-        .global::<clash_client_ui::Motion>()
-        .set_enabled(false);
+    window.global::<peko_client_ui::Motion>().set_enabled(false);
     let data = window.global::<UiData>();
     let mut models = ViewModels::default();
     models.attach(&data);
@@ -6823,13 +6994,11 @@ fn list_navigation_resets_scroll_but_background_refresh_preserves_reading_positi
 
 #[test]
 fn claude_risk_pages_return_to_results_and_category_changes_reset_the_page() {
-    use clash_client_ui::ReportItem;
+    use peko_client_ui::ReportItem;
     ui_testing::initialize(950, 700);
     let app = fixture(Page::Claude);
     let window = AppWindow::new().unwrap();
-    window
-        .global::<clash_client_ui::Motion>()
-        .set_enabled(false);
+    window.global::<peko_client_ui::Motion>().set_enabled(false);
     let data = window.global::<UiData>();
     let mut models = ViewModels::default();
     models.attach(&data);
@@ -6887,7 +7056,7 @@ fn motion_overlays_reverse_on_reopen_release_content_and_leave_no_idle_clock() {
     ui_testing::initialize(950, 700);
     let window = AppWindow::new().unwrap();
     let data = window.global::<UiData>();
-    let motion = window.global::<clash_client_ui::Motion>();
+    let motion = window.global::<peko_client_ui::Motion>();
     motion.set_enabled(true);
     data.set_dark(true);
     window.show().unwrap();
@@ -6965,7 +7134,7 @@ fn motion_does_not_delay_connection_sort_arrow_or_third_click_reset() {
     models.attach(&data);
     app.present_slint(&data, &mut models);
     let events = pointer_events(&window);
-    window.global::<clash_client_ui::Motion>().set_enabled(true);
+    window.global::<peko_client_ui::Motion>().set_enabled(true);
     window.show().unwrap();
     motion_frame(&window, 250);
     let before = motion_frame(&window, 0);
@@ -7017,7 +7186,7 @@ fn copy_feedback_waits_for_matching_native_ack_and_resets_without_resizing() {
     models.attach(&data);
     app.present_slint(&data, &mut models);
     let events = pointer_events(&window);
-    window.global::<clash_client_ui::Motion>().set_enabled(true);
+    window.global::<peko_client_ui::Motion>().set_enabled(true);
     window.show().unwrap();
     motion_frame(&window, 250);
     rapid_target(&window, "copy-log:[info] copy fixture");
@@ -7031,14 +7200,14 @@ fn copy_feedback_waits_for_matching_native_ack_and_resets_without_resizing() {
         "unrelated or failed writes must not display success"
     );
     rapid_target(&window, "copy-log:[info] copy fixture");
-    let projection = clash_desktop_protocol::UiData::default();
-    let mut projected = clash_desktop_protocol::models::ViewModels::default();
+    let projection = peko_desktop_protocol::UiData::default();
+    let mut projected = peko_desktop_protocol::models::ViewModels::default();
     projected.attach(&projection);
     app.present(&projection, &mut projected);
     let mut frame = projection.snapshot();
     frame.copy_value = value.as_str().into();
     frame.copy_revision = 2;
-    clash_desktop_ui::apply(&frame, &data, &mut models);
+    peko_desktop_ui::apply(&frame, &data, &mut models);
     motion_frame(&window, 0);
     let copied = motion_frame(&window, 250);
     assert_ne!(waiting, copied);
@@ -7068,7 +7237,7 @@ fn motion_group_collapse_is_persisted_before_exit_and_navigation_drops_nodes() {
     models.attach(&data);
     app.present_slint(&data, &mut models);
     let events = pointer_events(&window);
-    window.global::<clash_client_ui::Motion>().set_enabled(true);
+    window.global::<peko_client_ui::Motion>().set_enabled(true);
     window.show().unwrap();
     motion_frame(&window, 250);
     for expanded in [false, true, false] {
@@ -7150,8 +7319,8 @@ fn external_tun_alert_survives_navigation_and_clears_after_proxy_state_changes()
     for page in [Page::Home, Page::Proxies, Page::Settings] {
         app.page = page;
         app.presentation_language = Language::SimplifiedChinese;
-        let data = clash_desktop_protocol::UiData::default();
-        let mut models = clash_desktop_protocol::models::ViewModels::default();
+        let data = peko_desktop_protocol::UiData::default();
+        let mut models = peko_desktop_protocol::models::ViewModels::default();
         models.attach(&data);
         app.present(&data, &mut models);
         let chinese = data.get_network_alert();
@@ -7167,8 +7336,8 @@ fn external_tun_alert_survives_navigation_and_clears_after_proxy_state_changes()
         assert_eq!(context["network_alert"], chinese.as_str());
     }
     app.network_watch.proxy(Some(ProxyMode::Tun));
-    let data = clash_desktop_protocol::UiData::default();
-    let mut models = clash_desktop_protocol::models::ViewModels::default();
+    let data = peko_desktop_protocol::UiData::default();
+    let mut models = peko_desktop_protocol::models::ViewModels::default();
     models.attach(&data);
     app.present(&data, &mut models);
     assert!(data.get_network_alert().as_str().is_empty());
@@ -7192,8 +7361,8 @@ fn recreated_window_models_project_live_proxy_state_instead_of_saved_preferences
         app.snapshot.pac = pac;
         app.snapshot.retain_scope(Scope::Other);
         for _ in 0..3 {
-            let data = clash_desktop_protocol::UiData::default();
-            let mut models = clash_desktop_protocol::models::ViewModels::default();
+            let data = peko_desktop_protocol::UiData::default();
+            let mut models = peko_desktop_protocol::models::ViewModels::default();
             models.attach(&data);
             app.present(&data, &mut models);
             assert_eq!(data.get_proxy_mode(), expected);
@@ -7227,17 +7396,17 @@ fn reopening_a_maximized_window_does_not_force_a_normal_size_request() {
 impl App {
     fn present_slint(
         &self,
-        data: &clash_client_ui::UiData<'_>,
-        models: &mut clash_client_ui::models::ViewModels,
+        data: &peko_client_ui::UiData<'_>,
+        models: &mut peko_client_ui::models::ViewModels,
     ) {
-        let projection = clash_desktop_protocol::UiData::default();
-        let mut projected = clash_desktop_protocol::models::ViewModels::default();
+        let projection = peko_desktop_protocol::UiData::default();
+        let mut projected = peko_desktop_protocol::models::ViewModels::default();
         projected.attach(&projection);
         self.present(&projection, &mut projected);
-        clash_desktop_ui::apply(&projection.snapshot(), data, models);
+        peko_desktop_ui::apply(&projection.snapshot(), data, models);
     }
-    fn ui_intent(&mut self, intent: clash_client_ui::Intent, a: &str, b: &str) -> Task<Message> {
-        self.intent(clash_desktop_ui::intent(intent), a, b)
+    fn ui_intent(&mut self, intent: peko_client_ui::Intent, a: &str, b: &str) -> Task<Message> {
+        self.intent(peko_desktop_ui::intent(intent), a, b)
     }
 }
 
@@ -7250,20 +7419,20 @@ fn renderer_rejects_stale_frames_without_losing_newer_input_or_dropdown_state() 
     models.attach(&data);
     data.set_edit_name("newer draft".into());
     data.set_rule_kind("DOMAIN-SUFFIX".into());
-    let frame = clash_desktop_protocol::Frame {
+    let frame = peko_desktop_protocol::Frame {
         edit_name: "old draft".into(),
         rule_kind: "DOMAIN".into(),
         ..Default::default()
     };
-    assert!(!clash_desktop_ui::apply_if_current(&frame, &data, &mut models, 2, 3).unwrap());
+    assert!(!peko_desktop_ui::apply_if_current(&frame, &data, &mut models, 2, 3).unwrap());
     assert_eq!(data.get_edit_name(), "newer draft");
     assert_eq!(data.get_rule_kind(), "DOMAIN-SUFFIX");
-    let frame = clash_desktop_protocol::Frame {
+    let frame = peko_desktop_protocol::Frame {
         edit_name: "newer draft".into(),
         rule_kind: "DOMAIN-SUFFIX".into(),
         ..frame
     };
-    assert!(clash_desktop_ui::apply_if_current(&frame, &data, &mut models, 3, 3).unwrap());
+    assert!(peko_desktop_ui::apply_if_current(&frame, &data, &mut models, 3, 3).unwrap());
     assert_eq!(data.get_edit_name(), "newer draft");
 }
 
@@ -7536,7 +7705,7 @@ fn english_desktop_dialogs_show_edit_validation_and_protection_effects() {
 
 #[test]
 fn failed_subscription_update_keeps_measurements_and_reports_until_a_successful_retry() {
-    use clash_of_rust::claude_check::{Environment, Report};
+    use peko::claude_check::{Environment, Report};
     let mut app = fixture(Page::Profiles);
     app.updates.started = true;
     app.node_delays.insert("Test".into(), 42);
@@ -7593,7 +7762,7 @@ fn failed_subscription_update_keeps_measurements_and_reports_until_a_successful_
 
 #[test]
 fn scheduled_subscription_format_failure_notifies_once_without_marking_the_core_unhealthy() {
-    use clash_client_core::subscription::UpdateFailure;
+    use peko_client_core::subscription::UpdateFailure;
 
     let mut app = fixture(Page::Profiles);
     app.updates.started = true;
@@ -7699,7 +7868,7 @@ fn geo_update_from_another_client_clears_stale_results() {
 
 #[test]
 fn background_subscription_update_invalidates_network_results_without_overwriting_rule_drafts() {
-    use clash_of_rust::claude_check::{Environment, Report};
+    use peko::claude_check::{Environment, Report};
     let mut app = fixture(Page::Rules);
     let _ = app.ui_intent(Intent::RuleAdd, "", "");
     let _ = app.ui_intent(Intent::RulePayload, "unsaved.test", "");
@@ -7834,13 +8003,13 @@ fn inactive_engine(directory: &std::path::Path) -> Engine {
         b"proxies: []\nrules: [MATCH,DIRECT]\n",
     )
     .unwrap();
-    let files = clash_of_rust::assets::GEO_FILES
+    let files = peko::assets::GEO_FILES
         .iter()
         .map(|name| {
             let path = resources.join(name);
             std::fs::write(&path, b"fixture").unwrap();
-            let (sha256, size) = clash_of_rust::assets::hash_file(&path).unwrap();
-            clash_of_rust::assets::GeoFile {
+            let (sha256, size) = peko::assets::hash_file(&path).unwrap();
+            peko::assets::GeoFile {
                 name: (*name).into(),
                 source: String::new(),
                 sha256,
@@ -7848,7 +8017,7 @@ fn inactive_engine(directory: &std::path::Path) -> Engine {
             }
         })
         .collect();
-    let manifest = clash_of_rust::assets::GeoManifest {
+    let manifest = peko::assets::GeoManifest {
         version: "fixture".into(),
         updated: 0,
         installed_at: None,
@@ -7856,7 +8025,7 @@ fn inactive_engine(directory: &std::path::Path) -> Engine {
         files,
     };
     std::fs::write(
-        resources.join(clash_of_rust::assets::MANIFEST),
+        resources.join(peko::assets::MANIFEST),
         serde_json::to_vec(&manifest).unwrap(),
     )
     .unwrap();
@@ -8088,7 +8257,7 @@ fn protection_rejects_confirmations_that_would_save_or_delete() {
 
 #[test]
 fn a_stopped_protected_core_exposes_a_retry_without_disabling_protection() {
-    use clash_client_core::protection::{Previous, Protection};
+    use peko_client_core::protection::{Previous, Protection};
     ui_testing::initialize(950, 700);
     let mut app = fixture(Page::Home);
     app.snapshot.running = false;
@@ -8102,8 +8271,8 @@ fn a_stopped_protected_core_exposes_a_retry_without_disabling_protection() {
         },
     )));
     let settings = serde_json::to_value(&app.settings).unwrap();
-    let data = clash_desktop_protocol::UiData::default();
-    let mut models = clash_desktop_protocol::models::ViewModels::default();
+    let data = peko_desktop_protocol::UiData::default();
+    let mut models = peko_desktop_protocol::models::ViewModels::default();
     app.present(&data, &mut models);
     assert!(data.get_protected() && data.get_retry_core());
     app.claude.protection_pending = Some(true);
@@ -8126,7 +8295,7 @@ fn a_stopped_protected_core_exposes_a_retry_without_disabling_protection() {
 
 #[test]
 fn every_page_projects_protection_readiness_and_discards_unconfirmed_success() {
-    use clash_client_core::protection::{Previous, Protection, status};
+    use peko_client_core::protection::{Previous, Protection, status};
     let mut app = fixture(Page::Home);
     app.settings.claude_protection = Some(Arc::new(Protection::new(
         "fixture".into(),
@@ -8147,8 +8316,8 @@ fn every_page_projects_protection_readiness_and_discards_unconfirmed_success() {
             app.snapshot.protection_status =
                 status::Status::observe(true, false, true, true, guard);
             app.snapshot.retain_scope(page.scope());
-            let data = clash_desktop_protocol::UiData::default();
-            let mut models = clash_desktop_protocol::models::ViewModels::default();
+            let data = peko_desktop_protocol::UiData::default();
+            let mut models = peko_desktop_protocol::models::ViewModels::default();
             app.present(&data, &mut models);
             assert_eq!(data.get_protection_health(), expected as i32);
         }
@@ -8157,21 +8326,21 @@ fn every_page_projects_protection_readiness_and_discards_unconfirmed_success() {
     let failure = "连接已处理，但系统通知失败：notification disabled";
     app.snapshot.protection_status =
         status::Status::observe(true, false, true, true, Some((true, failure)));
-    app.presentation_language = clash_client_core::config::Language::English;
-    let data = clash_desktop_protocol::UiData::default();
+    app.presentation_language = peko_client_core::config::Language::English;
+    let data = peko_desktop_protocol::UiData::default();
     app.present(
         &data,
-        &mut clash_desktop_protocol::models::ViewModels::default(),
+        &mut peko_desktop_protocol::models::ViewModels::default(),
     );
     assert_eq!(
         data.get_protection_message(),
         "Connection handled; system notification failed: notification disabled"
     );
     assert_eq!(app.snapshot.protection_status.message, failure);
-    app.presentation_language = clash_client_core::config::Language::SimplifiedChinese;
+    app.presentation_language = peko_client_core::config::Language::SimplifiedChinese;
     app.present(
         &data,
-        &mut clash_desktop_protocol::models::ViewModels::default(),
+        &mut peko_desktop_protocol::models::ViewModels::default(),
     );
     assert_eq!(data.get_protection_message(), failure);
     let mut reply = synchronized_reply(&app);
@@ -8182,10 +8351,10 @@ fn every_page_projects_protection_readiness_and_discards_unconfirmed_success() {
         status::State::Checking
     );
     app.settings.claude_protection = None;
-    let data = clash_desktop_protocol::UiData::default();
+    let data = peko_desktop_protocol::UiData::default();
     app.present(
         &data,
-        &mut clash_desktop_protocol::models::ViewModels::default(),
+        &mut peko_desktop_protocol::models::ViewModels::default(),
     );
     assert_eq!(data.get_protection_health(), status::State::Off as i32);
     app.page = Page::Home;
@@ -8193,7 +8362,7 @@ fn every_page_projects_protection_readiness_and_discards_unconfirmed_success() {
         app.claude.protection_pending = changing.then_some(true);
         app.present(
             &data,
-            &mut clash_desktop_protocol::models::ViewModels::default(),
+            &mut peko_desktop_protocol::models::ViewModels::default(),
         );
         assert_eq!(data.get_protection_pending(), changing);
         assert_eq!(
@@ -8588,7 +8757,7 @@ fn all_proxy_groups_are_scrollable_without_mounting_every_group() {
         (0..500)
             .map(|index| {
                 (
-                    clash_client_ui::GroupItem {
+                    peko_client_ui::GroupItem {
                         id: format!("group-{index}").into(),
                         title: format!("Group {index}").into(),
                         ..Default::default()
@@ -8622,7 +8791,7 @@ fn subscription_pagination_preserves_access_to_the_last_profile_in_both_views() 
     ui_testing::initialize(950, 700);
     let window = AppWindow::new().unwrap();
     let data = window.global::<UiData>();
-    let views = window.global::<clash_client_ui::PageViews>();
+    let views = window.global::<peko_client_ui::PageViews>();
     let mut app = fixture(Page::Profiles);
     let template = app.profiles[0].clone();
     app.profiles = (0..240)
@@ -8759,7 +8928,7 @@ fn fake_ip_projection_follows_dns_override_and_exposes_the_exclusion_page() {
     let rows = data.get_fake_ip_exclusions();
     assert_eq!(
         rows.row_count(),
-        clash_of_rust::config::DEFAULT_FAKE_IP_EXCLUSIONS.len() + 1
+        peko::config::DEFAULT_FAKE_IP_EXCLUSIONS.len() + 1
     );
     assert_eq!(rows.row_data(0).unwrap().domain, "+.example.test");
     assert_eq!(rows.row_data(0).unwrap().source, "用户自定义");
@@ -8855,8 +9024,8 @@ fn fake_ip_remove_and_restore_use_stable_domains_and_keep_dns_override_required(
 
 #[test]
 fn rule_sets_show_update_errors_and_inactive_references() {
-    use clash_client_core::config::rule_sets::*;
-    use clash_desktop_protocol::Intent;
+    use peko_client_core::config::rule_sets::*;
+    use peko_desktop_protocol::Intent;
 
     let mut app = fixture(Page::Rules);
     app.presentation_language = Language::English;
@@ -8913,8 +9082,8 @@ fn rule_sets_show_update_errors_and_inactive_references() {
     let status = &app.rule_library.catalog.status[&id];
     assert_eq!(status.last_success_unix, Some(1_800_000_000));
     assert!(status.last_error.is_some() && status.pending_activation);
-    let data = clash_desktop_protocol::UiData::default();
-    let mut models = clash_desktop_protocol::models::ViewModels::default();
+    let data = peko_desktop_protocol::UiData::default();
+    let mut models = peko_desktop_protocol::models::ViewModels::default();
     models.attach(&data);
     let _ = app.intent(Intent::RuleSetName, "Draft name", "");
     let _ = app.intent(Intent::RuleSetSource, "https://example.test/rules.txt", "");
@@ -8956,7 +9125,7 @@ fn rule_sets_show_update_errors_and_inactive_references() {
             Action::RuleLibrary(command) => *command,
             other => panic!("unexpected action: {other:?}"),
         }),
-        Some(clash_client_runtime::control::Command::RuleSetBindings {
+        Some(peko_client_runtime::control::Command::RuleSetBindings {
             profile_id, bindings, expected: 7,
         }) if profile_id == "inactive" && bindings == [Binding { set_id: id, target: "Removed policy".into() }]
     ));
@@ -8994,11 +9163,11 @@ fn library_recovery_failure_uses_the_desktop_critical_notice() {
 
 #[test]
 fn rule_library_supports_dustinwin_presets_schemes_and_refresh_all_actions() {
-    use clash_desktop_protocol::Intent;
-    use clash_of_rust::config::rule_sets::{
+    use peko::config::rule_sets::{
         Behavior, Catalog, Format, RuleSet, RuleSetBatchImportResult, RuleSetId,
         RuleSetRefreshAllResult, RuleSetSource,
     };
+    use peko_desktop_protocol::Intent;
 
     let mut app = fixture(Page::Rules);
     app.rule_library.accept(rule_library::Reply {
@@ -9025,8 +9194,8 @@ fn rule_library_supports_dustinwin_presets_schemes_and_refresh_all_actions() {
     });
     let _ = app.intent(Intent::RuleSetToggle, "", "");
 
-    let data = clash_desktop_protocol::UiData::default();
-    let mut models = clash_desktop_protocol::models::ViewModels::default();
+    let data = peko_desktop_protocol::UiData::default();
+    let mut models = peko_desktop_protocol::models::ViewModels::default();
     models.attach(&data);
 
     let _ = app.intent(Intent::RuleSetImportMode, "preset", "");
@@ -9043,7 +9212,7 @@ fn rule_library_supports_dustinwin_presets_schemes_and_refresh_all_actions() {
             Action::RuleLibrary(command) => *command,
             other => panic!("unexpected action: {other:?}"),
         }),
-        Some(clash_client_runtime::control::Command::RuleSetImportPresets {
+        Some(peko_client_runtime::control::Command::RuleSetImportPresets {
             keys,
             format: Format::Mrs,
             expected: 4,
@@ -9059,7 +9228,7 @@ fn rule_library_supports_dustinwin_presets_schemes_and_refresh_all_actions() {
             Action::RuleLibrary(command) => *command,
             other => panic!("unexpected action: {other:?}"),
         }),
-        Some(clash_client_runtime::control::Command::RuleSetApplyScheme {
+        Some(peko_client_runtime::control::Command::RuleSetApplyScheme {
             scheme_id,
             proxy_target,
             direct_target: Some(direct),
@@ -9076,7 +9245,7 @@ fn rule_library_supports_dustinwin_presets_schemes_and_refresh_all_actions() {
             Action::RuleLibrary(command) => *command,
             other => panic!("unexpected action: {other:?}"),
         }),
-        Some(clash_client_runtime::control::Command::RuleSetRefreshAll)
+        Some(peko_client_runtime::control::Command::RuleSetRefreshAll)
     ));
 
     app.rule_library.accept(rule_library::Reply {
@@ -9112,9 +9281,9 @@ fn rule_library_supports_dustinwin_presets_schemes_and_refresh_all_actions() {
 
 #[test]
 fn geo_source_and_fake_ip_filter_preset_intents_respect_state_and_protection() {
-    use clash_client_core::config::FakeIpFilterPreset;
-    use clash_client_core::geodata::GeoSource;
-    use clash_desktop_protocol::Intent;
+    use peko_client_core::config::FakeIpFilterPreset;
+    use peko_client_core::geodata::GeoSource;
+    use peko_desktop_protocol::Intent;
 
     ui_testing::initialize(950, 700);
     let window = AppWindow::new().unwrap();
@@ -9161,17 +9330,16 @@ fn geo_source_and_fake_ip_filter_preset_intents_respect_state_and_protection() {
 
     // Both intents are blocked when Claude protection is active.
     app.busy = true;
-    app.settings.claude_protection = Some(Arc::new(
-        clash_of_rust::claude_check::protection::Protection::new(
+    app.settings.claude_protection =
+        Some(Arc::new(peko::claude_check::protection::Protection::new(
             app.settings.active_profile.clone().unwrap(),
             "node".into(),
-            clash_of_rust::claude_check::protection::Previous {
+            peko::claude_check::protection::Previous {
                 mode: "rule".into(),
                 proxy_mode: ProxyMode::Off,
                 selectors: Default::default(),
             },
-        ),
-    ));
+        )));
     let _ = app.intent(Intent::FakeIpFilterPreset, "DustinWin Full", "");
     let _ = app.intent(Intent::GeoSource, "DustinWin Full", "");
     assert!(app.queued_actions.is_empty());
@@ -9183,8 +9351,8 @@ fn geo_source_and_fake_ip_filter_preset_intents_respect_state_and_protection() {
 
 #[test]
 fn auto_switch_policy_intent_projects_options_and_respects_protection() {
-    use clash_client_core::config::AutoSwitchPolicy;
-    use clash_desktop_protocol::Intent;
+    use peko_client_core::config::AutoSwitchPolicy;
+    use peko_desktop_protocol::Intent;
 
     ui_testing::initialize(950, 700);
     let window = AppWindow::new().unwrap();
@@ -9222,26 +9390,80 @@ fn auto_switch_policy_intent_projects_options_and_respects_protection() {
     ));
 
     // Blocked when Claude protection is active.
-    app.settings.claude_protection = Some(Arc::new(
-        clash_of_rust::claude_check::protection::Protection::new(
+    app.settings.claude_protection =
+        Some(Arc::new(peko::claude_check::protection::Protection::new(
             app.settings.active_profile.clone().unwrap(),
             "node".into(),
-            clash_of_rust::claude_check::protection::Previous {
+            peko::claude_check::protection::Previous {
                 mode: "rule".into(),
                 proxy_mode: ProxyMode::Off,
                 selectors: Default::default(),
             },
-        ),
-    ));
+        )));
     let _ = app.intent(Intent::AutoSwitchPolicy, "Classic (Probe only)", "");
     assert!(app.queued_actions.is_empty());
 }
 
 #[test]
+fn core_log_level_intent_defaults_to_warn_and_respects_protection() {
+    use peko_client_core::config::LogLevel;
+    use peko_desktop_protocol::Intent;
+
+    ui_testing::initialize(950, 700);
+    let window = AppWindow::new().unwrap();
+    let data = window.global::<UiData>();
+    let mut models = ViewModels::default();
+    models.attach(&data);
+    let mut app = fixture(Page::Settings);
+    app.present_slint(&data, &mut models);
+
+    assert_eq!(data.get_core_log_level_options().row_count(), 5);
+    assert_eq!(data.get_core_log_level(), "警告 (WARN)");
+    assert!(!data.get_core_log_level_hint().is_empty());
+
+    // Selecting current log level is a no-op even when busy.
+    app.busy = true;
+    let _ = app.intent(Intent::CoreLogLevel, "警告 (WARN)", "");
+    assert!(app.queued_actions.is_empty());
+
+    // Selecting another log level queues Action::LogLevel.
+    let _ = app.intent(Intent::CoreLogLevel, "调试 (DEBUG)", "");
+    assert!(matches!(
+        app.queued_actions.pop_front(),
+        Some(Action::LogLevel(LogLevel::Debug))
+    ));
+
+    // Language switch updates projected labels and resolves English values.
+    app.settings.language = LanguagePreference::English;
+    app.presentation_language = Language::English;
+    app.present_slint(&data, &mut models);
+    assert_eq!(data.get_core_log_level(), "Warning (WARN)");
+    let _ = app.intent(Intent::CoreLogLevel, "Silent (SILENT)", "");
+    assert!(matches!(
+        app.queued_actions.pop_front(),
+        Some(Action::LogLevel(LogLevel::Silent))
+    ));
+
+    // Blocked when Claude protection is active.
+    app.settings.claude_protection =
+        Some(Arc::new(peko::claude_check::protection::Protection::new(
+            app.settings.active_profile.clone().unwrap(),
+            "node".into(),
+            peko::claude_check::protection::Previous {
+                mode: "rule".into(),
+                proxy_mode: ProxyMode::Off,
+                selectors: Default::default(),
+            },
+        )));
+    let _ = app.intent(Intent::CoreLogLevel, "Error (ERROR)", "");
+    assert!(app.queued_actions.is_empty());
+}
+
+#[test]
 fn group_auto_switch_policy_projects_only_on_auto_groups_and_dispatches_overrides() {
-    use clash_client_core::config::AutoSwitchPolicy;
-    use clash_desktop_protocol::Intent;
-    use clash_of_rust::api::{Proxies, Proxy};
+    use peko::api::{Proxies, Proxy};
+    use peko_client_core::config::AutoSwitchPolicy;
+    use peko_desktop_protocol::Intent;
 
     let _surface = ui_testing::initialize(950, 700);
     let window = AppWindow::new().unwrap();
@@ -9373,7 +9595,7 @@ fn group_auto_switch_policy_projects_only_on_auto_groups_and_dispatches_override
     assert_eq!(
         events.borrow().as_slice(),
         &[(
-            clash_client_ui::Intent::GroupAutoSwitchPolicy,
+            peko_client_ui::Intent::GroupAutoSwitchPolicy,
             "Latency".into(),
             "conservative".into()
         )]
@@ -9381,24 +9603,23 @@ fn group_auto_switch_policy_projects_only_on_auto_groups_and_dispatches_override
     window.hide().unwrap();
 
     // Blocked when Claude protection is active.
-    app.settings.claude_protection = Some(Arc::new(
-        clash_of_rust::claude_check::protection::Protection::new(
+    app.settings.claude_protection =
+        Some(Arc::new(peko::claude_check::protection::Protection::new(
             app.settings.active_profile.clone().unwrap(),
             "node".into(),
-            clash_of_rust::claude_check::protection::Previous {
+            peko::claude_check::protection::Previous {
                 mode: "rule".into(),
                 proxy_mode: ProxyMode::Off,
                 selectors: Default::default(),
             },
-        ),
-    ));
+        )));
     let _ = app.intent(Intent::GroupAutoSwitchPolicy, "Latency", "classic");
     assert!(app.queued_actions.is_empty());
 }
 
 #[test]
 fn local_backup_scope_is_visible_before_apply() {
-    use clash_client_runtime::{config::backup::RestoreScope, engine::RestorePreview};
+    use peko_client_runtime::{config::backup::RestoreScope, engine::RestorePreview};
 
     ui_testing::initialize(950, 700);
     let window = AppWindow::new().unwrap();
@@ -9466,14 +9687,14 @@ fn local_backup_scope_is_visible_before_apply() {
 
 #[test]
 fn remote_backup_keeps_last_receipt_and_downloads_only_to_preview() {
-    use clash_client_runtime::{
+    use peko_client_runtime::{
         control::Command,
         engine::{
             RestorePreview,
             backup_remote::{BackupDestination, BackupReceipt},
         },
     };
-    use clash_desktop_protocol::{
+    use peko_desktop_protocol::{
         BackupRemoteAction, BackupRemoteRequest, BackupRemoteTarget, BackupSnippetService,
     };
 
@@ -9548,7 +9769,7 @@ fn remote_backup_keeps_last_receipt_and_downloads_only_to_preview() {
 
 #[test]
 fn pac_settings_shows_effective_revision() {
-    use clash_of_rust::engine::{PacEffective, PacSource, PacStatus};
+    use peko::engine::{PacEffective, PacSource, PacStatus};
     ui_testing::initialize(950, 700);
     let window = AppWindow::new().unwrap();
     let data = window.global::<UiData>();
@@ -9598,8 +9819,8 @@ fn pac_settings_shows_effective_revision() {
 
 #[test]
 fn cross_sub_lb_editor_delete_protection_and_group_health_render_cleanly() {
-    use clash_client_core::api::{GroupFailoverInfo, GroupHealthSnapshot, GroupMemberHealthInfo};
-    use clash_client_core::config::load_balance_groups::CrossSubLoadBalanceGroup;
+    use peko_client_core::api::{GroupFailoverInfo, GroupHealthSnapshot, GroupMemberHealthInfo};
+    use peko_client_core::config::load_balance_groups::CrossSubLoadBalanceGroup;
 
     ui_testing::initialize(950, 700);
     let window = AppWindow::new().unwrap();
@@ -9727,7 +9948,7 @@ fn cross_sub_lb_editor_delete_protection_and_group_health_render_cleanly() {
 
 #[test]
 fn auto_group_exposes_diagnostics_button_and_auto_quality_dialog() {
-    use clash_client_core::api::{AutoMemberQuality, AutoQuality, Proxies, Proxy};
+    use peko_client_core::api::{AutoMemberQuality, AutoQuality, Proxies, Proxy};
     use std::collections::BTreeMap;
 
     ui_testing::initialize(950, 700);
@@ -9816,9 +10037,9 @@ fn auto_group_exposes_diagnostics_button_and_auto_quality_dialog() {
 
 #[test]
 fn application_proxy_page_supports_global_scope_running_picker_and_named_groups() {
-    use clash_client_core::desktop_application_rules::GLOBAL_PROFILE_ID;
-    use clash_of_rust::control::DesktopApplicationRulesStatus as Status;
-    use clash_of_rust::engine::RunningProcess;
+    use peko::control::DesktopApplicationRulesStatus as Status;
+    use peko::engine::RunningProcess;
+    use peko_client_core::desktop_application_rules::GLOBAL_PROFILE_ID;
 
     ui_testing::initialize(950, 700);
     let window = AppWindow::new().unwrap();
@@ -9928,7 +10149,7 @@ fn application_proxy_page_supports_global_scope_running_picker_and_named_groups(
 
 #[test]
 fn connection_route_app_navigates_to_application_proxy_and_adds_process_rule() {
-    use clash_of_rust::control::DesktopApplicationRulesStatus as Status;
+    use peko::control::DesktopApplicationRulesStatus as Status;
 
     ui_testing::initialize(950, 700);
     let window = AppWindow::new().unwrap();
@@ -9953,7 +10174,7 @@ fn connection_route_app_navigates_to_application_proxy_and_adds_process_rule() {
 
 #[test]
 fn proxies_page_maps_synthesized_sub_prefix_and_filters_by_subscription() {
-    use clash_of_rust::api::{Proxies, Proxy};
+    use peko::api::{Proxies, Proxy};
     use sha2::{Digest, Sha256};
 
     ui_testing::initialize(950, 700);
@@ -9962,7 +10183,7 @@ fn proxies_page_maps_synthesized_sub_prefix_and_filters_by_subscription() {
     let mut models = ViewModels::default();
     let mut app = fixture(Page::Proxies);
     let sec_id = "sub-backup-id".to_owned();
-    app.profiles.push(clash_of_rust::config::Profile {
+    app.profiles.push(peko::config::Profile {
         id: sec_id.clone(),
         name: "备用机场".into(),
         source: "https://backup.example/sub".into(),
@@ -9971,8 +10192,8 @@ fn proxies_page_maps_synthesized_sub_prefix_and_filters_by_subscription() {
         builtin: false,
         age_secret_key: None,
     });
-    let hash = clash_client_core::file_hash::hex(Sha256::digest(sec_id.as_bytes()));
-    let synth_group = format!("cor-sub-{}-Proxy", &hash[..8]);
+    let hash = peko_client_core::file_hash::hex(Sha256::digest(sec_id.as_bytes()));
+    let synth_group = format!("peko-sub-{}-Proxy", &hash[..8]);
     app.snapshot.proxies = Proxies {
         proxies: BTreeMap::from([
             (
@@ -10015,8 +10236,8 @@ fn proxies_page_maps_synthesized_sub_prefix_and_filters_by_subscription() {
 
 #[test]
 fn auto_managed_groups_do_not_dispatch_select_node_and_active_route_is_marked() {
-    use clash_client_ui::{GroupItem, NodeItem, NodePair};
-    use clash_of_rust::api::{Proxies, Proxy};
+    use peko::api::{Proxies, Proxy};
+    use peko_client_ui::{GroupItem, NodeItem, NodePair};
 
     let _surface = ui_testing::initialize(950, 700);
     let mut app = fixture(Page::Proxies);
@@ -10123,8 +10344,8 @@ fn auto_managed_groups_do_not_dispatch_select_node_and_active_route_is_marked() 
     window.hide().unwrap();
 }
 
-fn sample_doctor_report(language: Language) -> clash_client_core::doctor::DoctorReport {
-    use clash_client_core::doctor::{
+fn sample_doctor_report(language: Language) -> peko_client_core::doctor::DoctorReport {
+    use peko_client_core::doctor::{
         ActionKind, Category, CheckResult, DoctorReport, EvidenceEntry, FixTier, Remediation,
         Status,
     };
@@ -10153,7 +10374,7 @@ fn sample_doctor_report(language: Language) -> clash_client_core::doctor::Doctor
             action_target: None,
             summary: "重新同步系统代理以对齐当前混合端口".into(),
             steps: vec!["执行一键修复".into()],
-            command: Some("cor doctor --fix-id network.repair_system_proxy".into()),
+            command: Some("peko-cli doctor --fix-id network.repair_system_proxy".into()),
             blocked_reason: None,
         }),
         CheckResult::issue(
@@ -10172,7 +10393,7 @@ fn sample_doctor_report(language: Language) -> clash_client_core::doctor::Doctor
             action_target: None,
             summary: "申请系统管理员权限并设置 TUN 环境".into(),
             steps: vec!["确认授权弹窗".into()],
-            command: Some("cor doctor --fix-id privilege.tun_env --allow-privileged".into()),
+            command: Some("peko-cli doctor --fix-id privilege.tun_env --allow-privileged".into()),
             blocked_reason: None,
         }),
     ];
@@ -10191,8 +10412,8 @@ fn doctor_page_projects_filters_toggles_and_sidebar_issue_badge() {
     app.doctor.busy = true;
     let _ = app.update(Message::DoctorLoaded(generation, Ok(report)));
 
-    let data = clash_desktop_protocol::UiData::default();
-    let mut models = clash_desktop_protocol::models::ViewModels::default();
+    let data = peko_desktop_protocol::UiData::default();
+    let mut models = peko_desktop_protocol::models::ViewModels::default();
     app.present(&data, &mut models);
 
     assert_eq!(data.get_page(), 11);
@@ -10228,7 +10449,7 @@ fn doctor_page_projects_filters_toggles_and_sidebar_issue_badge() {
 
 #[test]
 fn doctor_respects_claude_protection_while_allowing_readonly_and_dry_run_checks() {
-    use clash_client_core::protection::{Previous, Protection};
+    use peko_client_core::protection::{Previous, Protection};
     let mut app = fixture(Page::Doctor);
     app.doctor.report = Some(sample_doctor_report(Language::SimplifiedChinese));
     app.doctor.report_language = Some(Language::SimplifiedChinese);
@@ -10242,8 +10463,8 @@ fn doctor_respects_claude_protection_while_allowing_readonly_and_dry_run_checks(
         },
     )));
 
-    let data = clash_desktop_protocol::UiData::default();
-    let mut models = clash_desktop_protocol::models::ViewModels::default();
+    let data = peko_desktop_protocol::UiData::default();
+    let mut models = peko_desktop_protocol::models::ViewModels::default();
     app.present(&data, &mut models);
     assert_eq!(data.get_doctor_checks().row_count(), 3);
     assert!(!data.get_doctor_checks().row_data(1).unwrap().can_act);
@@ -10254,7 +10475,7 @@ fn doctor_respects_claude_protection_while_allowing_readonly_and_dry_run_checks(
     let _ = app.ui_intent(Intent::DoctorCategory, "privilege", "");
     assert_eq!(
         app.doctor.category,
-        Some(clash_client_core::doctor::Category::Privilege)
+        Some(peko_client_core::doctor::Category::Privilege)
     );
 
     // Mutation fixes are ignored while protected and do not set fixing or open confirmation.
@@ -10284,8 +10505,8 @@ fn doctor_privileged_fix_requires_confirmation_before_dispatching() {
         desktop_view::Pending::DoctorPrivilegedFix(ref id) if id == "privilege.tun_env"
     ));
 
-    let data = clash_desktop_protocol::UiData::default();
-    let mut models = clash_desktop_protocol::models::ViewModels::default();
+    let data = peko_desktop_protocol::UiData::default();
+    let mut models = peko_desktop_protocol::models::ViewModels::default();
     app.present(&data, &mut models);
     assert_eq!(data.get_modal(), 1);
     assert!(!data.get_modal_danger());
@@ -10298,7 +10519,7 @@ fn doctor_privileged_fix_requires_confirmation_before_dispatching() {
 
 #[test]
 fn doctor_fix_result_updates_report_and_sanitized_diagnose_context() {
-    use clash_client_core::doctor::{
+    use peko_client_core::doctor::{
         Category, CheckResult, DoctorReport, FixItemResult, FixItemStatus, FixReport, FixTier,
     };
     let mut app = fixture(Page::Doctor);
@@ -10337,8 +10558,8 @@ fn doctor_fix_result_updates_report_and_sanitized_diagnose_context() {
     app.doctor.fixing = true;
     let _ = app.update(Message::DoctorFixDone(generation, Ok(fix_report)));
 
-    let data = clash_desktop_protocol::UiData::default();
-    let mut models = clash_desktop_protocol::models::ViewModels::default();
+    let data = peko_desktop_protocol::UiData::default();
+    let mut models = peko_desktop_protocol::models::ViewModels::default();
     app.present(&data, &mut models);
 
     assert!(!data.get_doctor_fixing());
@@ -10392,8 +10613,8 @@ fn core_loading_startup_and_recovery_lifecycle() {
     assert!(app.core_starting());
     assert!(!app.core_reloading());
 
-    let data = clash_desktop_protocol::UiData::default();
-    let mut models = clash_desktop_protocol::models::ViewModels::default();
+    let data = peko_desktop_protocol::UiData::default();
+    let mut models = peko_desktop_protocol::models::ViewModels::default();
     app.present(&data, &mut models);
     assert!(data.get_core_starting());
     assert!(!data.get_core_reloading());
@@ -10449,11 +10670,11 @@ fn core_loading_startup_and_recovery_lifecycle() {
 
 #[test]
 fn core_loading_reload_sources_and_non_reloading_actions() {
-    use clash_client_core::config::{
+    use peko::control::Command;
+    use peko_client_core::config::{
         FakeIpFilterPreset, SubscriptionGroupConflictPolicy, ThemeMode,
         rule_sets::{Behavior, Format, RuleSetId, RuleSetImport},
     };
-    use clash_of_rust::control::Command;
 
     let mut app = fixture(Page::Home);
     assert!(!app.core_starting());
@@ -10497,7 +10718,7 @@ fn core_loading_reload_sources_and_non_reloading_actions() {
             draft: RuleSetImport {
                 id: Some(RuleSetId(uuid::Uuid::nil())),
                 label: "set-1".into(),
-                source: clash_client_core::config::rule_sets::RuleSetSource::LocalSnapshot,
+                source: peko_client_core::config::rule_sets::RuleSetSource::LocalSnapshot,
                 format: Format::Yaml,
                 behavior: Behavior::Domain,
                 preset: None,
@@ -10550,7 +10771,7 @@ fn core_loading_reload_sources_and_non_reloading_actions() {
             draft: RuleSetImport {
                 id: None,
                 label: "new-set".into(),
-                source: clash_client_core::config::rule_sets::RuleSetSource::LocalSnapshot,
+                source: peko_client_core::config::rule_sets::RuleSetSource::LocalSnapshot,
                 format: Format::Yaml,
                 behavior: Behavior::Domain,
                 preset: None,
@@ -10671,7 +10892,7 @@ fn core_loading_home_and_status_light_render_distinct_visuals() {
     let mut models = ViewModels::default();
     models.attach(&data);
     track_targets(&window);
-    window.global::<clash_client_ui::Motion>().set_enabled(true);
+    window.global::<peko_client_ui::Motion>().set_enabled(true);
 
     app.present_slint(&data, &mut models);
     window.show().unwrap();
@@ -10759,7 +10980,7 @@ fn core_loading_home_and_status_light_render_distinct_visuals() {
 
 #[test]
 fn same_ip_merge_editor_priority_draft_preview_and_memory_release() {
-    use clash_client_core::config::same_ip_merge::{
+    use peko_client_core::config::same_ip_merge::{
         RECOMMENDED_PROTOCOL_PRIORITY, SameIpMergeGroupPreview, SameIpMergeNodeInfo,
         SameIpMergePreview,
     };
@@ -10910,7 +11131,7 @@ fn same_ip_merge_editor_priority_draft_preview_and_memory_release() {
 
 #[test]
 fn same_ip_merge_respects_claude_protection_lock_while_allowing_viewer() {
-    use clash_client_core::protection::{Previous, Protection};
+    use peko_client_core::protection::{Previous, Protection};
 
     let mut app = fixture(Page::Settings);
     app.settings.claude_protection = Some(Arc::new(Protection::new(
@@ -10942,12 +11163,12 @@ fn same_ip_merge_respects_claude_protection_lock_while_allowing_viewer() {
 
 #[test]
 fn vpn_master_switch_decouples_from_proxy_toggles_and_preserves_saved_state() {
-    use clash_desktop_shell::tray;
+    use peko_desktop_shell::tray;
 
     ui_testing::initialize(950, 700);
     let mut app = fixture(Page::Home);
     app.settings
-        .set_proxy_selection(clash_client_core::model::ProxySelection {
+        .set_proxy_selection(peko_client_core::model::ProxySelection {
             system_proxy: true,
             tun: true,
             pac: false,
@@ -11031,7 +11252,7 @@ fn vpn_master_switch_decouples_from_proxy_toggles_and_preserves_saved_state() {
 }
 
 #[test]
-fn top_right_status_cat_renders_and_animates_all_live_states_without_idle_leak() {
+fn sidebar_status_cat_renders_and_animates_all_live_states_without_idle_leak() {
     fn crop_bounds(frame: &[u8], bounds: [f32; 4]) -> Vec<u8> {
         let x0 = (bounds[0].floor().max(0.0) as usize).min(950);
         let y0 = (bounds[1].floor().max(0.0) as usize).min(700);
@@ -11052,8 +11273,8 @@ fn top_right_status_cat_renders_and_animates_all_live_states_without_idle_leak()
     let data = window.global::<UiData>();
     let mut models = ViewModels::default();
     models.attach(&data);
-    track_targets(&window);
-    let motion = window.global::<clash_client_ui::Motion>();
+    let events = pointer_events(&window);
+    let motion = window.global::<peko_client_ui::Motion>();
     motion.set_enabled(true);
 
     app.present_slint(&data, &mut models);
@@ -11068,8 +11289,15 @@ fn top_right_status_cat_renders_and_animates_all_live_states_without_idle_leak()
 
     let status_bounds = target_bounds("core-status");
     assert!(
-        status_bounds[0] > 700.0 && status_bounds[1] < 60.0,
-        "core-status cat should live in the top-right header next to close button: {status_bounds:?}"
+        status_bounds[0] < 100.0 && status_bounds[1] < 60.0,
+        "core-status cat should live in the top-left sidebar brand area: {status_bounds:?}"
+    );
+    data.set_page(9);
+    click_target(&window, "core-status");
+    assert_eq!(
+        events.borrow().as_slice(),
+        &[(Intent::Navigate, "0".into(), "".into())],
+        "clicking sidebar core-status cat must navigate to Home instead of being swallowed by WindowMoveArea"
     );
 
     // Enabling live mascot animation drives each status expression across timer ticks.
@@ -11094,7 +11322,7 @@ fn top_right_status_cat_renders_and_animates_all_live_states_without_idle_leak()
     let (idle0, idle3) = capture_state("", &|app| {
         app.snapshot.running = false;
         app.settings
-            .set_proxy_selection(clash_client_core::model::ProxySelection::off());
+            .set_proxy_selection(peko_client_core::model::ProxySelection::off());
         app.settings.claude_protection = None;
     });
     assert_ne!(idle0, idle3, "Idle sleeping cat must animate breath/bubble");
@@ -11124,10 +11352,10 @@ fn top_right_status_cat_renders_and_animates_all_live_states_without_idle_leak()
     let (guard0, guard3) = capture_state("", &|app| {
         app.snapshot.tun = false;
         app.settings.claude_protection =
-            Some(Arc::new(clash_client_core::protection::Protection::new(
+            Some(Arc::new(peko_client_core::protection::Protection::new(
                 "fixture".into(),
                 "node".into(),
-                clash_client_core::protection::Previous {
+                peko_client_core::protection::Previous {
                     mode: "rule".into(),
                     proxy_mode: ProxyMode::Off,
                     selectors: vec![],
@@ -11168,10 +11396,10 @@ fn top_right_status_cat_renders_and_animates_all_live_states_without_idle_leak()
 
 #[test]
 fn traffic_page_supports_dimensions_presets_filters_detail_drawer_and_protection() {
-    use clash_client_core::api::{
+    use peko_client_core::api::{
         TrafficGroupBy, TrafficLedgerReport, TrafficLedgerRow, TrafficScope,
     };
-    use clash_client_runtime::control::TrafficLedgerEnvelope;
+    use peko_client_runtime::control::TrafficLedgerEnvelope;
 
     let mut app = fixture(Page::Home);
     // Home speed card navigates to Page::Traffic (index 12).
@@ -11179,8 +11407,8 @@ fn traffic_page_supports_dimensions_presets_filters_detail_drawer_and_protection
     assert_eq!(app.page, Page::Traffic);
     assert!(!app.settings.traffic_stats_enabled);
 
-    let data = clash_desktop_protocol::UiData::default();
-    let mut models = clash_desktop_protocol::models::ViewModels::default();
+    let data = peko_desktop_protocol::UiData::default();
+    let mut models = peko_desktop_protocol::models::ViewModels::default();
     app.present(&data, &mut models);
     assert!(!data.get_traffic_enabled());
     assert_eq!(data.get_traffic_rows().row_count(), 0);
@@ -11190,7 +11418,7 @@ fn traffic_page_supports_dimensions_presets_filters_detail_drawer_and_protection
     labels.insert("sub-a".to_owned(), "MainSub".to_owned());
     let sub_a_hash = {
         use sha2::Digest;
-        clash_client_core::file_hash::hex(sha2::Sha256::digest(b"sub-a"))
+        peko_client_core::file_hash::hex(sha2::Sha256::digest(b"sub-a"))
     };
     app.settings.traffic_stats_enabled = true;
     app.traffic.envelope = Some(TrafficLedgerEnvelope {
@@ -11224,7 +11452,7 @@ fn traffic_page_supports_dimensions_presets_filters_detail_drawer_and_protection
                 TrafficLedgerRow {
                     app: "chrome.exe".into(),
                     group: "Proxy → Auto".into(),
-                    policy: format!("cor-sub-{}-Tokyo 01", &sub_a_hash[..8]),
+                    policy: format!("peko-sub-{}-Tokyo 01", &sub_a_hash[..8]),
                     source: "sub-a".into(),
                     download: 7168,
                     upload: 1536,
@@ -11284,16 +11512,15 @@ fn traffic_page_supports_dimensions_presets_filters_detail_drawer_and_protection
     assert!(!app.traffic.has_active_filters());
 
     // Protection blocks mutations while allowing read-only traffic browsing.
-    app.settings.claude_protection =
-        Some(Arc::new(clash_client_core::protection::Protection::new(
-            "fixture".into(),
-            "node".into(),
-            clash_client_core::protection::Previous {
-                mode: "rule".into(),
-                proxy_mode: ProxyMode::Off,
-                selectors: vec![],
-            },
-        )));
+    app.settings.claude_protection = Some(Arc::new(peko_client_core::protection::Protection::new(
+        "fixture".into(),
+        "node".into(),
+        peko_client_core::protection::Previous {
+            mode: "rule".into(),
+            proxy_mode: ProxyMode::Off,
+            selectors: vec![],
+        },
+    )));
     let _ = app.ui_intent(Intent::TrafficToggleEnabled, "false", "");
     assert!(app.settings.traffic_stats_enabled);
     assert!(!app.working);
@@ -11314,4 +11541,84 @@ fn traffic_page_supports_dimensions_presets_filters_detail_drawer_and_protection
             TrafficGroupBy::Policy
         ]
     );
+}
+
+#[test]
+fn home_hero_cards_are_symmetric_and_present_node_and_subscription_telemetry() {
+    ui_testing::initialize(950, 700);
+    let mut app = fixture(Page::Home);
+    app.snapshot.running = true;
+    app.snapshot.active_node = Some("🇩🇪 德国 01".into());
+    app.snapshot.active_route = Some(vec!["Proxy".into(), "自动选择".into(), "🇩🇪 德国 01".into()]);
+    app.node_delays.insert("🇩🇪 德国 01".into(), 68);
+    app.profiles = vec![Profile {
+        id: "main".into(),
+        name: "我的订阅".into(),
+        source: "https://example.invalid/sub".into(),
+        updated: 1_760_524_200,
+        usage: Some("upload=0; download=2576980378; total=107374182400; expire=1798675200".into()),
+        builtin: false,
+        age_secret_key: None,
+    }];
+    app.settings.active_profile = Some("main".into());
+    app.settings.subscription_update_interval_minutes = 60;
+
+    let window = AppWindow::new().unwrap();
+    let data = window.global::<UiData>();
+    let mut models = ViewModels::default();
+    models.attach(&data);
+    let events = pointer_events(&window);
+    track_targets(&window);
+    app.present_slint(&data, &mut models);
+    data.set_ready(true);
+    window.show().unwrap();
+    motion_frame(&window, 0);
+
+    let left = target_bounds("home-hero-left");
+    let right = target_bounds("home-hero-right");
+    assert!(
+        (left[2] - right[2]).abs() <= 1.0 && (left[3] - right[3]).abs() <= 1.0,
+        "left={left:?} right={right:?}"
+    );
+    let bar = target_bounds("proxy-method-bar");
+    let mode = target_bounds("button:规则");
+    let bar_center = bar[1] + bar[3] / 2.0;
+    let mode_center = mode[1] + mode[3] / 2.0;
+    assert!(
+        (bar_center - mode_center).abs() <= 1.0
+            && mode[1] >= bar[1] - 1.0
+            && mode[1] + mode[3] <= bar[1] + bar[3] + 1.0,
+        "footer controls should stay on one row: mode={mode:?} bar={bar:?}"
+    );
+
+    assert_eq!(data.get_home_node_delay().as_str(), "68 ms");
+    assert_eq!(data.get_home_node_delay_tone(), 1);
+    assert_eq!(data.get_home_node_route().as_str(), "Proxy → 自动选择");
+    assert_eq!(data.get_home_profile_usage().as_str(), "已用 2.4/100 GiB");
+    assert!(
+        data.get_home_profile_detail().starts_with("到期 "),
+        "{}",
+        data.get_home_profile_detail()
+    );
+    assert_eq!(data.get_home_profile_update_interval(), 60);
+    assert_ne!(data.get_home_profile_updated().as_str(), "—");
+
+    events.borrow_mut().clear();
+    click_target(&window, "home-profile-link");
+    click_target(&window, "home-telemetry:delay");
+    click_target(&window, "home-telemetry:subscription");
+    click_target(&window, "home-telemetry:updated");
+    let recorded = events.borrow();
+    assert_eq!(recorded.len(), 4, "{recorded:?}");
+    assert_eq!(recorded[0], (Intent::Navigate, "2".into(), "".into()));
+    assert_eq!(recorded[1], (Intent::Navigate, "1".into(), "".into()));
+    assert_eq!(recorded[2], (Intent::Navigate, "2".into(), "".into()));
+    assert_eq!(recorded[3], (Intent::Navigate, "2".into(), "".into()));
+
+    app.snapshot.running = false;
+    app.present_slint(&data, &mut models);
+    assert_eq!(data.get_home_node_delay().as_str(), "—");
+    assert_eq!(data.get_home_node_delay_tone(), 4);
+    assert_eq!(data.get_home_node_route().as_str(), "");
+    window.hide().unwrap();
 }

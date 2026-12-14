@@ -19,8 +19,8 @@ impl Trace {
             started: Instant::now(),
             identity: json!({
                 "schema":1,"kind":"desktop_startup","session_id":uuid::Uuid::new_v4().to_string(),
-                "started_at":clash_client_core::support::timestamp(),
-                "pid":std::process::id(),"version":clash_of_rust::VERSION,
+                "started_at":peko_client_core::support::timestamp(),
+                "pid":std::process::id(),"version":peko::VERSION,
                 "background_requested":background,"update_restart":update_restart,
                 "display_present":std::env::var_os("DISPLAY").is_some(),
                 "wayland_display_present":std::env::var_os("WAYLAND_DISPLAY").is_some(),
@@ -43,7 +43,7 @@ impl Trace {
             self.discarded += 1;
         }
         self.events.push_back(json!({
-            "at":clash_client_core::support::timestamp(),
+            "at":peko_client_core::support::timestamp(),
             "elapsed_ms":self.started.elapsed().as_millis(),"event":event,"detail":detail,
         }));
         self.publish();
@@ -92,15 +92,12 @@ impl Trace {
                 let result = tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
                     let current = root.join("desktop-startup.json");
                     if first && let Some(bytes) = previous_record(&current) {
-                        clash_of_rust::config::atomic_write(
+                        peko::config::atomic_write(
                             &root.join("desktop-startup.previous.json"),
                             &bytes,
                         )?;
                     }
-                    clash_of_rust::config::atomic_write(
-                        &current,
-                        &serde_json::to_vec_pretty(&report)?,
-                    )
+                    peko::config::atomic_write(&current, &serde_json::to_vec_pretty(&report)?)
                 })
                 .await;
                 *write_error.lock().unwrap() = match result {

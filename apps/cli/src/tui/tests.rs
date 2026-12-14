@@ -5,7 +5,7 @@ use super::{
     pointer::{self, Click},
     render,
 };
-use clash_client_core::config::Language;
+use peko_client_core::config::Language;
 use std::time::{Duration, Instant};
 use unicode_width::UnicodeWidthStr;
 #[path = "fake_ip_tests.rs"]
@@ -267,13 +267,13 @@ fn stale_catalog_and_protection_cannot_submit_a_node_change() {
         .clear();
     assert!(target.validate(&poll).is_err());
     let mut protected = demo_poll();
-    use clash_client_core::claude_check::protection::{Previous, Protection};
+    use peko_client_core::claude_check::protection::{Previous, Protection};
     protected.meta.settings.claude_protection = Some(std::sync::Arc::new(Protection::new(
         uuid::Uuid::new_v4().to_string(),
         "protected".into(),
         Previous {
             mode: "rule".into(),
-            proxy_mode: clash_client_runtime::engine::ProxyMode::Off,
+            proxy_mode: peko_client_runtime::engine::ProxyMode::Off,
             selectors: Default::default(),
         },
     )));
@@ -336,7 +336,7 @@ fn network_tool_selection_wraps_cancels_and_keeps_input_literal() {
     assert!(matches!(state.key(Key::Left), Action::CancelNetwork));
     assert_eq!(
         state.network_tool,
-        clash_client_core::network_tools::Tool::ALL.len() - 1
+        peko_client_core::network_tools::Tool::ALL.len() - 1
     );
     assert!(state.network_results.is_empty());
     assert!(matches!(state.key(Key::Right), Action::CancelNetwork));
@@ -345,14 +345,14 @@ fn network_tool_selection_wraps_cancels_and_keeps_input_literal() {
     state.key(Key::Paste("example.test/a[1]".into()));
     state.key(Key::Enter);
     assert!(matches!(state.key(Key::Enter), Action::CheckNetwork(
-        clash_client_core::network_tools::Tool::Website, target, options
+        peko_client_core::network_tools::Tool::Website, target, options
     ) if target == "example.test/a[1]" && options.seconds == 10));
     assert!(matches!(state.key(Key::Escape), Action::CancelNetwork));
 }
 
 #[test]
 fn network_tools_require_a_target_and_leave_no_page_history() {
-    use clash_client_core::network_tools::Tool;
+    use peko_client_core::network_tools::Tool;
     for tool in Tool::ALL {
         let mut state = State::new(false);
         state.key(Key::Char('6'));
@@ -475,7 +475,7 @@ fn home_footer_lists_available_actions_and_keeps_tiny_terminals_usable() {
 #[test]
 fn english_footer_keeps_page_actions_visible_at_desktop_and_phone_widths() {
     let mut state = State::new(true);
-    state.language = clash_client_core::config::Language::English;
+    state.language = peko_client_core::config::Language::English;
     for (page, actions) in [
         (Page::Home, &["Enter action", "r refresh", "q quit"][..]),
         (Page::Nodes, &["Enter open", "s sort", "q quit"][..]),
@@ -623,7 +623,7 @@ fn compact_pages_keep_a_separate_title_and_details_identify_the_current_view() {
 #[test]
 fn english_navigation_and_command_search_use_the_same_language() {
     let mut state = State::new(true);
-    state.language = clash_client_core::config::Language::English;
+    state.language = peko_client_core::config::Language::English;
     state.key(Key::Char('8'));
     state.query = "export cached yaml".into();
     assert_eq!(state.items(), vec!["profile export"]);
@@ -664,7 +664,7 @@ fn navigation_keeps_all_pages_below_eighty_columns_when_the_labels_fit() {
                 .map(|line| line.text.as_str())
                 .collect::<Vec<_>>()
                 .join("\n");
-            assert!(header.contains("CLASH OF RUST"), "{columns}:\n{header}");
+            assert!(header.contains("PEKO"), "{columns}:\n{header}");
             for (_, label) in pages {
                 assert!(header.contains(label), "{columns}: {label}\n{header}");
             }

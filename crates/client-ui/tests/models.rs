@@ -1,5 +1,5 @@
 //! Validate the public model contract without recompiling generated components.
-use clash_client_ui::{models::ViewModels, *};
+use peko_client_ui::{models::ViewModels, *};
 use slint::Model;
 use std::cell::Cell;
 

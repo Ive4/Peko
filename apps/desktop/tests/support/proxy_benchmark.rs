@@ -1,11 +1,11 @@
 use anyhow::{Context, Result, ensure};
-use clash_client_core::{
+use peko::platform;
+use peko_client_core::{
     api::Api,
     download::{BUFFER_CAPACITY, Watchdog},
     file_hash,
     network::Route,
 };
-use clash_of_rust::platform;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -73,7 +73,7 @@ async fn pooled_sequence(
     let certificate = reqwest::Certificate::from_pem(&std::fs::read(&fixture.certificate)?)?;
     let client = route
         .apply(
-            clash_client_core::network::client_builder()
+            peko_client_core::network::client_builder()
                 .tls_certs_only([certificate])
                 .http1_only()
                 .connect_timeout(Duration::from_secs(5))
@@ -273,7 +273,7 @@ async fn client_latency(
     );
     let server_wait_ms: f64 = response
         .headers()
-        .get("x-cor-fixture-wait-ms")
+        .get("x-peko-fixture-wait-ms")
         .context("missing fixture timing")?
         .to_str()?
         .parse()?;

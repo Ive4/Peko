@@ -1,20 +1,20 @@
 [package]
-name = "clash-of-rust"
+name = "peko"
 version.workspace = true
 edition.workspace = true
-default-run = "clash-of-rust"
-description = "A native Rust desktop client using Meow-rs"
+default-run = "peko"
+description = "A native Rust desktop client using Peko"
 license.workspace = true
 
 [[bin]]
-name = "clash-tun-launcher"
-path = "src/tun_launcher.rs"
+name = "peko"
+path = "src/main.rs"
 
 [dependencies]
-clash-client-runtime = { path = "../../crates/client-runtime" }
-clash-client-core = { path = "../../crates/client-core", features = ["theme-packs"] }
-clash-desktop-protocol = { path = "../../crates/desktop-protocol" }
-clash-desktop-shell = { path = "../../crates/desktop-shell" }
+peko-client-runtime = { path = "../../crates/client-runtime" }
+peko-client-core = { path = "../../crates/client-core", features = ["theme-packs"] }
+peko-desktop-protocol = { path = "../../crates/desktop-protocol" }
+peko-desktop-shell = { path = "../../crates/desktop-shell" }
 arboard = { version = "3.7", default-features = false }
 anyhow = { workspace = true }
 chrono = { workspace = true }
@@ -65,7 +65,7 @@ semver = "1"
 serde_json = { workspace = true }
 
 [dev-dependencies]
-clash-client-runtime = { path = "../../crates/client-runtime", features = ["pac-test-support"] }
+peko-client-runtime = { path = "../../crates/client-runtime", features = ["pac-test-support"] }
 slint.workspace = true
-clash-client-ui = { path = "../../crates/client-ui" }
-clash-desktop-ui = { path = "../desktop-ui" }
+peko-client-ui = { path = "../../crates/client-ui" }
+peko-desktop-ui = { path = "../desktop-ui" }

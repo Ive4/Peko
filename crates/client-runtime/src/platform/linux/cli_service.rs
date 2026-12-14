@@ -1,7 +1,7 @@
 use anyhow::{Result, ensure};
 use std::path::{Path, PathBuf};
 
-pub const NAME: &str = "clash-of-rust-cli.service";
+pub const NAME: &str = "peko-cli.service";
 
 pub fn path() -> Result<PathBuf> {
     let base = std::env::var_os("XDG_CONFIG_HOME")
@@ -46,7 +46,7 @@ pub fn definition(executable: &Path, data: &Path, resources: Option<&Path>) -> R
         .collect::<Result<Vec<_>>>()?
         .join(" ");
     Ok(format!(
-        "[Unit]\nDescription=Clash of Rust CLI\nAfter=network-online.target\n\n[Service]\nType=simple\nExecStart={arguments}\nTimeoutStopSec=45\n\n[Install]\nWantedBy=default.target\n"
+        "[Unit]\nDescription=Peko CLI\nAfter=network-online.target\n\n[Service]\nType=simple\nExecStart={arguments}\nTimeoutStopSec=45\n\n[Install]\nWantedBy=default.target\n"
     ))
 }
 
@@ -57,18 +57,18 @@ mod tests {
     #[test]
     fn definition_preserves_installed_units_and_quotes_paths() {
         let text = definition(
-            Path::new("/opt/clash-of-rust/cor"),
+            Path::new("/opt/peko/peko-cli"),
             Path::new("/home/example/profile \"$x%\\"),
-            Some(Path::new("/opt/clash-of-rust/resources")),
+            Some(Path::new("/opt/peko/resources")),
         )
         .unwrap();
         assert!(text.contains(
-            "ExecStart=\"/opt/clash-of-rust/cor\" \"run\" \"--data-dir\" \"/home/example/profile \\\"$$x%%\\\\\" \"--resources\" \"/opt/clash-of-rust/resources\"\n"
+            "ExecStart=\"/opt/peko/peko-cli\" \"run\" \"--data-dir\" \"/home/example/profile \\\"$$x%%\\\\\" \"--resources\" \"/opt/peko/resources\"\n"
         ));
         assert!(text.contains("Type=simple\n"));
         assert!(text.contains("WantedBy=default.target\n"));
         for bad in ["/profile\nother", "/profile\r", "/profile\0"] {
-            assert!(definition(Path::new("/cor"), Path::new(bad), None).is_err());
+            assert!(definition(Path::new("/peko-cli"), Path::new(bad), None).is_err());
         }
     }
 }

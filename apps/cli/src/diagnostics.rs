@@ -1,10 +1,10 @@
 use crate::{args::Args, backend};
 use anyhow::{Context, Result, ensure};
-use clash_client_core::config::{Language, LanguagePreference};
+use peko_client_core::config::{Language, LanguagePreference};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
-pub(crate) use clash_client_core::support::has_failure;
+pub(crate) use peko_client_core::support::has_failure;
 
 pub(crate) fn failure_hint(args: Option<&Args>) {
     let language = args.map_or_else(
@@ -29,11 +29,11 @@ pub(crate) fn failure_hint_in(args: Option<&Args>, language: Language) {
         );
     } else {
         eprintln!(
-            "{}cor diagnose --output cor-diagnose.json",
+            "{}peko-cli diagnose --output peko-diagnose.json",
             language.text("诊断报告：", "Diagnostics: ")
         );
         eprintln!(
-            "{}cor diagnose --offline --output cor-diagnose.json",
+            "{}peko-cli diagnose --offline --output peko-diagnose.json",
             language.text("后台不可达时：", "If the backend is unavailable: ")
         );
         eprintln!(
@@ -47,7 +47,7 @@ pub(crate) fn failure_hint_in(args: Option<&Args>, language: Language) {
     eprintln!(
         "{}{}{}",
         language.text("问题反馈：", "Report an issue: "),
-        clash_client_core::support::BUG_REPORT_URL,
+        peko_client_core::support::BUG_REPORT_URL,
         language.text(
             "。附加前请检查报告中的敏感信息。",
             ". Review the report for sensitive information before attaching it."
@@ -55,9 +55,9 @@ pub(crate) fn failure_hint_in(args: Option<&Args>, language: Language) {
     );
 }
 
-pub(crate) fn core_logs(lines: Vec<String>, meta: &clash_client_runtime::control::Meta) -> Value {
+pub(crate) fn core_logs(lines: Vec<String>, meta: &peko_client_runtime::control::Meta) -> Value {
     match serde_json::to_value(meta) {
-        Ok(credentials) => clash_client_core::support::core_logs(lines, &credentials),
+        Ok(credentials) => peko_client_core::support::core_logs(lines, &credentials),
         Err(_) => json!({"state":"withheld","reason":"credential_redaction_unavailable"}),
     }
 }
@@ -96,9 +96,9 @@ pub(crate) async fn collect(args: &Args) -> Result<Value> {
     tokio::task::spawn_blocking(move || {
         let resources = explicit_resources
             .map(Ok)
-            .unwrap_or_else(clash_client_runtime::assets::discover);
-        let helper_log = clash_client_runtime::platform::network_helper_log();
-        let mut report = clash_client_core::support::collect(&root, helper_log.as_deref());
+            .unwrap_or_else(peko_client_runtime::assets::discover);
+        let helper_log = peko_client_runtime::platform::network_helper_log();
+        let mut report = peko_client_core::support::collect(&root, helper_log.as_deref());
         report["resources"] = json!(
             resources
                 .map(|path: PathBuf| path.to_string_lossy().into_owned())

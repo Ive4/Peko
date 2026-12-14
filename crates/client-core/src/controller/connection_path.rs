@@ -301,7 +301,7 @@ mod tests {
             "\u{1b}[2m2026-12-10T12:31:55.484092Z\u{1b}[0m \u{1b}[33m WARN\u{1b}[0m \u{1b}[2mmeow_tunnel::tcp\u{1b}[0m\u{1b}[2m:\u{1b}[0m HTTPS x.com:443 dial error using DIRECT: IO error: Connection refused (os error 61)".into(),
             "\u{1b}[2m2026-12-10T12:33:47.385584Z\u{1b}[0m \u{1b}[33m WARN\u{1b}[0m \u{1b}[2mmeow_tunnel::tcp\u{1b}[0m\u{1b}[2m:\u{1b}[0m Tun chatgpt.com:443 dial error using DIRECT: IO error: timed out".into(),
             "2026-12-10T12:33:48.000000Z  WARN meow_listener::tun::udp: UDP 1.1.1.1:443 dial error using DIRECT: IO error: timed out".into(),
-            "\u{1b}[2m2026-12-10T12:31:49.736458Z\u{1b}[0m \u{1b}[33m WARN\u{1b}[0m \u{1b}[2mmeow_config\u{1b}[0m\u{1b}[2m:\u{1b}[0m listeners[cor-download-direct].udp: ignored".into(),
+            "\u{1b}[2m2026-12-10T12:31:49.736458Z\u{1b}[0m \u{1b}[33m WARN\u{1b}[0m \u{1b}[2mmeow_config\u{1b}[0m\u{1b}[2m:\u{1b}[0m listeners[peko-download-direct].udp: ignored".into(),
             "\u{1b}[2m2026-12-10T12:31:50.482206Z\u{1b}[0m \u{1b}[32m INFO\u{1b}[0m \u{1b}[2mmeow_tunnel::tcp\u{1b}[0m\u{1b}[2m:\u{1b}[0m 127.0.0.1:53856 --> www.google.com:443 match Match(DIRECT) using DIRECT".into(),
         ];
         assert_eq!(

@@ -1,6 +1,6 @@
 use super::*;
 use crate::messages;
-use clash_client_core::config::{
+use peko_client_core::config::{
     documents::{Failure, Operation},
     overrides::{self, Change, Document},
     source_view::{self, Page, Position, Request, View},
@@ -159,7 +159,7 @@ async fn read_draft(path: &str, args: &Args) -> Result<String> {
     }
     let (sender, receiver) = tokio::sync::oneshot::channel();
     std::thread::Builder::new()
-        .name("cor-override-input".into())
+        .name("peko-override-input".into())
         .spawn(move || {
             let mut draft = String::new();
             let result = std::io::stdin()

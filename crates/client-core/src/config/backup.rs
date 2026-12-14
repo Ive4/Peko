@@ -177,6 +177,8 @@ pub struct PortableSettings {
         deserialize_with = "deserialize_bounded_vec::<_, _, { crate::config::same_ip_merge::MAX_PROTOCOL_PRIORITY_ENTRIES }>"
     )]
     pub merge_same_ip_protocol_priority: Vec<String>,
+    #[serde(default, skip_serializing_if = "crate::config::LogLevel::is_default")]
+    pub log_level: crate::config::LogLevel,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub traffic_stats_enabled: bool,
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
@@ -268,6 +270,7 @@ impl From<&Settings> for PortableSettings {
             merge_same_ip_protocols: settings.merge_same_ip_protocols,
             merge_same_ip_match_domains: settings.merge_same_ip_match_domains,
             merge_same_ip_protocol_priority: settings.merge_same_ip_protocol_priority.clone(),
+            log_level: settings.log_level,
             traffic_stats_enabled: settings.traffic_stats_enabled,
             traffic_stats_record_hosts: settings.traffic_stats_record_hosts,
             traffic_stats_record_apps: settings.traffic_stats_record_apps,
@@ -314,6 +317,7 @@ impl PortableSettings {
         settings
             .merge_same_ip_protocol_priority
             .clone_from(&self.merge_same_ip_protocol_priority);
+        settings.log_level = self.log_level;
         settings.traffic_stats_enabled = self.traffic_stats_enabled;
         settings.traffic_stats_record_hosts = self.traffic_stats_record_hosts;
         settings.traffic_stats_record_apps = self.traffic_stats_record_apps;
@@ -1139,7 +1143,7 @@ mod tests {
         }
         #[cfg(feature = "theme-packs")]
         assert_eq!(
-            fs::read(store.root.join("appearance.cor-theme")).unwrap(),
+            fs::read(store.root.join("appearance.peko-theme")).unwrap(),
             theme_pack::EXAMPLE
         );
     }

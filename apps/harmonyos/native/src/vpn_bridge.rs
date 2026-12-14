@@ -7,7 +7,7 @@ use crate::{
     scope,
 };
 use anyhow::{Context, Result, anyhow, ensure};
-use clash_client_core::{application_scope::Scope, config::atomic_write};
+use peko_client_core::{application_scope::Scope, config::atomic_write};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -24,30 +24,30 @@ use std::{
 };
 
 unsafe extern "C" {
-    fn cor_harmony_meow_available() -> c_int;
-    fn cor_harmony_meow_run(
+    fn peko_harmony_meow_available() -> c_int;
+    fn peko_harmony_meow_run(
         settings: *const c_char,
         cancelled: extern "C" fn(*const c_void) -> c_int,
         context: *const c_void,
     ) -> *mut c_char;
-    fn cor_harmony_meow_attach(fd: c_int, settings: *const c_char) -> *mut c_char;
-    fn cor_harmony_meow_h2_available() -> c_int;
-    fn cor_harmony_meow_attach_h2(
+    fn peko_harmony_meow_attach(fd: c_int, settings: *const c_char) -> *mut c_char;
+    fn peko_harmony_meow_h2_available() -> c_int;
+    fn peko_harmony_meow_attach_h2(
         fd: c_int,
         settings: *const c_char,
         generation: *const c_char,
     ) -> *mut c_char;
-    fn cor_harmony_meow_take_owners_h2(generation: *const c_char) -> *mut c_char;
-    fn cor_harmony_meow_resolve_owner_h2(
+    fn peko_harmony_meow_take_owners_h2(generation: *const c_char) -> *mut c_char;
+    fn peko_harmony_meow_resolve_owner_h2(
         generation: *const c_char,
         id: u32,
         uid: i32,
         bundle: *const c_char,
     );
-    fn cor_harmony_meow_tun_active() -> c_int;
-    fn cor_harmony_meow_stop_tun();
-    fn cor_harmony_meow_stop_core();
-    fn cor_harmony_meow_free(value: *mut c_char);
+    fn peko_harmony_meow_tun_active() -> c_int;
+    fn peko_harmony_meow_stop_tun();
+    fn peko_harmony_meow_stop_core();
+    fn peko_harmony_meow_free(value: *mut c_char);
 }
 
 struct Meow;
@@ -55,24 +55,24 @@ struct Meow;
 impl Meow {
     fn available() -> bool {
         // SAFETY: The loader resolves the H1 ABI before any Core call and pins the handle.
-        unsafe { cor_harmony_meow_available() != 0 }
+        unsafe { peko_harmony_meow_available() != 0 }
     }
 
     fn owners_available() -> bool {
         // SAFETY: The pinned loader checks the complete optional H2 ABI.
-        unsafe { cor_harmony_meow_h2_available() != 0 }
+        unsafe { peko_harmony_meow_h2_available() != 0 }
     }
 
     fn active() -> bool {
         // SAFETY: Called after successful H1 initialization and while the handle is pinned.
-        unsafe { cor_harmony_meow_tun_active() != 0 }
+        unsafe { peko_harmony_meow_tun_active() != 0 }
     }
 
     fn result(value: *mut c_char) -> Result<()> {
         if !value.is_null() {
             // SAFETY: A non-null H1 operation result is owned by the caller and freed once
             // through the allocator in the same pinned library.
-            unsafe { cor_harmony_meow_free(value) };
+            unsafe { peko_harmony_meow_free(value) };
             anyhow::bail!("Embedded Meow operation failed");
         }
         Ok(())
@@ -90,7 +90,7 @@ impl CoreAbi for Meow {
         // SAFETY: The worker keeps both the terminated settings and cancellation flag
         // alive until the blocking call returns. Meow calls back only within that call.
         Self::result(unsafe {
-            cor_harmony_meow_run(
+            peko_harmony_meow_run(
                 settings.as_ptr(),
                 cancelled_flag,
                 (cancelled as *const AtomicBool).cast(),
@@ -105,21 +105,21 @@ impl CoreAbi for Meow {
         // Both versions borrow the descriptor and own only their own duplicate.
         Self::result(unsafe {
             if let Some(generation) = generation {
-                cor_harmony_meow_attach_h2(fd, settings.as_ptr(), generation.as_ptr())
+                peko_harmony_meow_attach_h2(fd, settings.as_ptr(), generation.as_ptr())
             } else {
-                cor_harmony_meow_attach(fd, settings.as_ptr())
+                peko_harmony_meow_attach(fd, settings.as_ptr())
             }
         })
     }
 
     fn stop_tun(&self) {
         // SAFETY: The session serializes attach and stop calls and keeps the library loaded.
-        unsafe { cor_harmony_meow_stop_tun() };
+        unsafe { peko_harmony_meow_stop_tun() };
     }
 
     fn stop_core(&self) {
         // SAFETY: This ABI is thread-safe and the worker keeps the callback context alive.
-        unsafe { cor_harmony_meow_stop_core() };
+        unsafe { peko_harmony_meow_stop_core() };
     }
 }
 
@@ -222,7 +222,7 @@ struct ScopeResolution {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_scope_read(
+extern "C" fn peko_harmony_scope_read(
     root: *const c_char,
     output: *mut c_char,
     capacity: usize,
@@ -237,7 +237,7 @@ extern "C" fn cor_harmony_scope_read(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_vpn_control(root: *const c_char, output: *mut *const Control) -> c_int {
+extern "C" fn peko_harmony_vpn_control(root: *const c_char, output: *mut *const Control) -> c_int {
     ffi(|| {
         ensure!(!output.is_null(), "Missing VPN controller output");
         let control = Control::acquire(Path::new(input(root)?))?.map(Arc::new);
@@ -249,13 +249,13 @@ extern "C" fn cor_harmony_vpn_control(root: *const c_char, output: *mut *const C
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_vpn_control_retain(control: *const Control) {
+extern "C" fn peko_harmony_vpn_control_retain(control: *const Control) {
     // SAFETY: N-API retains a live reference before lending the controller to a worker.
     unsafe { Arc::increment_strong_count(control) };
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_vpn_control_release(control: *const Control) {
+extern "C" fn peko_harmony_vpn_control_release(control: *const Control) {
     // SAFETY: Each non-null owned N-API reference is released exactly once.
     unsafe { Arc::decrement_strong_count(control) };
 }
@@ -272,7 +272,7 @@ struct ScopeEdit {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_scope_save(
+extern "C" fn peko_harmony_scope_save(
     control: *const Control,
     draft: *const c_char,
     output: *mut c_char,
@@ -286,7 +286,7 @@ extern "C" fn cor_harmony_scope_save(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_scope_resolve(
+extern "C" fn peko_harmony_scope_resolve(
     evidence: *const c_char,
     output: *mut c_char,
     capacity: usize,
@@ -304,12 +304,12 @@ extern "C" fn cor_harmony_scope_resolve(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_vpn_available() -> c_int {
+extern "C" fn peko_harmony_vpn_available() -> c_int {
     c_int::from(Meow::available())
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_vpn_reserve(
+extern "C" fn peko_harmony_vpn_reserve(
     control: *const Control,
     generation: *const c_char,
     candidate: *const c_char,
@@ -331,7 +331,7 @@ extern "C" fn cor_harmony_vpn_reserve(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_vpn_prepare_stop(
+extern "C" fn peko_harmony_vpn_prepare_stop(
     control: *const Control,
     generation: *const c_char,
     failed_only: c_int,
@@ -340,7 +340,7 @@ extern "C" fn cor_harmony_vpn_prepare_stop(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_vpn_finish_stop(
+extern "C" fn peko_harmony_vpn_finish_stop(
     control: *const Control,
     generation: *const c_char,
 ) -> c_int {
@@ -348,7 +348,7 @@ extern "C" fn cor_harmony_vpn_finish_stop(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_vpn_begin(
+extern "C" fn peko_harmony_vpn_begin(
     root: *const c_char,
     generation: *const c_char,
     output: *mut c_char,
@@ -422,7 +422,7 @@ fn prepare(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_vpn_prepare(generation: *const c_char, token: *const c_char) -> c_int {
+extern "C" fn peko_harmony_vpn_prepare(generation: *const c_char, token: *const c_char) -> c_int {
     ffi(|| {
         let (ipv6, _) = prepare(input(generation)?, input(token)?, None)?;
         Ok(c_int::from(ipv6))
@@ -430,7 +430,7 @@ extern "C" fn cor_harmony_vpn_prepare(generation: *const c_char, token: *const c
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_vpn_prepare_owners(
+extern "C" fn peko_harmony_vpn_prepare_owners(
     generation: *const c_char,
     token: *const c_char,
     capability: *const c_char,
@@ -449,12 +449,12 @@ extern "C" fn cor_harmony_vpn_prepare_owners(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_owner_available() -> c_int {
+extern "C" fn peko_harmony_owner_available() -> c_int {
     c_int::from(Meow::owners_available())
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_rules_read(
+extern "C" fn peko_harmony_rules_read(
     root: *const c_char,
     output: *mut c_char,
     capacity: usize,
@@ -469,7 +469,7 @@ extern "C" fn cor_harmony_rules_read(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_rules_save(
+extern "C" fn peko_harmony_rules_save(
     root: *const c_char,
     draft: *const c_char,
     output: *mut c_char,
@@ -486,7 +486,7 @@ extern "C" fn cor_harmony_rules_save(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_owner_take(
+extern "C" fn peko_harmony_owner_take(
     generation: *const c_char,
     output: *mut c_char,
     capacity: usize,
@@ -503,10 +503,10 @@ extern "C" fn cor_harmony_owner_take(
         let generation = CString::new(session.generation.as_str())?;
         // SAFETY: The optional ABI was qualified at prepare and is pinned. The generation
         // remains live until return, and the returned JSON belongs to its allocator.
-        let raw = unsafe { cor_harmony_meow_take_owners_h2(generation.as_ptr()) };
+        let raw = unsafe { peko_harmony_meow_take_owners_h2(generation.as_ptr()) };
         ensure!(!raw.is_null(), "Missing owner requests");
         let decoded = unsafe { serde_json::from_slice(CStr::from_ptr(raw).to_bytes()) };
-        unsafe { cor_harmony_meow_free(raw) };
+        unsafe { peko_harmony_meow_free(raw) };
         output_json(
             &state.owner_requests.accept(decoded?, Instant::now()),
             output,
@@ -516,7 +516,7 @@ extern "C" fn cor_harmony_owner_take(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_owner_resolve(generation: *const c_char, reply: *const c_char) -> c_int {
+extern "C" fn peko_harmony_owner_resolve(generation: *const c_char, reply: *const c_char) -> c_int {
     ffi(|| {
         let session = session(input(generation)?)?;
         let state = &mut *lock_state(&session)?;
@@ -537,7 +537,7 @@ extern "C" fn cor_harmony_owner_resolve(generation: *const c_char, reply: *const
             // SAFETY: The live generation and qualified optional ABI are checked above.
             // Both terminated strings stay live until return.
             unsafe {
-                cor_harmony_meow_resolve_owner_h2(generation.as_ptr(), id, uid, bundle.as_ptr())
+                peko_harmony_meow_resolve_owner_h2(generation.as_ptr(), id, uid, bundle.as_ptr())
             };
         }
         Ok(0)
@@ -545,7 +545,7 @@ extern "C" fn cor_harmony_owner_resolve(generation: *const c_char, reply: *const
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_vpn_attach(generation: *const c_char, fd: c_int) -> c_int {
+extern "C" fn peko_harmony_vpn_attach(generation: *const c_char, fd: c_int) -> c_int {
     if fd < 0 {
         return -1;
     }
@@ -593,7 +593,7 @@ extern "C" fn cor_harmony_vpn_attach(generation: *const c_char, fd: c_int) -> c_
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_vpn_cancel(generation: *const c_char) -> c_int {
+extern "C" fn peko_harmony_vpn_cancel(generation: *const c_char) -> c_int {
     ffi(|| {
         session(input(generation)?)?.cancel();
         Ok(0)
@@ -601,7 +601,7 @@ extern "C" fn cor_harmony_vpn_cancel(generation: *const c_char) -> c_int {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_vpn_stop(generation: *const c_char) -> c_int {
+extern "C" fn peko_harmony_vpn_stop(generation: *const c_char) -> c_int {
     ffi(|| {
         let session = session(input(generation)?)?;
         session.cancel();
@@ -633,7 +633,7 @@ extern "C" fn cor_harmony_vpn_stop(generation: *const c_char) -> c_int {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_vpn_finish(generation: *const c_char, failed: c_int) -> c_int {
+extern "C" fn peko_harmony_vpn_finish(generation: *const c_char, failed: c_int) -> c_int {
     ffi(|| {
         let generation = input(generation)?;
         let session = session(generation)?;
@@ -666,7 +666,7 @@ extern "C" fn cor_harmony_vpn_finish(generation: *const c_char, failed: c_int) -
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_vpn_running(generation: *const c_char) -> c_int {
+extern "C" fn peko_harmony_vpn_running(generation: *const c_char) -> c_int {
     ffi(|| {
         let session = session(input(generation)?)?;
         let state = lock_state(&session)?;
@@ -677,7 +677,7 @@ extern "C" fn cor_harmony_vpn_running(generation: *const c_char) -> c_int {
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn cor_harmony_vpn_receipt(
+extern "C" fn peko_harmony_vpn_receipt(
     root: *const c_char,
     output: *mut c_char,
     capacity: usize,

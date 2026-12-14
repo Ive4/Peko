@@ -32,13 +32,13 @@
 
 进入回滚的应用错误用 `failed_stage` 标记触发阶段，`reload` 表示内核重载，`health_check` 表示桌面端重载后的内核健康检查，`commit` 表示配置写入。`recovery` 记录实际回滚结果。`restored` 表示旧状态已恢复，`files_failed` 表示磁盘配置恢复失败，`runtime_failed` 表示原运行配置恢复失败，`files_and_runtime_failed` 表示两项均失败。后三项是严重错误。桌面附加 CLI 后台时，本机控制连接也保留这些字段和可取得的 `io_kind`、`os_code`。
 
-`cor --json` 或 `--jsonl` 的源码与覆写操作在失败时将同类结构化事件写到 stderr，并返回非零退出码。TUI 执行时在普通终端显示错误和诊断入口。CLI 事件属于该次命令输出，之后的 `cor diagnose` 仍独立采集当时可读取的现场。
+`peko-cli --json` 或 `--jsonl` 的源码与覆写操作在失败时将同类结构化事件写到 stderr，并返回非零退出码。TUI 执行时在普通终端显示错误和诊断入口。CLI 事件属于该次命令输出，之后的 `peko-cli diagnose` 仍独立采集当时可读取的现场。
 
 ## Windows 更新安装
 
-`data.local_evidence.update_installation` 区分记录已采集和不可读取；采集成功后的 `data` 来自 `update-install.json`，保存目标版本、状态、结果时间与可读原因。新版 Windows 安装器在写入失败时产生 `installer-failure.json`，读取上限 4 KiB。安装助手先将其持久保存到安装记录的 `installer_failure`，再发布结果供界面清理下载目录。该记录随后由桌面诊断和 `cor diagnose`／`--offline` 读取；只有临时文件而没有持久字段的旧版本不能保证重启后仍有这些细节。
+`data.local_evidence.update_installation` 区分记录已采集和不可读取；采集成功后的 `data` 来自 `update-install.json`，保存目标版本、状态、结果时间与可读原因。新版 Windows 安装器在写入失败时产生 `installer-failure.json`，读取上限 4 KiB。安装助手先将其持久保存到安装记录的 `installer_failure`，再发布结果供界面清理下载目录。该记录随后由桌面诊断和 `peko-cli diagnose`／`--offline` 读取；只有临时文件而没有持久字段的旧版本不能保证重启后仍有这些细节。
 
-桌面启动恢复未确认的安装失败，关闭对应警告只保存 `acknowledged` 标记，不删除错误、退出码或文件阶段；关闭其他严重提示不确认安装失败。`cor update status` 和诊断仍能读取已确认的失败，关闭警告不表示安装已修复。晚到的旧确认不会标记新安装，记录锁占用或写盘失败时提示保留并可重试。
+桌面启动恢复未确认的安装失败，关闭对应警告只保存 `acknowledged` 标记，不删除错误、退出码或文件阶段；关闭其他严重提示不确认安装失败。`peko-cli update status` 和诊断仍能读取已确认的失败，关闭警告不表示安装已修复。晚到的旧确认不会标记新安装，记录锁占用或写盘失败时提示保留并可重试。
 
 桌面报告的 `data.context.update` 保留检查状态、失败及成功结果、安装交接是否尚在等待，`pending_failure` 单独记录等待用户确认的警告，不随候选或通道状态重置清空。`notice_level` 和 `notice_visible` 标明当前提示的等级与可见性。仍打开的错误提示中，`notice_followups` 按顺序记录导出开始前已附加的原始消息，与主错误分开，并经过报告的同一脱敏流程；关闭提示后只在最近事件中保留相应错误。严重错误挡住更新错误时，更新原因仍在此处和最近事件中保留。
 
@@ -74,7 +74,7 @@ Windows CI 的[旧/新安装器对照](workflows/install-validation.md#平台范
 
 ## 内核启动与 macOS 网络助手
 
-桌面和 `cor diagnose`（含 `--offline`）从 `data.local_evidence.core_startup` 读取最近一次已完成的本机启动尝试，从 `last_core_startup_failure` 读取最近一次失败。重试成功会更新前者并保留后者。用各自的 `started_at` 和 `version` 对照故障时间。记录含代理模式、Claude 保护状态、后台或更新重启标记、阶段起点与耗时。后台或导出进程退出前尚未写出的结果无法从该文件恢复。
+桌面和 `peko-cli diagnose`（含 `--offline`）从 `data.local_evidence.core_startup` 读取最近一次已完成的本机启动尝试，从 `last_core_startup_failure` 读取最近一次失败。重试成功会更新前者并保留后者。用各自的 `started_at` 和 `version` 对照故障时间。记录含代理模式、Claude 保护状态、后台或更新重启标记、阶段起点与耗时。后台或导出进程退出前尚未写出的结果无法从该文件恢复。
 
 | 字段 | 用法 |
 | --- | --- |
@@ -85,11 +85,11 @@ Windows CI 的[旧/新安装器对照](workflows/install-validation.md#平台范
 
 启动记录使用固定字段，保存最近结果和最近失败各一份。字段不含配置正文、订阅地址、节点、密钥或原始异常文本。引擎准备阶段和应用窗口状态另见[桌面启动与托盘](#桌面启动与托盘)。
 
-macOS 的 `data.local_evidence.network_helper_log` 读取 `/Library/PrivilegedHelperTools/org.clashofrust.network.<UID>/network-service.log` 的末尾，最多读取 64 KiB，标记大小、修改时间和截断，并使用后台日志相同的脱敏规则。`collected` 表示可读取；`missing` 表示日志不存在；`permission_denied` 表示当前用户无读取权限；`unavailable` 表示文件类型或读取异常；`withheld` 表示凭据文件异常而暂不附正文。导出只读当前 UID 的日志，沿用现有文件权限，不执行提权、启动助手或发送请求。新版助手在 stderr 标记 UTC 时间、进程和关键操作耗时，可对照客户端或系统的启动时间；旧助手日志可能没有这些标记。重新授权安装助手会替换其目录，旧日志可能随之清理，仍可从应用数据目录读取最近启动失败记录。
+macOS 的 `data.local_evidence.network_helper_log` 读取 `/Library/PrivilegedHelperTools/org.peko.network.<UID>/network-service.log` 的末尾，最多读取 64 KiB，标记大小、修改时间和截断，并使用后台日志相同的脱敏规则。`collected` 表示可读取；`missing` 表示日志不存在；`permission_denied` 表示当前用户无读取权限；`unavailable` 表示文件类型或读取异常；`withheld` 表示凭据文件异常而暂不附正文。导出只读当前 UID 的日志，沿用现有文件权限，不执行提权、启动助手或发送请求。新版助手在 stderr 标记 UTC 时间、进程和关键操作耗时，可对照客户端或系统的启动时间；旧助手日志可能没有这些标记。重新授权安装助手会替换其目录，旧日志可能随之清理，仍可从应用数据目录读取最近启动失败记录。
 
 ## 桌面 TUN 启动与覆盖
 
-桌面导出和 `cor diagnose`／`--offline` 共用 `data.tun_configuration`，只提取生成运行配置的地址族及路由/DNS 覆盖字段，最多读取 4 MiB，不读取链接或特殊文件，不输出订阅节点、密码、控制密钥或上游 DNS 正文。`source=generated_runtime_config` 明确它是文件快照；`ipv6_enabled` 不证明实际存在 IPv6 TUN。启动校验结合控制接口实际配置、上联 IPv6 地址条件和路由，`tun.inet6-address` 为空不能独自证明本机没有 IPv6。缺少、不可读、过大与无效文件分开记录。
+桌面导出和 `peko-cli diagnose`／`--offline` 共用 `data.tun_configuration`，只提取生成运行配置的地址族及路由/DNS 覆盖字段，最多读取 4 MiB，不读取链接或特殊文件，不输出订阅节点、密码、控制密钥或上游 DNS 正文。`source=generated_runtime_config` 明确它是文件快照；`ipv6_enabled` 不证明实际存在 IPv6 TUN。启动校验结合控制接口实际配置、上联 IPv6 地址条件和路由，`tun.inet6-address` 为空不能独自证明本机没有 IPv6。缺少、不可读、过大与无效文件分开记录。
 
 | 内部标记 | 保存位置 | 含义与处理 |
 | --- | --- | --- |
@@ -103,7 +103,7 @@ macOS 的 `data.local_evidence.network_helper_log` 读取 `/Library/PrivilegedHe
 
 `host_routes.ipv6_uplink` 保存本机上联地址条件及每接口可用、tentative、重复地址计数，不导出完整地址；地址读取失败为 `unknown`。`coverage_expectations` 保存本次检查要求和来源（`no_uplink_ipv6`、`ipv6_disabled`、`claude_protection`、`current_settings`、`unknown`）。缺失 IPv6 与 IPv6 绕行是不同状态，普通 TUN 和保护均按[同一边界](ipv6-tun.md#判定)判断。
 
-Linux 的桌面导出及 `cor diagnose`／`--offline` 另保存：
+Linux 的桌面导出及 `peko-cli diagnose`／`--offline` 另保存：
 
 - `host_routes.network_namespace`：采样者所在网络命名空间，不能用另一命名空间的 TUN 证明本命名空间已接管。
 - `host_routes.tcp_uid_samples`：普通观察保留当前有效 UID 的两个固定目标 TCP/443 查询；诊断另补 root 对照，root 通过 sudo 运行时改与 `SUDO_UID` 比较。不以另一用户身份发送网络请求。
@@ -114,7 +114,7 @@ Linux 的桌面导出及 `cor diagnose`／`--offline` 另保存：
 
 ## 双栈连接路径
 
-桌面、Android 的诊断导出在 `data.context` 保存 `connection_paths` 和 `outbound_dial_failures`。CLI 使用 `cor diagnose --output cor-diagnose.json`，两个字段位于 `data` 下。从 TUI 可按诊断提示使用同一命令。采样为只读控制器查询，时限为 3 秒，每次最多保留 24 条当时活动的连接，`active` 和 `truncated` 标明覆盖范围。没有运行内核或 CLI 使用 `--offline` 时记为 `not_sampled`，查询失败或超时记为 `unknown`。
+桌面、Android 的诊断导出在 `data.context` 保存 `connection_paths` 和 `outbound_dial_failures`。CLI 使用 `peko-cli diagnose --output peko-diagnose.json`，两个字段位于 `data` 下。从 TUI 可按诊断提示使用同一命令。采样为只读控制器查询，时限为 3 秒，每次最多保留 24 条当时活动的连接，`active` 和 `truncated` 标明覆盖范围。没有运行内核或 CLI 使用 `--offline` 时记为 `not_sampled`，查询失败或超时记为 `unknown`。
 
 | 字段 | 取证范围 |
 | --- | --- |
@@ -124,11 +124,11 @@ Linux 的桌面导出及 `cor diagnose`／`--offline` 另保存：
 | `observed_stage`、`traffic` | TCP/UDP 的跟踪器是否已创建，以及当时有无上传和下载字节。只有上传可作为收发卡住的线索，不能据此诊断 TLS、QUIC、服务端超时或确认上传内容已被收到。 |
 | `outbound_dial_failures` | 当前日志缓冲中匹配 TCP/UDP 出站初始化失败格式的行数。同一失败的重复记录或重试均可能增加计数，有些协议的初始握手也在这个阶段。计数独立于活动连接列表，不能对应到某一行连接。未读取日志时记为 `not_sampled`。 |
 
-新增字段只包含分类、计数和链路代号，不含连接 ID、完整域名、IP、节点名或日志正文。故障时先在「连接」详情查看是否有对应请求和实际策略，再及时导出诊断。对比同设备同网络的开关 TUN 或单项 IPv4 出站测试，记录时间和是否能重复出现。Clash of Rust 已默认打开 `tcp-concurrent`；握手竞速解决的是建连阶段。对原本走直连、已确认 IPv4 健康且反复出现 IPv6 握手后卡顿的域名，可试局部 `ipv4-prefer`，仍复现再用 `ipv4`。IPv6 字面地址和 UDP 没有可通用重放的回退路径。协议和字段依据见 [Meow 连接接口](https://github.com/Ive4/meow-rs/blob/898daaf6126e31b19cfba7e63245291870e5c2b3/crates/meow-api/src/routes.rs)及[RFC 8305](https://www.rfc-editor.org/rfc/rfc8305.html#section-9)。
+新增字段只包含分类、计数和链路代号，不含连接 ID、完整域名、IP、节点名或日志正文。故障时先在「连接」详情查看是否有对应请求和实际策略，再及时导出诊断。对比同设备同网络的开关 TUN 或单项 IPv4 出站测试，记录时间和是否能重复出现。Peko 已默认打开 `tcp-concurrent`；握手竞速解决的是建连阶段。对原本走直连、已确认 IPv4 健康且反复出现 IPv6 握手后卡顿的域名，可试局部 `ipv4-prefer`，仍复现再用 `ipv4`。IPv6 字面地址和 UDP 没有可通用重放的回退路径。协议和字段依据见 [Meow 连接接口](https://github.com/Ive4/meow-rs/blob/898daaf6126e31b19cfba7e63245291870e5c2b3/crates/meow-api/src/routes.rs)及[RFC 8305](https://www.rfc-editor.org/rfc/rfc8305.html#section-9)。
 
 ## 测速记录
 
-桌面和 Android 报告的 `data.context.measurements`、`cor diagnose` 的 `data.measurements` 保存当前进程/后台最近四次已完成的测速摘要。CLI 后台通过可选 `Meta.measurements` 传给附加前端；旧后台没有该字段时视为无记录。当前进程中重新应用设置或切换控制端口会保留记录，进程退出后不保证仍有这些内存记录。
+桌面和 Android 报告的 `data.context.measurements`、`peko-cli diagnose` 的 `data.measurements` 保存当前进程/后台最近四次已完成的测速摘要。CLI 后台通过可选 `Meta.measurements` 传给附加前端；旧后台没有该字段时视为无记录。当前进程中重新应用设置或切换控制端口会保留记录，进程退出后不保证仍有这些内存记录。
 
 每项含 `schema=1`、`scope`、UTC 开始时间、耗时、结束阶段、请求次数、成功数、节点失败数、控制请求失败数、错误码计数及 HTTP 状态计数。`completed=true` 表示这一轮请求处理完成，节点仍可能失败；不能据此认定所有节点可用。同一控制接口的全部测速（单节点、策略组、全部、定时及复测）共用 10 个并发名额，重叠的相同探测（同一节点、目标与预期状态）合并为一次请求。每项探测默认向内核发 1 次请求，单次内核探测参数为 5000 ms，测速请求的控制客户端超时为 10 秒，其他控制查询为 8 秒，两者不能混淆。
 
@@ -210,7 +210,7 @@ Android 文档选择、导出和导入失败另外在应用日志中记录 `DOCU
 
 混合测速夹具经本地 HTTP 代理连接隔离源站；测速 URL 的目标必须与源站允许的 CONNECT 地址一致，否则两个节点都会真实失败，不能用于验证“一成功、一失败”。批量控制异常夹具须把节点放入策略组，确保实际发出请求，避免空批次的成功结果掩盖分类问题。
 
-用户复现后应尽快在日志页点“诊断”保存 `cor-diagnose.json`，附上操作步骤和发生时间；不要先重启进程再导出，否则可能失去内存中的测速摘要。CLI 对应 `cor diagnose --output cor-diagnose.json`，后台无法连接时用 `cor diagnose --offline --output cor-diagnose.json`。报告留在本地，分享前检查敏感内容。
+用户复现后应尽快在日志页点“诊断”保存 `peko-diagnose.json`，附上操作步骤和发生时间；不要先重启进程再导出，否则可能失去内存中的测速摘要。CLI 对应 `peko-cli diagnose --output peko-diagnose.json`，后台无法连接时用 `peko-cli diagnose --offline --output peko-diagnose.json`。报告留在本地，分享前检查敏感内容。
 
 ## 现场证据边界
 
@@ -220,10 +220,10 @@ Android 文档选择、导出和导入失败另外在应用日志中记录 `DOCU
 
 ## 环境体检（Doctor）
 
-`cor doctor` 与桌面端「环境体检」共用同一套检测模型与规则（`schema=1`），分为 `install`、`storage`、`runtime`、`network`、`privilege` 与可选的 `online` 六类。单次检测结果包含状态（`pass` / `warn` / `fail` / `unknown` / `skipped`）、受限结构化证据（不保存订阅 URL 凭据、节点密码或控制密钥）及分级修复建议：
+`peko-cli doctor` 与桌面端「环境体检」共用同一套检测模型与规则（`schema=1`），分为 `install`、`storage`、`runtime`、`network`、`privilege` 与可选的 `online` 六类。单次检测结果包含状态（`pass` / `warn` / `fail` / `unknown` / `skipped`）、受限结构化证据（不保存订阅 URL 凭据、节点密码或控制密钥）及分级修复建议：
 
 - **安全自动修复（`safe_auto`）**：如清理失效控制端点、避让端口冲突、同步系统代理、更新损坏 Geo 数据或按保护约束重启内核。
 - **提权引导修复（`privileged_guided`）**：如触发本机授权以开启 TUN；桌面端必须经由独立确认弹窗二次确认，CLI 必须显式传入 `--allow-privileged`。
 - **人工或跳转排查（`manual` / `destructive_manual`）**：只给出跳转设置/订阅/覆写/网络诊断入口或复制命令，绝不擅自改写用户规则、删除订阅、放宽文件权限或解除 Claude 保护。
 
-`cor diagnose`（位于顶层）及桌面诊断导出（位于 `data.context.doctor_summary`）仅嵌入脱敏摘要 `doctor_summary`（`schema`、`overall`、`counts` 及异常项的 `id` / `category` / `status` / `code`），不含本地路径或凭据。
+`peko-cli diagnose`（位于顶层）及桌面诊断导出（位于 `data.context.doctor_summary`）仅嵌入脱敏摘要 `doctor_summary`（`schema`、`overall`、`counts` 及异常项的 `id` / `category` / `status` / `code`），不含本地路径或凭据。

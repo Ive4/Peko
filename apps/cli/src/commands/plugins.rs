@@ -1,5 +1,5 @@
 use super::*;
-use clash_client_core::import_plugins::{
+use peko_client_core::import_plugins::{
     PluginEvent, PluginOutcome, PluginRunInput, SessionUpdate, install_import_plugin_from_source,
     load_plugin_from_dir, run_plugin,
 };
@@ -144,7 +144,7 @@ pub(super) async fn execute(args: &Args) -> Result<()> {
                     session,
                     trace,
                 } => {
-                    let yaml_valid = clash_client_core::config::parse_profile(&yaml).is_ok();
+                    let yaml_valid = peko_client_core::config::parse_profile(&yaml).is_ok();
                     json!({
                         "plugin_id": manifest.id,
                         "digest": digest,

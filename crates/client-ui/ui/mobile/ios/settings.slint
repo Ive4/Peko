@@ -2,7 +2,7 @@ import { PageSurface } from "../../components/motion.slint";
 import { MobileData } from "../shared/state.slint";
 import { IosData, IosActions, IosIntent } from "state.slint";
 import { MSmall, MHeading, MCard, MButton, MRow, MDivider, MSwitch, MScroll } from "../shared/controls.slint";
-import { AppearanceSettings, NetworkToggles, ScheduleSettings, CurrentVersion, GeoSettingsContents } from "../shared/settings.slint";
+import { AppearanceSettings, NetworkToggles, ScheduleSettings, CurrentVersion, GeoSettingsContents, LogLevelSettings } from "../shared/settings.slint";
 
 component IosNetwork inherits VerticalLayout {
     alignment: start; spacing: 10px;
@@ -36,11 +36,11 @@ component IosUpdates inherits VerticalLayout {
 export component IosSettings inherits PageSurface {
     MScroll {
         if root.width < 760px: VerticalLayout { alignment: start; spacing: 20px; padding-bottom: 20px;
-            IosConnection { } IosNetwork { } AppearanceSettings { } IosUpdates { } ScheduleSettings { }
+            IosConnection { } IosNetwork { } LogLevelSettings { } AppearanceSettings { } IosUpdates { } ScheduleSettings { }
         }
         if root.width >= 760px: HorizontalLayout { spacing: 20px; width: root.width;
             VerticalLayout { width: (root.width - 20px) / 2; horizontal-stretch: 0; alignment: start; spacing: 20px;
-                IosConnection { } IosNetwork { }
+                IosConnection { } IosNetwork { } LogLevelSettings { }
             }
             VerticalLayout { width: (root.width - 20px) / 2; horizontal-stretch: 0; alignment: start; spacing: 20px;
                 AppearanceSettings { } IosUpdates { } ScheduleSettings { }

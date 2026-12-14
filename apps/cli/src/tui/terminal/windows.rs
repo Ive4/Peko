@@ -1,6 +1,6 @@
 use crate::tui::input::Utf16Decoder;
 use anyhow::{Result, ensure};
-use clash_client_core::config::Language;
+use peko_client_core::config::Language;
 use std::io::Write;
 use windows_sys::Win32::{
     Foundation::HANDLE,

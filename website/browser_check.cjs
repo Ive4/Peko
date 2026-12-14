@@ -14,6 +14,7 @@ const { chromium } = require("playwright");
 execFileSync("python3", ["-B", path.join(__dirname, "build.py")], { stdio: "inherit" });
 const root = path.join(__dirname, "dist");
 const output = path.join(__dirname, "browser-report");
+const basePath = "/Peko";
 const releases = JSON.parse(fs.readFileSync(path.join(__dirname, "src/content/releases.json"), "utf8"));
 const snapshot = releases.downloads.stable;
 const snapshotLinkCount = 2 * Object.keys(snapshot.sizes).length;
@@ -36,8 +37,14 @@ const server = http.createServer((request, response) => {
       response.writeHead(200, { "Content-Type": "application/json" }).end('{"count":12480}');
       return;
     }
-    const pathname = route.endsWith("/") ? route + "index.html"
-      : path.extname(route) ? route : route + ".html";
+    if (route === basePath) {
+      response.writeHead(301, { Location: basePath + "/" }).end();
+      return;
+    }
+    if (!route.startsWith(basePath + "/")) throw new Error("Outside basePath");
+    const relative = route.slice(basePath.length);
+    const pathname = relative.endsWith("/") ? relative + "index.html"
+      : path.extname(relative) ? relative : relative + ".html";
     target = path.resolve(root, "." + pathname);
     if (!target.startsWith(root + path.sep) || !fs.statSync(target).isFile()) throw new Error("Not a page");
   } catch {
@@ -86,7 +93,7 @@ async function checkPage(context, origin, route, width) {
     }
   });
   try {
-    const response = await page.goto(origin + route, { waitUntil: "load", timeout: 20000 });
+    const response = await page.goto(origin + basePath + route, { waitUntil: "load", timeout: 20000 });
     assert.equal(response.status(), 200, route);
     await settleImages(page);
     const state = await page.evaluate(() => ({
@@ -110,7 +117,7 @@ async function checkPage(context, origin, route, width) {
       if (name && name !== "en") {
         assert.equal(await current.count(), 1, `Current mobile navigation: ${route}`);
         const language = route.startsWith("/en/") ? "/en" : "";
-        assert.equal(await current.getAttribute("href"), `${language}/${["tui", "cli"].includes(name) ? "guide" : name}`);
+        assert.equal(await current.getAttribute("href"), `${basePath}${language}/${["tui", "cli"].includes(name) ? "guide" : name}`);
         assert.notEqual(await current.evaluate(link => getComputedStyle(link).boxShadow), "none",
           `Missing current-page underline: ${route}`);
       } else {
@@ -213,7 +220,7 @@ async function checkHeroResizing(context, origin) {
   const page = await context.newPage();
   try {
     for (const route of ["/", "/en/"]) {
-      await page.goto(origin + route, { waitUntil: "load" });
+      await page.goto(origin + basePath + route, { waitUntil: "load" });
       await page.evaluate(() => document.fonts.ready);
       for (const width of [1920, 1280, 800, 641, 640, 360, 320, 1920]) {
         await page.setViewportSize({ width, height: 900 });
@@ -279,7 +286,7 @@ async function checkTour(origin) {
   const page = await context.newPage();
   const active = () => page.locator('[data-demo-step][aria-pressed="true"]').getAttribute("data-demo-step");
   try {
-    await page.goto(origin, { waitUntil: "load" });
+    await page.goto(origin + basePath + "/", { waitUntil: "load" });
     await page.locator("[data-demo]").scrollIntoViewIfNeeded();
     await page.mouse.move(1, 1);
     const first = await active();
@@ -347,7 +354,7 @@ async function checkDownloadFallbacks(origin) {
       const prefix = Number.parseInt(version.split(".", 1)[0], 10) >= 1 ? "Peko" : "Clash-of-Rust";
       const name = `${prefix}-${version}-${suffix}`;
       return [name, name + ".sha256"].map(file => ({ name: file, state: "uploaded", size: file === name ? size : 65,
-        browser_download_url: `https://github.com/Fu021/Clash-of-Rust/releases/download/${tag}/${file}` }));
+        browser_download_url: `https://github.com/Ive4/Peko/releases/download/${tag}/${file}` }));
     });
     return { tag_name: tag, draft: false, prerelease: false, published_at: snapshot.published, assets };
   }
@@ -375,7 +382,7 @@ async function checkDownloadFallbacks(origin) {
       });
       try {
         const page = await context.newPage();
-        await page.goto(origin + language + "/download#preview", { waitUntil: "load" });
+        await page.goto(origin + basePath + language + "/download#preview", { waitUntil: "load" });
         const omittedPackage = { "missing-rpm": rpm, "missing-arch-checksum": arch }[mode];
         const confirmed = mode === "valid" || Boolean(omittedPackage);
         const expected = confirmed ? "confirmed" : "fallback";
@@ -385,8 +392,9 @@ async function checkDownloadFallbacks(origin) {
         assert.equal(await page.locator("[data-channel]").count(), 0);
         const expectedTag = confirmed ? latestTag : snapshot.tag;
         assert.equal((await page.locator("[data-version]").textContent()).trim(), expectedTag.slice(1));
-        assert.deepEqual(releaseRequests, ["/repos/Fu021/Clash-of-Rust/releases/latest"]);
-        const prefix = `https://github.com/Fu021/Clash-of-Rust/releases/download/${expectedTag}/Clash-of-Rust-${expectedTag.slice(1)}-`;
+        assert.deepEqual(releaseRequests, ["/repos/Ive4/Peko/releases/latest"]);
+        const expectedPrefix = Number.parseInt(expectedTag.slice(1).split(".", 1)[0], 10) >= 1 ? "Peko" : "Clash-of-Rust";
+        const prefix = `https://github.com/Ive4/Peko/releases/download/${expectedTag}/${expectedPrefix}-${expectedTag.slice(1)}-`;
         const expectedLinks = Object.keys(confirmed ? sizes : snapshot.sizes)
           .filter(suffix => suffix !== omittedPackage)
           .flatMap(suffix => [prefix + suffix, prefix + suffix + ".sha256"]);
@@ -409,7 +417,7 @@ async function checkBenchmarkDetails(origin) {
       });
       await context.route("**/*", route => new URL(route.request().url()).origin === origin
         ? route.continue() : route.abort());
-      await context.addInitScript(() => { localStorage.setItem("cor-site-theme", "light"); });
+      await context.addInitScript(() => { localStorage.setItem("peko-site-theme", "light"); });
       try {
         const page = await context.newPage();
         page.setDefaultTimeout(15000);
@@ -511,7 +519,7 @@ async function checkThemes(origin) {
       const page = await context.newPage();
       await page.clock.install({ time: new Date(fixture.before) });
       await page.clock.pauseAt(new Date(fixture.pause));
-      await page.goto(origin + "/releases", { waitUntil: "load" });
+      await page.goto(origin + basePath + "/releases", { waitUntil: "load" });
       const theme = () => page.locator("html").getAttribute("data-theme");
       const mode = () => page.locator("html").getAttribute("data-theme-mode");
       assert.equal(await mode(), "auto");
@@ -533,15 +541,15 @@ async function checkThemes(origin) {
       await page.reload({ waitUntil: "load" });
       assert.equal(await mode(), "light", "Manual theme lost on reload");
       const other = await context.newPage();
-      await other.goto(origin + "/start", { waitUntil: "load" });
+      await other.goto(origin + basePath + "/start", { waitUntil: "load" });
       await other.evaluate(() => window.siteTheme.setMode("dark"));
       await page.bringToFront();
       await page.clock.runFor(50);
       assert.equal(await mode(), "dark", "Theme change did not reach another tab");
       await other.close();
       await page.evaluate(() => {
-        localStorage.removeItem("cor-site-theme");
-        dispatchEvent(new StorageEvent("storage", { key: "cor-site-theme", newValue: null }));
+        localStorage.removeItem("peko-site-theme");
+        dispatchEvent(new StorageEvent("storage", { key: "peko-site-theme", newValue: null }));
       });
       assert.equal(await mode(), "auto", "Cleared preference did not restore automatic mode");
       for (const [before, after] of fixture.extraBoundaries) {
@@ -598,7 +606,7 @@ async function checkPostalAppearance(origin) {
     try {
       const page = await context.newPage();
       await page.clock.install({ time: new Date(fixture.start) });
-      await page.goto(origin + "/", { waitUntil: "load" });
+      await page.goto(origin + basePath + "/", { waitUntil: "load" });
       await page.evaluate(() => window.siteTheme.setMode("light"));
       assert.equal(await page.locator("html").getAttribute("data-postal"), null);
       const hero = page.locator(".hero .scene img");
@@ -666,12 +674,12 @@ async function checkPostalPreview(origin) {
     });
     try {
       const page = await context.newPage();
-      await page.goto(origin + language + "/");
+      await page.goto(origin + basePath + language + "/");
       const root = page.locator("html");
       await page.evaluate(() => siteTheme.setMode("light"));
-      assert.equal(await page.evaluate(() => corPreview("INVALID")), false);
+      assert.equal(await page.evaluate(() => pekoPreview("INVALID")), false);
       assert.equal(await root.getAttribute("data-postal"), null);
-      assert.equal(await page.evaluate(() => corPreview("NORTH-POLE")), true);
+      assert.equal(await page.evaluate(() => pekoPreview("NORTH-POLE")), true);
       assert.equal(await root.getAttribute("data-postal"), "");
       const cat = page.locator(".ask img");
       const imagePath = image => image.evaluate(async element => {
@@ -697,13 +705,13 @@ async function checkPostalPreview(origin) {
       await verifyAppearance();
       assert.match(await imagePath(cat), /\/cat-winter\.png$/);
       const otherTab = await context.newPage();
-      await otherTab.goto(origin + language + "/");
+      await otherTab.goto(origin + basePath + language + "/");
       assert.equal(await otherTab.locator("html").getAttribute("data-postal"), null);
       await otherTab.close();
       for (const [route, artwork] of Object.entries(banners)) {
-        await page.goto(origin + language + "/" + route);
+        await page.goto(origin + basePath + language + "/" + route);
         await verifyAppearance();
-        const expected = `/assets/winter-${artwork}${size}.webp`;
+        const expected = `${basePath}/assets/winter-${artwork}${size}.webp`;
         const image = page.locator(".banner img");
         assert.equal(await imagePath(image), expected);
         assert.equal(await image.getAttribute("alt"), await image.getAttribute("data-postal-alt"));
@@ -711,7 +719,7 @@ async function checkPostalPreview(origin) {
       }
       await page.reload();
       assert.equal(await root.getAttribute("data-postal"), "");
-      assert.equal(await page.evaluate(() => corPreview()), true);
+      assert.equal(await page.evaluate(() => pekoPreview()), true);
       assert.equal(await root.getAttribute("data-postal"), null);
       assert.equal(await root.getAttribute("data-theme"), "light");
       assert.equal(await page.locator("[data-theme-toggle]").isVisible(), true);
@@ -733,7 +741,7 @@ async function checkCaptureThemes(origin) {
   try {
     for (const language of ["zh", "en"]) {
       const page = await context.newPage();
-      await page.goto(origin + (language === "zh" ? "/guide" : "/en/guide"), { waitUntil: "load" });
+      await page.goto(origin + basePath + (language === "zh" ? "/guide" : "/en/guide"), { waitUntil: "load" });
       await settleImages(page);
       const captures = page.locator(`[data-capture-language="${language}"] [data-enlarge]`);
       assert.equal(await captures.count(), 7);
@@ -772,11 +780,11 @@ async function checkVisitors(origin) {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
       if (url.pathname !== "/api/visitors") return route.continue();
-      identifiers.push(route.request().headers()["x-cor-visitor"]);
+      identifiers.push(route.request().headers()["x-peko-visitor"]);
       return route.fulfill({ status: available ? 200 : 503, json: { count: 12480 } });
     });
     const [home, english] = await Promise.all([context.newPage(), context.newPage()]);
-    await Promise.all([home.goto(origin + "/"), english.goto(origin + "/en/download")]);
+    await Promise.all([home.goto(origin + basePath + "/"), english.goto(origin + basePath + "/en/download")]);
     for (const page of [home, english]) {
       const count = page.locator("[data-visitor-count]");
       await count.waitFor({ state: "visible" });
@@ -813,7 +821,7 @@ async function run() {
     });
     await context.route("**/*", route => new URL(route.request().url()).origin === origin
       ? route.continue() : route.abort());
-    await context.addInitScript(() => { localStorage.setItem("cor-site-theme", "light"); });
+    await context.addInitScript(() => { localStorage.setItem("peko-site-theme", "light"); });
     try {
       for (const route of ["/", "/start", "/guide", "/tui", "/cli", "/tools", "/download", "/releases",
         "/en/", "/en/start", "/en/guide", "/en/tui", "/en/cli", "/en/tools", "/en/download", "/en/releases"]) {
@@ -822,7 +830,7 @@ async function run() {
       if (viewport.width === 1280) {
         await checkHeroResizing(context, origin);
         const page = await context.newPage();
-        await page.goto(origin, { waitUntil: "load" });
+        await page.goto(origin + basePath + "/", { waitUntil: "load" });
         assert.equal(await page.locator("html").getAttribute("lang"), "zh-CN");
         await page.locator(".top [data-set-lang]").click();
         assert.equal(await page.locator("html").getAttribute("lang"), "en");
@@ -850,7 +858,7 @@ async function run() {
   try {
     const page = await context.newPage();
     await context.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
-    await page.goto(origin + "/download", { waitUntil: "load", timeout: 20000 });
+    await page.goto(origin + basePath + "/download", { waitUntil: "load", timeout: 20000 });
     assert.equal(await page.locator("[data-pkgs] a").count(), snapshotLinkCount);
     assert.equal(await page.locator("[data-channel]").count(), 0);
     assert.equal(await page.locator(".site-visitors").isVisible(), false);
@@ -858,27 +866,27 @@ async function run() {
     assert.equal(await page.locator("body").evaluate(body => getComputedStyle(body).backgroundColor), "rgb(16, 29, 35)");
     assert.ok((await page.locator(".scene img").evaluate(image => image.currentSrc)).includes("-night"));
     for (const language of ["", "/en"]) {
-      await page.goto(origin + language + "/guide", { waitUntil: "load", timeout: 20000 });
+      await page.goto(origin + basePath + language + "/guide", { waitUntil: "load", timeout: 20000 });
       const fallback = page.locator(".capture-fallback-dark").first();
       assert.equal(await fallback.isVisible(), true);
       assert.equal(await page.locator(".capture-fallback-light").first().isVisible(), false);
       assert.equal(await page.locator(".capture-script").first().isVisible(), false);
       assert.ok((await fallback.getAttribute("href")).endsWith(language ? "app-home-en-dark.png" : "app-home-dark.png"));
-      await page.goto(origin + language + "/", { waitUntil: "load", timeout: 20000 });
+      await page.goto(origin + basePath + language + "/", { waitUntil: "load", timeout: 20000 });
       const summary = page.locator(".benchmark-details summary");
       await summary.click();
       assert.equal(await page.locator(".benchmark-body a").isVisible(), true);
       await summary.press("Space");
       assert.equal(await page.locator(".benchmark-body").isVisible(), false);
       for (const name of ["start", "guide", "tui", "cli"]) {
-        await page.goto(origin + language + "/" + name, { waitUntil: "load", timeout: 20000 });
+        await page.goto(origin + basePath + language + "/" + name, { waitUntil: "load", timeout: 20000 });
         assert.equal(await page.locator("html").getAttribute("lang"), language ? "en" : "zh-CN");
         assert.equal(await page.locator("[data-toc] nav").isVisible(), true);
         assert.equal(await page.locator(".doc section").first().isVisible(), true);
       }
-      await page.goto(origin + language + "/guide#tui-pages", { waitUntil: "load", timeout: 20000 });
+      await page.goto(origin + basePath + language + "/guide#tui-pages", { waitUntil: "load", timeout: 20000 });
       assert.equal(await page.locator("#tui-pages").isVisible(), true);
-      assert.equal(await page.locator(`#tui a[href="${language}/tui"]`).count(), 1);
+      assert.equal(await page.locator(`#tui a[href="${basePath}${language}/tui"]`).count(), 1);
       await page.locator(".mobile-menu summary").click();
       assert.equal(await page.locator(".mobile-menu nav").isVisible(), true);
     }

@@ -78,7 +78,7 @@ def versions():
                 for name, version in selected.items():
                     if not re.fullmatch(r'[0-9][0-9.+-]*', version):
                         raise ValueError('Invalid approved tool version')
-                    stream.write(('COR_' + name.upper() if target == 'GITHUB_ENV' else name)
+                    stream.write(('PEKO_' + name.upper() if target == 'GITHUB_ENV' else name)
                                  + '=' + version + '\n')
 
 

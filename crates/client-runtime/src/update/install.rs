@@ -2,7 +2,7 @@
 use super::Downloaded;
 use crate::messages;
 use anyhow::{Context, Result, bail};
-use clash_client_core::config::Language;
+use peko_client_core::config::Language;
 use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use sha2::{Digest, Sha256};
@@ -62,7 +62,7 @@ pub fn localize_installation_message(message: &str, language: Language) -> Cow<'
         if let Some(version) = rest.strip_suffix("；后台已恢复，内核保持关闭") {
             return messages::install_updated_core_stopped(language, version).into();
         }
-        if let Some(version) = rest.strip_suffix("；可用 cor start 启动后台") {
+        if let Some(version) = rest.strip_suffix("；可用 peko-cli start 启动后台") {
             return messages::install_updated_start_backend(language, version).into();
         }
         if !rest.contains('；') {
@@ -71,14 +71,14 @@ pub fn localize_installation_message(message: &str, language: Language) -> Cow<'
     }
     if let Some(rest) = message.strip_prefix("已安装 ")
         && let Some((version, detail)) = rest.split_once("，但恢复后台失败：")
-        && let Some(reason) = detail.strip_suffix("；请运行 cor status 检查后重试")
+        && let Some(reason) = detail.strip_suffix("；请运行 peko-cli status 检查后重试")
     {
         return messages::install_updated_backend_not_restored(language, reason, version).into();
     }
     if let Some(reason) = message.strip_prefix("更新失败：") {
         let (reason, recovery) = if let Some((reason, recovery)) =
             reason.rsplit_once("；恢复后台也失败：")
-            && let Some(detail) = recovery.strip_suffix("；请运行 cor start")
+            && let Some(detail) = recovery.strip_suffix("；请运行 peko-cli start")
         {
             (
                 reason,
@@ -576,7 +576,7 @@ fn restart_client(plan: &Plan, directory: &Path) -> Result<()> {
         let mut restart = command(&plan.executable);
         restart.arg("--update-result").arg(directory);
         if let Some(data_dir) = &plan.data_dir {
-            restart.env("CLASH_OF_RUST_DATA_DIR", data_dir);
+            restart.env("PEKO_DATA_DIR", data_dir);
         }
         restart.spawn().context("无法重新打开客户端")?;
         Ok(())
@@ -742,7 +742,7 @@ pub fn ensure_installable() -> Result<PathBuf> {
     #[cfg(target_os = "linux")]
     {
         anyhow::ensure!(
-            executable == Path::new("/opt/clash-of-rust/clash-of-rust"),
+            executable == Path::new("/opt/peko/peko"),
             "请先安装官方 Linux 软件包，再使用自动更新"
         );
         linux::Installer::for_executable(&executable)?;
@@ -894,7 +894,7 @@ fn owned_update_directory(directory: &Path) -> Option<PathBuf> {
     (resolved.parent() == Some(temporary.as_path())
         && resolved
             .file_name()
-            .is_some_and(|name| name.to_string_lossy().starts_with("clash-of-rust-update-")))
+            .is_some_and(|name| name.to_string_lossy().starts_with("peko-update-")))
     .then_some(resolved)
 }
 
@@ -928,8 +928,7 @@ fn install(plan: &Plan, directory: &Path, verified: &package::Verified) -> Resul
 
 #[cfg(target_os = "linux")]
 fn install(plan: &Plan, directory: &Path, verified: &package::Verified) -> Result<()> {
-    let installer =
-        linux::Installer::for_executable(Path::new("/opt/clash-of-rust/clash-of-rust"))?;
+    let installer = linux::Installer::for_executable(Path::new("/opt/peko/peko"))?;
     installer.validate(plan, verified)?;
     let elevated = crate::platform::is_elevated();
     if !elevated && !Path::new("/usr/bin/pkexec").is_file() {
@@ -1390,7 +1389,7 @@ mod tests {
         let plan = status_plan(data.path(), download.path());
         record_installation(&plan, download.path(), "installing", "正在安装", false).unwrap();
         let details = serde_json::json!({
-            "schema": 1, "stage": "preflight", "file": "./cor.exe",
+            "schema": 1, "stage": "preflight", "file": "./peko-cli.exe",
             "win32_error": 32, "exit_code": 68
         });
         fs::write(
@@ -1429,7 +1428,7 @@ mod tests {
         let plan = Plan {
             package: path.clone(),
             executable: std::env::current_exe().unwrap(),
-            sha256: clash_client_core::file_hash::hex(Sha256::digest(b"verified bytes")),
+            sha256: peko_client_core::file_hash::hex(Sha256::digest(b"verified bytes")),
             version: "0.4.6".into(),
             parent: std::process::id(),
             restart: true,
@@ -1461,7 +1460,7 @@ mod tests {
     #[test]
     fn update_cleanup_accepts_only_owned_temporary_directories() {
         let owned = tempfile::Builder::new()
-            .prefix("clash-of-rust-update-")
+            .prefix("peko-update-")
             .tempdir()
             .unwrap();
         let other = tempfile::tempdir().unwrap();
@@ -1470,7 +1469,7 @@ mod tests {
             Some(owned.path().canonicalize().unwrap())
         );
         assert!(owned_update_directory(other.path()).is_none());
-        let nested = owned.path().join("clash-of-rust-update-nested");
+        let nested = owned.path().join("peko-update-nested");
         fs::create_dir(&nested).unwrap();
         assert!(owned_update_directory(&nested).is_none());
     }

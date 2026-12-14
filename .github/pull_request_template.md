@@ -13,4 +13,4 @@ List affected platforms, architectures, and interfaces, such as GUI and CLI on L
 <!-- 写明执行的检查、结果和未验证项。界面改动可附截图。
 List the checks you ran, their results, and anything you could not verify. Add screenshots for UI changes when helpful. -->
 
-参考 [贡献指南 / Contribution guidelines](https://github.com/Fu021/Clash-of-Rust/blob/main/.github/CONTRIBUTING.md)。分享截图、日志或诊断前请移除私密信息。Remove private information before sharing screenshots, logs, or diagnostics.
+参考 [贡献指南 / Contribution guidelines](https://github.com/Ive4/Peko/blob/main/.github/CONTRIBUTING.md)。分享截图、日志或诊断前请移除私密信息。Remove private information before sharing screenshots, logs, or diagnostics.

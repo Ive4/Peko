@@ -612,7 +612,7 @@ fn check_target_conflicts_with_policy(
 pub fn source_provider_key(group_id: Uuid, source_profile_id: &str) -> String {
     let g = group_id.simple().to_string();
     let s = source_profile_id.replace('-', "");
-    format!("cor-lb-{g}-{s}")
+    format!("peko-lb-{g}-{s}")
 }
 
 pub fn source_snapshot_relpath(source_profile_id: &str) -> String {

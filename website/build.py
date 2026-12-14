@@ -1,4 +1,4 @@
-"""Build the Clash of Rust site into website/dist. Standard library only.
+"""Build the Peko site into website/dist. Standard library only.
 
     python website/build.py
 
@@ -11,20 +11,22 @@ import json
 from pathlib import Path
 import re
 import shutil
+from urllib.parse import urlsplit
 from release_content import validate, render as render_releases, SUFFIXES, OPTIONAL_SUFFIXES
 
 ROOT = Path(__file__).resolve().parent
 SRC = ROOT / "src"
 DIST = ROOT / "dist"
-REPO_URL = "https://github.com/Fu021/Clash-of-Rust"
+REPO_URL = "https://github.com/Ive4/Peko"
 DOCS_URL = f"{REPO_URL}/blob/main/docs"
-SITE_URL = "https://cor.fu021.uk"
+SITE_URL = "https://ive4.github.io/Peko"
+BASE_PATH = urlsplit(SITE_URL).path.rstrip("/")
 PAGES = ("index", "start", "guide", "tui", "cli", "tools", "download", "releases")
 SPACING = ("0.9", "1", "1.1", "1.2", "1.3", "1.4", "1.6")
 
 TEXT = {
     "en": {
-        "html_lang": "en", "skip": "Skip to content", "home": "Clash of Rust home",
+        "html_lang": "en", "skip": "Skip to content", "home": "Peko home",
         "nav_label": "Site", "menu": "Menu", "nav": {"start": "Get started", "guide": "Manual", "tools": "Network tools", "download": "Download", "releases": "Versions"},
         "other_lang": "中文", "other_label": "切换到中文", "star": "Star",
         "foot_note": "Free software under GPL-3.0. Runs on the mihomo core.",
@@ -35,7 +37,7 @@ TEXT = {
                    "flag": "Option", "range": "Range", "default": "Default", "meaning": "Meaning", "used": "Used by"},
     },
     "zh": {
-        "html_lang": "zh-CN", "skip": "跳到正文", "home": "Clash of Rust 首页",
+        "html_lang": "zh-CN", "skip": "跳到正文", "home": "Peko 首页",
         "nav_label": "站内导航", "menu": "导航", "nav": {"start": "快速上手", "guide": "功能手册", "tools": "网络工具", "download": "下载", "releases": "版本记录"},
         "other_lang": "English", "other_label": "Switch to English", "star": "Star",
         "foot_note": "开源 mihomo 客户端 · GPL-3.0",
@@ -100,7 +102,7 @@ def render_capture(name, lang, root, captures):
 
 def render_terminal(name, lang, frames):
     frame = frames[lang][name]
-    if frame["source"] != "actual-cor-pty":
+    if frame["source"] != "actual-peko-pty":
         raise ValueError("Terminal illustrations must use actual PTY frames")
     tones = {"plain", "muted", "accent", "selected", "warning"}
     lines = []
@@ -112,13 +114,13 @@ def render_terminal(name, lang, frames):
     label = "实际终端画面 · 固定测试输入" if lang == "zh" else "Actual terminal frame · Fixed test input"
     return (f'<figure class="product-shot terminal-shot" data-capture-language="{lang}" '
             f'data-capture-version="{escape(frame["version"])}">'
-            '<div class="terminal-title" aria-hidden="true">cor ui</div>'
+            '<div class="terminal-title" aria-hidden="true">peko-cli ui</div>'
             f'<pre class="terminal-capture" tabindex="0" aria-label="{label}">' + "\n".join(lines) + "</pre>"
             f'<figcaption>{label} · Linux · {escape(frame["version"])}</figcaption></figure>')
 
 
 def tool_command(tool):
-    return f'cor network {tool["id"]} {tool["arg"]}'.rstrip()
+    return f'peko-cli network {tool["id"]} {tool["arg"]}'.rstrip()
 
 
 def render_downloads(body, release_data):
@@ -194,18 +196,18 @@ def render_tools(kind, lang, data, root):
                           "HOST[:PORT]": "example.com:443", "SERVER[:PORT]": "example.com:53"}[tool["arg"]]
                 name = escape(copy["name"])
                 example = escape(target)
-                command = escape(f'cor network {tool["id"]} {target}')
+                command = escape(f'peko-cli network {tool["id"]} {target}')
                 if lang == "zh":
                     usage_label = "操作示例"
                     usage = (f'<summary>GUI、TUI 与 CLI 示例</summary>'
                              f'<p><b>GUI：</b>在“工具 → 网络诊断”选择“{name}”，输入 <code>{example}</code> 后运行。</p>'
-                             f'<p><b>TUI：</b>运行 <code>cor</code>，按 <kbd>6</kbd> 并用 <kbd>←</kbd> / <kbd>→</kbd> 选择“{name}”。按 <kbd>/</kbd> 输入 <code>{example}</code>，回车结束输入，再按回车运行。</p>'
+                             f'<p><b>TUI：</b>运行 <code>peko-cli</code>，按 <kbd>6</kbd> 并用 <kbd>←</kbd> / <kbd>→</kbd> 选择“{name}”。按 <kbd>/</kbd> 输入 <code>{example}</code>，回车结束输入，再按回车运行。</p>'
                              f'<p><b>CLI：</b><code>{command}</code></p>')
                 else:
                     usage_label = "Usage examples"
                     usage = (f'<summary>GUI, TUI and CLI examples</summary>'
                              f'<p><b>GUI:</b> Under Tools → Network diagnostics, select {name}, enter <code>{example}</code> and run the check.</p>'
-                             f'<p><b>TUI:</b> Run <code>cor</code>, press <kbd>6</kbd> and use <kbd>←</kbd> / <kbd>→</kbd> to select {name}. Press <kbd>/</kbd>, enter <code>{example}</code> and press Enter to finish input. Press Enter again to run.</p>'
+                             f'<p><b>TUI:</b> Run <code>peko-cli</code>, press <kbd>6</kbd> and use <kbd>←</kbd> / <kbd>→</kbd> to select {name}. Press <kbd>/</kbd>, enter <code>{example}</code> and press Enter to finish input. Press Enter again to run.</p>'
                              f'<p><b>CLI:</b> <code>{command}</code></p>')
                 parts.append(
                     f'<article class="tool" id="{tool["id"]}"><div class="tool-side"><h3>{escape(copy["name"])}</h3>'
@@ -250,7 +252,7 @@ def canonical_links(document, lang):
     def rewrite(match):
         prefix, name = match.groups()
         target = {"../": "zh", "en/": "en"}.get(prefix, lang)
-        return f' href="{site_path(target, name)}'
+        return f' href="{BASE_PATH}{site_path(target, name)}'
 
     pages = "|".join(PAGES)
     return re.sub(rf' href="(\.\./|en/)?({pages})\.html(?=[?#"])', rewrite, document)
@@ -276,7 +278,7 @@ def layout(lang, page, title, description, body, release_data, file_links=False)
     structured_data = ""
     if page == "index":
         website = {"@context": "https://schema.org", "@type": "WebSite",
-                   "name": "Clash of Rust", "url": SITE_URL + "/"}
+                   "name": "Peko", "url": SITE_URL + "/"}
         structured_data = '<script type="application/ld+json">' + json.dumps(website) + '</script>\n'
     document = f"""<!doctype html>
 <html lang="{text['html_lang']}">
@@ -292,7 +294,7 @@ def layout(lang, page, title, description, body, release_data, file_links=False)
 <link rel="alternate" hreflang="en" href="{SITE_URL}{site_path('en', page)}">
 <link rel="alternate" hreflang="zh-CN" href="{SITE_URL}{site_path('zh', page)}">
 <link rel="alternate" hreflang="x-default" href="{SITE_URL}{site_path('zh', page)}">
-<meta property="og:site_name" content="Clash of Rust">
+<meta property="og:site_name" content="Peko">
 {structured_data}<link rel="icon" href="{root}assets/cat.png" data-postal-icon="{root}assets/cat-winter.png">
 <link rel="preload" href="{root}assets/fonts/national-park.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="{root}assets/fonts/departure-mono.woff2" as="font" type="font/woff2" crossorigin>
@@ -377,7 +379,7 @@ def build(file_links=False):
             path = SRC / "pages" / lang / f"{page}.html"
             if page == "releases":
                 body = render_releases(release_data, lang, REPO_URL, root=root)
-                title = "版本记录 — Clash of Rust" if lang == "zh" else "Versions — Clash of Rust"
+                title = "版本记录 — Peko" if lang == "zh" else "Versions — Peko"
                 target = DIST / ("" if lang == "zh" else "en") / "releases.html"
                 target.write_text(layout(lang, page, title, title, body, release_data, file_links), encoding="utf-8")
                 print(f"  {target.relative_to(ROOT)}")

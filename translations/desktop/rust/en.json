@@ -374,7 +374,7 @@
   "doctor_privileged_confirm_detail": "Action: {summary}\n\nThis operation may prompt for administrator privileges.{detail}",
   "doctor_privileged_confirm_accept": "Authorize & run",
   "doctor_protected_blocked": "Fix execution is locked during Claude protection. Disable protection or use Fix preview.",
-  "doctor_engine_unavailable": "Background engine is not ready for doctor checks. Export diagnostics or run `cor doctor`.",
+  "doctor_engine_unavailable": "Background engine is not ready for doctor checks. Export diagnostics or run `peko-cli doctor`.",
   "action_same_ip_merge_saved": "Same-IP protocol merge settings saved and applied",
   "action_same_ip_priority_saved": "Same-IP protocol priority saved and applied",
   "action_auto_switch_policy_saved": "Auto-switch policy saved and applied",
@@ -416,5 +416,6 @@
   "traffic_empty_no_data": "No traffic recorded for this range yet. Traffic appears automatically once connections flow.",
   "traffic_detail_title": "Traffic Breakdown Detail",
   "traffic_detail_breakdown_title": "Related {dimension} breakdown",
-  "traffic_connections_count": "{count} conns"
+  "traffic_connections_count": "{count} conns",
+  "action_log_level_saved": "Log level saved and applied"
 }

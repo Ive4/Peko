@@ -1,12 +1,12 @@
 //! The renderer owns no Engine, settings writer, notification sender or tray.
 use crate::{activation, apply, apply_if_current, intent, repaint, view_state};
-use clash_client_core as yaml_core;
-use clash_client_core::config::{Language, LanguagePreference};
-use clash_client_ui::{
+use peko_client_core as yaml_core;
+use peko_client_core::config::{Language, LanguagePreference};
+use peko_client_ui::{
     AppWindow, Motion, Theme, ThemePackPalette, UiActions, UiData, YamlDocument, YamlHighlight,
     models::ViewModels,
 };
-use clash_desktop_protocol::{self as wire, HostPacket, UiEvent, WindowCommand};
+use peko_desktop_protocol::{self as wire, HostPacket, UiEvent, WindowCommand};
 use slint::{
     ComponentHandle, Model, Timer,
     winit_030::{EventResult, WinitWindowAccessor, winit},
@@ -254,7 +254,7 @@ fn bind_remote_backup(window: &AppWindow, output: &EventSender) {
 fn send_yaml(
     window: &AppWindow,
     output: &EventSender,
-    result: anyhow::Result<clash_client_core::config::documents::Action>,
+    result: anyhow::Result<peko_client_core::config::documents::Action>,
 ) {
     let document = window.global::<YamlDocument>();
     let id = document.get_request_id();
@@ -295,12 +295,12 @@ fn yaml_edit_attempt(text: &str, command: bool, alt: bool) -> bool {
 fn bind_yaml(window: &AppWindow, output: &EventSender) {
     let document = window.global::<YamlDocument>();
     document.set_available(true);
-    document.set_font_family(clash_client_ui::fonts::editor_font());
+    document.set_font_family(peko_client_ui::fonts::editor_font());
     document.set_external_editor(true);
     document.on_highlight_lines(yaml_document::highlight_lines);
     document.on_edit_attempt(|text, command, alt| yaml_edit_attempt(text.as_str(), command, alt));
     document.on_valid_query(|query| {
-        clash_client_core::config::source_view::validate_query(&query).is_ok()
+        peko_client_core::config::source_view::validate_query(&query).is_ok()
     });
     let weak = window.as_weak();
     let sender = output.clone();
@@ -325,7 +325,7 @@ fn bind_yaml(window: &AppWindow, output: &EventSender) {
     let weak = window.as_weak();
     let sender = output.clone();
     document.on_external(move || {
-        use clash_client_core::config::documents::Action;
+        use peko_client_core::config::documents::Action;
         if let Some(window) = weak.upgrade() {
             let document = window.global::<YamlDocument>();
             if document.get_editable() && !document.get_writing() {
@@ -344,7 +344,7 @@ fn bind_yaml(window: &AppWindow, output: &EventSender) {
     let weak = window.as_weak();
     let sender = output.clone();
     document.on_stop_external(move || {
-        use clash_client_core::config::documents::Action;
+        use peko_client_core::config::documents::Action;
         if let Some(window) = weak.upgrade() {
             let document = window.global::<YamlDocument>();
             if document.get_external_open() && !document.get_writing() {
@@ -359,7 +359,7 @@ fn bind_yaml(window: &AppWindow, output: &EventSender) {
     let weak = window.as_weak();
     let sender = output.clone();
     document.on_poll_external(move || {
-        use clash_client_core::config::{documents::Action, overrides};
+        use peko_client_core::config::{documents::Action, overrides};
         if let Some(window) = weak.upgrade() {
             let document = window.global::<YamlDocument>();
             if document.get_editable()
@@ -386,7 +386,7 @@ fn bind_yaml(window: &AppWindow, output: &EventSender) {
             let id = window.global::<YamlDocument>().get_request_id();
             send(&sender, UiEvent::Yaml { id, action: None });
             let _ = slint::invoke_from_event_loop(
-                clash_desktop_shell::platform::memory::release_unused_heap,
+                peko_desktop_shell::platform::memory::release_unused_heap,
             );
         }
     });
@@ -535,8 +535,8 @@ fn build_selector() -> slint::BackendSelector {
 }
 
 #[cfg(windows)]
-fn taskbar_visual_from_frame(frame: &wire::Frame) -> clash_desktop_shell::icons::TrayVisual {
-    clash_desktop_shell::icons::tray_visual_from_state(
+fn taskbar_visual_from_frame(frame: &wire::Frame) -> peko_desktop_shell::icons::TrayVisual {
+    peko_desktop_shell::icons::tray_visual_from_state(
         frame.running,
         frame.core_starting,
         frame.core_reloading,
@@ -549,8 +549,8 @@ fn taskbar_visual_from_frame(frame: &wire::Frame) -> clash_desktop_shell::icons:
 }
 
 #[cfg(windows)]
-fn taskbar_visual_from_ui(view: &UiData<'_>) -> clash_desktop_shell::icons::TrayVisual {
-    clash_desktop_shell::icons::tray_visual_from_state(
+fn taskbar_visual_from_ui(view: &UiData<'_>) -> peko_desktop_shell::icons::TrayVisual {
+    peko_desktop_shell::icons::tray_visual_from_state(
         view.get_running(),
         view.get_core_starting(),
         view.get_core_reloading(),
@@ -611,19 +611,19 @@ pub fn run() -> anyhow::Result<()> {
         anyhow::bail!("界面初始化消息无效")
     };
     anyhow::ensure!(
-        protocol == wire::PROTOCOL && version == clash_client_core::VERSION,
+        protocol == wire::PROTOCOL && version == peko_client_core::VERSION,
         "界面与后台版本不一致"
     );
     #[cfg(windows)]
-    clash_desktop_shell::platform::notification::prepare_process()?;
+    peko_desktop_shell::platform::notification::prepare_process()?;
     build_selector().select().map_err(|error| {
         anyhow::anyhow!(
-            "无法初始化桌面图形服务：{error}；纯命令行或 SSH 会话请使用 cor start，不要启动桌面主程序"
+            "无法初始化桌面图形服务：{error}；纯命令行或 SSH 会话请使用 peko-cli start，不要启动桌面主程序"
         )
     })?;
-    clash_client_ui::fonts::register_emoji()?;
+    peko_client_ui::fonts::register_emoji()?;
     #[cfg(target_os = "linux")]
-    slint::set_xdg_app_id("clash-of-rust")?;
+    slint::set_xdg_app_id("peko")?;
     let (output, events) = event_channel();
     std::thread::spawn(move || {
         let mut stdout = io::stdout();
@@ -644,7 +644,7 @@ pub fn run() -> anyhow::Result<()> {
     activation::apply_corner_metrics(&window, activation::corner_metrics(1.0, false));
     window
         .global::<Theme>()
-        .set_ui_font(clash_client_ui::fonts::preferred_ui_font());
+        .set_ui_font(peko_client_ui::fonts::preferred_ui_font());
     bind_yaml(&window, &output);
     bind_remote_backup(&window, &output);
     let language = Language::from_tag(&language).unwrap_or(Language::English);
@@ -665,11 +665,11 @@ pub fn run() -> anyhow::Result<()> {
     });
     crate::motion::refresh(&window);
     window.global::<Motion>().set_mascot_active(true);
-    window.set_app_title(clash_client_core::WINDOW_TITLE.into());
+    window.set_app_title(peko_client_core::WINDOW_TITLE.into());
     let mut models = ViewModels::default();
     models.attach(&window.global::<UiData>());
     apply(&frame, &window.global::<UiData>(), &mut models);
-    let theme_root = clash_client_core::config::Store::default_root().ok();
+    let theme_root = peko_client_core::config::Store::default_root().ok();
     appearance(&frame, &window, theme_root.as_deref());
     window
         .window()
@@ -781,7 +781,7 @@ pub fn run() -> anyhow::Result<()> {
                         // font/layout buffers. Reclaim only freed heap pages,
                         // once; keep the live renderer and its caches intact.
                         Timer::single_shot(Duration::from_millis(200), || {
-                            clash_desktop_shell::platform::memory::release_unused_heap();
+                            peko_desktop_shell::platform::memory::release_unused_heap();
                         });
                     }
                     repaint_state.before_draw(native_window);
@@ -997,7 +997,7 @@ pub fn run() -> anyhow::Result<()> {
             &opened,
             UiEvent::Opened {
                 protocol: wire::PROTOCOL,
-                version: clash_client_core::VERSION.into(),
+                version: peko_client_core::VERSION.into(),
                 metrics: metrics(&window),
                 preserve_native_state,
             },
@@ -1094,7 +1094,7 @@ fn packet(bytes: &[u8]) {
                     front.reclaim.start(
                         slint::TimerMode::SingleShot,
                         Duration::from_millis(350),
-                        clash_desktop_shell::platform::memory::release_unused_heap,
+                        peko_desktop_shell::platform::memory::release_unused_heap,
                     );
                 }
                 appearance(&data, &front.window, front.theme_root.as_deref());
@@ -1178,16 +1178,16 @@ fn packet(bytes: &[u8]) {
 #[cfg(target_os = "macos")]
 fn pick_file(
     id: u64,
-    kind: clash_desktop_protocol::FilePicker,
+    kind: peko_desktop_protocol::FilePicker,
     window: &AppWindow,
     output: &EventSender,
 ) {
-    use clash_client_core::config::LanguagePreference;
-    use clash_desktop_shell::file_dialog;
+    use peko_client_core::config::LanguagePreference;
+    use peko_desktop_shell::file_dialog;
     let language = LanguagePreference::from_tag(window.global::<UiData>().get_language().as_str())
         .unwrap_or_default()
         .resolve_desktop();
-    use clash_desktop_protocol::FilePicker;
+    use peko_desktop_protocol::FilePicker;
     let kind = match kind {
         FilePicker::Profile => file_dialog::Kind::Profile,
         FilePicker::Theme => file_dialog::Kind::Theme,
@@ -1215,7 +1215,7 @@ fn pick_file(
     }
 }
 #[cfg(not(target_os = "macos"))]
-fn pick_file(id: u64, _: clash_desktop_protocol::FilePicker, _: &AppWindow, output: &EventSender) {
+fn pick_file(id: u64, _: peko_desktop_protocol::FilePicker, _: &AppWindow, output: &EventSender) {
     send(
         output,
         UiEvent::FilePicked {
@@ -1324,7 +1324,7 @@ mod tests {
 
     #[test]
     fn external_reopen_and_stop_have_new_requests_and_ignore_in_flight_polls() {
-        use clash_client_core::config::documents::Reply;
+        use peko_client_core::config::documents::Reply;
         use slint::platform::{
             Platform, PlatformError, WindowAdapter,
             software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
@@ -1372,7 +1372,7 @@ mod tests {
         assert!(document.get_external_open());
         assert!(!document.get_writing());
 
-        document.set_revision(clash_client_core::config::overrides::revision("").into());
+        document.set_revision(peko_client_core::config::overrides::revision("").into());
         document.invoke_poll_external();
         let UiEvent::Yaml { id: poll, .. } = events.try_recv().unwrap() else {
             panic!("expected a YAML poll");

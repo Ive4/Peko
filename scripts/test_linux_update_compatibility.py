@@ -180,10 +180,10 @@ class LinuxPublishedUpdateTests(unittest.TestCase):
                     compare.assert_called_once_with(expected, '1.2.3-1')
 
     def test_installed_rpm_version_checks_package_identity_and_epoch(self):
-        for name, epoch in (('clash-of-rust', '0'), ('clash-of-rust', '2'), ('other-package', '0')):
+        for name, epoch in (('peko', '0'), ('peko', '2'), ('other-package', '0')):
             installed = subprocess.CompletedProcess([], 0, stdout=f'{name}\n{epoch}\n2.0.0-1\n')
             with self.subTest(name=name, epoch=epoch), patch.object(update, 'invoke', return_value=installed) as run:
-                if (name, epoch) == ('clash-of-rust', '0'):
+                if (name, epoch) == ('peko', '0'):
                     self.assertEqual(update.installed_version('rpm'), '2.0.0-1')
                 else:
                     with self.assertRaisesRegex(ValueError, 'identity or epoch'):
@@ -267,7 +267,7 @@ class LinuxPublishedUpdateTests(unittest.TestCase):
                     else:
                         update.install_previous(package_format, package)
                         install.assert_called_once_with(package)
-                    invoke.assert_called_once_with([*query, 'clash-of-rust'], check=False)
+                    invoke.assert_called_once_with([*query, 'peko'], check=False)
                     self.assertEqual(remove.call_count, int(result_code == 0))
 
     def test_deb_fixture_purges_present_packages_and_handles_clean_guests(self):
@@ -279,7 +279,7 @@ class LinuxPublishedUpdateTests(unittest.TestCase):
                 (0, 'not-installed', ['install']), (1, '', ['install']),
                 (2, '', []), (0, 'unknown', [])):
             with self.subTest(code=code, state=state), \
-                    patch.dict(os.environ, {'COR_LINUX_APT_CACHE': ''}), \
+                    patch.dict(os.environ, {'PEKO_LINUX_APT_CACHE': ''}), \
                     patch.object(update, 'invoke', return_value=SimpleNamespace(returncode=code, stdout=state)) as query, \
                     patch.object(linux_apt, 'privileged') as privileged:
                 if operations:
@@ -288,7 +288,7 @@ class LinuxPublishedUpdateTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'Could not check the previously installed DEB'):
                         update.install_previous('deb', package)
                 query.assert_called_once_with(
-                    ['dpkg-query', '--show', '--showformat=${db:Status-Status}', 'clash-of-rust'],
+                    ['dpkg-query', '--show', '--showformat=${db:Status-Status}', 'peko'],
                     timeout=60, check=False)
                 commands = [request.args[0] for request in privileged.call_args_list]
                 self.assertEqual([command[-3] for command in commands], operations)
@@ -316,9 +316,9 @@ class LinuxPublishedUpdateTests(unittest.TestCase):
                 with update.terminal_authorization():
                     raise RuntimeError('installation failed')
         self.assertEqual(commands[1][:3], ['install', '-m', '0440'])
-        self.assertEqual(commands[1][-1], '/etc/sudoers.d/cor-update-testtoken')
+        self.assertEqual(commands[1][-1], '/etc/sudoers.d/peko-update-testtoken')
         self.assertEqual(commands[2], ['sudo', '-n', '-v'])
-        self.assertEqual(commands[3], ['rm', '-f', '--', '/etc/sudoers.d/cor-update-testtoken'])
+        self.assertEqual(commands[3], ['rm', '-f', '--', '/etc/sudoers.d/peko-update-testtoken'])
 
     @unittest.skipUnless(hasattr(os, 'geteuid'), 'sudo authorization is Linux-only')
     def test_terminal_authorization_removes_rule_if_validation_fails(self):
@@ -331,7 +331,7 @@ class LinuxPublishedUpdateTests(unittest.TestCase):
                     self.fail('must not run without validation')
         invoke.assert_called_once_with(['sudo', '-n', '-v'], timeout=15, start_new_session=True)
         self.assertEqual(sudo.call_args.args,
-                         ('rm', '-f', '--', Path('/etc/sudoers.d/cor-update-testtoken')))
+                         ('rm', '-f', '--', Path('/etc/sudoers.d/peko-update-testtoken')))
 
     @unittest.skipUnless(sys.platform == 'linux', 'sudo authorization is Linux-only')
     def test_terminal_authorization_removes_rule_on_interruption_after_install(self):
@@ -418,7 +418,7 @@ class LinuxPublishedUpdateTests(unittest.TestCase):
                 daemon = Mock()
                 daemon.poll.return_value = 0
                 report = root/'report.json'
-                environment = {'GITHUB_ACTIONS': 'true', 'COR_LINUX_GUEST': 'true'}
+                environment = {'GITHUB_ACTIONS': 'true', 'PEKO_LINUX_GUEST': 'true'}
                 with patch.dict(os.environ, environment, clear=True), patch.object(update.sys, 'platform', 'linux'), \
                         patch.object(update.os, 'geteuid', return_value=1000, create=True), \
                         patch.object(update, 'host_arch', return_value='x64'), \
@@ -492,11 +492,11 @@ class LinuxPublishedUpdateTests(unittest.TestCase):
                 count = invoke_mock.call_count
                 installation_scope.callback(stopped.append, count)
                 if count == 1:
-                    return subprocess.CompletedProcess(command, 1, '', 'cor: GitHub 暂时限制请求')
+                    return subprocess.CompletedProcess(command, 1, '', 'peko-cli: GitHub 暂时限制请求')
                 self.assertEqual(stopped, [1])
                 status.touch()
                 return subprocess.CompletedProcess(command, 1, '',
-                                                   'cor: GitHub is temporarily rate limiting requests')
+                                                   'peko-cli: GitHub is temporarily rate limiting requests')
 
             def retry(operation, _step, _checkpoint):
                 with self.assertRaises(release_retry.ReleaseRateLimit):
@@ -517,7 +517,7 @@ class LinuxPublishedUpdateTests(unittest.TestCase):
             data = Path(temporary)
             for error in ('GitHub 暂时限制请求，请稍后再试', 'package checksum did not match'):
                 with self.subTest(error=error):
-                    results = [subprocess.CompletedProcess([], 1, '', f'cor: {error}'),
+                    results = [subprocess.CompletedProcess([], 1, '', f'peko-cli: {error}'),
                                subprocess.CompletedProcess([], 0, '{"data":{"available":true}}', '')]
                     with patch.object(update, 'invoke', side_effect=results) as invoke, \
                             patch.object(release_retry.time, 'monotonic', side_effect=[0, 100]), \
@@ -570,33 +570,33 @@ class LinuxPublishedUpdateTests(unittest.TestCase):
             self.assertEqual(run.call_args.kwargs['timeout'], expected)
 
     def test_graphical_update_selects_supported_ubuntu_and_arch_environments(self):
-        extended_guest = {'COR_LINUX_GUEST': 'true', 'COR_CI_EXTENDED_TESTS': 'true'}
+        extended_guest = {'PEKO_LINUX_GUEST': 'true', 'PEKO_CI_EXTENDED_TESTS': 'true'}
         for distro, version, package, arch, environment, expected in (
                 ('ubuntu', '24.04', 'deb', 'x64', {'RUNNER_ENVIRONMENT': 'github-hosted'}, True),
                 ('ubuntu', '20.04', 'deb', 'x64', extended_guest, True),
                 ('ubuntu', '22.04', 'deb', 'x64', extended_guest, True),
                 ('ubuntu', '26.04', 'deb', 'x64', extended_guest, True),
-                ('ubuntu', '26.04', 'deb', 'x64', {'COR_LINUX_GUEST': 'true'}, False),
-                ('ubuntu', '22.04', 'deb', 'x64', {'COR_CI_EXTENDED_TESTS': 'true'}, False),
-                ('ubuntu', '20.04', 'deb', 'arm64', {'COR_LINUX_GUEST': 'true'}, True),
+                ('ubuntu', '26.04', 'deb', 'x64', {'PEKO_LINUX_GUEST': 'true'}, False),
+                ('ubuntu', '22.04', 'deb', 'x64', {'PEKO_CI_EXTENDED_TESTS': 'true'}, False),
+                ('ubuntu', '20.04', 'deb', 'arm64', {'PEKO_LINUX_GUEST': 'true'}, True),
                 ('ubuntu', '22.04', 'deb', 'arm64', {'RUNNER_ENVIRONMENT': 'github-hosted'}, True),
                 ('ubuntu', '24.04', 'deb', 'arm64', {'RUNNER_ENVIRONMENT': 'github-hosted'}, True),
                 ('ubuntu', '26.04', 'deb', 'arm64', {'RUNNER_ENVIRONMENT': 'github-hosted'}, True),
-                ('ubuntu', '18.04', 'deb', 'arm64', {'COR_LINUX_GUEST': 'true'}, False),
+                ('ubuntu', '18.04', 'deb', 'arm64', {'PEKO_LINUX_GUEST': 'true'}, False),
                 ('ubuntu', '24.04', 'deb', 'arm64', {}, False),
-                ('ubuntu', '24.04', 'deb', 'x64', {'COR_LINUX_GUEST': 'true'}, False),
+                ('ubuntu', '24.04', 'deb', 'x64', {'PEKO_LINUX_GUEST': 'true'}, False),
                 ('ubuntu', '24.04', 'deb', 'x64', {}, False),
                 ('ubuntu', '26.04', 'deb', 'x64', {'RUNNER_ENVIRONMENT': 'github-hosted'}, False),
-                ('arch', '', 'pkg', 'x64', {'COR_LINUX_GUEST': 'true'}, True),
+                ('arch', '', 'pkg', 'x64', {'PEKO_LINUX_GUEST': 'true'}, True),
                 ('arch', '', 'pkg', 'x64', {'RUNNER_ENVIRONMENT': 'github-hosted'}, False),
-                ('fedora', '44', 'rpm', 'x64', {'COR_LINUX_GUEST': 'true'}, False)):
+                ('fedora', '44', 'rpm', 'x64', {'PEKO_LINUX_GUEST': 'true'}, False)):
             with self.subTest(distro=distro, version=version, arch=arch, environment=environment), \
                     patch.dict(os.environ, environment, clear=True), \
                     patch.object(update, 'is_disposable_test_environment', return_value=True), \
                     patch.object(update.platform, 'freedesktop_os_release',
                                  return_value={'ID': distro, 'VERSION_ID': version}):
                 self.assertIs(update.gui_target(package, arch), expected)
-        with patch.dict(os.environ, {'COR_LINUX_GUEST': 'true'}, clear=True), \
+        with patch.dict(os.environ, {'PEKO_LINUX_GUEST': 'true'}, clear=True), \
                 patch.object(update, 'is_disposable_test_environment', return_value=False), \
                 patch.object(update.platform, 'freedesktop_os_release',
                              return_value={'ID': 'ubuntu', 'VERSION_ID': '20.04'}):
@@ -616,7 +616,7 @@ class LinuxPublishedUpdateTests(unittest.TestCase):
                 ('13', 'x64', True, True, False),
                 ('11', 'arm64', True, True, False)):
             with self.subTest(version=version, arch=arch, local=local, extended=extended), \
-                    patch.dict(os.environ, {'COR_CI_EXTENDED_TESTS': str(extended).lower()}, clear=True), \
+                    patch.dict(os.environ, {'PEKO_CI_EXTENDED_TESTS': str(extended).lower()}, clear=True), \
                     patch.object(update, 'is_local_guest', return_value=local), \
                     patch.object(update.platform, 'freedesktop_os_release',
                                  return_value={'ID': 'debian', 'VERSION_ID': version}):
@@ -679,7 +679,7 @@ class LinuxPublishedUpdateTests(unittest.TestCase):
                                      os_release_id='arch', os_release_version='', full_desktop=False, hosted=False,
                                      matrix_entry=lambda: {'os': 'ubuntu-24.04'})
             guest = SimpleNamespace(target=target, kvm=True, architecture='x86_64',
-                                    remote=Mock(), environment='cd ~/cor-source && COR_LINUX_GUEST=true ')
+                                    remote=Mock(), environment='cd ~/peko-source && PEKO_LINUX_GUEST=true ')
             fixture = root/'fixture directory'
             package_future = Mock()
             package_future.result.return_value = archive
@@ -712,7 +712,7 @@ class LinuxPublishedUpdateTests(unittest.TestCase):
                                      os_release_id='ubuntu', os_release_version='20.04',
                                      full_desktop=False, hosted=False)
             guest = SimpleNamespace(target=target, kvm=False, architecture='aarch64',
-                                    remote=Mock(), environment='cd ~/cor-source && COR_LINUX_GUEST=true ')
+                                    remote=Mock(), environment='cd ~/peko-source && PEKO_LINUX_GUEST=true ')
             package_future = Mock()
             package_future.result.return_value = archive
             with patch.object(linux_ci, 'REPORT', root):
@@ -870,12 +870,12 @@ else:
                     self.assertRaisesRegex(TimeoutError, 'not attached'):
                 update.run_installation(code, started, check_interrupted=lambda: None)
             self.assertFalse(started.exists())
-            self.assertRegex(stop.call_args.args[0], r'^cor-install-[a-f0-9]{32}\.scope$')
+            self.assertRegex(stop.call_args.args[0], r'^peko-install-[a-f0-9]{32}\.scope$')
             self.assertRegex(stop.call_args.kwargs['Description'], r' [a-f0-9]{32}$')
 
     @unittest.skipUnless(sys.platform == 'linux', 'requires Linux process groups')
     def test_installation_scope_stops_only_its_verified_unit_and_checks_for_survivors(self):
-        unit = 'cor-install-test.scope'
+        unit = 'peko-install-test.scope'
         events = Path('/sys/fs/cgroup/system.slice')/unit/'cgroup.events'
 
         def read(path):
@@ -890,12 +890,12 @@ else:
                 self.assertRaisesRegex(RuntimeError, 'still contains processes'), ExitStack() as scope:
             update.invoke([sys.executable, '-B', '-c', 'pass'], installation_scope=scope)
             stop.assert_not_called()
-        stop.assert_called_once_with(unit, Description='Clash of Rust installation fixture test')
+        stop.assert_called_once_with(unit, Description='Peko installation fixture test')
         stop_group.assert_not_called()
 
     @unittest.skipUnless(sys.platform == 'linux', 'requires Linux cgroup paths')
     def test_installation_gate_recognizes_unified_hybrid_and_legacy_cgroups(self):
-        unit = 'cor-install-test.scope'
+        unit = 'peko-install-test.scope'
         group = '/system.slice/'+unit
         command = update.installation_command(['unused'], unit, 'Test scope', 60)
         code = command[command.index('-c')+1]
@@ -996,7 +996,7 @@ with fixture_signals():
             '5\t1\t1\t1\t1\t1\t20\t12\t32\t24\t90\tSettings\n'
         ).encode()
         region = (60, 44, 1200, 102)
-        with patch.dict(os.environ, {'COR_LINUX_VM_ACCELERATION': 'tcg'}), \
+        with patch.dict(os.environ, {'PEKO_LINUX_VM_ACCELERATION': 'tcg'}), \
                 patch.object(linux_gui.platform, 'machine', return_value='x86_64'), \
                 patch.object(linux_gui.subprocess, 'check_output', return_value=b'image') as prepare, \
                 patch.object(linux_gui.subprocess, 'run', return_value=SimpleNamespace(stdout=tsv)) as ocr:
@@ -1007,7 +1007,7 @@ with fixture_signals():
         with tempfile.TemporaryDirectory() as temporary:
             navigation = linux_gui.UpdateNavigation(Path(temporary), self.version)
             navigation.lines = lines
-            with patch.dict(os.environ, {'COR_LINUX_VM_ACCELERATION': 'tcg'}), \
+            with patch.dict(os.environ, {'PEKO_LINUX_VM_ACCELERATION': 'tcg'}), \
                     patch.object(linux_gui.platform, 'machine', return_value='x86_64'), \
                     patch.object(navigation, 'capture', return_value=True) as capture:
                 self.assertEqual(navigation.locate(('Settings',), region=region), (78, 56))
@@ -1023,7 +1023,7 @@ with fixture_signals():
             for acceleration, expected in (('tcg', 2700), ('kvm', linux_gui.DESKTOP_UPDATE_TIMEOUT),
                                            ('', linux_gui.DESKTOP_UPDATE_TIMEOUT)):
                 with self.subTest(architecture=architecture, acceleration=acceleration), \
-                        patch.dict(os.environ, {'COR_LINUX_VM_ACCELERATION': acceleration}), \
+                        patch.dict(os.environ, {'PEKO_LINUX_VM_ACCELERATION': acceleration}), \
                         patch.object(linux_gui.platform, 'machine', return_value=architecture):
                     self.assertEqual(linux_gui.desktop_update_timeout(), expected)
 
@@ -1668,14 +1668,14 @@ with fixture_signals():
         with tempfile.TemporaryDirectory() as temporary:
             work = Path(temporary)
             data = work/'profile'
-            directory = work/'clash-of-rust-update-test'
+            directory = work/'peko-update-test'
             directory.mkdir()
             package = directory/self.name
             package.write_bytes(b'public release package')
             published = {'version': self.version, 'package': self.name, 'sha256': update.sha256(package)}
             status = {'directory': str(directory), 'version': self.version}
             plan = {'version': self.version, 'package': str(package), 'parent': 41,
-                    'executable': str(linux_gui.APP/'clash-of-rust'), 'data_dir': str(data),
+                    'executable': str(linux_gui.APP/'peko'), 'data_dir': str(data),
                     'restart': True, 'terminal': None, 'sha256': published['sha256']}
             update.write_json(directory/'plan.json', plan)
             self.assertEqual(linux_gui.verified_gui_download(status, published, 41, work, data), package)
@@ -1683,7 +1683,7 @@ with fixture_signals():
                 linux_gui.verified_gui_download(status, published, 41, directory, data)
             with self.assertRaisesRegex(RuntimeError, 'GUI handoff'):
                 linux_gui.verified_gui_download(status, published, 42, work, data)
-            for change in ({'terminal': {'enabled': True}}, {'executable': '/tmp/cor'}, {'data_dir': '/tmp'}):
+            for change in ({'terminal': {'enabled': True}}, {'executable': '/tmp/peko-cli'}, {'data_dir': '/tmp'}):
                 update.write_json(directory/'plan.json', dict(plan, **change))
                 with self.assertRaisesRegex(RuntimeError, 'GUI handoff'):
                     linux_gui.verified_gui_download(status, published, 41, work, data)
@@ -1702,15 +1702,15 @@ with fixture_signals():
     def test_gui_only_accepts_pkexec_using_the_installer_frozen_snapshot(self):
         import fcntl
 
-        descriptor = os.memfd_create('cor-update', os.MFD_ALLOW_SEALING)
+        descriptor = os.memfd_create('peko-update', os.MFD_ALLOW_SEALING)
         with os.fdopen(descriptor, 'wb') as sealed, tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            directory = root/'clash-of-rust-update-test'
+            directory = root/'peko-update-test'
             directory.mkdir()
             package = directory/self.name
             executable = directory/'update-helper'
             executable.write_bytes(b'installed GUI fixture')
-            (root/'clash-of-rust').write_bytes(executable.read_bytes())
+            (root/'peko').write_bytes(executable.read_bytes())
             helper = root/'41'
             snapshot = helper/'fd/3'
             snapshot.parent.mkdir(parents=True)
@@ -1752,7 +1752,7 @@ with fixture_signals():
                 with self.assertRaisesRegex(RuntimeError, 'match the GUI download'):
                     linux_gui.verify_gui_pkexec(package, tool, '0'*64, proc=root)
                 (helper/'exe').unlink()
-                (helper/'exe').symlink_to(root/'clash-of-rust')
+                (helper/'exe').symlink_to(root/'peko')
                 with self.assertRaisesRegex(RuntimeError, 'staged GUI installer'):
                     linux_gui.verify_gui_pkexec(package, tool, digest, proc=root)
                 (pkexec/'cmdline').write_bytes(b'\0'.join([*prefix, os.fsencode(package), b'']))
@@ -1781,7 +1781,7 @@ with fixture_signals():
 
     def test_deb_requires_complete_installed_state_audit_and_executables(self):
         with tempfile.TemporaryDirectory() as temporary, patch.object(linux_gui, 'APP', Path(temporary)):
-            for name in ('clash-of-rust', 'cor', 'clash-desktop-ui', 'resources/mihomo'):
+            for name in ('peko', 'peko-cli', 'peko-desktop-ui', 'resources/mihomo'):
                 executable = Path(temporary)/name
                 executable.parent.mkdir(exist_ok=True)
                 executable.touch(mode=0o755)
@@ -1887,7 +1887,7 @@ with fixture_signals():
                     properties = dict(argument.removeprefix('--property=').split('=', 1)
                                       for argument in arguments if argument.startswith('--property='))
                     unit = next(arg.removeprefix('--unit=') for arg in arguments if arg.startswith('--unit='))
-                    self.assertRegex(unit, r'^cor-desktop-[a-f0-9]{24}\.service$')
+                    self.assertRegex(unit, r'^peko-desktop-[a-f0-9]{24}\.service$')
                     self.assertNotIn(unit, units)
                     units.add(unit)
                     description = next(arg.removeprefix('--description=') for arg in arguments
@@ -1985,7 +1985,7 @@ with fixture_signals():
 
     def test_gui_account_cleanup_stops_only_verified_disposable_user_processes(self):
         user = 'corgui' + '1'*24
-        home = Path('/tmp/cor-desktop-test/home')
+        home = Path('/tmp/peko-desktop-test/home')
         busy = subprocess.CalledProcessError(8, ['userdel'])
         killed = subprocess.CompletedProcess(['pkill'], 0)
         removed = subprocess.CompletedProcess(['userdel'], 0)
@@ -2140,9 +2140,9 @@ with fixture_signals():
                 self.assertIn('update_from_ci: ${{ inputs.update_from_ci }}', text)
                 self.assertIn('update_release: ${{ inputs.update_release }}', text)
         shared = (workflows/'linux-compatibility.yml').read_text()
-        self.assertIn("COR_LINUX_UPDATE_FROM_CI: ${{ matrix.arch == 'x64' && inputs.update_from_ci || '' }}",
+        self.assertIn("PEKO_LINUX_UPDATE_FROM_CI: ${{ matrix.arch == 'x64' && inputs.update_from_ci || '' }}",
                       shared)
-        self.assertIn("COR_LINUX_UPDATE_RELEASE: ${{ matrix.arch == 'x64' && inputs.update_release || '' }}",
+        self.assertIn("PEKO_LINUX_UPDATE_RELEASE: ${{ matrix.arch == 'x64' && inputs.update_release || '' }}",
                       shared)
 
 

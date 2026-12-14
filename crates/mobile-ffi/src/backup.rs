@@ -3,7 +3,7 @@ use super::{
     validate_custom_rule_references,
 };
 use anyhow::{Context, Result, ensure};
-use clash_client_core::{
+use peko_client_core::{
     api::Api,
     config::{
         Profile, Settings,

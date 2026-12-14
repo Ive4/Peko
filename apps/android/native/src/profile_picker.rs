@@ -1,6 +1,6 @@
 use crate::messages;
 use anyhow::{Context, Result, ensure};
-use clash_mobile_runtime::core::config::Language;
+use peko_mobile_runtime::core::config::Language;
 use std::sync::{
     Arc,
     atomic::{AtomicI32, Ordering},

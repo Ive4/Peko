@@ -1095,249 +1095,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "clash-android"
-version = "1.0.0-beta1"
-dependencies = [
- "android_logger",
- "anyhow",
- "async-trait",
- "base64 0.23.1",
- "clash-client-core",
- "clash-mobile-runtime",
- "flclash-core",
- "futures-util",
- "i-slint-core",
- "jni 0.22.4",
- "log",
- "meow-api",
- "meow-common",
- "meow-config",
- "meow-proxy",
- "meow-rules",
- "rustix 1.1.6",
- "serde",
- "serde_json",
- "slint",
- "slint-build",
- "tempfile",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "yaml_serde",
-]
-
-[[package]]
-name = "clash-cli"
-version = "1.0.0-beta1"
-dependencies = [
- "anyhow",
- "base64 0.23.1",
- "chrono",
- "clash-client-core",
- "clash-client-runtime",
- "libc",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "unicode-width",
- "uuid",
- "windows-sys 0.61.2",
- "yaml_serde",
-]
-
-[[package]]
-name = "clash-client-core"
-version = "1.0.0-beta1"
-dependencies = [
- "age",
- "anyhow",
- "base64 0.23.1",
- "bytes",
- "chrono",
- "directories",
- "fancy-regex",
- "flclash-profile-codec",
- "futures-util",
- "hyper-util",
- "libc",
- "libyaml-rs",
- "memmap2",
- "regex",
- "reqwest",
- "resvg",
- "roxmltree",
- "rquickjs",
- "same-file",
- "semver",
- "serde",
- "serde-saphyr",
- "serde_json",
- "sha2 0.11.1",
- "sys-locale",
- "sysinfo 0.40.1",
- "tempfile",
- "tokio",
- "tokio-rustls",
- "uuid",
- "webpki-root-certs",
- "yaml_serde",
- "zeroize",
- "zip",
-]
-
-[[package]]
-name = "clash-client-runtime"
-version = "1.0.0-beta1"
-dependencies = [
- "age",
- "anyhow",
- "base64 0.23.1",
- "block2 0.6.2",
- "chrono",
- "clash-client-core",
- "directories",
- "futures-util",
- "libc",
- "objc2 0.6.5",
- "objc2-foundation 0.3.2",
- "objc2-user-notifications 0.3.2",
- "regex",
- "reqwest",
- "roxmltree",
- "semver",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "tempfile",
- "tokio",
- "uuid",
- "windows 0.62.2",
- "windows-sys 0.61.2",
- "winreg",
- "yaml_serde",
- "zbus 6.2.1",
-]
-
-[[package]]
-name = "clash-client-ui"
-version = "1.0.0-beta1"
-dependencies = [
- "i-slint-core",
- "slint",
- "slint-build",
-]
-
-[[package]]
-name = "clash-desktop-protocol"
-version = "1.0.0-beta1"
-dependencies = [
- "postcard",
- "serde",
-]
-
-[[package]]
-name = "clash-desktop-shell"
-version = "1.0.0-beta1"
-dependencies = [
- "anyhow",
- "block2 0.6.2",
- "clash-client-runtime",
- "futures-util",
- "libc",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "objc2-user-notifications 0.3.2",
- "reqwest",
- "serde_json",
- "tokio",
- "tray-icon",
- "uuid",
- "windows 0.62.2",
- "windows-sys 0.61.2",
- "winreg",
- "zbus 6.2.1",
-]
-
-[[package]]
-name = "clash-desktop-ui"
-version = "1.0.0-beta1"
-dependencies = [
- "anyhow",
- "clash-client-core",
- "clash-client-ui",
- "clash-desktop-protocol",
- "clash-desktop-shell",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-quartz-core 0.3.2",
- "serde",
- "serde_json",
- "slint",
- "windows 0.62.2",
- "windows-sys 0.61.2",
- "winreg",
-]
-
-[[package]]
-name = "clash-mobile-runtime"
-version = "1.0.0-beta1"
-dependencies = [
- "anyhow",
- "clash-client-core",
- "reqwest",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "tempfile",
- "tokio",
- "uuid",
- "yaml_serde",
-]
-
-[[package]]
-name = "clash-of-rust"
-version = "1.0.0-beta1"
-dependencies = [
- "anyhow",
- "arboard",
- "base64 0.23.1",
- "block2 0.6.2",
- "chrono",
- "clash-client-core",
- "clash-client-runtime",
- "clash-client-ui",
- "clash-desktop-protocol",
- "clash-desktop-shell",
- "clash-desktop-ui",
- "directories",
- "futures-util",
- "libc",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "objc2-user-notifications 0.3.2",
- "regex",
- "reqwest",
- "semver",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "slint",
- "tempfile",
- "tokio",
- "tray-icon",
- "uuid",
- "windows 0.62.2",
- "windows-sys 0.61.2",
- "winit",
- "winreg",
- "yaml_serde",
- "zbus 6.2.1",
-]
-
-[[package]]
 name = "clipboard-win"
 version = "5.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5784,6 +5541,267 @@ checksum = "f8ed6a7761f76e3b9f92dfb0a60a6a6477c61024b775147ff0973a02653abaf2"
 dependencies = [
  "digest 0.10.7",
  "hmac 0.12.1",
+]
+
+[[package]]
+name = "peko"
+version = "1.0.0-beta1"
+dependencies = [
+ "anyhow",
+ "arboard",
+ "base64 0.23.1",
+ "block2 0.6.2",
+ "chrono",
+ "directories",
+ "futures-util",
+ "libc",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "objc2-user-notifications 0.3.2",
+ "peko-client-core",
+ "peko-client-runtime",
+ "peko-client-ui",
+ "peko-desktop-protocol",
+ "peko-desktop-shell",
+ "peko-desktop-ui",
+ "regex",
+ "reqwest",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "slint",
+ "tempfile",
+ "tokio",
+ "tray-icon",
+ "uuid",
+ "windows 0.62.2",
+ "windows-sys 0.61.2",
+ "winit",
+ "winreg",
+ "yaml_serde",
+ "zbus 6.2.1",
+]
+
+[[package]]
+name = "peko-android"
+version = "1.0.0-beta1"
+dependencies = [
+ "android_logger",
+ "anyhow",
+ "async-trait",
+ "base64 0.23.1",
+ "flclash-core",
+ "futures-util",
+ "i-slint-core",
+ "jni 0.22.4",
+ "log",
+ "meow-api",
+ "meow-common",
+ "meow-config",
+ "meow-proxy",
+ "meow-rules",
+ "peko-client-core",
+ "peko-mobile-runtime",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "yaml_serde",
+]
+
+[[package]]
+name = "peko-cli"
+version = "1.0.0-beta1"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "chrono",
+ "libc",
+ "peko-client-core",
+ "peko-client-runtime",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "unicode-width",
+ "uuid",
+ "windows-sys 0.61.2",
+ "yaml_serde",
+]
+
+[[package]]
+name = "peko-client-core"
+version = "1.0.0-beta1"
+dependencies = [
+ "age",
+ "anyhow",
+ "base64 0.23.1",
+ "bytes",
+ "chrono",
+ "directories",
+ "fancy-regex",
+ "flclash-profile-codec",
+ "futures-util",
+ "hyper-util",
+ "libc",
+ "libyaml-rs",
+ "memmap2",
+ "regex",
+ "reqwest",
+ "resvg",
+ "roxmltree",
+ "rquickjs",
+ "same-file",
+ "semver",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "sha2 0.11.1",
+ "sys-locale",
+ "sysinfo 0.40.1",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+ "uuid",
+ "webpki-root-certs",
+ "yaml_serde",
+ "zeroize",
+ "zip",
+]
+
+[[package]]
+name = "peko-client-runtime"
+version = "1.0.0-beta1"
+dependencies = [
+ "age",
+ "anyhow",
+ "base64 0.23.1",
+ "block2 0.6.2",
+ "chrono",
+ "directories",
+ "futures-util",
+ "libc",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "objc2-user-notifications 0.3.2",
+ "peko-client-core",
+ "regex",
+ "reqwest",
+ "roxmltree",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "tokio",
+ "uuid",
+ "windows 0.62.2",
+ "windows-sys 0.61.2",
+ "winreg",
+ "yaml_serde",
+ "zbus 6.2.1",
+]
+
+[[package]]
+name = "peko-client-ui"
+version = "1.0.0-beta1"
+dependencies = [
+ "i-slint-core",
+ "slint",
+ "slint-build",
+]
+
+[[package]]
+name = "peko-desktop-protocol"
+version = "1.0.0-beta1"
+dependencies = [
+ "postcard",
+ "serde",
+]
+
+[[package]]
+name = "peko-desktop-shell"
+version = "1.0.0-beta1"
+dependencies = [
+ "anyhow",
+ "block2 0.6.2",
+ "futures-util",
+ "libc",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "objc2-user-notifications 0.3.2",
+ "peko-client-runtime",
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "tray-icon",
+ "uuid",
+ "windows 0.62.2",
+ "windows-sys 0.61.2",
+ "winreg",
+ "zbus 6.2.1",
+]
+
+[[package]]
+name = "peko-desktop-ui"
+version = "1.0.0-beta1"
+dependencies = [
+ "anyhow",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-quartz-core 0.3.2",
+ "peko-client-core",
+ "peko-client-ui",
+ "peko-desktop-protocol",
+ "peko-desktop-shell",
+ "serde",
+ "serde_json",
+ "slint",
+ "windows 0.62.2",
+ "windows-sys 0.61.2",
+ "winreg",
+]
+
+[[package]]
+name = "peko-mobile-runtime"
+version = "1.0.0-beta1"
+dependencies = [
+ "anyhow",
+ "peko-client-core",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "tokio",
+ "uuid",
+ "yaml_serde",
+]
+
+[[package]]
+name = "peko-tun-launcher"
+version = "1.0.0-beta1"
+dependencies = [
+ "anyhow",
+ "libc",
+ "peko-client-core",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "tokio",
+ "uuid",
+ "windows-sys 0.61.2",
+ "winreg",
+ "yaml_serde",
 ]
 
 [[package]]

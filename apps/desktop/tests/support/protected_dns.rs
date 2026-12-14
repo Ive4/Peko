@@ -1,5 +1,5 @@
 //! Exercises production DNS URLs over a real peer interface in an isolated VM.
-use clash_of_rust::{
+use peko::{
     config::Settings,
     engine::{Engine, ProxyMode, Scope},
 };

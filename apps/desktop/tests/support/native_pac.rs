@@ -1,12 +1,12 @@
-use clash_client_core::{
-    file_hash,
-    pac_rules::{Decision, Rules},
-};
-use clash_of_rust::{
+use peko::{
     config::Store,
     engine::{
         Engine, PacEffective, PacSource, refresh_pac, refresh_pac_with_loopback_ca, set_pac_source,
     },
+};
+use peko_client_core::{
+    file_hash,
+    pac_rules::{Decision, Rules},
 };
 use reqwest::{Certificate, Client, Url};
 use serde::Deserialize;
@@ -215,7 +215,7 @@ async fn check_egress(
             .remote_addr()
             .expect("PAC client did not report its connected peer");
         assert_eq!(peer, ([127, 0, 0, 1], port).into(), "{target}");
-        assert_eq!(response.text().await.unwrap(), "cor-pac-loopback\n");
+        assert_eq!(response.text().await.unwrap(), "peko-pac-loopback\n");
         println!("PASS: {evaluator} chose {route} for {target}, connected peer {peer}");
     }
 }

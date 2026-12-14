@@ -25,7 +25,7 @@ const HEIGHT: u32 = 852;
 #[test]
 fn live_detail_and_disconnect_work_before_diagnostics_for_the_live_view_arrive() {
     use crate::{connection_detail, request_diagnostics};
-    use clash_mobile_runtime::core::{api, config::Language};
+    use peko_mobile_runtime::core::{api, config::Language};
     use tokio::sync::watch;
 
     let controls = AndroidControls::new(connection_detail::CONNECTIONS_PAGE);
@@ -122,7 +122,7 @@ fn live_detail_and_disconnect_work_before_diagnostics_for_the_live_view_arrive()
 #[test]
 fn a_queued_diagnostic_frame_cannot_restore_rows_or_record_details_after_reload() {
     use crate::{connection_detail, request_diagnostics};
-    use clash_mobile_runtime::core::{api::RecordedConnection, config::Language};
+    use peko_mobile_runtime::core::{api::RecordedConnection, config::Language};
     use tokio::sync::watch;
 
     let controls = AndroidControls::new(connection_detail::CONNECTIONS_PAGE);
@@ -184,7 +184,7 @@ fn a_queued_diagnostic_frame_cannot_restore_rows_or_record_details_after_reload(
 #[test]
 fn request_diagnostics_toggle_carries_the_core_context_from_the_visible_frame() {
     use crate::request_diagnostics::{CoreContext, SnapshotStatus, Status};
-    use clash_mobile_runtime::core::config::Language;
+    use peko_mobile_runtime::core::config::Language;
     use tokio::sync::watch;
 
     let controls = AndroidControls::new(3);
@@ -232,7 +232,7 @@ fn request_diagnostics_toggle_carries_the_core_context_from_the_visible_frame() 
 #[test]
 fn request_diagnostics_dns_view_is_available_with_recording_off() {
     use crate::request_diagnostics::{CoreContext, Sample, ui::Projection};
-    use clash_mobile_runtime::core::config::Language;
+    use peko_mobile_runtime::core::config::Language;
     use tokio::sync::watch;
 
     let controls = AndroidControls::new(3);
@@ -287,7 +287,7 @@ fn request_diagnostics_dns_view_is_available_with_recording_off() {
 #[test]
 fn a_failed_dns_snapshot_keeps_the_recording_off_control() {
     use crate::request_diagnostics;
-    use clash_mobile_runtime::core::config::Language;
+    use peko_mobile_runtime::core::config::Language;
     use tokio::sync::watch;
 
     let controls = AndroidControls::new(3);

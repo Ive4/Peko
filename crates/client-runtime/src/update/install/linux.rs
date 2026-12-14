@@ -68,7 +68,9 @@ impl Installer {
                     "Arch 安装包的版本与 Release 不一致"
                 );
                 ensure!(
-                    self.query("-Q", Path::new("clash-of-rust"))? == arch_version(crate::VERSION)?,
+                    self.query("-Q", Path::new("peko"))
+                        .or_else(|_| self.query("-Q", Path::new("clash-of-rust")))?
+                        == arch_version(crate::VERSION)?,
                     "已安装的 Arch 版本发生变化，请重新打开客户端后检查更新"
                 );
             }
@@ -85,7 +87,7 @@ impl Installer {
         let output = std::str::from_utf8(&result.stdout).context("Arch 包信息格式无效")?;
         let fields: Vec<_> = output.split_whitespace().collect();
         match fields.as_slice() {
-            ["clash-of-rust", version] if result.status.success() => Ok((*version).into()),
+            ["peko" | "clash-of-rust", version] if result.status.success() => Ok((*version).into()),
             _ => bail!("Arch 包的身份与官方安装不一致"),
         }
     }
@@ -95,7 +97,7 @@ fn arch_version(value: &str) -> Result<String> {
     let version = semver::Version::parse(value).context("Arch 安装包版本号无效")?;
     ensure!(version.build.is_empty(), "Arch 安装包版本号无效");
     let base = format!("{}.{}.{}", version.major, version.minor, version.patch);
-    if let Some(revision) = clash_client_core::update::channel::maintenance_revision(&version) {
+    if let Some(revision) = peko_client_core::update::channel::maintenance_revision(&version) {
         Ok(format!("{base}.{revision}-1"))
     } else if version.pre.is_empty() {
         Ok(format!("{base}-1"))

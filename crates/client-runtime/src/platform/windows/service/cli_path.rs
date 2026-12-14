@@ -60,7 +60,7 @@ pub(super) fn set(enabled: bool) -> Result<()> {
         ensure!(
             directory != program_files
                 && directory.starts_with(&program_files)
-                && directory.join("cor.exe").is_file()
+                && directory.join("peko-cli.exe").is_file()
                 && !path.contains([';', '%', '"', '\r', '\n']),
             "仅支持将 Program Files 下的客户端添加到系统 PATH"
         );

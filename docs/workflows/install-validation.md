@@ -8,7 +8,7 @@ CI 负责发行构建、候选安装包及基本代理/TUN 验收，Publish Rele
 
 ## 安装包压缩
 
-发行构建使用体积优化和符号剥离，按 [Cargo 配置语义](https://doc.rust-lang.org/cargo/reference/profiles.html#lto)以 `lto = "off"` 完全关闭 LTO；`false` 仍可能启用 crate 内部 ThinLTO，不用于此策略。包级 profile 覆盖会重置继承的 `strip`，因此所有带覆盖的发行包都显式设置 `strip = "symbols"`，Linux 导出还会拒绝残留 `.symtab`/`.strtab` 的 ELF。安装包压缩在打包阶段覆盖内核、Geo 和其余内容，不为提高压缩率改变运行时数据格式。Windows 使用 solid LZMA，x64 字典为 128 MiB，ARM64 为 64 MiB；这是已通过打包器初始化的边界，ARM64 更大字典曾失败，不再盲目提高。DEB 使用最高 xz 预设 9 和 extreme 策略。macOS 优先生成并验证历史两架构均最小的 ULMO，成功即复用，不再重复生成另外三种格式。ULMO 失败时才从同一份已签名 App 比较 UDBZ、ULFO 与 zlib 级别 9 的 UDZO，逐个验证后选最小；全部失败则终止，不覆盖旧包。公证及装订在最终选择之后执行。
+发行构建使用体积优化和符号剥离，按 [Cargo 配置语义](https://doc.rust-lang.org/cargo/reference/profiles.html#lto)启用 `lto = "thin"`，并对桌面与 CLI 主程序及 UI 相关包配置 `codegen-units = 1` 以消除跨 crate 重复代码与多余单态化副本。包级 profile 覆盖会重置继承的 `strip`，因此所有带覆盖的发行包都显式设置 `strip = "symbols"`，Linux 导出还会拒绝残留 `.symtab`/`.strtab` 的 ELF。安装包压缩在打包阶段覆盖内核、Geo 和其余内容，不为提高压缩率改变运行时数据格式。Windows 使用 solid LZMA，x64 字典为 128 MiB，ARM64 为 64 MiB；这是已通过打包器初始化的边界，ARM64 更大字典曾失败，不再盲目提高。DEB 使用最高 xz 预设 9 和 extreme 策略。macOS 优先生成并验证历史两架构均最小的 ULMO，成功即复用，不再重复生成另外三种格式。ULMO 失败时才从同一份已签名 App 比较 UDBZ、ULFO 与 zlib 级别 9 的 UDZO，逐个验证后选最小；全部失败则终止，不覆盖旧包。公证及装订在最终选择之后执行。
 
 Android 按 ABI 分包，在 CI 候选包阶段用 DEFLATE 级别 9 重压已压缩成员与四份 Geo 资源；原有不压缩的 DEX、资源表和原生库保持其方式，不破坏 mmap 和对齐约束。启动图标使用从源图生成的 432px Android 前景成品，避免把 1254px 源图原样存入每个 APK；逐项校验解压后长度与 SHA256，然后重新进行 16 KiB 对齐、同身份签名和签名验证，失败保留原包，结果不更小时仍使用原包。证书身份兼容 apksigner 的编号、SDK 区间以及 Build Tools 37 的 `Signer:`、`V3.0 Signer` 等输出，读取签名者的证书 SHA256 并去重比较；非法摘要直接拒绝，Source Stamp 和公钥摘要不作为安装签名。格式以实际批准 SDK 分发包为准，[AOSP ApkSignerTool](https://android.googlesource.com/platform/tools/apksig/+/refs/heads/main/src/apksigner/java/com/android/apksigner/ApkSignerTool.java)主线源码只作参考。体积变化写入 `android-report/<ABI>/build.json` 的 `compression`；此操作发生在网络验收前，发布只复用已验收内容并重新发行签名。
 
@@ -24,8 +24,8 @@ Android 按 ABI 分包，在 CI 候选包阶段用 DEFLATE 级别 9 重压已压
 
 | 平台 | 验证位置与检查 |
 | --- | --- |
-| Windows x64 / ARM64 | 生成并扫描 EXE；在 Program Files 下含中文与空格的自定义目录验证实际安装、PATH 中的 `cor`、服务注册、普通用户代理/TUN、卸载后 PATH 恢复及用户文件保留。更新专项同时检查 PATH 去重、安装闸门及写入失败回滚；GUI 和服务异常退出归扩展测试。PE 图标、扫描版本和逐文件 SHA256 进入收据。 |
-| macOS Intel / Apple Silicon | 生成 DMG；核对版本、架构、资源及 ad-hoc 签名，并验证安装后代理/TUN。在隔离用户目录启动应用，检查新的 zsh 登录 shell 通过 PATH 调用 `cor`、找到包内资源和桌面后台。窗口和界面重建归扩展测试。界面辅助包使用独立身份及 `LSUIElement`；没有 Developer ID 与 Apple 公证。 |
+| Windows x64 / ARM64 | 生成并扫描 EXE；在 Program Files 下含中文与空格的自定义目录验证实际安装、PATH 中的 `peko-cli`、服务注册、普通用户代理/TUN、卸载后 PATH 恢复及用户文件保留。更新专项同时检查 PATH 去重、安装闸门及写入失败回滚；GUI 和服务异常退出归扩展测试。PE 图标、扫描版本和逐文件 SHA256 进入收据。 |
+| macOS Intel / Apple Silicon | 生成 DMG；核对版本、架构、资源及 ad-hoc 签名，并验证安装后代理/TUN。在隔离用户目录启动应用，检查新的 zsh 登录 shell 通过 PATH 调用 `peko-cli`、找到包内资源和桌面后台。窗口和界面重建归扩展测试。界面辅助包使用独立身份及 `LSUIElement`；没有 Developer ID 与 Apple 公证。 |
 | Linux x64 / ARM64 | 同一份 DEB 先在 Ubuntu 20.04 构建容器安装，再在 Ubuntu 22.04 原生 runner 验证安装后的代理/TUN及授权；GUI 归扩展测试。 |
 | Ubuntu 固定版本 x64 / ARM64 | [Ubuntu Compatibility](ubuntu-compatibility.md) 复验候选安装和代理/TUN。ARM64 和 20.04 x64 使用固定的 Ubuntu 容器。显式 x64 更新专项为 20.04 使用 5.4 GA 内核的云镜像。 |
 | Debian 12 / 13 x64 / ARM64 | [Debian Compatibility](debian-compatibility.md) 使用各版本固定的官方容器复验候选安装和代理/TUN。显式 x64 更新专项使用官方云镜像。 |

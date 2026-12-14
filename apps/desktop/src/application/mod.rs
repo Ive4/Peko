@@ -40,9 +40,12 @@ mod ui_testing;
 mod ui_tests;
 mod window_state;
 use crate::messages;
-use clash_client_core::messages as shared_messages;
-use clash_client_core::model::contains_query;
-use clash_of_rust::{
+use claude as claude_view;
+use desktop_application_capture as application_capture_view;
+use desktop_application_rules as application_rules_view;
+use futures_util::future::{AbortHandle, Abortable};
+use interaction as desktop_view;
+use peko::{
     config::{
         AccentColor, Language, LanguagePreference, Profile, Settings, Store, ThemeMode,
         backup::RestoreScope,
@@ -58,11 +61,8 @@ use clash_of_rust::{
     rule_manager::{self, ProfileRules},
     tray, update,
 };
-use claude as claude_view;
-use desktop_application_capture as application_capture_view;
-use desktop_application_rules as application_rules_view;
-use futures_util::future::{AbortHandle, Abortable};
-use interaction as desktop_view;
+use peko_client_core::messages as shared_messages;
+use peko_client_core::model::contains_query;
 use rules as rules_view;
 use runtime as desktop_runtime;
 use runtime::Task;
@@ -176,7 +176,7 @@ fn english_desktop_notice(message: &str) -> Option<String> {
         "无法打开 Release 页面" => ("Could not open the release page", detail.into()),
         "无法保存窗口状态" => (
             "Could not save window state",
-            clash_client_core::error_message::localize(detail, Language::English),
+            peko_client_core::error_message::localize(detail, Language::English),
         ),
         "退出失败" => ("Exit failed", detail.into()),
         "读取上次安装结果失败" => (
@@ -199,7 +199,7 @@ fn english_desktop_notice(message: &str) -> Option<String> {
         "菜单栏图标不可用" => ("Menu bar icon unavailable", tray_detail(detail).into()),
         "初始化失败" => (
             "Initialization failed",
-            clash_client_core::error_message::localize(detail, Language::English),
+            peko_client_core::error_message::localize(detail, Language::English),
         ),
         "系统通知失败" | "通知权限检查失败" | "通知设置打开失败" => (
             match summary {
@@ -319,7 +319,7 @@ impl std::fmt::Debug for CoreHandle {
 // The message can be cloned; only one receiver may consume the owned installer.
 type DownloadResult = Arc<std::sync::Mutex<Option<Result<update::Downloaded, String>>>>;
 #[cfg(target_os = "macos")]
-type FilePickSession = Arc<std::sync::Mutex<Option<clash_of_rust::file_dialog::Session>>>;
+type FilePickSession = Arc<std::sync::Mutex<Option<peko::file_dialog::Session>>>;
 
 #[derive(Debug, Clone)]
 enum Message {
@@ -339,7 +339,7 @@ enum Message {
     LogDetail(String),
     CloseLogDetail,
     ConnectionResolved(u64, Result<String, String>),
-    ConnectionDiagnosticLoaded(u64, Option<clash_of_rust::api::ConnectionDiagnostic>),
+    ConnectionDiagnosticLoaded(u64, Option<peko::api::ConnectionDiagnostic>),
     ConnectionRecordsLoaded(u64, Result<request_diagnostics::Contents, String>),
     Copy(String),
     ExportDiagnostics(String),
@@ -369,10 +369,7 @@ enum Message {
     FilePickStarted(desktop_view::Picker, FilePickSession),
     ApplicationRules(application_rules_view::Event),
     ApplicationRulesLoaded(u64, application_rules_view::ReadResult),
-    RunningProcessesLoaded(
-        u64,
-        Result<Vec<clash_of_rust::engine::RunningProcess>, String>,
-    ),
+    RunningProcessesLoaded(u64, Result<Vec<peko::engine::RunningProcess>, String>),
     ConnectionRouteApp(String),
     ProxySubFilter(String),
     ApplicationRulesSaved(u64, application_rules_view::SaveResult),
@@ -444,10 +441,10 @@ enum Message {
     Action(Action),
     Finished(Box<Reply>),
     SubscriptionFinished(Box<SubscriptionReply>),
-    ResolveSubscriptionConflict(clash_client_core::config::SubscriptionGroupConflictPolicy),
+    ResolveSubscriptionConflict(peko_client_core::config::SubscriptionGroupConflictPolicy),
     UpdateGeo,
     GeoFinished(Result<(), String>),
-    SetGeoSource(clash_client_core::geodata::GeoSource),
+    SetGeoSource(peko_client_core::geodata::GeoSource),
     GeoSourceFinished(Result<(), String>),
     CheckUpdate,
     UpdateChecked(u64, Result<update::Check<update::Available>, String>),
@@ -507,19 +504,21 @@ enum Message {
     ProbeCancel,
     PacSettingsDone(Box<pac_settings::Reply>),
     ProbeDone(u64, Result<network_tools::Report, String>),
-    OverviewRefresh,
+    OverviewNetworkRefresh,
+    OverviewServicesRefresh,
     OverviewPrivacy,
     OverviewHost(u64, Result<platform::HostInfo, String>),
     OverviewDns(u64, Result<(Vec<String>, u128), String>),
     OverviewExit(u64, Result<ip_check::CheckResult, String>),
-    OverviewService(u64, usize, Result<clash_of_rust::overview::Status, String>),
+    OverviewService(u64, usize, Result<peko::overview::Status, String>),
     Window((desktop_runtime::window::Id, desktop_runtime::window::Event)),
+    SystemExit,
     ExitWindowState(Option<(desktop_runtime::Size, bool, Option<bool>)>),
     ExitFinished(Result<(), String>),
-    ImportPluginInstalled(Result<clash_client_core::import_plugins::InstalledPlugin, String>),
+    ImportPluginInstalled(Result<peko_client_core::import_plugins::InstalledPlugin, String>),
     ProfilePluginBindingLoaded(
         String,
-        Result<Option<clash_client_core::import_plugins::ProfilePluginBindingView>, String>,
+        Result<Option<peko_client_core::import_plugins::ProfilePluginBindingView>, String>,
     ),
     DoctorOpen,
     DoctorRun,
@@ -532,15 +531,15 @@ enum Message {
     DoctorFixOne(String, bool),
     DoctorJump(String, String),
     DoctorDismissFix,
-    DoctorLoaded(u64, Result<clash_client_core::doctor::DoctorReport, String>),
-    DoctorFixDone(u64, Result<clash_client_core::doctor::FixReport, String>),
+    DoctorLoaded(u64, Result<peko_client_core::doctor::DoctorReport, String>),
+    DoctorFixDone(u64, Result<peko_client_core::doctor::FixReport, String>),
     TrafficRefresh,
     TrafficLoaded(
         u64,
-        Result<clash_client_runtime::control::TrafficLedgerEnvelope, String>,
+        Result<peko_client_runtime::control::TrafficLedgerEnvelope, String>,
     ),
     TrafficToggleSettings,
-    TrafficToggleDim(clash_client_core::api::TrafficGroupBy),
+    TrafficToggleDim(peko_client_core::api::TrafficGroupBy),
     TrafficApplyPreset(i32),
     TrafficSetRange(i32),
     TrafficSetScope(i32),
@@ -571,7 +570,7 @@ impl NetworkResult {
             Self::ProtectionPending => vec![messages::claude_protection_changing(language).into()],
             Self::Failed(error) => vec![shared_messages::network_tool_failed(
                 language,
-                clash_client_core::error_message::localize(error, language),
+                peko_client_core::error_message::localize(error, language),
             )],
         }
     }
@@ -605,7 +604,7 @@ struct SubscriptionReply {
     settings: Settings,
     profiles: Vec<Profile>,
     notice: Result<String, String>,
-    conflict: Option<clash_client_runtime::engine::PendingSubscriptionConflict>,
+    conflict: Option<peko_client_runtime::engine::PendingSubscriptionConflict>,
 }
 
 struct App {
@@ -615,7 +614,7 @@ struct App {
     lb_editor: Option<load_balance::LbEditor>,
     group_health: Option<load_balance::GroupHealthViewer>,
     import_plugins: Option<import_plugins::ImportPluginManager>,
-    subscription_conflict: Option<clash_client_runtime::engine::PendingSubscriptionConflict>,
+    subscription_conflict: Option<peko_client_runtime::engine::PendingSubscriptionConflict>,
     import_open: bool,
     import_mode: import_plugins::ImportMode,
     import_plugin_form: import_plugins::PluginFormDraft,
@@ -677,7 +676,7 @@ struct App {
     testing_nodes: BTreeSet<String>,
     node_delays: BTreeMap<String, u32>,
     node_sort: NodeSort,
-    proxy_order: RefCell<BTreeMap<clash_of_rust::api::Text, Vec<usize>>>,
+    proxy_order: RefCell<BTreeMap<peko::api::Text, Vec<usize>>>,
     connection_sort: ConnectionSort,
     connection_order: RefCell<Option<Vec<usize>>>,
     delay_generation: u64,
@@ -695,7 +694,7 @@ struct App {
     #[cfg(target_os = "macos")]
     mac_reopen_ready: bool,
     #[cfg(target_os = "macos")]
-    last_mac_dock_status: Option<clash_of_rust::icons::Status>,
+    last_mac_dock_status: Option<peko::icons::Status>,
     site_queue: VecDeque<String>,
     interval_input: String,
     subscription_interval_input: String,
@@ -727,12 +726,15 @@ struct App {
     overview: overview::Overview,
     privacy_hidden: bool,
     exiting: bool,
+    system_exit_requested: bool,
     notice: String,
     notice_followups: Vec<String>,
     error: bool,
     notice_critical: bool,
     notice_network_recovery: bool,
     unreachable_notice: Option<notice::UnreachableNotice>,
+    notice_update_actions: bool,
+    update_check_notice: Option<notice::UpdateCheckNotice>,
     notice_update_failure: bool,
     notice_copy_failed: bool,
     notice_reauth_profile: Option<String>,
@@ -781,7 +783,7 @@ struct App {
 async fn initialize_engine() -> anyhow::Result<CoreHandle> {
     let engine = tokio::task::spawn_blocking(|| startup_store().and_then(Engine::new)).await??;
     let engine = Arc::new(Mutex::new(engine));
-    clash_of_rust::control::serve(&engine, clash_of_rust::control::Owner::Gui).await?;
+    peko::control::serve(&engine, peko::control::Owner::Gui).await?;
     Ok(CoreHandle(engine))
 }
 
@@ -807,7 +809,7 @@ impl App {
         app.theme_pack_revision = app
             .installation_root
             .as_deref()
-            .map_or(0, clash_client_core::config::theme_pack::revision);
+            .map_or(0, peko_client_core::config::theme_pack::revision);
         app.read_installation_notice(None);
         app.trace_startup("process_start");
         if let Ok(store) = startup_store() {
@@ -985,6 +987,8 @@ impl App {
             notice_critical: core_failure.is_some(),
             notice_network_recovery: false,
             unreachable_notice: None,
+            notice_update_actions: false,
+            update_check_notice: None,
             notice_update_failure: false,
             notice_copy_failed: false,
             notice_reauth_profile: None,
@@ -1066,6 +1070,7 @@ impl App {
             overview: Default::default(),
             privacy_hidden: false,
             exiting: false,
+            system_exit_requested: false,
             query: String::new(),
             list_offset: 0,
             profile_name: String::new(),
@@ -1143,20 +1148,21 @@ impl App {
             | Action::SameIpMergeDomains(_)
             | Action::SameIpProtocolPriority(_)
             | Action::SubscriptionGroupConflict(_)
+            | Action::LogLevel(_)
             | Action::TrafficStatsEnabled(_)
             | Action::TrafficStatsRecordHosts(_)
             | Action::TrafficStatsRecordApps(_) => active.is_some(),
             Action::RuleLibrary(command) => match command.as_ref() {
-                clash_of_rust::control::Command::RuleSetBindings { profile_id, .. }
-                | clash_of_rust::control::Command::RuleSetApplyScheme { profile_id, .. } => {
+                peko::control::Command::RuleSetBindings { profile_id, .. }
+                | peko::control::Command::RuleSetApplyScheme { profile_id, .. } => {
                     active == Some(profile_id.as_str())
                 }
-                clash_of_rust::control::Command::RuleSetImport { draft, .. } => {
+                peko::control::Command::RuleSetImport { draft, .. } => {
                     draft.id.is_some() && active.is_some()
                 }
-                clash_of_rust::control::Command::RuleSetRefresh { .. }
-                | clash_of_rust::control::Command::RuleSetRefreshAll
-                | clash_of_rust::control::Command::RuleSetRemove { .. } => active.is_some(),
+                peko::control::Command::RuleSetRefresh { .. }
+                | peko::control::Command::RuleSetRefreshAll
+                | peko::control::Command::RuleSetRemove { .. } => active.is_some(),
                 _ => false,
             },
             _ => false,
@@ -1224,13 +1230,9 @@ impl App {
         let priority = self.same_ip_priority_draft.clone();
         Task::perform(
             async move {
-                clash_of_rust::control::desktop_same_ip_merge_preview(
-                    &engine,
-                    match_domains,
-                    priority,
-                )
-                .await
-                .map_err(|error| format!("{error:#}"))
+                peko::control::desktop_same_ip_merge_preview(&engine, match_domains, priority)
+                    .await
+                    .map_err(|error| format!("{error:#}"))
             },
             move |result| Message::SameIpMergePreviewLoaded(generation, result),
         )
@@ -1348,10 +1350,10 @@ impl App {
                                 )
                                 .await
                                 {
-                                    Ok(clash_client_runtime::engine::SubscriptionUpdateOutcome::Updated) => {
+                                    Ok(peko_client_runtime::engine::SubscriptionUpdateOutcome::Updated) => {
                                         (None, Ok(messages::action_subscription_updated(language).into()))
                                     }
-                                    Ok(clash_client_runtime::engine::SubscriptionUpdateOutcome::Conflict(
+                                    Ok(peko_client_runtime::engine::SubscriptionUpdateOutcome::Conflict(
                                         pending,
                                     )) => (Some(pending), Ok(String::new())),
                                     Err(error) => (None, Err(error)),
@@ -1377,7 +1379,7 @@ impl App {
                 let reauth_profile = outcome
                     .as_ref()
                     .err()
-                    .and_then(clash_client_core::import_plugins::reauth_error_message)
+                    .and_then(peko_client_core::import_plugins::reauth_error_message)
                     .and_then(|_| updated_id.clone());
                 let notice = outcome.map_err(|e| format!("{e:#}"));
                 let engine = engine.lock().await;
@@ -1613,36 +1615,34 @@ impl App {
         }
     }
 
+    fn tray_activity(&self) -> (bool, bool, bool, bool) {
+        let starting = self.core_starting();
+        let reloading = self.core_reloading();
+        let protected =
+            self.settings.claude_protection.is_some() || self.claude.protection_pending.is_some();
+        let error = self.core_failure.is_some()
+            || matches!(
+                self.snapshot.core_recovery,
+                Some(CoreRecoveryStatus::Failed(_))
+            )
+            || self.ready_to_retry()
+            || self.protection_health().state == peko_client_core::protection::status::State::Error
+            || !self.network_watch.notice(Some(&self.settings)).is_empty();
+        (starting, reloading, protected, error)
+    }
+
     fn sync_tray_activity(&self) {
         if let Some(tray) = &self.tray {
-            let starting = self.core_starting();
-            let reloading = self.core_reloading();
-            let protected = self.settings.claude_protection.is_some()
-                || self.claude.protection_pending.is_some();
-            let error = self.error
-                || self.core_failure.is_some()
-                || matches!(
-                    self.snapshot.core_recovery,
-                    Some(CoreRecoveryStatus::Failed(_))
-                );
+            let (starting, reloading, protected, error) = self.tray_activity();
             tray.set_activity(starting, reloading, protected, error);
             tray.set_saved_proxy(self.settings.proxy_selection());
         }
     }
 
     #[cfg(target_os = "macos")]
-    fn brand_status(&self) -> clash_of_rust::icons::Status {
-        let starting = self.core_starting();
-        let reloading = self.core_reloading();
-        let protected =
-            self.settings.claude_protection.is_some() || self.claude.protection_pending.is_some();
-        let error = self.error
-            || self.core_failure.is_some()
-            || matches!(
-                self.snapshot.core_recovery,
-                Some(CoreRecoveryStatus::Failed(_))
-            );
-        clash_of_rust::icons::status_from_state(
+    fn brand_status(&self) -> peko::icons::Status {
+        let (starting, reloading, protected, error) = self.tray_activity();
+        peko::icons::status_from_state(
             self.snapshot.running,
             starting,
             reloading,
@@ -2030,7 +2030,7 @@ impl App {
                     match &result {
                         Err(reason) => {
                             let previous = self.notice_revision;
-                            self.show_notice(format!("检查更新失败：{reason}"), true);
+                            self.show_update_check_failure(reason.clone());
                             self.update_check_notice_revision =
                                 (self.notice_revision != previous).then_some(self.notice_revision);
                         }
@@ -2119,7 +2119,7 @@ impl App {
                     .snapshot
                     .running
                     .then_some(self.settings.download_ports());
-                let download_api = clash_of_rust::api::Api::new(&self.settings).ok();
+                let download_api = peko::api::Api::new(&self.settings).ok();
                 return Task::run(
                     desktop_runtime::stream::channel(8, async move |output| {
                         let (sender, mut progress) = tokio::sync::mpsc::channel(4);
@@ -2185,22 +2185,29 @@ impl App {
             Message::OpenGuide | Message::OpenRelease | Message::OpenWebsite => {
                 let (url, failure) = match message {
                     Message::OpenGuide => (
-                        clash_client_core::support::gui_guide_url(self.presentation_language)
+                        peko_client_core::support::gui_guide_url(self.presentation_language)
                             .to_owned(),
                         self.presentation_language
                             .text("无法打开官网使用指南", "Could not open the user guide"),
                     ),
                     Message::OpenWebsite => (
-                        clash_client_core::support::website_url(self.presentation_language)
+                        peko_client_core::support::website_url(self.presentation_language)
                             .to_owned(),
                         self.presentation_language
                             .text("无法打开官网", "Could not open the website"),
                     ),
                     _ => (
-                        self.updates.available.as_ref().map_or_else(
-                            || update::RELEASES_URL.to_owned(),
-                            |update| update.url.clone(),
-                        ),
+                        self.update_check_notice
+                            .as_ref()
+                            .filter(|_| self.notice_visible)
+                            .and_then(|notice| notice.release_url().map(str::to_owned))
+                            .or_else(|| {
+                                self.updates
+                                    .available
+                                    .as_ref()
+                                    .map(|update| update.url.clone())
+                            })
+                            .unwrap_or_else(|| update::RELEASES_URL.to_owned()),
                         "无法打开 Release 页面",
                     ),
                 };
@@ -2302,7 +2309,7 @@ impl App {
                     return Task::batch([
                         close_extension,
                         refresh,
-                        self.pac_request(clash_of_rust::control::Command::PacStatus),
+                        self.pac_request(peko::control::Command::PacStatus),
                     ]);
                 }
                 if page != Page::Traffic {
@@ -2828,8 +2835,7 @@ impl App {
                 if !self.admit_manual_delay(true) {
                     return Task::none();
                 }
-                let targets =
-                    clash_of_rust::api::delay_group_targets(&self.snapshot.proxies, &group);
+                let targets = peko::api::delay_group_targets(&self.snapshot.proxies, &group);
                 for node in &targets {
                     self.node_delays.remove(node);
                 }
@@ -2968,7 +2974,7 @@ impl App {
             },
             Message::SaveGeoInterval => match self.geo_interval_input.trim().parse::<u32>() {
                 Ok(minutes)
-                    if minutes <= clash_client_core::config::MAX_GEO_UPDATE_INTERVAL_MINUTES =>
+                    if minutes <= peko_client_core::config::MAX_GEO_UPDATE_INTERVAL_MINUTES =>
                 {
                     return self.dispatch(Action::GeoInterval(minutes));
                 }
@@ -2976,7 +2982,7 @@ impl App {
             },
             Message::SavePacInterval => match self.pac_interval_input.trim().parse::<u32>() {
                 Ok(minutes)
-                    if minutes <= clash_client_core::config::MAX_PAC_UPDATE_INTERVAL_MINUTES =>
+                    if minutes <= peko_client_core::config::MAX_PAC_UPDATE_INTERVAL_MINUTES =>
                 {
                     return self.dispatch(Action::PacInterval(minutes));
                 }
@@ -3137,7 +3143,7 @@ impl App {
                         self.same_ip_preview_error.clear();
                     }
                     Err(error) => {
-                        self.same_ip_preview_error = clash_client_core::error_message::localize(
+                        self.same_ip_preview_error = peko_client_core::error_message::localize(
                             &error,
                             self.presentation_language,
                         )
@@ -3361,8 +3367,8 @@ impl App {
                     }
                     #[cfg(windows)]
                     tray::Command::OpenCmd => {
-                        if let Err(error) = clash_client_runtime::platform::open_proxy_shell(
-                            clash_client_runtime::platform::ProxyShell::Cmd,
+                        if let Err(error) = peko_client_runtime::platform::open_proxy_shell(
+                            peko_client_runtime::platform::ProxyShell::Cmd,
                             self.settings.mixed_port,
                         ) {
                             self.show_notice(error.to_string(), true);
@@ -3371,8 +3377,8 @@ impl App {
                     }
                     #[cfg(windows)]
                     tray::Command::OpenPwsh => {
-                        if let Err(error) = clash_client_runtime::platform::open_proxy_shell(
-                            clash_client_runtime::platform::ProxyShell::PowerShell,
+                        if let Err(error) = peko_client_runtime::platform::open_proxy_shell(
+                            peko_client_runtime::platform::ProxyShell::PowerShell,
                             self.settings.mixed_port,
                         ) {
                             self.show_notice(error.to_string(), true);
@@ -3449,7 +3455,7 @@ impl App {
                     update::cleanup(&session.directory);
                 }
                 if platform::exit_requested()
-                    || clash_of_rust::control::gui_exit_requested()
+                    || peko::control::gui_exit_requested()
                     || self.engine.as_ref().is_some_and(|engine| {
                         engine
                             .try_lock()
@@ -3612,7 +3618,7 @@ impl App {
                                 if reauth_profile.is_some() {
                                     form.reauth_mode = true;
                                     form.reauth_message =
-                                        clash_client_core::error_message::localize(error, language)
+                                        peko_client_core::error_message::localize(error, language)
                                             .into_owned();
                                 }
                                 if let Some(store) = &plugin_store
@@ -3969,8 +3975,8 @@ impl App {
                 self.snapshot.running = reply.running;
                 if reply.snapshot.is_none() && self.settings.claude_protection.is_some() {
                     self.snapshot.protection_status =
-                        clash_client_core::protection::status::Status {
-                            state: clash_client_core::protection::status::State::Checking,
+                        peko_client_core::protection::status::Status {
+                            state: peko_client_core::protection::status::State::Checking,
                             message: "暂时无法确认保护状态，正在等待重新验证".into(),
                         };
                 }
@@ -4000,7 +4006,7 @@ impl App {
                     if reply.scope == Scope::Proxies && snapshot.running {
                         if let Some(selected) = reply.selected_node.as_deref() {
                             for group in
-                                clash_client_core::active_route::clear_collapsed_for_selected_group(
+                                peko_client_core::active_route::clear_collapsed_for_selected_group(
                                     &mut self.group_expansion,
                                     selected,
                                     &snapshot.proxies,
@@ -4203,7 +4209,7 @@ impl App {
                 let generation = self.network_test_generation;
                 let url = self.test_url.clone();
                 let port = self.snapshot.running.then_some(self.settings.mixed_port);
-                let api = port.and_then(|_| clash_of_rust::api::Api::new(&self.settings).ok());
+                let api = port.and_then(|_| peko::api::Api::new(&self.settings).ok());
                 let protected = self.settings.claude_protection.is_some()
                     || self.claude.protection_pending.is_some();
                 let tool = network_tools::Tool::at(self.network_tool)
@@ -4240,19 +4246,20 @@ impl App {
                     Err(error) => NetworkResult::Failed(error),
                 });
             }
-            Message::OverviewRefresh => return self.overview_refresh(),
+            Message::OverviewNetworkRefresh => return self.overview_network_refresh(),
+            Message::OverviewServicesRefresh => return self.overview_services_refresh(),
             Message::OverviewPrivacy => self.privacy_hidden = !self.privacy_hidden,
             Message::OverviewHost(generation, result) => {
-                self.overview_done(generation, |o| o.host = Some(result));
+                self.overview_network_done(generation, |o| o.host = Some(result));
             }
             Message::OverviewDns(generation, result) => {
-                self.overview_done(generation, |o| o.dns = Some(result));
+                self.overview_network_done(generation, |o| o.dns = Some(result));
             }
             Message::OverviewExit(generation, result) => {
-                self.overview_done(generation, |o| o.exit = Some(result));
+                self.overview_network_done(generation, |o| o.exit = Some(result));
             }
             Message::OverviewService(generation, index, result) => {
-                self.overview_done(generation, |o| {
+                self.overview_service_done(generation, |o| {
                     if let Some(slot) = o.services.get_mut(index) {
                         *slot = Some(result);
                     }
@@ -4309,6 +4316,10 @@ impl App {
                 }
                 self.tray_close_requested = None;
                 return self.request_exit();
+            }
+            Message::SystemExit => {
+                self.system_exit_requested = true;
+                return self.exit();
             }
             Message::ExitWindowState(captured) => {
                 if let Some((size, maximized, minimized)) = captured {
@@ -4368,7 +4379,7 @@ impl App {
                 }
             }
             Message::DoctorCategory(category) => {
-                self.doctor.category = clash_client_core::doctor::Category::parse(&category);
+                self.doctor.category = peko_client_core::doctor::Category::parse(&category);
             }
             Message::DoctorOnlyIssues(only_issues) => {
                 self.doctor.only_issues = only_issues;
@@ -4447,6 +4458,9 @@ impl App {
                     return desktop_runtime::exit();
                 }
                 Err(error) => {
+                    if self.system_exit_requested {
+                        return desktop_runtime::exit();
+                    }
                     self.exiting = false;
                     self.show_critical(format!("退出失败：{error}"));
                     if self.updates.busy() {
@@ -4471,7 +4485,7 @@ impl App {
 
     fn install_download(&mut self, downloaded: Arc<update::Downloaded>) -> Task<Message> {
         if self.settings.claude_protection.is_some() || self.claude.protection_pending.is_some() {
-            self.fail_update(clash_client_core::protection::READ_ONLY_NOTICE.into());
+            self.fail_update(peko_client_core::protection::READ_ONLY_NOTICE.into());
             return Task::none();
         }
         self.updates.prepare_install(downloaded.clone());
@@ -4823,15 +4837,15 @@ fn site_result_value(
 }
 
 fn site_result_country(result: &ip_check::CheckResult, language: Language) -> &str {
-    let country = clash_of_rust::flags::country_text(ip_report::country_in(
+    let country = peko::flags::country_text(ip_report::country_in(
         &result.country,
         result.authentication_check_skipped,
         language,
     ));
     match language {
         Language::SimplifiedChinese => country,
-        _ => clash_client_core::countries::country_code(country)
-            .and_then(clash_client_core::countries::english_name)
+        _ => peko_client_core::countries::country_code(country)
+            .and_then(peko_client_core::countries::english_name)
             .unwrap_or(country),
     }
 }
@@ -5299,7 +5313,7 @@ mod async_state_tests {
 
     #[test]
     fn rapid_appearance_style_changes_keep_the_latest_choice_while_busy() {
-        use clash_client_core::config::appearance::{Style, ThemeChoice};
+        use peko_client_core::config::appearance::{Style, ThemeChoice};
 
         let mut app = App::initial_state(Err(anyhow::anyhow!("isolated test")), None);
         app.busy = true;
@@ -6123,13 +6137,13 @@ mod dev2_tests {
             b"proxies: []\nrules: [MATCH,DIRECT]\n",
         )
         .unwrap();
-        let files = clash_of_rust::assets::GEO_FILES
+        let files = peko::assets::GEO_FILES
             .iter()
             .map(|name| {
                 let path = resources.join(name);
                 std::fs::write(&path, b"fixture").unwrap();
-                let (sha256, size) = clash_of_rust::assets::hash_file(&path).unwrap();
-                clash_of_rust::assets::GeoFile {
+                let (sha256, size) = peko::assets::hash_file(&path).unwrap();
+                peko::assets::GeoFile {
                     name: (*name).into(),
                     source: String::new(),
                     sha256,
@@ -6137,7 +6151,7 @@ mod dev2_tests {
                 }
             })
             .collect();
-        let manifest = clash_of_rust::assets::GeoManifest {
+        let manifest = peko::assets::GeoManifest {
             version: "fixture".into(),
             updated: 0,
             installed_at: None,
@@ -6145,11 +6159,11 @@ mod dev2_tests {
             files,
         };
         std::fs::write(
-            resources.join(clash_of_rust::assets::MANIFEST),
+            resources.join(peko::assets::MANIFEST),
             serde_json::to_vec(&manifest).unwrap(),
         )
         .unwrap();
-        let store = clash_of_rust::config::Store::at(root.path().join("data")).unwrap();
+        let store = peko::config::Store::at(root.path().join("data")).unwrap();
         let engine = Engine::with_resources(store, resources).unwrap();
         let mut app = App::initial_state(Ok(engine), None);
         app.import_open = true;
@@ -6190,5 +6204,93 @@ mod dev2_tests {
         assert!(!app.import_open);
         assert_eq!(app.profiles.len(), 1);
         assert_eq!(app.profiles[0].id, profile.id);
+    }
+
+    #[test]
+    fn tray_status_ignores_transient_notice_errors_and_reflects_real_failures() {
+        use peko::icons::{Status, TrayVisual, status_from_state, tray_visual_from_state};
+
+        let mut app = app();
+        app.core_failure = None;
+        app.snapshot.running = true;
+        app.snapshot.system_proxy = true;
+
+        let visual = |app: &App| {
+            let (starting, reloading, protected, error) = app.tray_activity();
+            tray_visual_from_state(
+                app.snapshot.running,
+                starting,
+                reloading,
+                app.snapshot.system_proxy,
+                app.snapshot.tun,
+                app.snapshot.pac,
+                protected,
+                error,
+            )
+        };
+        let status = |app: &App| {
+            let (starting, reloading, protected, error) = app.tray_activity();
+            status_from_state(
+                app.snapshot.running,
+                starting,
+                reloading,
+                app.snapshot.tun,
+                protected,
+                error,
+            )
+        };
+
+        assert_eq!(visual(&app), TrayVisual::SystemProxy);
+        assert_eq!(status(&app), Status::Proxy);
+
+        app.show_update_check_failure("连接超时".into());
+        assert!(app.error && app.notice_visible);
+        assert_eq!(visual(&app), TrayVisual::SystemProxy);
+        assert_eq!(status(&app), Status::Proxy);
+
+        app.dismiss_notice();
+        assert!(app.error && !app.notice_visible);
+        assert_eq!(visual(&app), TrayVisual::SystemProxy);
+        assert_eq!(status(&app), Status::Proxy);
+
+        app.snapshot.running = false;
+        app.core_stopped_by_user = true;
+        assert_eq!(visual(&app), TrayVisual::Idle);
+        assert_eq!(status(&app), Status::Idle);
+
+        app.core_stopped_by_user = false;
+        assert_eq!(visual(&app), TrayVisual::Error);
+        assert_eq!(status(&app), Status::Error);
+
+        app.snapshot.running = true;
+        app.settings.claude_protection =
+            Some(Arc::new(peko_client_core::protection::Protection::new(
+                "fixture".into(),
+                "node".into(),
+                peko_client_core::protection::Previous {
+                    mode: "rule".into(),
+                    proxy_mode: ProxyMode::Off,
+                    selectors: vec![],
+                },
+            )));
+        app.snapshot.protection_status = peko_client_core::protection::status::Status::observe(
+            true,
+            false,
+            true,
+            true,
+            Some((false, "保护连接断开")),
+        );
+        assert_eq!(visual(&app), TrayVisual::Error);
+        assert_eq!(status(&app), Status::Error);
+
+        app.snapshot.protection_status = peko_client_core::protection::status::Status::observe(
+            true,
+            false,
+            true,
+            true,
+            Some((true, "")),
+        );
+        assert_eq!(visual(&app), TrayVisual::Guard);
+        assert_eq!(status(&app), Status::Guard);
     }
 }

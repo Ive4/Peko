@@ -44,10 +44,10 @@ use crate::{
     platform,
 };
 use anyhow::{Context, Result, bail, ensure};
-use clash_client_core::subscription::{
+use futures_util::StreamExt;
+use peko_client_core::subscription::{
     AgeKeyUpdate, AgeSecretKey, DownloadedSubscription, UNNAMED_NAME,
 };
-use futures_util::StreamExt;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -64,8 +64,8 @@ use tokio::{
 };
 
 pub use crate::proxy::{ProxyMode, ProxySelection};
-use clash_client_core::runtime::logging::{LOG_FRAME_LIMIT, LogFrames, append, read_core_logs};
-pub use clash_client_core::runtime::logging::{LOG_LIMIT, LogBuffer};
+use peko_client_core::runtime::logging::{LOG_FRAME_LIMIT, LogFrames, append, read_core_logs};
+pub use peko_client_core::runtime::logging::{LOG_LIMIT, LogBuffer};
 
 static SOURCE_SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 
@@ -226,7 +226,7 @@ async fn capture_output(mut reader: impl AsyncRead + Unpin) -> std::io::Result<V
     }
 }
 
-pub use clash_client_core::runtime::snapshot::{CoreRecoveryStatus, Scope, Snapshot};
+pub use peko_client_core::runtime::snapshot::{CoreRecoveryStatus, Scope, Snapshot};
 
 pub struct Engine {
     pub store: Store,
@@ -238,7 +238,7 @@ pub struct Engine {
     app_updates: downloads::UpdateGate,
     subscription_updates: downloads::UpdateGate,
     unreachable_recovery: downloads::UpdateGate,
-    subscription_failure: Option<clash_client_core::subscription::UpdateFailure>,
+    subscription_failure: Option<peko_client_core::subscription::UpdateFailure>,
     subscription_failure_revision: u64,
     resources: PathBuf,
     child: Option<Child>,
@@ -401,7 +401,7 @@ impl Engine {
         {
             append(&logs, format!("[客户端] {warning}"));
         }
-        if clash_client_core::legacy_selections::migrate(&store.runtime()).is_err() {
+        if peko_client_core::legacy_selections::migrate(&store.runtime()).is_err() {
             append(&logs, "[客户端] 无法导入旧内核的策略组选择");
         }
         #[cfg(target_os = "macos")]
@@ -622,9 +622,9 @@ impl Engine {
                 && parent.parent().and_then(|path| path.file_name())
                     == Some(std::ffi::OsStr::new("Contents"))
             {
-                parent.parent().unwrap().join("MacOS/clash-tun-launcher")
+                parent.parent().unwrap().join("MacOS/peko-tun-launcher")
             } else {
-                parent.join("clash-tun-launcher")
+                parent.join("peko-tun-launcher")
             };
             if launcher.is_file() {
                 let mut command = Command::new(launcher);
@@ -954,7 +954,7 @@ impl Engine {
         let raw = match self
             .refresh_plugin_profile(
                 &id,
-                clash_client_core::import_plugins::PluginEvent::BeforeActivate,
+                peko_client_core::import_plugins::PluginEvent::BeforeActivate,
             )
             .await?
         {
@@ -1288,6 +1288,7 @@ impl Engine {
         #[cfg(windows)]
         if self.windows_tun {
             self.wait_for_windows_core_ports().await?;
+            self.windows_tun = false;
         }
         for reader in self.readers.drain(..) {
             reader.abort();
@@ -1315,7 +1316,7 @@ impl Engine {
 
     #[cfg(windows)]
     async fn wait_for_windows_core_ports(&self) -> Result<()> {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(16);
         loop {
             if self.windows_core_ports_released() {
                 return Ok(());
@@ -1858,10 +1859,10 @@ impl Engine {
         &self,
         match_domains: bool,
         priority: &[String],
-    ) -> Result<clash_client_core::config::same_ip_merge::SameIpMergePreview> {
+    ) -> Result<peko_client_core::config::same_ip_merge::SameIpMergePreview> {
         let mut normalized = priority.to_vec();
-        clash_client_core::config::same_ip_merge::normalize_protocol_priority(&mut normalized);
-        clash_client_core::config::same_ip_merge::validate_protocol_priority(&normalized)?;
+        peko_client_core::config::same_ip_merge::normalize_protocol_priority(&mut normalized);
+        peko_client_core::config::same_ip_merge::validate_protocol_priority(&normalized)?;
         let Some(active_id) = self.settings.active_profile.as_deref() else {
             return Ok(Default::default());
         };
@@ -1869,7 +1870,7 @@ impl Engine {
             return Ok(Default::default());
         };
         if profile.is_default() {
-            return clash_client_core::config::same_ip_merge::preview(
+            return peko_client_core::config::same_ip_merge::preview(
                 "",
                 &profile.name,
                 true,
@@ -1878,7 +1879,7 @@ impl Engine {
             );
         }
         let (_, source) = self.rule_source(active_id)?;
-        clash_client_core::config::same_ip_merge::preview(
+        peko_client_core::config::same_ip_merge::preview(
             &source,
             &profile.name,
             false,
@@ -1891,7 +1892,7 @@ impl Engine {
         &self,
         match_domains: bool,
         priority: Vec<String>,
-    ) -> Result<clash_client_core::config::same_ip_merge::SameIpMergePreview> {
+    ) -> Result<peko_client_core::config::same_ip_merge::SameIpMergePreview> {
         if let Some(remote) = &self.remote {
             return remote
                 .request(ControlCommand::SameIpMergePreview {
@@ -2047,6 +2048,7 @@ impl Engine {
             && settings.mixed_port == self.settings.mixed_port
             && settings.secret == self.settings.secret
         {
+            let old_log_level = self.settings.log_level;
             if (settings.dns_override != self.settings.dns_override
                 || settings.fake_ip != self.settings.fake_ip
                 || settings.fake_ip_exclusions != self.settings.fake_ip_exclusions
@@ -2062,6 +2064,7 @@ impl Engine {
                 || settings.group_auto_switch_policies != self.settings.group_auto_switch_policies
                 || settings.subscription_group_conflict_policy
                     != self.settings.subscription_group_conflict_policy
+                || settings.log_level != self.settings.log_level
                 || settings.traffic_stats_enabled != self.settings.traffic_stats_enabled
                 || settings.traffic_stats_record_hosts != self.settings.traffic_stats_record_hosts
                 || settings.traffic_stats_record_apps != self.settings.traffic_stats_record_apps)
@@ -2082,6 +2085,15 @@ impl Engine {
                 self.store.save_settings(&settings)?;
             }
             self.settings = settings;
+            if self.settings.log_level != old_log_level {
+                let was_streaming = self.log_pump.take().is_some_and(|handle| {
+                    handle.abort();
+                    true
+                });
+                if was_streaming {
+                    self.set_logs(true);
+                }
+            }
             return Ok(());
         }
         // Detect occupied new ports before interrupting the current core.
@@ -2342,7 +2354,7 @@ impl Engine {
             if let Some(fresh) = self
                 .refresh_plugin_profile(
                     existing_id,
-                    clash_client_core::import_plugins::PluginEvent::Refresh,
+                    peko_client_core::import_plugins::PluginEvent::Refresh,
                 )
                 .await?
             {
@@ -2425,7 +2437,7 @@ impl Engine {
 
     pub(crate) async fn update_subscription_with_prevalidated(
         &mut self,
-        pending: &clash_client_core::subscription::schedule::PendingUpdate,
+        pending: &peko_client_core::subscription::schedule::PendingUpdate,
         download: DownloadedSubscription,
         prevalidated: Option<&PrevalidatedImport>,
     ) -> Result<bool> {
@@ -2513,9 +2525,7 @@ impl Engine {
         download: DownloadedSubscription,
         age_secret_key: Option<AgeSecretKey>,
         prevalidated: Option<&PrevalidatedImport>,
-        override_conflict_policy: Option<
-            clash_client_core::config::SubscriptionGroupConflictPolicy,
-        >,
+        override_conflict_policy: Option<peko_client_core::config::SubscriptionGroupConflictPolicy>,
     ) -> Result<Option<String>> {
         self.settings.require_mutable()?;
         let DownloadedSubscription {
@@ -2838,7 +2848,7 @@ impl Engine {
         let raw = match self
             .refresh_plugin_profile(
                 &id,
-                clash_client_core::import_plugins::PluginEvent::BeforeActivate,
+                peko_client_core::import_plugins::PluginEvent::BeforeActivate,
             )
             .await?
         {
@@ -2916,7 +2926,7 @@ impl Engine {
                 self.api.clone(),
                 protection.node.clone(),
                 move || {
-                    clash_client_core::config::LanguagePreference::read(&root)
+                    peko_client_core::config::LanguagePreference::read(&root)
                         .unwrap_or_default()
                         .resolve_desktop()
                 },
@@ -3938,7 +3948,7 @@ impl Engine {
             .resources
             .parent()
             .context("无法定位 Windows 网络助手")?
-            .join("clash-tun-launcher.exe");
+            .join("peko-tun-launcher.exe");
         tokio::task::spawn_blocking(move || {
             platform::windows_service::ensure_available(&helper, interactive)
         })
@@ -4389,10 +4399,12 @@ impl Engine {
         if self.is_remote() {
             return;
         }
-        let enabled = enabled
+        let log_level = self.settings.log_level;
+        let enabled = (enabled
             || self
                 .external_logs_until
-                .is_some_and(|deadline| deadline > Instant::now());
+                .is_some_and(|deadline| deadline > Instant::now()))
+            && log_level != peko_client_core::config::LogLevel::Silent;
         if !enabled {
             if let Some(handle) = self.log_pump.take() {
                 handle.abort();
@@ -4406,7 +4418,7 @@ impl Engine {
         let logs = self.logs.clone();
         self.log_pump = Some(tokio::spawn(async move {
             loop {
-                if let Ok(response) = api.logs().await {
+                if let Ok(response) = api.logs_with_level(log_level).await {
                     let mut stream = response.bytes_stream();
                     let mut frames = LogFrames::default();
                     while let Some(Ok(chunk)) = stream.next().await {
@@ -4511,9 +4523,9 @@ impl Engine {
             .unwrap_or_default()
     }
     pub(crate) fn record_subscription_format_failure(&mut self, error: &anyhow::Error) {
-        if let Some(message) = clash_client_core::subscription::format_notice(error) {
+        if let Some(message) = peko_client_core::subscription::format_notice(error) {
             self.subscription_failure_revision = self.subscription_failure_revision.wrapping_add(1);
-            self.subscription_failure = Some(clash_client_core::subscription::UpdateFailure {
+            self.subscription_failure = Some(peko_client_core::subscription::UpdateFailure {
                 revision: self.subscription_failure_revision,
                 message: format!("订阅定时更新失败，已保留原配置与运行状态：{message}"),
             });
@@ -4653,7 +4665,7 @@ impl Engine {
                 .unwrap_or_default();
         }
         if !snapshot.running {
-            snapshot.protection_status = clash_client_core::protection::status::Status::observe(
+            snapshot.protection_status = peko_client_core::protection::status::Status::observe(
                 self.settings.claude_protection.is_some(),
                 false,
                 false,
@@ -4778,7 +4790,7 @@ impl Engine {
                 if self.settings.claude_protection.is_some() {
                     snapshot.protection_status = self.protection_guard.as_ref().map_or_else(
                         || {
-                            clash_client_core::protection::status::Status::observe(
+                            peko_client_core::protection::status::Status::observe(
                                 true,
                                 false,
                                 snapshot.running,
@@ -4790,11 +4802,10 @@ impl Engine {
                     );
                     #[cfg(target_os = "macos")]
                     if let Some(error) = &self.mac_dns_error {
-                        snapshot.protection_status =
-                            clash_client_core::protection::status::Status {
-                                state: clash_client_core::protection::status::State::Error,
-                                message: error.clone(),
-                            };
+                        snapshot.protection_status = peko_client_core::protection::status::Status {
+                            state: peko_client_core::protection::status::State::Error,
+                            message: error.clone(),
+                        };
                     }
                 }
                 if let Some(polled) = polled_connections {
@@ -5186,7 +5197,7 @@ mod startup_tests {
 
     #[test]
     fn cold_backend_after_an_app_upgrade_uses_the_newer_geo_bundle() {
-        use clash_client_core::protection::{Previous, Protection};
+        use peko_client_core::protection::{Previous, Protection};
 
         let directory = tempfile::tempdir().unwrap();
         let resources = directory.path().join("resources");
@@ -5355,16 +5366,15 @@ mod memory_tests {
         let mut settings = Settings::default();
         assert!(needs_direct_listener(&settings));
         assert!(!protection_pauses_network(&settings));
-        settings.claude_protection =
-            Some(Arc::new(clash_client_core::protection::Protection::new(
-                uuid::Uuid::nil().to_string(),
-                "Node".into(),
-                clash_client_core::protection::Previous {
-                    mode: "rule".into(),
-                    proxy_mode: ProxyMode::Off,
-                    selectors: Vec::new(),
-                },
-            )));
+        settings.claude_protection = Some(Arc::new(peko_client_core::protection::Protection::new(
+            uuid::Uuid::nil().to_string(),
+            "Node".into(),
+            peko_client_core::protection::Previous {
+                mode: "rule".into(),
+                proxy_mode: ProxyMode::Off,
+                selectors: Vec::new(),
+            },
+        )));
         assert!(!needs_direct_listener(&settings));
         assert!(protection_pauses_network(&settings));
         assert_eq!(settings.download_ports().direct, 0);

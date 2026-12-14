@@ -171,10 +171,7 @@ unsafe extern "system" {
 }
 #[cfg(windows)]
 pub fn application_guard() -> Result<Option<ApplicationGuard>> {
-    let name: Vec<u16> = "Local\\ClashOfRust.Desktop"
-        .encode_utf16()
-        .chain([0])
-        .collect();
+    let name: Vec<u16> = "Local\\Peko.Desktop".encode_utf16().chain([0]).collect();
     let handle = unsafe { CreateMutexW(std::ptr::null_mut(), 0, name.as_ptr()) };
     if handle.is_null() {
         if unsafe { GetLastError() } == 5 {
@@ -269,7 +266,7 @@ fn sibling_gui_executable(executable: &Path) -> Option<std::path::PathBuf> {
     let candidates: &[&str] = if cfg!(windows) {
         &["peko.exe", "clash-of-rust.exe"]
     } else {
-        &["clash-of-rust"]
+        &["peko", "clash-of-rust"]
     };
     candidates
         .iter()
@@ -527,6 +524,13 @@ fn restoration(current: &ProxyState, journal: &Journal) -> Result<ProxyState> {
     {
         &previous.owned
     } else {
+        #[cfg(windows)]
+        if journal.pac_url.is_some()
+            && has_live_pac_url(journal, current, None)?
+            && let Some(patch) = native::disable_pac_patch(current, &journal.original)
+        {
+            return Ok(patch);
+        }
         return Ok(ProxyState::new());
     };
     Ok(journal
@@ -1021,6 +1025,35 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn windows_restore_clears_owned_pac_even_if_auto_detect_flag_changed() {
+        const URL: &str = "http://127.0.0.1:10000/app/proxy.pac";
+        let journal = Journal {
+            original: ProxyState::from([
+                ("WinInetFlags".into(), Some(ProxyValue::Number(1))),
+                ("AutoConfigURL".into(), None),
+            ]),
+            owned: native::desired_pac(URL),
+            pac_url: Some(URL.into()),
+            previous_pac: None,
+        };
+        let current = ProxyState::from([
+            ("WinInetFlags".into(), Some(ProxyValue::Number(13))),
+            ("AutoConfigURL".into(), Some(ProxyValue::Text(URL.into()))),
+        ]);
+        let patch = restoration(&current, &journal).unwrap();
+        assert_eq!(patch["WinInetFlags"], Some(ProxyValue::Number(9)));
+        assert_eq!(patch["AutoConfigURL"], None);
+
+        let mut external = current.clone();
+        external.insert(
+            "AutoConfigURL".into(),
+            Some(ProxyValue::Text("https://external.invalid/pac".into())),
+        );
+        assert!(restoration(&external, &journal).unwrap().is_empty());
+    }
+
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn windows_empty_pac_url_is_disabled_but_an_external_url_loses_ownership() {
@@ -1102,9 +1135,11 @@ mod tests {
     #[test]
     fn sibling_gui_executable_prefers_peko_on_windows_and_falls_back_to_legacy() {
         let dir = tempfile::tempdir().unwrap();
-        let cli = dir
-            .path()
-            .join(if cfg!(windows) { "cor.exe" } else { "cor" });
+        let cli = dir.path().join(if cfg!(windows) {
+            "peko-cli.exe"
+        } else {
+            "peko-cli"
+        });
         std::fs::write(&cli, b"").unwrap();
         assert_eq!(sibling_gui_executable(&cli), None);
 

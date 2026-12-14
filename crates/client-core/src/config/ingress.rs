@@ -14,7 +14,7 @@ const FORBIDDEN: &[&str] = &[
     "tunnels",
     "subscriptions",
     "authentication",
-    "cor-application-rules",
+    "peko-application-rules",
     "iptables",
 ];
 

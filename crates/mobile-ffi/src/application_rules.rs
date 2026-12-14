@@ -227,7 +227,7 @@ mod tests {
             !session
                 .runtime(&session.settings)
                 .unwrap()
-                .contains("cor-application-rules")
+                .contains("peko-application-rules")
         );
         assert!(
             session
@@ -293,7 +293,7 @@ mod tests {
                 settings.udp = enabled;
                 let runtime: yaml_serde::Value =
                     yaml_serde::from_str(&session.runtime(&settings).unwrap()).unwrap();
-                let route = &runtime["cor-application-rules"]["routes"][0];
+                let route = &runtime["peko-application-rules"]["routes"][0];
                 assert_eq!(route["missing_target"].as_bool(), Some(false));
                 let selector = route["target"].as_str().unwrap();
                 assert_ne!(selector, "REJECT");
@@ -320,7 +320,7 @@ mod tests {
                 .unwrap();
             let runtime: yaml_serde::Value =
                 yaml_serde::from_str(&session.runtime(&session.settings).unwrap()).unwrap();
-            let route = &runtime["cor-application-rules"]["routes"][0];
+            let route = &runtime["peko-application-rules"]["routes"][0];
             assert_eq!(route["missing_target"].as_bool(), Some(missing));
             assert_eq!(route["target"].as_str() == Some("REJECT"), missing);
             assert_eq!(
@@ -467,7 +467,7 @@ mod tests {
                     &protected_raw
                 );
                 let protected: yaml_serde::Value = yaml_serde::from_str(&protected_raw).unwrap();
-                assert!(protected["cor-application-rules"].is_null());
+                assert!(protected["peko-application-rules"].is_null());
                 assert_eq!(protected["proxies"][0]["udp"].as_bool(), Some(true));
                 assert_eq!(session.settings.udp, enabled);
                 assert_eq!(

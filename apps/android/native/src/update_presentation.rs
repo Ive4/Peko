@@ -1,9 +1,15 @@
 use crate::messages;
-use clash_mobile_runtime::core::{config::Language, error_message, update};
+use peko_mobile_runtime::core::{config::Language, error_message, update};
 use std::borrow::Cow;
 
 pub(crate) fn check_failure(error: &str, language: Language) -> Cow<'_, str> {
     update::localize_check_error(error, language)
+}
+
+pub(crate) fn check_failure_notice(error: &str, language: Language) -> String {
+    let summary = check_failure(error, language);
+    let guidance = update::check_failure_guidance(error, language);
+    format!("{summary}\n\n{guidance}")
 }
 
 pub(crate) fn download_failure(error: &str, language: Language) -> String {
@@ -24,6 +30,9 @@ mod tests {
             check_failure(check, Language::English),
             "Update check failed after 2 attempts: System network: The update server returned HTTP 503 Service Unavailable"
         );
+        let notice = check_failure_notice(check, Language::English);
+        assert!(notice.starts_with("Update check failed after 2 attempts:"));
+        assert!(notice.contains("How to resolve:"));
         assert_eq!(
             download_failure(download, Language::English),
             "Update failed: Update download failed: Direct: Package size or SHA256 verification failed"

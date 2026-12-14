@@ -1,7 +1,7 @@
 //! Desktop runtime and native integrations, using the shared client business library.
-pub(crate) use clash_client_core::file_hash;
-pub(crate) use clash_client_core::profile_transaction;
-pub use clash_client_core::{
+pub(crate) use peko_client_core::file_hash;
+pub(crate) use peko_client_core::profile_transaction;
+pub use peko_client_core::{
     active_route, api, config, connection, ip_check, ip_report, network_tools, overview, probe,
     proxy_order, rule_manager,
 };
@@ -26,7 +26,7 @@ mod proxy;
 mod subscription;
 pub mod update;
 
-pub const VERSION: &str = clash_client_core::VERSION;
-pub const MEOW_VERSION: &str = clash_client_core::MEOW_VERSION;
+pub const VERSION: &str = peko_client_core::VERSION;
+pub const MEOW_VERSION: &str = peko_client_core::MEOW_VERSION;
 pub mod control;
 pub mod tray_model;

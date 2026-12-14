@@ -6,8 +6,8 @@ use crate::{
     platform,
 };
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use clash_client_core::config::{Language, Settings, Store};
-use clash_client_core::doctor::{
+use peko_client_core::config::{Language, Settings, Store};
+use peko_client_core::doctor::{
     FixItemResult, FixItemStatus, FixReport, FixRequest, PlannedFix, plan_fixes,
 };
 use serde_json::Value;
@@ -778,8 +778,8 @@ async fn fix_restart_core(
             planned,
             FixItemStatus::Failed,
             lang.text(
-                "后台控制接口不可达，无法自动重启或拉起内核；请先运行 cor start。",
-                "Backend control interface is unreachable; run cor start manually.",
+                "后台控制接口不可达，无法自动重启或拉起内核；请先运行 peko-cli start。",
+                "Backend control interface is unreachable; run peko-cli start manually.",
             ),
             None,
             started,
@@ -871,7 +871,7 @@ async fn fix_resolve_autostart(
             if !unit_path.exists() {
                 return Ok(FixItemStatus::Skipped);
             }
-            let _ = run_systemctl_user(&["--user", "disable", "clash-of-rust-cli.service"]);
+            let _ = run_systemctl_user(&["--user", "disable", "peko-cli.service"]);
             if unit_path.exists() {
                 std::fs::remove_file(&unit_path)?;
             }
@@ -1026,17 +1026,17 @@ async fn fix_sync_service(
                     let unit_path = platform::cli_service::path()?;
                     if unit_path.is_file() {
                         let cli = runtime::cli_executable()
-                            .context("无法定位当前 cor 可执行文件用于更新 systemd 服务")?;
+                            .context("无法定位当前 peko-cli 可执行文件用于更新 systemd 服务")?;
                         let expected =
                             platform::cli_service::definition(&cli, &root, res.as_deref())?;
                         let current = std::fs::read_to_string(&unit_path)?;
                         if current != expected {
-                            clash_client_core::config::atomic_write(
+                            peko_client_core::config::atomic_write(
                                 &unit_path,
                                 expected.as_bytes(),
                             )?;
                             run_systemctl_user(&["--user", "daemon-reload"])?;
-                            run_systemctl_user(&["--user", "enable", "clash-of-rust-cli.service"])?;
+                            run_systemctl_user(&["--user", "enable", "peko-cli.service"])?;
                             cli_done = true;
                         }
                     }
@@ -1048,7 +1048,7 @@ async fn fix_sync_service(
                     let mut desktop = false;
                     if let Some(home) = std::env::var_os("HOME") {
                         let desktop_plist = std::path::PathBuf::from(home)
-                            .join("Library/LaunchAgents/org.clashofrust.desktop.plist");
+                            .join("Library/LaunchAgents/org.peko.desktop.plist");
                         if desktop_plist.exists()
                             && matches!(platform::autostart_enabled(), Ok(false))
                         {
@@ -1059,12 +1059,12 @@ async fn fix_sync_service(
                     let plist_path = macos_cli_plist_path()?;
                     if plist_path.is_file() {
                         let cli = runtime::cli_executable()
-                            .context("无法定位当前 cor 可执行文件用于更新 LaunchAgent")?;
+                            .context("无法定位当前 peko-cli 可执行文件用于更新 LaunchAgent")?;
                         let canonical = cli.canonicalize()?;
                         let expected = macos_cli_plist_content(&canonical, &root, res.as_deref())?;
                         let current = std::fs::read_to_string(&plist_path)?;
                         if current != expected {
-                            clash_client_core::config::atomic_write(
+                            peko_client_core::config::atomic_write(
                                 &plist_path,
                                 expected.as_bytes(),
                             )?;
@@ -1232,10 +1232,10 @@ async fn fix_privilege_tun_env(
                 Some(path) => path,
                 None => assets::discover()?,
             };
-            let launcher = resources.with_file_name("clash-tun-launcher.exe");
+            let launcher = resources.with_file_name("peko-tun-launcher.exe");
             ensure!(
                 launcher.is_file(),
-                "安装包缺少 clash-tun-launcher.exe，无法注册 Windows TUN 服务"
+                "安装包缺少 peko-tun-launcher.exe，无法注册 Windows TUN 服务"
             );
             platform::windows_service::ensure_available(&launcher, true)?;
             Ok(FixItemStatus::Applied)
@@ -1337,7 +1337,7 @@ fn run_systemctl_user(args: &[&str]) -> Result<()> {
 #[cfg(target_os = "macos")]
 fn macos_cli_plist_path() -> Result<std::path::PathBuf> {
     let home = std::env::var_os("HOME").context("无法确定用户主目录")?;
-    Ok(std::path::PathBuf::from(home).join("Library/LaunchAgents/org.clash-of-rust.cli.plist"))
+    Ok(std::path::PathBuf::from(home).join("Library/LaunchAgents/org.peko.cli.plist"))
 }
 
 #[cfg(target_os = "macos")]
@@ -1374,6 +1374,6 @@ fn macos_cli_plist_content(
         .map(|s| format!("<string>{}</string>", xml(s)))
         .collect::<String>();
     Ok(format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>Label</key><string>org.clash-of-rust.cli</string><key>ProgramArguments</key><array>{arguments}</array><key>RunAtLoad</key><true/><key>ProcessType</key><string>Background</string></dict></plist>\n"
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>Label</key><string>org.peko.cli</string><key>ProgramArguments</key><array>{arguments}</array><key>RunAtLoad</key><true/><key>ProcessType</key><string>Background</string></dict></plist>\n"
     ))
 }

@@ -1,6 +1,6 @@
 use crate::{args::Args, output};
 use anyhow::Result;
-use clash_client_core::config::Language;
+use peko_client_core::config::Language;
 use std::io::{self, Write};
 
 macro_rules! supported_languages {

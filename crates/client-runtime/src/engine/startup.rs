@@ -35,7 +35,7 @@ impl Trace {
     pub(super) fn new(settings: &crate::config::Settings, restore_network: bool) -> Self {
         let started = Instant::now();
         Self {
-            started_at: clash_client_core::support::timestamp(),
+            started_at: peko_client_core::support::timestamp(),
             started,
             stage_started: started,
             stage: "prepare",
@@ -178,7 +178,7 @@ mod tests {
             .finish(root.path().to_owned(), &Ok(()))
             .await
             .unwrap();
-        let report = clash_client_core::support::collect(root.path(), None);
+        let report = peko_client_core::support::collect(root.path(), None);
         let local = &report["local_evidence"];
         assert_eq!(local["core_startup"]["data"]["state"], "succeeded");
         let failed = &local["last_core_startup_failure"]["data"];

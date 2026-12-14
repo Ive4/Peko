@@ -10,7 +10,7 @@
 4. 开启“Claude 保护”后，后台持续监测 Claude 及所覆盖关联服务的连接。偏离指定节点的存续连接会被关闭并触发系统提示；保留最近 32 条记录，切页或隐藏窗口继续运行。开启前请阅读共享规则、TUN 和 DNS 变化的确认提示。
 5. 在详情的“补充采样”中可复制网页脚本，在实际 Claude 页面的开发者工具 Console 运行并导入结果。脚本只读取公开接口与同域 trace，不读取 Cookie、账号或密钥；受 CSP、权限或扩展限制的项目保持未确认，不执行站点内的 DNS 实测。
 
-GUI 导出 JSON 到应用数据目录的 `diagnostics`，包括已采集线索、配置扫描范围和脱敏风险项。`cor claude check` 默认显示需关注项目数量、出口 IP 属性和选路摘要；`--details` 显示完整项目与来源，`--output` 写出完整 JSON。`cor claude browser` 同样支持 `--details`。
+GUI 导出 JSON 到应用数据目录的 `diagnostics`，包括已采集线索、配置扫描范围和脱敏风险项。`peko-cli claude check` 默认显示需关注项目数量、出口 IP 属性和选路摘要；`--details` 显示完整项目与来源，`--output` 写出完整 JSON。`peko-cli claude browser` 同样支持 `--details`。
 
 本地浏览器采样页使用中性圆角卡片、几何字标和陶土强调色，按浏览器系统主题切换浅色或深色；原始 JSON 收在“原始采样”中。仍使用用户实际浏览器采集和自动回传，不自动安装或启动无头浏览器：新建的无头环境无法代表用户已有浏览器的代理、扩展、权限、字体与 WebRTC 行为。应用内已完成的网络检测也不能替代这份浏览器证据。
 
@@ -29,8 +29,8 @@ GUI 导出 JSON 到应用数据目录的 `diagnostics`，包括已采集线索�
 未记录的项目、自定义启动脚本中的环境、运行中 Code 的 `--settings` 参数、远端/MDM 托管和账号信息不在自动扫描范围内，可结合 Code `/status` 核对。原终端仍支持独立诊断：
 
 ```text
-clash-of-rust --claude-diagnose --output /路径/claude-code-report.json
-clash-of-rust --claude-diagnose --offline --output /路径/claude-code-report.json
+peko --claude-diagnose --output /路径/claude-code-report.json
+peko --claude-diagnose --offline --output /路径/claude-code-report.json
 ```
 
 Windows 使用 `peko.exe`（旧版为 `clash-of-rust.exe`）；此入口先于 GUI、托盘、内核和数据目录初始化执行。未指定输出文件时保存在当前目录，`--offline` 不发出网络请求。详情中仍可导入其报告。
@@ -71,7 +71,7 @@ Windows 使用 `peko.exe`（旧版为 `clash-of-rust.exe`）；此入口先于 G
 
 每个 IP 的属性合为一条线索；任一来源标记的属性汇总为“是”。详情列出各家的判断，并区分已有结果未标记、字段缺失和查询未完成。各家的定义、覆盖和更新时间可能不同；综合评分不进入报告。请求发送给各供应商，数据保留适用各自的规则，例如 [IPLogs 隐私说明](https://iplogs.com/privacy)。
 
-点击“开始检测”后，桌面、Android 与 `cor claude check` 自动补充“IP 注册信息”和“全球连通性”，不另设检测选项。仅向 RDAP 和 Globalping 提交本轮已实测的有效公网出口 IP；无有效 IP 时不发出查询，报告写明未确认原因。注册查询总限时 15 秒；全球探测最多 20 个位置、总限时 30 秒，两者并行。全球结果聚合为响应探针数与中位延迟，不列出逐个探针行；全部无响应、超时或服务拒绝不当作节点故障，也不中断其他检测结果。注册地区不等于出口物理地区，远端 ICMP 不等于本机访问 Claude 的延迟。不再提供或自动执行下载/上传带宽测速。
+点击“开始检测”后，桌面、Android 与 `peko-cli claude check` 自动补充“IP 注册信息”和“全球连通性”，不另设检测选项。仅向 RDAP 和 Globalping 提交本轮已实测的有效公网出口 IP；无有效 IP 时不发出查询，报告写明未确认原因。注册查询总限时 15 秒；全球探测最多 20 个位置、总限时 30 秒，两者并行。全球结果聚合为响应探针数与中位延迟，不列出逐个探针行；全部无响应、超时或服务拒绝不当作节点故障，也不中断其他检测结果。注册地区不等于出口物理地区，远端 ICMP 不等于本机访问 Claude 的延迟。不再提供或自动执行下载/上传带宽测速。
 
 与 [Net.Coffee Claude 检测](https://ip.net.coffee/claude/) 对照，本应用覆盖出口与地区、ASN 与运营商、上述多源属性、DNS 解析器、WebRTC 公网候选、HTTPS 可达性，以及浏览器语言、时区、平台、Canvas 与 WebGL。城市级位置、住宅或“原生”标签、触屏、连接类型和 Do Not Track 未纳入当前报告。应用支持手动导出本轮报告，未维护跨轮出口历史，也不生成 Claude 信任分。WebRTC 仅代表可取得的 ICE 候选，不能覆盖所有 UDP 应用。
 

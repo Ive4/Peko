@@ -1,7 +1,7 @@
 use super::render::{Line, Tone};
 use anyhow::{Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use clash_client_core::config::Language;
+use peko_client_core::config::Language;
 use std::io::Write;
 
 #[cfg(unix)]
@@ -24,8 +24,8 @@ impl Terminal {
             std::env::var("TERM").as_deref() != Ok("dumb"),
             "{}",
             language.text(
-                "当前终端不支持 TUI；请使用 cor status",
-                "This terminal does not support the TUI; use cor status",
+                "当前终端不支持 TUI；请使用 peko-cli status",
+                "This terminal does not support the TUI; use peko-cli status",
             )
         );
         let mut terminal = Self {

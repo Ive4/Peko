@@ -135,7 +135,7 @@ fn known_folder_path(folder: &windows_sys::core::GUID) -> Result<PathBuf> {
 }
 
 pub fn installed_directory() -> Result<PathBuf> {
-    Ok(program_files()?.join("Clash of Rust Network"))
+    Ok(program_files()?.join("Peko Network"))
 }
 
 pub(super) fn program_files() -> Result<PathBuf> {
@@ -345,7 +345,7 @@ mod tests {
         assert!(program_files.is_absolute());
         assert_eq!(
             installed_directory().unwrap(),
-            program_files.join("Clash of Rust Network")
+            program_files.join("Peko Network")
         );
     }
 }

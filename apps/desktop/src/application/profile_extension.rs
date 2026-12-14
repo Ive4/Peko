@@ -1,9 +1,9 @@
 use super::*;
-use clash_client_core::config::profile_extensions::{
+use peko_client_core::config::profile_extensions::{
     CustomProfile, ExtensionMode, GroupEdit, GroupKind, MAX_SCRIPT_BYTES, ProfileExtension,
     ProviderRef, ProviderSource, ScriptApproval, ScriptDraft, StandardExtension,
 };
-use clash_client_runtime::{
+use peko_client_runtime::{
     control::{Command, desktop_profile_extension_request},
     engine::{ProfileExtensionDocument, ProfileExtensionPreviewResult},
 };
@@ -125,7 +125,7 @@ pub(super) fn script_approval_key(script: &ScriptDraft) -> String {
 
 fn structure(raw: &str) -> anyhow::Result<Structure> {
     anyhow::ensure!(raw.len() <= MAX_SCRIPT_BYTES, "扩展配置超过 1 MiB");
-    let value = clash_client_core::config::rule_sets::parse_managed_yaml(raw)
+    let value = peko_client_core::config::rule_sets::parse_managed_yaml(raw)
         .map_err(|_| anyhow::anyhow!("扩展选项不是有效的 YAML 或 JSON"))?;
     anyhow::ensure!(value.is_mapping(), "扩展选项需要映射");
     yaml_serde::from_value(value).map_err(|_| anyhow::anyhow!("扩展选项的字段或类型无效"))
@@ -249,7 +249,7 @@ pub(super) fn translated_error(detail: &str, language: Language) -> String {
         "订阅扩展候选未通过内核校验" => language
             .text(detail, "The core rejected the extension preview")
             .into(),
-        _ => clash_client_core::error_message::localize(detail, language).into_owned(),
+        _ => peko_client_core::error_message::localize(detail, language).into_owned(),
     }
 }
 
@@ -451,7 +451,7 @@ impl App {
                     id,
                     source: value.into(),
                     origin: None,
-                    content_sha256: clash_client_core::file_hash::hex(Sha256::digest(
+                    content_sha256: peko_client_core::file_hash::hex(Sha256::digest(
                         value.as_bytes(),
                     )),
                 });

@@ -3,7 +3,7 @@ use crate::android::MobileIntent;
 #[cfg(not(target_os = "android"))]
 use crate::test_ui::MobileIntent;
 use anyhow::{Result, ensure};
-use clash_mobile_runtime::core::{config::Language, protection::READ_ONLY_NOTICE};
+use peko_mobile_runtime::core::{config::Language, protection::READ_ONLY_NOTICE};
 
 pub(crate) fn check(
     intent: MobileIntent,
@@ -43,7 +43,8 @@ fn allowed(intent: MobileIntent, value: &str) -> bool {
             | MobileIntent::Language
             | MobileIntent::NodeSort
             | MobileIntent::ClearLogs
-            | MobileIntent::OverviewRefresh
+            | MobileIntent::OverviewNetworkRefresh
+            | MobileIntent::OverviewServicesRefresh
             | MobileIntent::OverviewPrivacy
             | MobileIntent::Query
             | MobileIntent::NodePage
@@ -167,6 +168,10 @@ mod tests {
             );
             assert_eq!(
                 check(MobileIntent::GroupAutoSwitchPolicy, "conservative").is_ok(),
+                !(configured || pending)
+            );
+            assert_eq!(
+                check(MobileIntent::CoreLogLevel, "debug").is_ok(),
                 !(configured || pending)
             );
             assert!(check(MobileIntent::ImportPluginOpen, "").is_ok());

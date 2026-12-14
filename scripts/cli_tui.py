@@ -110,7 +110,7 @@ class Session:
         (directory/(name+'.txt')).write_text(self.text()+'\n', encoding='utf-8')
         lines = [{'text': self.screen.get(index, ''), 'tone': self.styles.get(index, 'plain')}
                  for index in range(max(self.screen, default=0)+1)]
-        (directory/(name+'.json')).write_text(json.dumps({'source': 'actual-cor-pty',
+        (directory/(name+'.json')).write_text(json.dumps({'source': 'actual-peko-pty',
                                                          'lines': lines}, ensure_ascii=False),
                                              encoding='utf-8')
 
@@ -171,11 +171,11 @@ def verify(console, resources, report):
     import tempfile
     report = Path(report)
     report.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='cor-tui-check-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='peko-tui-check-') as temporary:
         data = Path(temporary)/'absent'
-        environment = dict(os.environ, CLASH_OF_RUST_DATA_DIR=str(data))
+        environment = dict(os.environ, PEKO_DATA_DIR=str(data))
         with Session([str(console)], env=environment) as terminal:
-            terminal.wait('CLASH OF RUST')
+            terminal.wait('PEKO')
         if data.exists():
             raise RuntimeError('Opening the default TUI created a backend')
         command = [str(console), '--lang=zh-CN', '--data-dir', str(data), '--resources', str(resources), 'ui']
@@ -229,7 +229,7 @@ def verify(console, resources, report):
                     else:
                         header = '\n'.join(terminal.screen.get(index, '') for index in range(5))
                         navigation_ready = (
-                            all(label in header for label in ('CLASH OF RUST', '[2 节点]',
+                            all(label in header for label in ('PEKO', '[2 节点]',
                                 '1 首页', '3 订阅', '4 连接', '5 规则', '6 工具', '7 设置', '8 操作'))
                             and terminal.screen.get(4) == '  '+'─'*(columns-5)
                             and '…' not in header)
@@ -288,10 +288,10 @@ def verify(console, resources, report):
             terminal.send(b'\x1b8')
             terminal.wait('管理操作')
             terminal.send(b'/service status\r\r')
-            terminal.wait('cor service status')
+            terminal.wait('peko-cli service status')
             terminal.capture(report, 'operation')
             terminal.send(b'\r')
-            terminal.wait('执行 cor service status')
+            terminal.wait('执行 peko-cli service status')
             terminal.send(b'\r')
             terminal.wait('演示模式')
             terminal.send(b'\x1b6')
@@ -310,7 +310,7 @@ def verify(console, resources, report):
             terminal.wait('记录类型：A', rows=20)
             terminal.capture(report, 'network-parameters-40x20')
             terminal.resize(100, 30)
-            terminal.wait('CLASH OF RUST')
+            terminal.wait('PEKO')
             terminal.send(b'\x1b[B\r')
             terminal.wait('参数：记录 A')
             terminal.send(b'o')
@@ -388,7 +388,7 @@ def verify(console, resources, report):
 
 def verify_settings(console, resources, report):
     import tempfile
-    with tempfile.TemporaryDirectory(prefix='cor-tui-settings-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='peko-tui-settings-') as temporary:
         data = Path(temporary)
         command = [str(console), '--lang=zh-CN', '--data-dir', str(data), '--resources', str(resources)]
 
@@ -483,10 +483,10 @@ def verify_home(call, command, data, report):
         terminal.wait('启动后台与内核')
         terminal.wait('自动检查已关闭')
         terminal.send(b'\r\r')
-        terminal.wait('执行 cor start')
+        terminal.wait('执行 peko-cli start')
         terminal.capture(report, 'home-start-confirmation')
         terminal.send(b'\x1b')
-        terminal.wait('cor start')
+        terminal.wait('peko-cli start')
         terminal.send(b'\x1b')
         terminal.wait('首页 · Enter 操作')
         terminal.send(b'\x1b[B\r\x1b[D\r')

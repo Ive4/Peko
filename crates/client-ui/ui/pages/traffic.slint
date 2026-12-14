@@ -3,41 +3,200 @@ import { UiData, UiActions, Intent } from "../state.slint";
 import { Theme } from "../theme/palette.slint";
 import { ControlAccess } from "../components/control-access.slint";
 import { PageTurn } from "../components/page-turn.slint";
-import { PageScroll, Label, Caption, Paragraph, Heading, ContentPanel, ActionButton, Badge, Field, Select, SettingRow, Divider } from "../components/controls.slint";
+import { ChoiceBar } from "../components/sections.slint";
+import { BusySpinner } from "../components/motion.slint";
+import { PageScroll, Label, Caption, Paragraph, Heading, ContentPanel, Panel, ListPanel, FormRow, ActionButton, Badge, Field, Select, Toggle, Divider } from "../components/controls.slint";
 
-component MetricColumnHeader inherits TouchArea {
+component MetricColumnHeader inherits Rectangle {
     in property <string> text;
     in property <bool> active;
     in property <length> header-width;
+    callback clicked();
+    property <bool> interactive: !ControlAccess.modal-blocked() && !ControlAccess.notice-blocked();
+    property <bool> keyboard-focus: false;
     width: root.header-width;
-    height: 34px;
+    height: max(32px, Theme.detail-size * 1.6 + 8px);
     horizontal-stretch: 0;
-    mouse-cursor: pointer;
-    enabled: !ControlAccess.modal-blocked() && !ControlAccess.notice-blocked();
+    border-radius: 6px;
+    border-width: root.interactive && root.keyboard-focus && keys.has-focus ? 1px : 0px;
+    border-color: Theme.ink;
+    background: root.interactive && area.has-hover ? Theme.chrome-hover : transparent;
+    accessible-role: button;
+    accessible-label: root.text + (root.active ? " ↓" : "");
+    accessible-action-default => { if root.interactive { root.clicked(); } }
+    forward-focus: keys;
+    keys := FocusScope {
+        enabled: root.interactive;
+        focus-gained(reason) => { root.keyboard-focus = reason == FocusReason.tab-navigation; }
+        key-pressed(event) => {
+            root.keyboard-focus = true;
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    area := TouchArea {
+        enabled: root.interactive;
+        mouse-cursor: pointer;
+        clicked => {
+            root.keyboard-focus = false;
+            keys.focus();
+            root.clicked();
+        }
+    }
     HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
         alignment: end;
-        spacing: 2px;
+        spacing: 3px;
         cross-axis-alignment: center;
         Caption {
-            text: root.active ? root.text + " ↓" : root.text;
+            text: root.text;
             color: root.active ? Theme.accent : Theme.secondary;
-            font-weight: root.active ? 600 : 400;
+            font-weight: root.active ? 600 : 500;
             horizontal-alignment: right;
+            min-width: 0px;
+            overflow: elide;
+            wrap: no-wrap;
+        }
+        // Fixed 10px vector slot prevents header labels from shifting on sort switch.
+        Rectangle {
+            width: 10px;
+            height: 12px;
+            horizontal-stretch: 0;
+            if root.active: Path {
+                x: 0px;
+                y: 1px;
+                width: 10px;
+                height: 10px;
+                viewbox-width: 12;
+                viewbox-height: 12;
+                stroke: Theme.accent;
+                stroke-width: 1.6px;
+                MoveTo { x: 6; y: 1; }
+                LineTo { x: 6; y: 11; }
+                MoveTo { x: 2; y: 7; }
+                LineTo { x: 6; y: 11; }
+                LineTo { x: 10; y: 7; }
+            }
+        }
+    }
+}
+
+component DimToggleChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    property <bool> interactive: !ControlAccess.modal-blocked() && !ControlAccess.notice-blocked();
+    property <bool> keyboard-focus: false;
+    height: max(26px, Theme.detail-size * 1.45 + 6px);
+    width: chip-content.preferred-width;
+    horizontal-stretch: 0;
+    border-radius: 7px;
+    border-width: 1px;
+    border-color: root.interactive && root.keyboard-focus && keys.has-focus ? Theme.ink
+        : root.selected ? Theme.accent.with-alpha(Theme.dark ? 0.42 : 0.28)
+        : Theme.line;
+    background: root.selected ? Theme.accent-wash
+        : root.interactive && area.has-hover ? Theme.chrome-hover
+        : Theme.glass-card;
+    animate background, border-color { duration: Motion.fast; enabled: Motion.active; }
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-checked: root.selected;
+    accessible-action-default => { if root.interactive { root.clicked(); } }
+    forward-focus: keys;
+    keys := FocusScope {
+        enabled: root.interactive;
+        focus-gained(reason) => { root.keyboard-focus = reason == FocusReason.tab-navigation; }
+        key-pressed(event) => {
+            root.keyboard-focus = true;
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    area := TouchArea {
+        enabled: root.interactive;
+        mouse-cursor: pointer;
+        clicked => {
+            root.keyboard-focus = false;
+            keys.focus();
+            root.clicked();
+        }
+    }
+    chip-content := HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        spacing: 5px;
+        cross-axis-alignment: center;
+        Rectangle {
+            width: 6px;
+            height: 6px;
+            border-radius: 3px;
+            horizontal-stretch: 0;
+            background: root.selected ? Theme.accent : Theme.muted.with-alpha(0.35);
+            animate background { duration: Motion.fast; enabled: Motion.active; }
+        }
+        Caption {
+            text: root.text;
+            color: root.selected ? Theme.accent : Theme.secondary;
+            font-weight: root.selected ? 600 : 400;
             wrap: no-wrap;
         }
     }
 }
 
+component SummaryCell inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <string> sub-value;
+    in property <brush> value-color: Theme.ink;
+    in property <bool> emphasized: false;
+    spacing: 2px;
+    min-width: 0px;
+    preferred-width: 0px;
+    Caption {
+        text: root.label;
+        font-size: 11.5px * Theme.text-scale;
+        color: Theme.muted;
+        wrap: no-wrap;
+        overflow: elide;
+    }
+    Label {
+        text: root.value;
+        color: root.value-color;
+        font-size: (root.emphasized ? 18px : 15.5px) * Theme.text-scale;
+        font-weight: 600;
+        wrap: no-wrap;
+        overflow: elide;
+    }
+    if root.sub-value != "": Caption {
+        text: root.sub-value;
+        font-size: 11.5px * Theme.text-scale;
+        wrap: no-wrap;
+        overflow: elide;
+    }
+}
+
 export component TrafficPage inherits PageSurface {
-    property <bool> narrow: root.width < 680px;
-    property <bool> compact-dims: root.width < 700px;
+    property <length> inner-width: max(200px, root.width - Theme.content-gap);
+    property <bool> narrow: root.inner-width < 650px || Theme.text-scale > 1.2;
+    property <bool> compact-summary: root.inner-width < 660px || Theme.text-scale > 1.2;
+    property <bool> stacked-toolbar: root.inner-width < 640px || Theme.text-scale > 1.15;
     property <bool> settings-mutable: UiData.ready && !UiData.working && !UiData.protected && !UiData.protection-pending && !UiData.exiting;
-    property <int> metric-count: root.narrow ? 3 : 4;
-    property <length> metric-total-width: root.narrow ? 82px : 88px;
-    property <length> metric-split-width: 100px;
-    property <length> metric-down-width: 72px;
-    property <length> metric-up-width: 72px;
-    property <length> metric-req-width: root.narrow ? 50px : 58px;
+    property <length> metric-total-width: (root.narrow ? 88px : 98px) * min(Theme.text-scale, 1.35);
+    property <length> metric-split-width: 90px * min(Theme.text-scale, 1.35);
+    property <length> metric-down-width: 68px * min(Theme.text-scale, 1.35);
+    property <length> metric-up-width: 68px * min(Theme.text-scale, 1.35);
+    property <length> metric-req-width: (root.narrow ? 56px : 60px) * min(Theme.text-scale, 1.35);
+    property <length> toolbar-range-width: min(260px * Theme.text-scale, max(200px, root.inner-width - 24px));
+    property <length> toolbar-scope-width: min(228px * Theme.text-scale, max(170px, root.inner-width - 24px));
+    property <length> toolbar-preset-width: max(112px, 124px * Theme.text-scale);
 
     pager := PageTurn {
         context: scroll.content-key;
@@ -59,49 +218,96 @@ export component TrafficPage inherits PageSurface {
             padding-right: Theme.content-gap;
             padding-bottom: Theme.card-padding;
 
-            if !UiData.traffic-enabled: ContentPanel {
-                gap: Theme.page-gap;
-                VerticalLayout {
-                    spacing: 6px;
-                    Heading { text: @tr("开启详细流量统计"); }
+            if !UiData.traffic-enabled: VerticalLayout {
+                spacing: Theme.page-gap;
+                width: min(parent.width, 780px);
+
+                ContentPanel {
+                    gap: 12px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        cross-axis-alignment: center;
+                        Rectangle {
+                            width: 38px;
+                            height: 38px;
+                            border-radius: 10px;
+                            background: Theme.accent-wash;
+                            border-width: 1px;
+                            border-color: Theme.accent.with-alpha(0.25);
+                            horizontal-stretch: 0;
+                            Image {
+                                x: 10px;
+                                y: 10px;
+                                width: 18px;
+                                height: 18px;
+                                source: @image-url("../icons/chart-no-axes-combined.svg");
+                                colorize: Theme.accent;
+                            }
+                        }
+                        VerticalLayout {
+                            spacing: 2px;
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            Heading { text: @tr("开启详细流量统计"); }
+                            Caption {
+                                text: @tr("实时速率") + "  ↓ " + UiData.traffic-live-down-text + " · ↑ " + UiData.traffic-live-up-text;
+                                color: Theme.secondary;
+                                wrap: no-wrap;
+                                overflow: elide;
+                            }
+                        }
+                        if !root.narrow: ActionButton {
+                            text: @tr("开启详细流量统计");
+                            primary: true;
+                            enabled: root.settings-mutable;
+                            clicked => { UiActions.dispatch(Intent.traffic-toggle-enabled, "true", ""); }
+                        }
+                    }
                     Paragraph {
                         text: @tr("记录每个应用的流量去向、命中的策略分组与实际使用的节点，帮助你核查应用分流配置是否正确。默认关闭，数据仅保存在本地数据库。");
+                        color: Theme.secondary;
+                    }
+                    if root.narrow: ActionButton {
+                        text: @tr("开启详细流量统计");
+                        primary: true;
+                        enabled: root.settings-mutable;
+                        clicked => { UiActions.dispatch(Intent.traffic-toggle-enabled, "true", ""); }
                     }
                 }
-                Divider { }
-                SettingRow {
-                    title: @tr("开启详细流量统计");
-                    description: @tr("启用本地 SQLite 账本记录（滚动保留 62 天，开启后将自动热重载内核配置）");
-                    checked: UiData.traffic-enabled;
-                    enabled: root.settings-mutable;
-                    toggled(value) => { UiActions.dispatch(Intent.traffic-toggle-enabled, value ? "true" : "false", ""); }
-                }
-                SettingRow {
-                    title: @tr("记录应用程序");
-                    description: @tr("识别连接所属应用或进程名称（排查应用分流策略建议开启；关闭可避免进程查找开销）");
-                    checked: UiData.traffic-record-apps;
-                    enabled: root.settings-mutable;
-                    toggled(value) => { UiActions.dispatch(Intent.traffic-toggle-apps, value ? "true" : "false", ""); }
-                }
-                SettingRow {
-                    title: @tr("记录网站域名");
-                    description: @tr("按主域名或目标 IP 统计访问站点（关闭后仅不保存网站列，不影响应用/分组/节点统计）");
-                    checked: UiData.traffic-record-hosts;
-                    enabled: root.settings-mutable;
-                    toggled(value) => { UiActions.dispatch(Intent.traffic-toggle-hosts, value ? "true" : "false", ""); }
-                }
-                Divider { }
-                HorizontalLayout {
-                    spacing: Theme.content-gap;
-                    cross-axis-alignment: center;
-                    Caption { text: @tr("实时速率"); color: Theme.secondary; }
-                    Caption { text: "↓ " + UiData.traffic-live-down-text; color: Theme.accent; }
-                    Caption { text: "↑ " + UiData.traffic-live-up-text; color: Theme.success; }
-                    Rectangle { horizontal-stretch: 1; }
-                    if UiData.traffic-db-size != "" && UiData.traffic-db-size != "0 B": HorizontalLayout {
-                        spacing: Theme.content-gap;
-                        cross-axis-alignment: center;
-                        Caption { text: @tr("本地历史数据 {}", UiData.traffic-db-size); }
+
+                ListPanel {
+                    FormRow {
+                        title: @tr("开启详细流量统计");
+                        hint: @tr("启用本地 SQLite 账本记录（滚动保留 62 天，开启后将自动热重载内核配置）");
+                        Toggle {
+                            checked: UiData.traffic-enabled;
+                            enabled: root.settings-mutable;
+                            toggled(value) => { UiActions.dispatch(Intent.traffic-toggle-enabled, value ? "true" : "false", ""); }
+                        }
+                    }
+                    Divider { }
+                    FormRow {
+                        title: @tr("记录应用程序");
+                        hint: @tr("识别连接所属应用或进程名称（排查应用分流策略建议开启；关闭可避免进程查找开销）");
+                        Toggle {
+                            checked: UiData.traffic-record-apps;
+                            enabled: root.settings-mutable;
+                            toggled(value) => { UiActions.dispatch(Intent.traffic-toggle-apps, value ? "true" : "false", ""); }
+                        }
+                    }
+                    Divider { }
+                    FormRow {
+                        title: @tr("记录网站域名");
+                        hint: @tr("按主域名或目标 IP 统计访问站点（关闭后仅不保存网站列，不影响应用/分组/节点统计）");
+                        Toggle {
+                            checked: UiData.traffic-record-hosts;
+                            enabled: root.settings-mutable;
+                            toggled(value) => { UiActions.dispatch(Intent.traffic-toggle-hosts, value ? "true" : "false", ""); }
+                        }
+                    }
+                    if UiData.traffic-db-size != "" && UiData.traffic-db-size != "0 B": Divider { }
+                    if UiData.traffic-db-size != "" && UiData.traffic-db-size != "0 B": FormRow {
+                        title: @tr("本地历史数据 {}", UiData.traffic-db-size);
                         ActionButton {
                             text: @tr("清空历史数据");
                             danger: true;
@@ -114,41 +320,55 @@ export component TrafficPage inherits PageSurface {
                 }
             }
 
-            if UiData.traffic-enabled && UiData.traffic-settings-open: ContentPanel {
-                gap: Theme.content-gap;
-                HorizontalLayout {
-                    cross-axis-alignment: center;
-                    spacing: Theme.content-gap;
-                    Label { text: @tr("采集设置与数据清理"); font-weight: 600; horizontal-stretch: 1; }
-                    if UiData.traffic-retention-label != "": Caption { text: UiData.traffic-retention-label; }
+            if UiData.traffic-enabled && UiData.traffic-settings-open: ListPanel {
+                FormRow {
+                    title: @tr("采集设置与数据清理");
+                    hint: @tr("本地数据库占用：{}", UiData.traffic-db-size);
+                    if UiData.traffic-retention-label != "": Badge {
+                        text: UiData.traffic-retention-label;
+                        tone: 4;
+                    }
+                    ActionButton {
+                        text: @tr("收起");
+                        quiet: true;
+                        compact: true;
+                        clicked => { UiActions.dispatch(Intent.traffic-toggle-settings, "", ""); }
+                    }
                 }
                 Divider { }
-                SettingRow {
+                FormRow {
                     title: @tr("详细流量统计");
-                    description: @tr("关闭后停止后台统计与进程查找，已有历史数据保留至手动清空");
-                    checked: UiData.traffic-enabled;
-                    enabled: root.settings-mutable;
-                    toggled(value) => { UiActions.dispatch(Intent.traffic-toggle-enabled, value ? "true" : "false", ""); }
-                }
-                SettingRow {
-                    title: @tr("记录应用程序");
-                    description: @tr("启用内核进程识别（find-process-mode: strict）");
-                    checked: UiData.traffic-record-apps;
-                    enabled: root.settings-mutable;
-                    toggled(value) => { UiActions.dispatch(Intent.traffic-toggle-apps, value ? "true" : "false", ""); }
-                }
-                SettingRow {
-                    title: @tr("记录网站域名");
-                    description: @tr("按可注册域名或 IP 记录访问目标");
-                    checked: UiData.traffic-record-hosts;
-                    enabled: root.settings-mutable;
-                    toggled(value) => { UiActions.dispatch(Intent.traffic-toggle-hosts, value ? "true" : "false", ""); }
+                    hint: @tr("关闭后停止后台统计与进程查找，已有历史数据保留至手动清空");
+                    Toggle {
+                        checked: UiData.traffic-enabled;
+                        enabled: root.settings-mutable;
+                        toggled(value) => { UiActions.dispatch(Intent.traffic-toggle-enabled, value ? "true" : "false", ""); }
+                    }
                 }
                 Divider { }
-                HorizontalLayout {
-                    cross-axis-alignment: center;
-                    spacing: Theme.content-gap;
-                    Caption { text: @tr("本地数据库占用：{}", UiData.traffic-db-size); horizontal-stretch: 1; }
+                FormRow {
+                    title: @tr("记录应用程序");
+                    hint: @tr("启用内核进程识别（find-process-mode: strict）");
+                    Toggle {
+                        checked: UiData.traffic-record-apps;
+                        enabled: root.settings-mutable;
+                        toggled(value) => { UiActions.dispatch(Intent.traffic-toggle-apps, value ? "true" : "false", ""); }
+                    }
+                }
+                Divider { }
+                FormRow {
+                    title: @tr("记录网站域名");
+                    hint: @tr("按可注册域名或 IP 记录访问目标");
+                    Toggle {
+                        checked: UiData.traffic-record-hosts;
+                        enabled: root.settings-mutable;
+                        toggled(value) => { UiActions.dispatch(Intent.traffic-toggle-hosts, value ? "true" : "false", ""); }
+                    }
+                }
+                Divider { }
+                FormRow {
+                    title: @tr("清空历史数据");
+                    hint: @tr("本地数据库占用：{}", UiData.traffic-db-size);
                     ActionButton {
                         text: @tr("清空历史数据");
                         danger: true;
@@ -160,9 +380,10 @@ export component TrafficPage inherits PageSurface {
             }
 
             if UiData.traffic-enabled && !UiData.traffic-core-v2: ContentPanel {
-                horizontal-padding: 12px;
-                vertical-padding: 8px;
-                border-color: Theme.warning.with-alpha(0.45);
+                horizontal-padding: 14px;
+                vertical-padding: 10px;
+                background: Theme.warning-wash;
+                border-color: Theme.warning.with-alpha(0.38);
                 Paragraph {
                     text: @tr("当前 Meow 内核未声明 traffic-ledger-v2 能力，部分分组/订阅聚合字段将不可用，建议升级内核。");
                     color: Theme.warning;
@@ -170,8 +391,9 @@ export component TrafficPage inherits PageSurface {
             }
 
             if UiData.traffic-enabled && UiData.traffic-dim-app && !UiData.traffic-record-apps: ContentPanel {
-                horizontal-padding: 12px;
-                vertical-padding: 8px;
+                horizontal-padding: 14px;
+                vertical-padding: 10px;
+                border-color: Theme.accent.with-alpha(0.32);
                 HorizontalLayout {
                     spacing: Theme.content-gap;
                     cross-axis-alignment: center;
@@ -187,8 +409,9 @@ export component TrafficPage inherits PageSurface {
             }
 
             if UiData.traffic-enabled && UiData.traffic-dim-host && !UiData.traffic-record-hosts: ContentPanel {
-                horizontal-padding: 12px;
-                vertical-padding: 8px;
+                horizontal-padding: 14px;
+                vertical-padding: 10px;
+                border-color: Theme.accent.with-alpha(0.32);
                 HorizontalLayout {
                     spacing: Theme.content-gap;
                     cross-axis-alignment: center;
@@ -204,8 +427,9 @@ export component TrafficPage inherits PageSurface {
             }
 
             if UiData.traffic-enabled && UiData.traffic-error != "": ContentPanel {
-                horizontal-padding: 12px;
-                vertical-padding: 8px;
+                horizontal-padding: 14px;
+                vertical-padding: 10px;
+                background: Theme.danger-wash;
                 border-color: Theme.danger.with-alpha(0.45);
                 HorizontalLayout {
                     spacing: Theme.content-gap;
@@ -220,123 +444,272 @@ export component TrafficPage inherits PageSurface {
             }
 
             if UiData.traffic-enabled: ContentPanel {
-                horizontal-padding: 14px;
-                vertical-padding: 8px;
-                gap: 6px;
-                HorizontalLayout {
+                horizontal-padding: 16px;
+                vertical-padding: 12px;
+                gap: 10px;
+
+                if !root.compact-summary: HorizontalLayout {
                     spacing: Theme.page-gap;
                     cross-axis-alignment: center;
+                    SummaryCell {
+                        horizontal-stretch: 1.35;
+                        emphasized: true;
+                        label: @tr("筛选总流量");
+                        value: UiData.traffic-total-text;
+                        sub-value: "↓ " + UiData.traffic-download-text + "  ·  ↑ " + UiData.traffic-upload-text;
+                    }
+                    Rectangle { width: 1px; height: 38px; background: Theme.subtle-line; horizontal-stretch: 0; }
+                    SummaryCell {
+                        horizontal-stretch: 1;
+                        label: @tr("代理流量");
+                        value: UiData.traffic-proxy-text;
+                        value-color: Theme.accent;
+                    }
+                    Rectangle { width: 1px; height: 38px; background: Theme.subtle-line; horizontal-stretch: 0; }
+                    SummaryCell {
+                        horizontal-stretch: 1;
+                        label: @tr("直连 / 内置");
+                        value: UiData.traffic-direct-text;
+                        value-color: Theme.success;
+                    }
+                    Rectangle { width: 1px; height: 38px; background: Theme.subtle-line; horizontal-stretch: 0; }
+                    SummaryCell {
+                        horizontal-stretch: 0.75;
+                        label: @tr("连接次数");
+                        value: UiData.traffic-connections-text;
+                    }
+                    Rectangle { width: 1px; height: 38px; background: Theme.subtle-line; horizontal-stretch: 0; }
                     VerticalLayout {
                         spacing: 2px;
                         min-width: 0px;
+                        preferred-width: 0px;
                         horizontal-stretch: 1;
-                        Caption { text: @tr("筛选总流量"); }
-                        Label { text: UiData.traffic-total-text; font-size: 16px * Theme.text-scale; font-weight: 600; wrap: no-wrap; overflow: elide; }
-                        Caption { text: "↓ " + UiData.traffic-download-text + " · ↑ " + UiData.traffic-upload-text; wrap: no-wrap; overflow: elide; }
+                        Caption {
+                            text: @tr("实时速率");
+                            font-size: 11.5px * Theme.text-scale;
+                            color: Theme.muted;
+                            wrap: no-wrap;
+                            overflow: elide;
+                        }
+                        Caption {
+                            text: "↓ " + UiData.traffic-live-down-text;
+                            color: Theme.accent;
+                            font-size: 13px * Theme.text-scale;
+                            font-weight: 600;
+                            wrap: no-wrap;
+                            overflow: elide;
+                        }
+                        Caption {
+                            text: "↑ " + UiData.traffic-live-up-text;
+                            color: Theme.success;
+                            font-size: 13px * Theme.text-scale;
+                            font-weight: 600;
+                            wrap: no-wrap;
+                            overflow: elide;
+                        }
                     }
-                    Rectangle { width: 1px; height: 34px; background: Theme.subtle-line; horizontal-stretch: 0; }
-                    VerticalLayout {
-                        spacing: 2px;
-                        min-width: 0px;
-                        horizontal-stretch: 1;
-                        Caption { text: @tr("代理流量"); }
-                        Label { text: UiData.traffic-proxy-text; color: Theme.accent; font-size: 15px * Theme.text-scale; font-weight: 600; wrap: no-wrap; overflow: elide; }
+                }
+
+                if root.compact-summary: VerticalLayout {
+                    spacing: 10px;
+                    HorizontalLayout {
+                        spacing: Theme.page-gap;
+                        cross-axis-alignment: center;
+                        SummaryCell {
+                            horizontal-stretch: 1.25;
+                            emphasized: true;
+                            label: @tr("筛选总流量");
+                            value: UiData.traffic-total-text;
+                            sub-value: "↓ " + UiData.traffic-download-text + " · ↑ " + UiData.traffic-upload-text;
+                        }
+                        Rectangle { width: 1px; height: 36px; background: Theme.subtle-line; horizontal-stretch: 0; }
+                        SummaryCell {
+                            horizontal-stretch: 1;
+                            label: @tr("代理流量");
+                            value: UiData.traffic-proxy-text;
+                            value-color: Theme.accent;
+                        }
+                        Rectangle { width: 1px; height: 36px; background: Theme.subtle-line; horizontal-stretch: 0; }
+                        SummaryCell {
+                            horizontal-stretch: 1;
+                            label: @tr("直连 / 内置");
+                            value: UiData.traffic-direct-text;
+                            value-color: Theme.success;
+                        }
                     }
-                    Rectangle { width: 1px; height: 34px; background: Theme.subtle-line; horizontal-stretch: 0; }
-                    VerticalLayout {
-                        spacing: 2px;
-                        min-width: 0px;
-                        horizontal-stretch: 1;
-                        Caption { text: @tr("直连 / 内置"); }
-                        Label { text: UiData.traffic-direct-text; font-size: 15px * Theme.text-scale; font-weight: 600; wrap: no-wrap; overflow: elide; }
+                    Divider { }
+                    HorizontalLayout {
+                        spacing: Theme.page-gap;
+                        cross-axis-alignment: center;
+                        SummaryCell {
+                            horizontal-stretch: 1;
+                            label: @tr("连接次数");
+                            value: UiData.traffic-connections-text;
+                        }
+                        Rectangle { width: 1px; height: 30px; background: Theme.subtle-line; horizontal-stretch: 0; }
+                        VerticalLayout {
+                            spacing: 2px;
+                            min-width: 0px;
+                            preferred-width: 0px;
+                            horizontal-stretch: 1.4;
+                            Caption {
+                                text: @tr("实时速率");
+                                font-size: 11.5px * Theme.text-scale;
+                                color: Theme.muted;
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Caption { text: "↓ " + UiData.traffic-live-down-text; color: Theme.accent; font-weight: 600; wrap: no-wrap; }
+                                Caption { text: "↑ " + UiData.traffic-live-up-text; color: Theme.success; font-weight: 600; wrap: no-wrap; }
+                            }
+                        }
                     }
-                    Rectangle { width: 1px; height: 34px; background: Theme.subtle-line; horizontal-stretch: 0; }
-                    VerticalLayout {
-                        spacing: 2px;
-                        min-width: 0px;
-                        horizontal-stretch: 0.7;
-                        Caption { text: @tr("连接次数"); }
-                        Label { text: UiData.traffic-connections-text; font-size: 15px * Theme.text-scale; font-weight: 600; wrap: no-wrap; overflow: elide; }
+                }
+
+                if UiData.traffic-proxy-fraction >= 0.0: VerticalLayout {
+                    spacing: 6px;
+                    Divider { }
+                    Rectangle {
+                        height: 6px;
+                        border-radius: 3px;
+                        background: Theme.success.with-alpha(Theme.dark ? 0.72 : 0.78);
+                        clip: true;
+                        Rectangle {
+                            x: 0px;
+                            y: 0px;
+                            height: parent.height;
+                            width: parent.width * clamp(UiData.traffic-proxy-fraction, 0.0, 1.0);
+                            background: Theme.accent;
+                            animate width { duration: Motion.control; easing: ease-out; enabled: Motion.active; }
+                        }
                     }
-                    if !root.narrow: Rectangle { width: 1px; height: 34px; background: Theme.subtle-line; horizontal-stretch: 0; }
-                    if !root.narrow: VerticalLayout {
-                        spacing: 2px;
-                        min-width: 0px;
-                        horizontal-stretch: 1;
-                        Caption { text: @tr("实时速率"); }
-                        Caption { text: "↓ " + UiData.traffic-live-down-text; color: Theme.accent; font-weight: 600; wrap: no-wrap; overflow: elide; }
-                        Caption { text: "↑ " + UiData.traffic-live-up-text; color: Theme.success; font-weight: 600; wrap: no-wrap; overflow: elide; }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        cross-axis-alignment: center;
+                        HorizontalLayout {
+                            spacing: 5px;
+                            cross-axis-alignment: center;
+                            horizontal-stretch: 0;
+                            Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: Theme.accent; }
+                            Caption {
+                                text: @tr("代理流量") + " " + UiData.traffic-proxy-text;
+                                font-size: 11.5px * Theme.text-scale;
+                                wrap: no-wrap;
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 5px;
+                            cross-axis-alignment: center;
+                            horizontal-stretch: 0;
+                            Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: Theme.success.with-alpha(Theme.dark ? 0.8 : 0.85); }
+                            Caption {
+                                text: @tr("直连 / 内置") + " " + UiData.traffic-direct-text;
+                                font-size: 11.5px * Theme.text-scale;
+                                wrap: no-wrap;
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        if UiData.traffic-db-size != "" && UiData.traffic-db-size != "0 B": Caption {
+                            text: @tr("本地历史数据 {}", UiData.traffic-db-size);
+                            font-size: 11.5px * Theme.text-scale;
+                            color: Theme.muted;
+                            horizontal-stretch: 0;
+                            wrap: no-wrap;
+                        }
                     }
                 }
             }
 
             if UiData.traffic-enabled: ContentPanel {
+                horizontal-padding: 12px;
                 vertical-padding: 10px;
                 gap: 8px;
-                HorizontalLayout {
+
+                if !root.stacked-toolbar: HorizontalLayout {
                     spacing: 8px;
                     cross-axis-alignment: center;
-                    Caption { text: @tr("聚合维度"); horizontal-stretch: 0; }
-                    HorizontalLayout {
-                        spacing: 4px;
-                        ActionButton { dense: true; text: @tr("traffic" => "应用"); selected: UiData.traffic-dim-app; clicked => { UiActions.dispatch(Intent.traffic-toggle-dim, "app", ""); } }
-                        ActionButton { dense: true; text: @tr("分组"); selected: UiData.traffic-dim-group; clicked => { UiActions.dispatch(Intent.traffic-toggle-dim, "group", ""); } }
-                        ActionButton { dense: true; text: @tr("节点"); selected: UiData.traffic-dim-policy; clicked => { UiActions.dispatch(Intent.traffic-toggle-dim, "policy", ""); } }
-                        ActionButton { dense: true; text: @tr("badge" => "订阅"); selected: UiData.traffic-dim-source; clicked => { UiActions.dispatch(Intent.traffic-toggle-dim, "source", ""); } }
-                        ActionButton { dense: true; text: @tr("网站"); selected: UiData.traffic-dim-host; clicked => { UiActions.dispatch(Intent.traffic-toggle-dim, "host", ""); } }
+                    ChoiceBar {
+                        geometry-prefix: "traffic-range";
+                        available-width: root.toolbar-range-width;
+                        options: [@tr("今日"), @tr("近 7 天"), @tr("近 30 天"), @tr("全部")];
+                        selected: UiData.traffic-range;
+                        chosen(index) => { UiActions.dispatch(Intent.traffic-set-range, "" + index, ""); }
+                    }
+                    ChoiceBar {
+                        geometry-prefix: "traffic-scope";
+                        available-width: root.toolbar-scope-width;
+                        options: [@tr("全部流量"), @tr("仅代理"), @tr("仅直连")];
+                        selected: UiData.traffic-scope;
+                        chosen(index) => { UiActions.dispatch(Intent.traffic-set-scope, "" + index, ""); }
                     }
                     Rectangle { horizontal-stretch: 1; }
-                    if !root.compact-dims: HorizontalLayout {
-                        spacing: 4px;
+                    Select {
+                        geometry-key: "traffic-preset";
+                        width: root.toolbar-preset-width;
+                        horizontal-stretch: 0;
+                        align-popup-end: true;
+                        selected-index: UiData.traffic-preset;
+                        options: [@tr("应用策略"), @tr("按应用"), @tr("订阅节点"), @tr("网站路由")];
+                        value: UiData.traffic-preset == 0 ? @tr("应用策略")
+                            : UiData.traffic-preset == 1 ? @tr("按应用")
+                            : UiData.traffic-preset == 2 ? @tr("订阅节点")
+                            : UiData.traffic-preset == 3 ? @tr("网站路由")
+                            : @tr("自定义");
+                        selected(index, _label) => { UiActions.dispatch(Intent.traffic-apply-preset, "" + index, ""); }
+                    }
+                }
+
+                if root.stacked-toolbar: VerticalLayout {
+                    spacing: 8px;
+                    ChoiceBar {
+                        geometry-prefix: "traffic-range";
+                        available-width: max(200px, root.inner-width - 24px);
+                        options: [@tr("今日"), @tr("近 7 天"), @tr("近 30 天"), @tr("全部")];
+                        selected: UiData.traffic-range;
+                        chosen(index) => { UiActions.dispatch(Intent.traffic-set-range, "" + index, ""); }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
                         cross-axis-alignment: center;
-                        Caption { text: @tr("预设"); horizontal-stretch: 0; }
-                        ActionButton { dense: true; quiet: true; text: @tr("应用策略"); selected: UiData.traffic-preset == 0; clicked => { UiActions.dispatch(Intent.traffic-apply-preset, "0", ""); } }
-                        ActionButton { dense: true; quiet: true; text: @tr("按应用"); selected: UiData.traffic-preset == 1; clicked => { UiActions.dispatch(Intent.traffic-apply-preset, "1", ""); } }
-                        ActionButton { dense: true; quiet: true; text: @tr("订阅节点"); selected: UiData.traffic-preset == 2; clicked => { UiActions.dispatch(Intent.traffic-apply-preset, "2", ""); } }
-                        ActionButton { dense: true; quiet: true; text: @tr("网站路由"); selected: UiData.traffic-preset == 3; clicked => { UiActions.dispatch(Intent.traffic-apply-preset, "3", ""); } }
+                        ChoiceBar {
+                            geometry-prefix: "traffic-scope";
+                            available-width: max(160px, root.inner-width - 24px - root.toolbar-preset-width - 8px);
+                            options: [@tr("全部流量"), @tr("仅代理"), @tr("仅直连")];
+                            selected: UiData.traffic-scope;
+                            chosen(index) => { UiActions.dispatch(Intent.traffic-set-scope, "" + index, ""); }
+                        }
+                        Select {
+                            geometry-key: "traffic-preset";
+                            width: root.toolbar-preset-width;
+                            horizontal-stretch: 0;
+                            align-popup-end: true;
+                            selected-index: UiData.traffic-preset;
+                            options: [@tr("应用策略"), @tr("按应用"), @tr("订阅节点"), @tr("网站路由")];
+                            value: UiData.traffic-preset == 0 ? @tr("应用策略")
+                                : UiData.traffic-preset == 1 ? @tr("按应用")
+                                : UiData.traffic-preset == 2 ? @tr("订阅节点")
+                                : UiData.traffic-preset == 3 ? @tr("网站路由")
+                                : @tr("自定义");
+                            selected(index, _label) => { UiActions.dispatch(Intent.traffic-apply-preset, "" + index, ""); }
+                        }
                     }
                 }
-                if root.compact-dims: HorizontalLayout {
-                    spacing: 4px;
-                    cross-axis-alignment: center;
-                    Caption { text: @tr("常用预设"); horizontal-stretch: 0; }
-                    ActionButton { dense: true; quiet: true; text: @tr("应用策略"); selected: UiData.traffic-preset == 0; clicked => { UiActions.dispatch(Intent.traffic-apply-preset, "0", ""); } }
-                    ActionButton { dense: true; quiet: true; text: @tr("按应用"); selected: UiData.traffic-preset == 1; clicked => { UiActions.dispatch(Intent.traffic-apply-preset, "1", ""); } }
-                    ActionButton { dense: true; quiet: true; text: @tr("订阅节点"); selected: UiData.traffic-preset == 2; clicked => { UiActions.dispatch(Intent.traffic-apply-preset, "2", ""); } }
-                    ActionButton { dense: true; quiet: true; text: @tr("网站路由"); selected: UiData.traffic-preset == 3; clicked => { UiActions.dispatch(Intent.traffic-apply-preset, "3", ""); } }
-                    Rectangle { horizontal-stretch: 1; }
-                }
-                HorizontalLayout {
-                    spacing: 8px;
-                    cross-axis-alignment: center;
-                    HorizontalLayout {
-                        spacing: 4px;
-                        ActionButton { dense: true; text: @tr("今日"); selected: UiData.traffic-range == 0; clicked => { UiActions.dispatch(Intent.traffic-set-range, "0", ""); } }
-                        ActionButton { dense: true; text: @tr("近 7 天"); selected: UiData.traffic-range == 1; clicked => { UiActions.dispatch(Intent.traffic-set-range, "1", ""); } }
-                        ActionButton { dense: true; text: @tr("近 30 天"); selected: UiData.traffic-range == 2; clicked => { UiActions.dispatch(Intent.traffic-set-range, "2", ""); } }
-                        ActionButton { dense: true; text: @tr("全部"); selected: UiData.traffic-range == 3; clicked => { UiActions.dispatch(Intent.traffic-set-range, "3", ""); } }
-                    }
-                    Rectangle { width: 1px; height: 18px; background: Theme.subtle-line; horizontal-stretch: 0; }
-                    HorizontalLayout {
-                        spacing: 4px;
-                        ActionButton { dense: true; text: @tr("全部流量"); selected: UiData.traffic-scope == 0; clicked => { UiActions.dispatch(Intent.traffic-set-scope, "0", ""); } }
-                        ActionButton { dense: true; text: @tr("仅代理"); selected: UiData.traffic-scope == 1; clicked => { UiActions.dispatch(Intent.traffic-set-scope, "1", ""); } }
-                        ActionButton { dense: true; text: @tr("仅直连"); selected: UiData.traffic-scope == 2; clicked => { UiActions.dispatch(Intent.traffic-set-scope, "2", ""); } }
-                    }
-                }
+
                 HorizontalLayout {
                     spacing: 8px;
                     cross-axis-alignment: center;
                     Field {
                         horizontal-stretch: 1;
+                        focus-id: "traffic-search";
                         placeholder: @tr("搜索应用、分组、节点、订阅或域名…");
                         text <=> UiData.traffic-search;
                         edited(value) => { UiActions.dispatch(Intent.traffic-set-search, value, ""); }
                     }
                     Select {
-                        compact: true;
-                        width: 120px;
+                        geometry-key: "traffic-sort";
+                        width: max(110px, 120px * Theme.text-scale);
                         horizontal-stretch: 0;
+                        align-popup-end: true;
                         selected-index: UiData.traffic-sort;
                         options: [@tr("按总流量"), @tr("按下载"), @tr("按上传"), @tr("按连接数")];
                         value: UiData.traffic-sort == 1 ? @tr("按下载")
@@ -346,75 +719,163 @@ export component TrafficPage inherits PageSurface {
                         selected(index, _label) => { UiActions.dispatch(Intent.traffic-set-sort, "" + index, ""); }
                     }
                 }
-                if UiData.traffic-chips.length > 0: HorizontalLayout {
+
+                if !root.stacked-toolbar: HorizontalLayout {
                     spacing: 6px;
                     cross-axis-alignment: center;
-                    Caption { text: @tr("已选筛选"); horizontal-stretch: 0; }
-                    for chip in UiData.traffic-chips: ActionButton {
-                        dense: true;
-                        selected: true;
-                        text: chip.label + ": " + chip.value + " ×";
-                        clicked => { UiActions.dispatch(Intent.traffic-remove-filter, chip.dimension, ""); }
-                    }
+                    Caption { text: @tr("聚合维度"); horizontal-stretch: 0; }
+                    DimToggleChip { text: @tr("traffic" => "应用"); selected: UiData.traffic-dim-app; clicked => { UiActions.dispatch(Intent.traffic-toggle-dim, "app", ""); } }
+                    DimToggleChip { text: @tr("分组"); selected: UiData.traffic-dim-group; clicked => { UiActions.dispatch(Intent.traffic-toggle-dim, "group", ""); } }
+                    DimToggleChip { text: @tr("节点"); selected: UiData.traffic-dim-policy; clicked => { UiActions.dispatch(Intent.traffic-toggle-dim, "policy", ""); } }
+                    DimToggleChip { text: @tr("badge" => "订阅"); selected: UiData.traffic-dim-source; clicked => { UiActions.dispatch(Intent.traffic-toggle-dim, "source", ""); } }
+                    DimToggleChip { text: @tr("网站"); selected: UiData.traffic-dim-host; clicked => { UiActions.dispatch(Intent.traffic-toggle-dim, "host", ""); } }
                     Rectangle { horizontal-stretch: 1; }
-                    ActionButton {
-                        dense: true;
-                        quiet: true;
-                        text: @tr("清除筛选");
-                        clicked => { UiActions.dispatch(Intent.traffic-clear-filters, "", ""); }
+                }
+
+                if root.stacked-toolbar: VerticalLayout {
+                    spacing: 6px;
+                    Caption { text: @tr("聚合维度"); }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        DimToggleChip { text: @tr("traffic" => "应用"); selected: UiData.traffic-dim-app; clicked => { UiActions.dispatch(Intent.traffic-toggle-dim, "app", ""); } }
+                        DimToggleChip { text: @tr("分组"); selected: UiData.traffic-dim-group; clicked => { UiActions.dispatch(Intent.traffic-toggle-dim, "group", ""); } }
+                        DimToggleChip { text: @tr("节点"); selected: UiData.traffic-dim-policy; clicked => { UiActions.dispatch(Intent.traffic-toggle-dim, "policy", ""); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        DimToggleChip { text: @tr("badge" => "订阅"); selected: UiData.traffic-dim-source; clicked => { UiActions.dispatch(Intent.traffic-toggle-dim, "source", ""); } }
+                        DimToggleChip { text: @tr("网站"); selected: UiData.traffic-dim-host; clicked => { UiActions.dispatch(Intent.traffic-toggle-dim, "host", ""); } }
+                    }
+                }
+
+                if UiData.traffic-chips.length > 0: VerticalLayout {
+                    spacing: 6px;
+                    Divider { }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        cross-axis-alignment: center;
+                        Caption { text: @tr("已选筛选"); horizontal-stretch: 0; }
+                        Flickable {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            height: chips-row.preferred-height;
+                            content-width: max(self.width, chips-row.preferred-width);
+                            content-height: chips-row.preferred-height;
+                            chips-row := HorizontalLayout {
+                                width: max(parent.width, self.preferred-width);
+                                height: self.preferred-height;
+                                spacing: 6px;
+                                alignment: start;
+                                cross-axis-alignment: center;
+                                for chip in UiData.traffic-chips: ActionButton {
+                                    dense: true;
+                                    selected: true;
+                                    text: chip.label + ": " + chip.value + " ×";
+                                    clicked => { UiActions.dispatch(Intent.traffic-remove-filter, chip.dimension, ""); }
+                                }
+                            }
+                        }
+                        ActionButton {
+                            geometry-key: "traffic-clear-filters";
+                            dense: true;
+                            quiet: true;
+                            text: @tr("清除筛选");
+                            clicked => { UiActions.dispatch(Intent.traffic-clear-filters, "", ""); }
+                        }
                     }
                 }
             }
 
-            if UiData.traffic-enabled: ContentPanel {
-                horizontal-padding: 0px;
-                vertical-padding: 0px;
+            if UiData.traffic-enabled: Panel {
+                vertical-stretch: 0;
+                height: table-body.preferred-height;
                 clip: true;
 
-                VerticalLayout {
+                table-body := VerticalLayout {
+                    padding: 1px;
                     spacing: 0px;
+
                     Rectangle {
-                        height: 36px;
-                        background: Theme.inset;
+                        height: max(38px, Theme.detail-size * 1.6 + 12px);
+                        background: Theme.inset.with-alpha(0.65);
                         HorizontalLayout {
                             padding-left: 14px;
-                            padding-right: 14px;
-                            spacing: 10px;
+                            padding-right: 12px;
+                            spacing: 8px;
                             cross-axis-alignment: center;
-                            if UiData.traffic-dim-app: Caption { text: @tr("traffic" => "应用"); horizontal-stretch: 1.2; min-width: 0px; preferred-width: 0px; wrap: no-wrap; overflow: elide; }
-                            if UiData.traffic-dim-group: Caption { text: @tr("策略分组"); horizontal-stretch: 1.1; min-width: 0px; preferred-width: 0px; wrap: no-wrap; overflow: elide; }
-                            if UiData.traffic-dim-policy: Caption { text: @tr("使用节点"); horizontal-stretch: 1.2; min-width: 0px; preferred-width: 0px; wrap: no-wrap; overflow: elide; }
-                            if UiData.traffic-dim-source: Caption { text: @tr("所属订阅"); horizontal-stretch: 0.9; min-width: 0px; preferred-width: 0px; wrap: no-wrap; overflow: elide; }
-                            if UiData.traffic-dim-host: Caption { text: @tr("网站 / IP"); horizontal-stretch: 1.4; min-width: 0px; preferred-width: 0px; wrap: no-wrap; overflow: elide; }
+                            if UiData.traffic-dim-app: Caption { text: @tr("traffic" => "应用"); horizontal-stretch: 1.2; min-width: 0px; preferred-width: 0px; font-weight: 500; wrap: no-wrap; overflow: elide; }
+                            if UiData.traffic-dim-group: Caption { text: @tr("策略分组"); horizontal-stretch: 1.1; min-width: 0px; preferred-width: 0px; font-weight: 500; wrap: no-wrap; overflow: elide; }
+                            if UiData.traffic-dim-policy: Caption { text: @tr("使用节点"); horizontal-stretch: 1.2; min-width: 0px; preferred-width: 0px; font-weight: 500; wrap: no-wrap; overflow: elide; }
+                            if UiData.traffic-dim-source: Caption { text: @tr("所属订阅"); horizontal-stretch: 0.9; min-width: 0px; preferred-width: 0px; font-weight: 500; wrap: no-wrap; overflow: elide; }
+                            if UiData.traffic-dim-host: Caption { text: @tr("网站 / IP"); horizontal-stretch: 1.4; min-width: 0px; preferred-width: 0px; font-weight: 500; wrap: no-wrap; overflow: elide; }
                             MetricColumnHeader { text: @tr("总流量"); header-width: root.metric-total-width; active: UiData.traffic-sort == 0; clicked => { UiActions.dispatch(Intent.traffic-set-sort, "0", ""); } }
                             if !root.narrow: MetricColumnHeader { text: @tr("下载"); header-width: root.metric-down-width; active: UiData.traffic-sort == 1; clicked => { UiActions.dispatch(Intent.traffic-set-sort, "1", ""); } }
                             if !root.narrow: MetricColumnHeader { text: @tr("上传"); header-width: root.metric-up-width; active: UiData.traffic-sort == 2; clicked => { UiActions.dispatch(Intent.traffic-set-sort, "2", ""); } }
                             if root.narrow: MetricColumnHeader { text: @tr("下载 / 上传"); header-width: root.metric-split-width; active: UiData.traffic-sort == 1 || UiData.traffic-sort == 2; clicked => { UiActions.dispatch(Intent.traffic-set-sort, UiData.traffic-sort == 1 ? "2" : "1", ""); } }
                             MetricColumnHeader { text: @tr("traffic" => "连接"); header-width: root.metric-req-width; active: UiData.traffic-sort == 3; clicked => { UiActions.dispatch(Intent.traffic-set-sort, "3", ""); } }
+                            Rectangle { width: 14px; horizontal-stretch: 0; }
                         }
-                        Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.subtle-line; }
+                        Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.line; }
                     }
 
                     if UiData.traffic-rows.length == 0: Rectangle {
-                        height: 120px;
-                        Caption {
-                            width: parent.width - 32px;
-                            x: 16px;
+                        height: max(156px, empty-col.preferred-height + 36px);
+                        empty-col := VerticalLayout {
+                            width: parent.width - 48px;
+                            x: 24px;
                             y: (parent.height - self.height) / 2;
-                            horizontal-alignment: center;
-                            wrap: word-wrap;
-                            text: UiData.traffic-busy ? @tr("正在查询统计数据…")
-                                : UiData.traffic-empty-hint != "" ? UiData.traffic-empty-hint
-                                : @tr("当前筛选条件下暂无流量统计记录");
+                            spacing: 10px;
+                            alignment: center;
+                            HorizontalLayout {
+                                alignment: center;
+                                if UiData.traffic-busy: BusySpinner {
+                                    size: 20px;
+                                    fill: Theme.accent;
+                                }
+                                if !UiData.traffic-busy: Rectangle {
+                                    width: 36px;
+                                    height: 36px;
+                                    border-radius: 10px;
+                                    background: Theme.inset;
+                                    border-width: 1px;
+                                    border-color: Theme.subtle-line;
+                                    Image {
+                                        x: 9px;
+                                        y: 9px;
+                                        width: 18px;
+                                        height: 18px;
+                                        source: @image-url("../icons/chart-no-axes-combined.svg");
+                                        colorize: Theme.secondary;
+                                    }
+                                }
+                            }
+                            Caption {
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                                text: UiData.traffic-busy ? @tr("正在查询统计数据…")
+                                    : UiData.traffic-empty-hint != "" ? UiData.traffic-empty-hint
+                                    : @tr("当前筛选条件下暂无流量统计记录");
+                            }
+                            if !UiData.traffic-busy && (UiData.traffic-chips.length > 0 || UiData.traffic-search != ""): HorizontalLayout {
+                                alignment: center;
+                                ActionButton {
+                                    text: @tr("清除筛选");
+                                    compact: true;
+                                    clicked => { UiActions.dispatch(Intent.traffic-clear-filters, "", ""); }
+                                }
+                            }
                         }
                     }
 
                     for row in UiData.traffic-rows: table-row := Rectangle {
                         property <bool> interactive: !ControlAccess.modal-blocked() && !ControlAccess.notice-blocked();
-                        height: max(46px, Theme.body-size * 2.1 + 12px);
-                        background: row.selected ? Theme.accent-wash : row-area.has-hover ? Theme.inset : Theme.surface;
+                        height: max(48px, Theme.body-size * 2.2 + 12px);
+                        background: row.selected ? Theme.accent-wash : row-area.has-hover ? Theme.chrome-hover : transparent;
                         border-width: table-row.interactive && row-keys.has-focus ? 1px : 0px;
                         border-color: Theme.ink;
+                        animate background { duration: Motion.fast; enabled: Motion.active; }
                         accessible-role: button;
                         accessible-label: row.app + " " + row.group + " " + row.policy + " " + row.total-text;
                         accessible-action-default => { if table-row.interactive { UiActions.dispatch(Intent.traffic-open-detail, row.row-id, ""); } }
@@ -439,8 +900,8 @@ export component TrafficPage inherits PageSurface {
                         }
                         HorizontalLayout {
                             padding-left: 14px;
-                            padding-right: 14px;
-                            spacing: 10px;
+                            padding-right: 12px;
+                            spacing: 8px;
                             cross-axis-alignment: center;
                             if UiData.traffic-dim-app: Label {
                                 text: row.app;
@@ -493,9 +954,38 @@ export component TrafficPage inherits PageSurface {
                             VerticalLayout {
                                 width: root.metric-total-width;
                                 horizontal-stretch: 0;
-                                spacing: 1px;
-                                Label { text: row.total-text; font-weight: 600; horizontal-alignment: right; wrap: no-wrap; }
-                                Caption { text: row.share-text; font-size: 11px * Theme.text-scale; horizontal-alignment: right; wrap: no-wrap; }
+                                spacing: 3px;
+                                Label {
+                                    text: row.total-text;
+                                    font-weight: 600;
+                                    horizontal-alignment: right;
+                                    wrap: no-wrap;
+                                }
+                                HorizontalLayout {
+                                    spacing: 5px;
+                                    cross-axis-alignment: center;
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        height: 3px;
+                                        border-radius: 1.5px;
+                                        background: Theme.subtle-line;
+                                        clip: true;
+                                        Rectangle {
+                                            x: 0px;
+                                            y: 0px;
+                                            height: parent.height;
+                                            width: parent.width * clamp(row.share-fraction, 0.0, 1.0);
+                                            background: row.selected ? Theme.accent : Theme.accent.with-alpha(0.75);
+                                        }
+                                    }
+                                    Caption {
+                                        text: row.share-text;
+                                        font-size: 11px * Theme.text-scale;
+                                        horizontal-alignment: right;
+                                        horizontal-stretch: 0;
+                                        wrap: no-wrap;
+                                    }
+                                }
                             }
                             if !root.narrow: Label {
                                 width: root.metric-down-width;
@@ -527,15 +1017,27 @@ export component TrafficPage inherits PageSurface {
                                 horizontal-alignment: right;
                                 wrap: no-wrap;
                             }
+                            Rectangle {
+                                width: 14px;
+                                horizontal-stretch: 0;
+                                Image {
+                                    x: 2px;
+                                    y: (parent.height - self.height) / 2;
+                                    width: 12px;
+                                    height: 12px;
+                                    source: @image-url("../icons/chevron-right.svg");
+                                    colorize: row.selected ? Theme.accent : row-area.has-hover ? Theme.ink : Theme.muted;
+                                }
+                            }
                         }
                     }
 
                     if UiData.traffic-rows.length > 0 || UiData.traffic-others-text != "": Rectangle {
                         height: max(42px, footer-row.preferred-height + 12px);
-                        background: Theme.inset;
+                        background: Theme.inset.with-alpha(0.65);
                         footer-row := HorizontalLayout {
                             padding-left: 14px;
-                            padding-right: 14px;
+                            padding-right: 12px;
                             spacing: 10px;
                             cross-axis-alignment: center;
                             Caption {

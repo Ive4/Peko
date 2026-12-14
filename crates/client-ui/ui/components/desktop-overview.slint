@@ -14,34 +14,34 @@ export component NetworkOverview inherits VerticalLayout {
             height: parent.symmetric-height;
             fill-height: true;
             available-width: parent.col-width; items: UiData.overview-network;
-            hidden: UiData.privacy-hidden; busy: UiData.overview-busy;
+            hidden: UiData.privacy-hidden; busy: UiData.overview-network-busy;
             enabled: !UiData.working && UiData.modal == 0 && !UiData.notice-modal;
             privacy-requested => { UiActions.dispatch(Intent.overview-privacy, "", ""); }
-            refresh-requested => { UiActions.dispatch(Intent.overview-refresh, "", ""); }
+            refresh-requested => { UiActions.dispatch(Intent.overview-network-refresh, "", ""); }
         }
         svc-card := ServiceStatus {
             height: parent.symmetric-height;
             fill-height: true;
             available-width: parent.col-width; items: UiData.overview-services; status: UiData.overview-status;
-            busy: UiData.overview-busy;
+            busy: UiData.overview-services-busy;
             enabled: !UiData.working && UiData.modal == 0 && !UiData.notice-modal;
-            refresh-requested => { UiActions.dispatch(Intent.overview-refresh, "", ""); }
+            refresh-requested => { UiActions.dispatch(Intent.overview-services-refresh, "", ""); }
         }
     }
     if !root.side-by-side: VerticalLayout {
         spacing: 10px; alignment: start;
         NetworkInfo {
             available-width: root.available-width; items: UiData.overview-network;
-            hidden: UiData.privacy-hidden; busy: UiData.overview-busy;
+            hidden: UiData.privacy-hidden; busy: UiData.overview-network-busy;
             enabled: !UiData.working && UiData.modal == 0 && !UiData.notice-modal;
             privacy-requested => { UiActions.dispatch(Intent.overview-privacy, "", ""); }
-            refresh-requested => { UiActions.dispatch(Intent.overview-refresh, "", ""); }
+            refresh-requested => { UiActions.dispatch(Intent.overview-network-refresh, "", ""); }
         }
         ServiceStatus {
             available-width: root.available-width; items: UiData.overview-services; status: UiData.overview-status;
-            busy: UiData.overview-busy;
+            busy: UiData.overview-services-busy;
             enabled: !UiData.working && UiData.modal == 0 && !UiData.notice-modal;
-            refresh-requested => { UiActions.dispatch(Intent.overview-refresh, "", ""); }
+            refresh-requested => { UiActions.dispatch(Intent.overview-services-refresh, "", ""); }
         }
     }
 }

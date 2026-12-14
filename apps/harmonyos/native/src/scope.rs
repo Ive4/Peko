@@ -1,9 +1,9 @@
 use anyhow::{Result, ensure};
-use clash_client_core::application_scope::Scope;
+use peko_client_core::application_scope::Scope;
 #[cfg(any(target_env = "ohos", test))]
-use clash_client_core::application_scope::ScopeMode;
+use peko_client_core::application_scope::ScopeMode;
 #[cfg(any(target_env = "ohos", test))]
-use clash_client_core::config::atomic_write;
+use peko_client_core::config::atomic_write;
 #[cfg(any(target_env = "ohos", test))]
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;

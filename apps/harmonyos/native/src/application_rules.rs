@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use clash_client_core::{
+use peko_client_core::{
     application_rules::{self, Rule, Target, TargetKind},
     application_scope::{Scope, ScopeMode},
     config::{Settings, Store, atomic_write, read_profile},
@@ -72,7 +72,7 @@ fn read_saved(root: &Path) -> Result<SavedRules> {
 fn version(raw: &str, revision: u64) -> RulesVersion {
     RulesVersion {
         profile_id: PROFILE_ID.into(),
-        source_digest: clash_client_core::file_hash::hex(Sha256::digest(raw)),
+        source_digest: peko_client_core::file_hash::hex(Sha256::digest(raw)),
         rules_revision: revision.to_string(),
     }
 }
@@ -279,7 +279,7 @@ fn project(
         .as_mapping_mut()
         .context("Missing application policy YAML")?;
     let routes = map
-        .remove("cor-application-rules")
+        .remove("peko-application-rules")
         .context("Missing application routes")?;
     let mut owner_policies = BTreeMap::new();
     let mut predicates = Vec::new();

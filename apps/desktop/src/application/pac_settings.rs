@@ -1,12 +1,12 @@
 use super::*;
-use clash_desktop_protocol::Intent;
-use clash_of_rust::{
+use peko::{
     control::{Command, desktop_pac_request},
     engine::{
         DEFAULT_PAC_SUBSCRIPTION_URL, PacEffective, PacPreview, PacSource, PacStatus,
         PacSubscriptionPreset, localize_pac_error,
     },
 };
+use peko_desktop_protocol::Intent;
 use std::time::Instant;
 
 #[derive(Default)]

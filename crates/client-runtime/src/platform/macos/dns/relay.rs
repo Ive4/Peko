@@ -42,7 +42,7 @@ impl Relay {
         let probes = Arc::new(Mutex::new(None));
         let active = probes.clone();
         let target = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-        let worker = std::thread::Builder::new().name("cor-local-dns".into()).spawn(move || {
+        let worker = std::thread::Builder::new().name("peko-local-dns".into()).spawn(move || {
             runtime.block_on(async move {
                 let budget = Arc::new(Semaphore::new(64));
                 let mut packet = vec![0; 65535];

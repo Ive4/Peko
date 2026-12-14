@@ -5,13 +5,13 @@ use std::{io::Read, os::unix::fs::OpenOptionsExt};
 const LIMIT: u64 = 16 * 1024;
 const PACKAGED_MENU: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../resources/linux/clash-of-rust.desktop"
+    "/../../resources/linux/peko.desktop"
 ));
 
 pub(super) fn entry(executable: &Path) -> String {
     let executable = launcher(executable);
     format!(
-        "[Desktop Entry]\nType=Application\nName=Peko\nExec={executable} --background\nIcon=clash-of-rust\nStartupWMClass=clash-of-rust\nTerminal=false\n"
+        "[Desktop Entry]\nType=Application\nName=Peko\nExec={executable} --background\nIcon=peko\nStartupWMClass=peko\nTerminal=false\n"
     )
 }
 
@@ -216,7 +216,7 @@ mod tests {
     fn legacy_migration_only_changes_the_exact_managed_entry_and_preserves_custom_files() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("autostart.desktop");
-        let executable = Path::new("/opt/clash-of-rust/clash-of-rust");
+        let executable = Path::new("/opt/peko/peko");
         let expected = entry(executable);
         std::fs::write(&path, expected.replace(" --background\n", "\n")).unwrap();
         migrate_at(&path, executable).unwrap();
@@ -235,7 +235,7 @@ mod tests {
 
     #[test]
     fn diagnostics_report_flags_without_exporting_arbitrary_commands() {
-        let executable = Path::new("/opt/clash-of-rust/clash-of-rust");
+        let executable = Path::new("/opt/peko/peko");
         let report = summarize(&entry(executable), executable);
         assert_eq!(report["background_argument"], true);
         assert_eq!(report["matches_current_launcher"], true);
@@ -265,15 +265,13 @@ mod tests {
     fn menu_link_migration_replaces_only_the_link_and_accepts_the_installed_executable_alias() {
         use std::os::unix::fs::{PermissionsExt, symlink};
         let root = tempfile::tempdir().unwrap();
-        let executable = root.path().join("clash-of-rust");
+        let executable = root.path().join("peko");
         std::fs::write(&executable, b"fixture").unwrap();
         let alias = root.path().join("launcher");
         symlink(&executable, &alias).unwrap();
         let menu = root.path().join("menu.desktop");
-        let contents = PACKAGED_MENU.replace(
-            "Exec=/usr/bin/clash-of-rust",
-            &format!("Exec={}", alias.display()),
-        );
+        let contents =
+            PACKAGED_MENU.replace("Exec=/usr/bin/peko", &format!("Exec={}", alias.display()));
         std::fs::write(&menu, &contents).unwrap();
         let path = root.path().join("autostart.desktop");
         symlink("menu.desktop", &path).unwrap();
@@ -309,12 +307,12 @@ mod tests {
     #[test]
     fn migration_preserves_custom_disabled_foreign_and_invalid_links() {
         let root = tempfile::tempdir().unwrap();
-        let executable = root.path().join("clash-of-rust");
+        let executable = root.path().join("peko");
         std::fs::write(&executable, b"fixture").unwrap();
         let expected = entry(&executable);
         let legacy = expected.replace(" --background\n", "\n");
         let packaged = PACKAGED_MENU.replace(
-            "Exec=/usr/bin/clash-of-rust",
+            "Exec=/usr/bin/peko",
             &format!("Exec={}", executable.display()),
         );
         let menu = root.path().join("menu.desktop");
@@ -360,20 +358,20 @@ mod tests {
 
     #[test]
     fn executable_matching_does_not_accept_extra_arguments_or_desktop_field_codes() {
-        let executable = Path::new("/opt/Clash $Rust/clash-of-rust");
+        let executable = Path::new("/opt/Peko $App/peko");
         let expected = entry(executable);
         assert!(packaged_menu_entry(
             &expected.replace(" --background\n", "\n"),
             executable
         ));
         assert!(!packaged_menu_entry(&expected, executable));
-        let executable = Path::new("/opt/clash-of-rust/clash-of-rust");
+        let executable = Path::new("/opt/peko/peko");
         for command in [
-            "clash-of-rust",
-            "/opt/clash-of-rust/clash-of-rust %U",
-            "/opt/clash-of-rust/clash-of-rust --custom",
-            "/opt/clash-of-rust/clash-of-rust;other",
-            "\"/opt/clash-of-rust/clash-of-rust\" --custom",
+            "peko",
+            "/opt/peko/peko %U",
+            "/opt/peko/peko --custom",
+            "/opt/peko/peko;other",
+            "\"/opt/peko/peko\" --custom",
         ] {
             assert!(!matches_executable(command, executable), "{command}");
         }

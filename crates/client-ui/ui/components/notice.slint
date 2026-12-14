@@ -74,7 +74,7 @@ export component DesktopNotice inherits Rectangle {
                     property <length> bottom: min(0px, self.height - self.content-height);
                     changed context => { self.content-y = 0px; }
                     changed bottom => { self.content-y = clamp(self.content-y, self.bottom, 0px); }
-                    height: min(content.preferred-height, max(48px, root.available-height * (UiData.notice-modal ? 0.8 : 0.4) - (UiData.notice-modal ? 120px : 80px)));
+                    height: min(content.preferred-height, max(48px, root.available-height * (UiData.notice-modal ? 0.8 : 0.4) - (UiData.notice-modal ? 120px : UiData.notice-update-actions ? 116px : 80px)));
                     horizontal-stretch: 1; vertical-stretch: 0; min-width: 0px;
                     interactive: true; mouse-drag-pan-enabled: true;
                     content-width: self.width; content-height: max(self.height, content.preferred-height);
@@ -97,6 +97,20 @@ export component DesktopNotice inherits Rectangle {
                             }
                         }
                     }
+                }
+            }
+            if UiData.notice-error && UiData.notice-update-actions: HorizontalLayout {
+                spacing: 6px; alignment: start;
+                ActionButton {
+                    geometry-key: "notice-open-release"; modal-control: true; notice-control: true; compact: true; primary: true;
+                    text: @tr("查看 Release");
+                    clicked => { UiActions.dispatch(Intent.open-release, "", ""); }
+                }
+                ActionButton {
+                    geometry-key: "notice-retry-update"; modal-control: true; notice-control: true; compact: true; quiet: true;
+                    text: @tr("重试检查"); busy: UiData.update-checking;
+                    enabled: !UiData.update-checking && !UiData.update-busy && !UiData.protected && !UiData.protection-pending;
+                    clicked => { UiActions.dispatch(Intent.check-update, "", ""); }
                 }
             }
             if UiData.notice-error: DiagnosticActions { context: root.message; notice-control: true;

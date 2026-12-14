@@ -11,7 +11,10 @@ pub mod metadata;
 mod retry;
 mod route;
 pub mod schedule;
-pub use error::{CheckErrorText, localize_check_error, localize_check_error_with};
+pub use error::{
+    CheckErrorText, CheckFailureKind, check_failure_guidance, classify_check_error,
+    extract_github_releases_redirect, localize_check_error, localize_check_error_with,
+};
 pub use retry::check as retry_check;
 pub use route::Observer as RouteObserver;
 
@@ -89,7 +92,7 @@ fn client(route: &crate::network::Route, timeout: Duration) -> Result<Client> {
         .apply(
             crate::network::client_builder()
                 .no_proxy()
-                .user_agent(format!("Clash-of-Rust/{}", crate::VERSION))
+                .user_agent(format!("Peko/{}", crate::VERSION))
                 .connect_timeout(Duration::from_secs(5))
                 .read_timeout(Duration::from_secs(30))
                 .timeout(timeout)

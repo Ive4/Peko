@@ -68,7 +68,7 @@ TUI 读取失败保留旧快照并明确标为参考数据，实际读回恢复�
 | 刷新或观察暂时失败、无数据或权限不足 | 未知状态及诊断 | 桌面后台采样失败写入日志，保留上次成功的数据。用户主动操作的失败按实际结果反馈。确认后台或内核已经不可用时使用严重错误。 |
 | 外部 TUN 或确认流量绕过当前接管 | 持续网络警告 | 归属/权限未确认不单独报警，不关闭其他用户的 TUN。 |
 
-桌面通用命令结果见 [commands.rs](../apps/desktop/src/application/commands.rs)；表单、文件及诊断见 [interaction.rs](../apps/desktop/src/application/interaction.rs)；检测结果见 [claude.rs](../apps/desktop/src/application/claude.rs)。Android 的 [Rust 事件循环](../apps/android/native/src/android.rs)、[VPN 服务](../apps/android/app/src/main/java/org/clashofrust/android/TunnelService.java)与[系统通知](../apps/android/app/src/main/java/org/clashofrust/android/IncidentNotifications.java)分别决定宿主、VPN和系统提醒等级。
+桌面通用命令结果见 [commands.rs](../apps/desktop/src/application/commands.rs)；表单、文件及诊断见 [interaction.rs](../apps/desktop/src/application/interaction.rs)；检测结果见 [claude.rs](../apps/desktop/src/application/claude.rs)。Android 的 [Rust 事件循环](../apps/android/native/src/android.rs)、[VPN 服务](../apps/android/app/src/main/java/org/peko/android/TunnelService.java)与[系统通知](../apps/android/app/src/main/java/org/peko/android/IncidentNotifications.java)分别决定宿主、VPN和系统提醒等级。
 
 ## Claude 保护的特殊边界
 

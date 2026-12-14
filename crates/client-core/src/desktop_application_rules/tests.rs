@@ -1014,7 +1014,7 @@ rules:
         &[sec],
     )
     .unwrap();
-    assert!(!plain_compiled.contains("cor-sub-"));
+    assert!(!plain_compiled.contains("peko-sub-"));
 
     // Multi-subscription synthesis: Profile + secondary Node + missing secondary fail-closed.
     let mut settings = Settings::default();
@@ -1061,7 +1061,7 @@ rules:
         .expect("hidden rematch entry proxy must be synthesized");
     let entry_name = entry["name"].as_str().unwrap();
     let prefix = entry_name.strip_suffix("-entry").unwrap();
-    assert!(prefix.starts_with("cor-sub-"));
+    assert!(prefix.starts_with("peko-sub-"));
     assert!(entry.get("hidden").is_none());
     assert_eq!(
         entry["target-sub-rule"].as_str(),
@@ -1298,7 +1298,7 @@ fn global_scope_rules_and_default_outbound_apply_across_profile_switches() {
     assert!(
         routes_a
             .iter()
-            .any(|r| r.contains("work\\.exe") && r.contains("cor-sub-") && r.ends_with("-entry"))
+            .any(|r| r.contains("work\\.exe") && r.contains("peko-sub-") && r.ends_with("-entry"))
     );
     assert!(
         routes_a

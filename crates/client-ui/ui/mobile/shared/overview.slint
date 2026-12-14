@@ -4,19 +4,19 @@ import { MobileTypography } from "typography.slint";
 
 export component MobileNetworkInfo inherits NetworkInfo {
     items: MobileData.overview-network;
-    hidden: MobileData.overview-hidden; busy: MobileData.overview-busy;
+    hidden: MobileData.overview-hidden; busy: MobileData.overview-network-busy;
     enabled: !MobileData.working && !MobileView.modal && !MobileView.notice-modal;
     body-size: MobileTypography.font-size(14); caption-size: MobileTypography.font-size(13);
     detail-size: MobileTypography.font-size(12); title-size: MobileTypography.font-size(16); control-size: 48px;
     privacy-requested => { MobileActions.request(MobileIntent.overview-privacy, "", ""); }
-    refresh-requested => { MobileActions.request(MobileIntent.overview-refresh, "", ""); }
+    refresh-requested => { MobileActions.request(MobileIntent.overview-network-refresh, "", ""); }
 }
 
 export component MobileServices inherits ServiceStatus {
     items: MobileData.overview-services; status: MobileData.overview-status;
-    busy: MobileData.overview-busy;
+    busy: MobileData.overview-services-busy;
     enabled: !MobileData.working && !MobileView.modal && !MobileView.notice-modal;
     body-size: MobileTypography.font-size(13); detail-size: MobileTypography.font-size(12);
     title-size: MobileTypography.font-size(16); control-size: 48px;
-    refresh-requested => { MobileActions.request(MobileIntent.overview-refresh, "", ""); }
+    refresh-requested => { MobileActions.request(MobileIntent.overview-services-refresh, "", ""); }
 }

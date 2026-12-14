@@ -18,7 +18,7 @@ from build_inputs import android_versions, approved, component, semantic_version
 
 
 def metadata(url, raw=False):
-    headers = {'User-Agent': 'Clash-of-Rust-dependency-audit'}
+    headers = {'User-Agent': 'Peko-dependency-audit'}
     if url.startswith('https://api.github.com/') and os.environ.get('GH_TOKEN'):
         headers['Authorization'] = 'Bearer ' + os.environ['GH_TOKEN']
     with opener().open(urllib.request.Request(url, headers=headers), timeout=8) as reply:

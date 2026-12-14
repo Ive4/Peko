@@ -1,6 +1,6 @@
 //! Desktop bundle discovery and core executable validation.
 use anyhow::{Context, Result, bail};
-pub use clash_client_core::geodata::{
+pub use peko_client_core::geodata::{
     GEO_FILES, GeoFile, GeoManifest, GeoSource, MANIFEST, atomic_copy, begin_install, commit,
     commit_with_warnings, hash_file, record_install, recover, recover_with_warnings, verify_geo,
 };
@@ -20,7 +20,7 @@ pub async fn download_geo_for(
     destination: &Path,
     port: Option<crate::network::DownloadPorts>,
 ) -> Result<GeoManifest> {
-    clash_client_core::geodata::download_geo_for(
+    peko_client_core::geodata::download_geo_for(
         source,
         destination,
         &crate::network::available_routes(port, "https"),
@@ -94,7 +94,7 @@ pub fn core_path(resources: &Path) -> Result<PathBuf> {
 
 pub fn seed(resources: &Path, runtime: &Path, allow_upgrade: bool) -> Result<GeoManifest> {
     core_path(resources)?;
-    clash_client_core::geodata::seed(resources, runtime, allow_upgrade)
+    peko_client_core::geodata::seed(resources, runtime, allow_upgrade)
 }
 
 pub fn seed_with_warnings(
@@ -103,5 +103,5 @@ pub fn seed_with_warnings(
     allow_upgrade: bool,
 ) -> Result<(GeoManifest, Vec<String>)> {
     core_path(resources)?;
-    clash_client_core::geodata::seed_with_warnings(resources, runtime, allow_upgrade)
+    peko_client_core::geodata::seed_with_warnings(resources, runtime, allow_upgrade)
 }

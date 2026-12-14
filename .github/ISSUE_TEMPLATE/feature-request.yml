@@ -5,8 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        请先[搜索已有 Issue](https://github.com/Fu021/Clash-of-Rust/issues)。软件故障请使用「问题反馈」。
-        [Search existing issues](https://github.com/Fu021/Clash-of-Rust/issues) first. Use Bug report for software problems.
+        请先[搜索已有 Issue](https://github.com/Ive4/Peko/issues)。软件故障请使用「问题反馈」。
+        [Search existing issues](https://github.com/Ive4/Peko/issues) first. Use Bug report for software problems.
   - type: textarea
     id: use-case
     attributes:

@@ -24,7 +24,7 @@ use ::windows::{
 };
 use anyhow::{Context, Result, ensure};
 use std::{path::Path, sync::Mutex, time::Duration};
-const APP_ID: &str = "org.clashofrust.desktop";
+const APP_ID: &str = "org.peko.desktop";
 const APP_ID_KEY: PROPERTYKEY = PROPERTYKEY {
     fmtid: GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3),
     pid: 5,
@@ -38,8 +38,8 @@ const ACTIVATOR_KEY: PROPERTYKEY = PROPERTYKEY {
     fmtid: APP_ID_KEY.fmtid,
     pid: 26,
 };
-const PROTOCOL: &str = "clash-of-rust-notification";
-const TOAST_XML: &str = r#"<toast activationType="protocol" launch="clash-of-rust-notification:open"><visual><binding template="ToastGeneric"><text/><text/></binding></visual></toast>"#;
+const PROTOCOL: &str = "peko-notification";
+const TOAST_XML: &str = r#"<toast activationType="protocol" launch="peko-notification:open"><visual><binding template="ToastGeneric"><text/><text/></binding></visual></toast>"#;
 static REGISTERED: Mutex<bool> = Mutex::new(false);
 
 pub(super) fn prepare_process() -> Result<()> {

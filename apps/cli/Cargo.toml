@@ -1,17 +1,17 @@
 [package]
-name = "clash-cli"
+name = "peko-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Headless and scriptable Clash of Rust command-line client"
+description = "Headless and scriptable Peko command-line client"
 
 [[bin]]
-name = "cor"
+name = "peko-cli"
 path = "src/main.rs"
 
 [dependencies]
-clash-client-core = { path = "../../crates/client-core" }
-clash-client-runtime = { path = "../../crates/client-runtime" }
+peko-client-core = { path = "../../crates/client-core" }
+peko-client-runtime = { path = "../../crates/client-runtime" }
 anyhow.workspace = true
 base64.workspace = true
 chrono.workspace = true

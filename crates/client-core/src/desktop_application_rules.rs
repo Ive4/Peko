@@ -738,7 +738,7 @@ pub fn runtime_for_ingress_with_context(
                 std::collections::btree_map::Entry::Occupied(entry) => entry.get().clone(),
                 std::collections::btree_map::Entry::Vacant(entry) => {
                     let hash = crate::file_hash::hex(Sha256::digest(name.as_bytes()));
-                    let base = format!("cor-application-{}", &hash[..16]);
+                    let base = format!("peko-application-{}", &hash[..16]);
                     let mut alias = base.clone();
                     for index in 1.. {
                         if occupied.insert(alias.clone()) {

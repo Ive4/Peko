@@ -1,9 +1,9 @@
 //! View-scoped reads of the current owner's in-memory diagnostics.
 use super::*;
-use clash_client_core::api::{
+use peko::control::{Command, desktop_diagnostics_request};
+use peko_client_core::api::{
     ConnectionOutcome, DnsCacheRecord, HistoryPage, HistoryQuery, RecordedConnection,
 };
-use clash_of_rust::control::{Command, desktop_diagnostics_request};
 
 const HISTORY_LIMIT: usize = 256;
 const HISTORY_PAGE_LIMIT: u16 = 128;

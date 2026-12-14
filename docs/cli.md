@@ -1,64 +1,64 @@
 # CLI 使用说明
 
-`cor` 是 Clash of Rust 的无界面命令行客户端，适用于 Windows、Linux 和 macOS。它复用桌面端的内核管理、配置事务、规则、检测和系统集成，不依赖 Slint、托盘或显示服务器。
+`peko-cli` 是 Peko 的无界面命令行客户端，适用于 Windows、Linux 和 macOS。它复用桌面端的内核管理、配置事务、规则、检测和系统集成，不依赖 Slint、托盘或显示服务器。
 
-`0.7.4` 正式版可在交互终端运行 `cor` 打开[终端界面](cli/tui.md)。标准输入或输出不是终端时，无参数调用会打印帮助。也可运行 `cor ui`，用 `cor ui --demo` 离线预览。打开或退出界面不会启停代理。
+`0.7.4` 正式版可在交互终端运行 `peko-cli` 打开[终端界面](cli/tui.md)。标准输入或输出不是终端时，无参数调用会打印帮助。也可运行 `peko-cli ui`，用 `peko-cli ui --demo` 离线预览。打开或退出界面不会启停代理。
 
 ## 安装与快速开始
 
-自 0.6.2 起，桌面安装包包含 `cor`、内核和 Geo 数据。`0.7.4` 正式版的命令入口如下。
+自 0.6.2 起，桌面安装包包含 `peko-cli`、内核和 Geo 数据。`0.7.4` 正式版的命令入口如下。
 
 | 系统 | 命令位置 |
 | --- | --- |
-| Linux | 安装发行版对应的 DEB、RPM 或 [Arch 原生包](workflows/linux-expansion.md#arch-linux-原生包)，再运行 `cor`（`/usr/bin/cor`）。Ubuntu 需要 20.04 或更新版本。 |
-| Windows | 安装完成页默认勾选「将 cor 添加到 PATH」，重新打开终端后运行 `cor`。旧版升级会自动添加，后续升级保留已选偏好。 |
-| macOS | 将应用拖入「应用程序」后打开一次，再开一个登录终端运行 `cor`。 |
+| Linux | 安装发行版对应的 DEB、RPM 或 [Arch 原生包](workflows/linux-expansion.md#arch-linux-原生包)，再运行 `peko-cli`（`/usr/bin/peko-cli`）。Ubuntu 需要 20.04 或更新版本。 |
+| Windows | 安装完成页默认勾选「将 peko-cli 添加到 PATH」，重新打开终端后运行 `peko-cli`。旧版升级会自动添加，后续升级保留已选偏好。 |
+| macOS | 将应用拖入「应用程序」后打开一次，再开一个登录终端运行 `peko-cli`。 |
 
-Windows 将位于 Program Files 的安装目录附加到系统 PATH。卸载仅删除安装器添加的条目。安装到其他位置或未选此项时，使用实际安装目录中的 `cor.exe`。
+Windows 将位于 Program Files 的安装目录附加到系统 PATH。卸载仅删除安装器添加的条目。安装到其他位置或未选此项时，使用实际安装目录中的 `peko-cli.exe`。
 
-macOS 在 `/Applications` 或 `~/Applications` 中启动应用时，会静默为当前用户创建 `~/.local/share/clash-of-rust/bin/cor`，并在 zsh、bash、sh/ksh 或 fish 的启动文件追加一段 PATH 配置。已有的 `cor` 优先。若应用启动时能读到绝对路径形式的 `ZDOTDIR` 或 `XDG_CONFIG_HOME`，会使用对应的 zsh 或 fish 配置目录。也可直接执行应用包内的 `Contents/MacOS/cor`。移除应用时可同时删除该链接和以 `Clash of Rust cor` 标记的配置段。
+macOS 在 `/Applications` 或 `~/Applications` 中启动应用时，会静默为当前用户创建 `~/.local/share/peko/bin/peko-cli`，并在 zsh、bash、sh/ksh 或 fish 的启动文件追加一段 PATH 配置。已有的 `peko-cli` 优先。若应用启动时能读到绝对路径形式的 `ZDOTDIR` 或 `XDG_CONFIG_HOME`，会使用对应的 zsh 或 fish 配置目录。也可直接执行应用包内的 `Contents/MacOS/peko-cli`。移除应用时可同时删除该链接和以 `Peko CLI` 标记的配置段。
 
 ```sh
-cor help profile add
-cor profile add 我的订阅 'https://example.com/subscription'
-cor profile list
-cor profile use 我的订阅
-cor start
-cor node list
-cor node select
-cor proxy tun
-cor status
-cor stop
+peko-cli help profile add
+peko-cli profile add 我的订阅 'https://example.com/subscription'
+peko-cli profile list
+peko-cli profile use 我的订阅
+peko-cli start
+peko-cli node list
+peko-cli node select
+peko-cli proxy tun
+peko-cli status
+peko-cli stop
 ```
 
-依次添加和选择订阅、后台启动、交互选择策略组与节点、启用 TUN、查看状态并停止。交互列表支持输入文字筛选、编号选择和 `q` 取消；脚本使用 `cor node select GROUP NODE`。首次 TUN 可能需要系统授权。服务器建议使用 TUN；后台登录自启见[`service install`](cli/maintenance.md#维护与后台自启)。
+依次添加和选择订阅、后台启动、交互选择策略组与节点、启用 TUN、查看状态并停止。交互列表支持输入文字筛选、编号选择和 `q` 取消；脚本使用 `peko-cli node select GROUP NODE`。首次 TUN 可能需要系统授权。服务器建议使用 TUN；后台登录自启见[`service install`](cli/maintenance.md#维护与后台自启)。
 
 节点和策略组名称以实际订阅为准；带空格的名称应使用引号。订阅可用完整 ID 或唯一名称定位，重名时须使用 ID。CLI 首次启动沿用内置“默认直连”。
 
-GUI 已运行时，CLI 通过带随机密钥的本机接口操作同一内核。GUI 未运行时，需要后台的命令会自动创建无界面后台，无需手动运行 `cor run`；查询、修改配置不会自行开启系统代理。需要网络的命令会启动内核并恢复已保存的代理模式。`status`、`stop`、`node list`、`connection list/show`、`service status`、`help`、`version`、补全生成不会启动后台。节点离线查询显示已保存订阅，不能代表实时选择或测速。
+GUI 已运行时，CLI 通过带随机密钥的本机接口操作同一内核。GUI 未运行时，需要后台的命令会自动创建无界面后台，无需手动运行 `peko-cli run`；查询、修改配置不会自行开启系统代理。需要网络的命令会启动内核并恢复已保存的代理模式。`status`、`stop`、`node list`、`connection list/show`、`service status`、`help`、`version`、补全生成不会启动后台。节点离线查询显示已保存订阅，不能代表实时选择或测速。
 
-每个数据目录只有一个运行层所有者；随后打开的 GUI 会接入该后台。退出 GUI 会停止内核及其独立后台。`cor stop` 会停止内核、恢复网络；没有关联窗口时独立后台同时退出；有关联窗口时保留后台，窗口可直接重新启动内核。
+每个数据目录只有一个运行层所有者；随后打开的 GUI 会接入该后台。退出 GUI 会停止内核及其独立后台。`peko-cli stop` 会停止内核、恢复网络；没有关联窗口时独立后台同时退出；有关联窗口时保留后台，窗口可直接重新启动内核。
 
 ## 帮助、脚本与输出
 
-默认 `cor help` 列出常用操作和 Agent 指南入口。`cor help all` 查看完整命令和通用选项。所有命令都支持 `--help`；`cor help profile`、`cor profile help` 和 `cor profile --help` 列出该组命令，节点组同样可用 `cor node help`。`profile import` 仍兼容原脚本，分组帮助优先展示同时支持 URL、文件和标准输入的 `profile add`。帮助与解析、补全来自同一份命令表。
+默认 `peko-cli help` 列出常用操作和 Agent 指南入口。`peko-cli help all` 查看完整命令和通用选项。所有命令都支持 `--help`；`peko-cli help profile`、`peko-cli profile help` 和 `peko-cli profile --help` 列出该组命令，节点组同样可用 `peko-cli node help`。`profile import` 仍兼容原脚本，分组帮助优先展示同时支持 URL、文件和标准输入的 `profile add`。帮助与解析、补全来自同一份命令表。
 
-`0.7.4` 正式版提供 `cor agent guide`，输出随程序提供的 Markdown 指南，包含版本核对、只读排障、网络变更与诊断脱敏，以及仓库和文档入口。命令离线可用，不启动后台。`--lang=en` 可输出英文，`--json` 和 `--jsonl` 的 `data.markdown` 提供同一份正文。仓库可直接阅读[中文原文](../translations/cli/agent-guide/zh-CN.md)和[英文原文](../translations/cli/agent-guide/en.md)。
+`0.7.4` 正式版提供 `peko-cli agent guide`，输出随程序提供的 Markdown 指南，包含版本核对、只读排障、网络变更与诊断脱敏，以及仓库和文档入口。命令离线可用，不启动后台。`--lang=en` 可输出英文，`--json` 和 `--jsonl` 的 `data.markdown` 提供同一份正文。仓库可直接阅读[中文原文](../translations/cli/agent-guide/zh-CN.md)和[英文原文](../translations/cli/agent-guide/en.md)。
 
-`cor guide` 输出与 GUI 设置页一致的当前语言官网指南地址。
+`peko-cli guide` 输出与 GUI 设置页一致的当前语言官网指南地址。
 
-当前源码的帮助支持简体中文和英文。全新安装及升级后如未保存语言偏好，按系统语言列表选择第一种支持的语言，无匹配时使用英文。`cor config set language en` 保存英文偏好，`zh-CN` 保存简体中文，`system` 恢复跟随系统。`cor --lang=en help` 仅覆盖本次语言。
+当前源码的帮助支持简体中文和英文。全新安装及升级后如未保存语言偏好，按系统语言列表选择第一种支持的语言，无匹配时使用英文。`peko-cli config set language en` 保存英文偏好，`zh-CN` 保存简体中文，`system` 恢复跟随系统。`peko-cli --lang=en help` 仅覆盖本次语言。
 
 状态说明、常用操作结果和表格跟随所选语言；尚未迁移的底层错误保留原始信息。节点列表区分策略组、节点与内置出站，空延迟和测速失败分别标注。速度和流量按 B、KiB、MiB 等单位显示，时间使用运行机器的本地时区。较窄终端会改用分条显示，保留完整名称和 ID；可通过 `COLUMNS` 指定显示宽度。脚本请使用 `--json` / `--jsonl`，字段与原有结构保持一致，不受界面语言影响。
 
-`status` 将运行状态和流量合并为几行摘要，不堆叠路由采样及多用户说明。实际观察到外部 TUN 时才单独显示网络提醒和下一步；Linux root 可用 `cor status --all-users` 显式读取跨用户 TUN 持有进程。需要快速排查本地环境与运行状态时可运行 `cor doctor`（支持 `--online` 与分级修复 `--fix`）；完整证据用 `cor diagnose --output cor-diagnose.json` 保存，见[运行状态与故障反馈](cli/runtime.md)。
+`status` 将运行状态和流量合并为几行摘要，不堆叠路由采样及多用户说明。实际观察到外部 TUN 时才单独显示网络提醒和下一步；Linux root 可用 `peko-cli status --all-users` 显式读取跨用户 TUN 持有进程。需要快速排查本地环境与运行状态时可运行 `peko-cli doctor`（支持 `--online` 与分级修复 `--fix`）；完整证据用 `peko-cli diagnose --output peko-diagnose.json` 保存，见[运行状态与故障反馈](cli/runtime.md)。
 
 | 通用选项 | 作用 |
 | --- | --- |
 | `--json` | 单次机器可读输出 |
 | `--jsonl` | 逐行 JSON，适合实时状态、日志、连接和检测进度 |
 | `--timeout N` | 单次后台请求或浏览器等待的超时秒数，默认 300，最大 3600 |
-| `--data-dir PATH` | 独立数据目录；也可使用 `CLASH_OF_RUST_DATA_DIR` |
+| `--data-dir PATH` | 独立数据目录；也可使用 `PEKO_DATA_DIR` |
 | `--resources PATH` | 显式指定含 Meow、默认配置及 Geo 清单的资源目录 |
 | `--user USER` | Linux root 以指定用户身份操作其订阅与后台，见[用户隔离](cli/linux-users.md) |
 | `--yes` / `-y` | 明确确认删除、保护、安装等操作；不代替操作系统授权 |
@@ -69,7 +69,7 @@ GUI 已运行时，CLI 通过带随机密钥的本机接口操作同一内核。
 
 JSON 每行使用 `{"schema":1,"command":"命令","data":...}` 外层。`--json` 和 `--jsonl` 二选一；持续命令可输出多份采样，推荐使用 `--jsonl`。进度、授权提示和错误写入 stderr，结果写入 stdout。导出文件原子替换，Unix 下权限为 0600。已知客户端日志按当前语言显示，JSON 和日志导出保留原始语言并按既有规则脱敏；日志可能包含域名、IP 或第三方服务返回的信息，分享前请检查。
 
-`--` 后的内容作为原样位置参数；例如名称以 `-` 开头时使用它。`Ctrl+C` 结束持续查询；若后台已收到修改请求，修改可能继续完成，请重新查询状态。`cor run` 收到 Ctrl+C/SIGTERM 后先恢复网络，再关闭与该后台关联的窗口并退出。
+`--` 后的内容作为原样位置参数；例如名称以 `-` 开头时使用它。`Ctrl+C` 结束持续查询；若后台已收到修改请求，修改可能继续完成，请重新查询状态。`peko-cli run` 收到 Ctrl+C/SIGTERM 后先恢复网络，再关闭与该后台关联的窗口并退出。
 
 | 退出码 | 含义 |
 | --- | --- |
@@ -86,7 +86,7 @@ JSON 每行使用 `{"schema":1,"command":"命令","data":...}` 外层。`--json`
 | --- | --- |
 | 内核、后台、代理、环境变量、连接和日志 | [运行与代理](cli/runtime.md) |
 | 订阅增删更新、节点测速、规则编辑与排序 | [订阅、节点与规则](cli/profiles-and-rules.md) |
-| 配置、环境体检、DNS/IP/A÷检测、Geo、客户端更新和自启 | [配置、检测与维护](cli/maintenance.md) · [环境体检](cli/runtime.md#环境体检cor-doctor) |
+| 配置、环境体检、DNS/IP/A÷检测、Geo、客户端更新和自启 | [配置、检测与维护](cli/maintenance.md) · [环境体检](cli/runtime.md#环境体检peko-cli-doctor) |
 
 ### 运行与代理
 
@@ -113,12 +113,12 @@ JSON 每行使用 `{"schema":1,"command":"命令","data":...}` 外层。`--json`
 默认只检查正式版。要包含预发布版本，先开启对应通道，再检查并安装：
 
 ```sh
-cor config set update_prereleases true
-cor update check
-cor update install --yes
+peko-cli config set update_prereleases true
+peko-cli update check
+peko-cli update install --yes
 ```
 
-关闭预发布通道可执行 `cor config set update_prereleases false`。设置按用户保存，GUI 与 CLI 共用；版本选择、返回正式版及安装条件见[更新与后台自启](cli/maintenance.md#维护与后台自启)。
+关闭预发布通道可执行 `peko-cli config set update_prereleases false`。设置按用户保存，GUI 与 CLI 共用；版本选择、返回正式版及安装条件见[更新与后台自启](cli/maintenance.md#维护与后台自启)。
 
 ### 维护与后台自启
 
@@ -128,8 +128,8 @@ cor update install --yes
 
 默认数据目录与 GUI 相同，也可通过 `--data-dir` 隔离不同实例。配置、规则和订阅保存复用现有事务与校验机制；`control.json` 保存一次运行有效的随机控制密钥，只监听 `127.0.0.1`，不是公开 HTTP API。不要共享此文件。Unix 下端点文件验证当前用户所有权和 0600 权限；客户端不连接外部传入的控制地址。
 
-Linux 普通用户各管自己的目录；`sudo cor` 复用调用者身份与订阅，直接 root 使用自己的目录。root 的 `profile list --all-users` 提供跨用户只读总览，显式 `--user` 可选择用户；边界与 TUN 授权见[Linux 用户、订阅与授权](cli/linux-users.md)。
+Linux 普通用户各管自己的目录；`sudo peko-cli` 复用调用者身份与订阅，直接 root 使用自己的目录。root 的 `profile list --all-users` 提供跨用户只读总览，显式 `--user` 可选择用户；边界与 TUN 授权见[Linux 用户、订阅与授权](cli/linux-users.md)。
 
 自动启动后台的错误写入数据目录 `daemon.log`；日志仅保存本次后台进程的 stderr，并在下次启动时对超过 2 MiB 的旧文件重新创建。正常内核日志保留在共享有界缓冲区中。退出时释放端点和实例锁，网络恢复失败会保留原有恢复记录供下次启动处理。
 
-源码位于 `apps/cli`；原生运行层位于 `crates/client-runtime`；可跨桌面、Android/iOS 复用的业务仍位于 `crates/client-core`。CI 在六个桌面平台编译 console target、运行解析/脱敏/采样/协议单元测试，并在现有系统代理/TUN 测试中验证本机控制接口及 GUI 接入。发布打包直接复用这些已验证的 `cor` 产物。
+源码位于 `apps/cli`；原生运行层位于 `crates/client-runtime`；可跨桌面、Android/iOS 复用的业务仍位于 `crates/client-core`。CI 在六个桌面平台编译 console target、运行解析/脱敏/采样/协议单元测试，并在现有系统代理/TUN 测试中验证本机控制接口及 GUI 接入。发布打包直接复用这些已验证的 `peko-cli` 产物。

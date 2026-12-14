@@ -10,31 +10,31 @@
 #include <unistd.h>
 #include <utility>
 
-extern "C" int cor_harmony_vpn_available();
-extern "C" int cor_harmony_owner_available();
-extern "C" int cor_harmony_rules_read(const char *root, char *output, size_t capacity);
-extern "C" int cor_harmony_rules_save(const char *root, const char *draft, char *output, size_t capacity);
-extern "C" int cor_harmony_vpn_prepare_owners(const char *generation, const char *token, const char *capability,
+extern "C" int peko_harmony_vpn_available();
+extern "C" int peko_harmony_owner_available();
+extern "C" int peko_harmony_rules_read(const char *root, char *output, size_t capacity);
+extern "C" int peko_harmony_rules_save(const char *root, const char *draft, char *output, size_t capacity);
+extern "C" int peko_harmony_vpn_prepare_owners(const char *generation, const char *token, const char *capability,
     char *output, size_t capacity);
-extern "C" int cor_harmony_owner_take(const char *generation, char *output, size_t capacity);
-extern "C" int cor_harmony_owner_resolve(const char *generation, const char *answer);
-extern "C" int cor_harmony_scope_read(const char *root, char *output, size_t capacity);
-extern "C" int cor_harmony_scope_save(const void *control, const char *draft, char *output, size_t capacity);
-extern "C" int cor_harmony_scope_resolve(const char *evidence, char *output, size_t capacity);
-extern "C" int cor_harmony_vpn_control(const char *root, const void **output);
-extern "C" void cor_harmony_vpn_control_retain(const void *control);
-extern "C" void cor_harmony_vpn_control_release(const void *control);
-extern "C" int cor_harmony_vpn_reserve(const void *control, const char *generation, const char *scope);
-extern "C" int cor_harmony_vpn_prepare_stop(const void *control, const char *generation, int failed_only);
-extern "C" int cor_harmony_vpn_finish_stop(const void *control, const char *generation);
-extern "C" int cor_harmony_vpn_begin(const char *root, const char *generation, char *output, size_t capacity);
-extern "C" int cor_harmony_vpn_prepare(const char *generation, const char *token);
-extern "C" int cor_harmony_vpn_attach(const char *generation, int owned_fd);
-extern "C" int cor_harmony_vpn_cancel(const char *generation);
-extern "C" int cor_harmony_vpn_stop(const char *generation);
-extern "C" int cor_harmony_vpn_finish(const char *generation, int failed);
-extern "C" int cor_harmony_vpn_running(const char *generation);
-extern "C" int cor_harmony_vpn_receipt(const char *root, char *output, size_t capacity);
+extern "C" int peko_harmony_owner_take(const char *generation, char *output, size_t capacity);
+extern "C" int peko_harmony_owner_resolve(const char *generation, const char *answer);
+extern "C" int peko_harmony_scope_read(const char *root, char *output, size_t capacity);
+extern "C" int peko_harmony_scope_save(const void *control, const char *draft, char *output, size_t capacity);
+extern "C" int peko_harmony_scope_resolve(const char *evidence, char *output, size_t capacity);
+extern "C" int peko_harmony_vpn_control(const char *root, const void **output);
+extern "C" void peko_harmony_vpn_control_retain(const void *control);
+extern "C" void peko_harmony_vpn_control_release(const void *control);
+extern "C" int peko_harmony_vpn_reserve(const void *control, const char *generation, const char *scope);
+extern "C" int peko_harmony_vpn_prepare_stop(const void *control, const char *generation, int failed_only);
+extern "C" int peko_harmony_vpn_finish_stop(const void *control, const char *generation);
+extern "C" int peko_harmony_vpn_begin(const char *root, const char *generation, char *output, size_t capacity);
+extern "C" int peko_harmony_vpn_prepare(const char *generation, const char *token);
+extern "C" int peko_harmony_vpn_attach(const char *generation, int owned_fd);
+extern "C" int peko_harmony_vpn_cancel(const char *generation);
+extern "C" int peko_harmony_vpn_stop(const char *generation);
+extern "C" int peko_harmony_vpn_finish(const char *generation, int failed);
+extern "C" int peko_harmony_vpn_running(const char *generation);
+extern "C" int peko_harmony_vpn_receipt(const char *root, char *output, size_t capacity);
 
 namespace {
 using Cancelled = int (*)(const void *);
@@ -96,7 +96,7 @@ constexpr size_t RULE_JSON_CAPACITY = 1024 * 1024 + 1;
 
 struct ReleaseControl {
     void operator()(const void *control) const {
-        cor_harmony_vpn_control_release(control);
+        peko_harmony_vpn_control_release(control);
     }
 };
 using NativeControl = std::unique_ptr<const void, ReleaseControl>;
@@ -176,55 +176,55 @@ void execute(napi_env, void *data) {
     switch (work.action) {
         case Action::Control: {
             const void *control = nullptr;
-            work.result = cor_harmony_vpn_control(work.first, &control);
+            work.result = peko_harmony_vpn_control(work.first, &control);
             work.control.reset(control);
             break;
         }
         case Action::Reserve:
-            work.result = cor_harmony_vpn_reserve(work.control.get(), work.second, work.payload.get());
+            work.result = peko_harmony_vpn_reserve(work.control.get(), work.second, work.payload.get());
             break;
         case Action::PrepareStop:
-            work.result = cor_harmony_vpn_prepare_stop(work.control.get(), work.second, work.failed);
+            work.result = peko_harmony_vpn_prepare_stop(work.control.get(), work.second, work.failed);
             break;
         case Action::FinishStop:
-            work.result = cor_harmony_vpn_finish_stop(work.control.get(), work.second);
+            work.result = peko_harmony_vpn_finish_stop(work.control.get(), work.second);
             break;
         case Action::Begin:
-            work.result = cor_harmony_vpn_begin(work.first, work.second, work.output.get(), JSON_CAPACITY);
+            work.result = peko_harmony_vpn_begin(work.first, work.second, work.output.get(), JSON_CAPACITY);
             break;
-        case Action::Prepare: work.result = cor_harmony_vpn_prepare(work.first, work.second); break;
-        case Action::Attach: work.result = cor_harmony_vpn_attach(work.first, std::exchange(work.fd, -1)); break;
-        case Action::Stop: work.result = cor_harmony_vpn_stop(work.first); break;
-        case Action::Finish: work.result = cor_harmony_vpn_finish(work.first, work.failed); break;
-        case Action::Running: work.result = cor_harmony_vpn_running(work.first); break;
+        case Action::Prepare: work.result = peko_harmony_vpn_prepare(work.first, work.second); break;
+        case Action::Attach: work.result = peko_harmony_vpn_attach(work.first, std::exchange(work.fd, -1)); break;
+        case Action::Stop: work.result = peko_harmony_vpn_stop(work.first); break;
+        case Action::Finish: work.result = peko_harmony_vpn_finish(work.first, work.failed); break;
+        case Action::Running: work.result = peko_harmony_vpn_running(work.first); break;
         case Action::Receipt:
-            work.result = cor_harmony_vpn_receipt(work.first, work.output.get(), JSON_CAPACITY);
+            work.result = peko_harmony_vpn_receipt(work.first, work.output.get(), JSON_CAPACITY);
             break;
         case Action::ScopeRead:
-            work.result = cor_harmony_scope_read(work.first, work.output.get(), JSON_CAPACITY);
+            work.result = peko_harmony_scope_read(work.first, work.output.get(), JSON_CAPACITY);
             break;
         case Action::ScopeSave:
-            work.result = cor_harmony_scope_save(work.control.get(), work.payload.get(),
+            work.result = peko_harmony_scope_save(work.control.get(), work.payload.get(),
                 work.output.get(), JSON_CAPACITY);
             break;
         case Action::ScopeResolve:
-            work.result = cor_harmony_scope_resolve(work.payload.get(), work.output.get(), JSON_CAPACITY);
+            work.result = peko_harmony_scope_resolve(work.payload.get(), work.output.get(), JSON_CAPACITY);
             break;
         case Action::RulesRead:
-            work.result = cor_harmony_rules_read(work.first, work.output.get(), work.capacity);
+            work.result = peko_harmony_rules_read(work.first, work.output.get(), work.capacity);
             break;
         case Action::RulesSave:
-            work.result = cor_harmony_rules_save(work.first, work.payload.get(), work.output.get(), work.capacity);
+            work.result = peko_harmony_rules_save(work.first, work.payload.get(), work.output.get(), work.capacity);
             break;
         case Action::PrepareOwners:
-            work.result = cor_harmony_vpn_prepare_owners(work.first, work.second, work.payload.get(),
+            work.result = peko_harmony_vpn_prepare_owners(work.first, work.second, work.payload.get(),
                 work.output.get(), work.capacity);
             break;
         case Action::OwnerTake:
-            work.result = cor_harmony_owner_take(work.first, work.output.get(), work.capacity);
+            work.result = peko_harmony_owner_take(work.first, work.output.get(), work.capacity);
             break;
         case Action::OwnerResolve:
-            work.result = cor_harmony_owner_resolve(work.first, work.payload.get());
+            work.result = peko_harmony_owner_resolve(work.first, work.payload.get());
             break;
     }
 }
@@ -326,7 +326,7 @@ napi_value queue(napi_env env, napi_callback_info info) {
         if (handle == nullptr || !*handle) {
             return fail(env);
         }
-        cor_harmony_vpn_control_retain(handle->get());
+        peko_harmony_vpn_control_retain(handle->get());
         work->control.reset(handle->get());
     } else if constexpr (action != Action::ScopeResolve) {
         if (!string_arg(env, args[0], work->first, sizeof(work->first))) {
@@ -388,7 +388,7 @@ napi_value release_control(napi_env env, napi_callback_info info) {
 
 napi_value available(napi_env env, napi_callback_info) {
     napi_value value;
-    if (napi_get_boolean(env, cor_harmony_vpn_available() != 0, &value) != napi_ok) {
+    if (napi_get_boolean(env, peko_harmony_vpn_available() != 0, &value) != napi_ok) {
         return fail(env);
     }
     return value;
@@ -396,7 +396,7 @@ napi_value available(napi_env env, napi_callback_info) {
 
 napi_value owners_available(napi_env env, napi_callback_info) {
     napi_value value;
-    if (napi_get_boolean(env, cor_harmony_owner_available() != 0, &value) != napi_ok) {
+    if (napi_get_boolean(env, peko_harmony_owner_available() != 0, &value) != napi_ok) {
         return fail(env);
     }
     return value;
@@ -409,34 +409,34 @@ napi_value cancel(napi_env env, napi_callback_info info) {
     napi_value value;
     if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 1 ||
         !string_arg(env, args[0], generation, sizeof(generation)) ||
-        napi_get_boolean(env, cor_harmony_vpn_cancel(generation) == 0, &value) != napi_ok) {
+        napi_get_boolean(env, peko_harmony_vpn_cancel(generation) == 0, &value) != napi_ok) {
         return fail(env);
     }
     return value;
 }
 } // namespace
 
-extern "C" int cor_harmony_meow_available() { return meow().run != nullptr; }
-extern "C" char *cor_harmony_meow_run(const char *settings, Cancelled cancelled, const void *context) {
+extern "C" int peko_harmony_meow_available() { return meow().run != nullptr; }
+extern "C" char *peko_harmony_meow_run(const char *settings, Cancelled cancelled, const void *context) {
     return meow().run(settings, cancelled, context);
 }
-extern "C" char *cor_harmony_meow_attach(int fd, const char *settings) { return meow().attach(fd, settings); }
-extern "C" int cor_harmony_meow_h2_available() {
+extern "C" char *peko_harmony_meow_attach(int fd, const char *settings) { return meow().attach(fd, settings); }
+extern "C" int peko_harmony_meow_h2_available() {
     return meow().attach_h2 && meow().take_owners_h2 && meow().resolve_owner_h2;
 }
-extern "C" char *cor_harmony_meow_attach_h2(int fd, const char *settings, const char *generation) {
+extern "C" char *peko_harmony_meow_attach_h2(int fd, const char *settings, const char *generation) {
     return meow().attach_h2(fd, settings, generation);
 }
-extern "C" char *cor_harmony_meow_take_owners_h2(const char *generation) {
+extern "C" char *peko_harmony_meow_take_owners_h2(const char *generation) {
     return meow().take_owners_h2(generation);
 }
-extern "C" void cor_harmony_meow_resolve_owner_h2(const char *generation, uint32_t id, int uid, const char *bundle) {
+extern "C" void peko_harmony_meow_resolve_owner_h2(const char *generation, uint32_t id, int uid, const char *bundle) {
     meow().resolve_owner_h2(generation, id, uid, bundle);
 }
-extern "C" int cor_harmony_meow_tun_active() { return meow().active(); }
-extern "C" void cor_harmony_meow_stop_tun() { meow().stop_tun(); }
-extern "C" void cor_harmony_meow_stop_core() { meow().stop_core(); }
-extern "C" void cor_harmony_meow_free(char *value) { meow().free_result(value); }
+extern "C" int peko_harmony_meow_tun_active() { return meow().active(); }
+extern "C" void peko_harmony_meow_stop_tun() { meow().stop_tun(); }
+extern "C" void peko_harmony_meow_stop_core() { meow().stop_core(); }
+extern "C" void peko_harmony_meow_free(char *value) { meow().free_result(value); }
 
 void define_vpn_exports(napi_env env, napi_value exports) {
     const napi_property_descriptor properties[] = {

@@ -20,15 +20,15 @@ from linux_apt import OPTIONS, install
 from linux_guest_environment import is_disposable_test_environment
 from linux_gui import core_processes, output, owner_tray, wait_for
 
-USER = 'cor-desktop-login'
+USER = 'peko-desktop-login'
 HOME = Path('/home') / USER
-MENU = Path('/usr/share/applications/clash-of-rust.desktop')
-AUTOSTART = HOME / '.config/autostart/clash-of-rust.desktop'
+MENU = Path('/usr/share/applications/peko.desktop')
+AUTOSTART = HOME / '.config/autostart/peko.desktop'
 REPORT = ROOT / 'target/linux-report/desktop-login'
 EXTENSION = 'ubuntu-appindicators@ubuntu.com'
-LIGHTDM_CONFIG = Path('/etc/lightdm/lightdm.conf.d/99-cor-compatibility.conf')
+LIGHTDM_CONFIG = Path('/etc/lightdm/lightdm.conf.d/99-peko-compatibility.conf')
 COSMIC_GREETER_CONFIG = Path('/etc/greetd/cosmic-greeter.toml')
-COSMIC_PROBES = HOME/'cor-desktop-probes'
+COSMIC_PROBES = HOME/'peko-desktop-probes'
 DISPLAYMANAGER_SYSCONFIG = Path('/etc/sysconfig/displaymanager')
 DEBIAN_LOGIN_BUDGET = 300
 BOOKWORM_TCG_DESKTOP_APT_BUDGET = 1320
@@ -127,8 +127,8 @@ def install_login_dependencies(desktop, release):
         return
     bookworm_tcg = ((release.get('ID'), release.get('VERSION_ID')) == ('debian', '12')
                     and platform.machine().lower() in ('aarch64', 'arm64')
-                    and os.environ.get('COR_LINUX_VM_ACCELERATION') == 'tcg'
-                    and os.environ.get('COR_LINUX_GUEST') == 'true'
+                    and os.environ.get('PEKO_LINUX_VM_ACCELERATION') == 'tcg'
+                    and os.environ.get('PEKO_LINUX_GUEST') == 'true'
                     and is_disposable_test_environment())
     timeout = BOOKWORM_TCG_DESKTOP_APT_BUDGET if bookworm_tcg else guest_budget(600, 1800)
     if not (bookworm_tcg and INITRAMFS_CONFIG.is_file() and bookworm_desktop_needs_only_new_packages(packages)):
@@ -151,14 +151,14 @@ def configure_gnome_tcg_budget(desktop, distribution):
         unit = 'org.gnome.Shell@.service'
     else:
         return
-    if (os.environ.get('COR_LINUX_VM_ACCELERATION') != 'tcg'
+    if (os.environ.get('PEKO_LINUX_VM_ACCELERATION') != 'tcg'
             or platform.machine().lower() not in ('aarch64', 'arm64')
-            or os.environ.get('COR_LINUX_GUEST') != 'true'
+            or os.environ.get('PEKO_LINUX_GUEST') != 'true'
             or not is_disposable_test_environment()):
         return
     dropin = Path('/etc/systemd/user')/f'{unit}.d'
     run(['sudo', 'install', '-d', '-m', '0755', dropin])
-    run(['sudo', 'tee', dropin/'90-cor-compatibility-tcg.conf'],
+    run(['sudo', 'tee', dropin/'90-peko-compatibility-tcg.conf'],
         input='[Service]\nTimeoutStartSec=360s\n', text=True, stdout=subprocess.DEVNULL)
 
 
@@ -226,14 +226,14 @@ def prepare(report, desktop, release):
             temporary.flush()
             run(['sudo', 'install', '-o', USER, '-g', USER, '-m', '0600', temporary.name,
                  HOME/AUTH_PASSWORD])
-        entry = AUTOSTART.with_name('cor-cosmic-authorization.desktop')
+        entry = AUTOSTART.with_name('peko-cosmic-authorization.desktop')
         run(as_user('tee', entry), text=True, stdout=subprocess.DEVNULL, input=(
             '[Desktop Entry]\nType=Application\nName=Compatibility authorization probe\n'
-            'Exec=/usr/bin/env LC_ALL=C.UTF-8 COR_LINUX_GUEST=true /opt/cor-test-python/bin/python3 '
+            'Exec=/usr/bin/env LC_ALL=C.UTF-8 PEKO_LINUX_GUEST=true /opt/peko-test-python/bin/python3 '
             f'-B {COSMIC_PROBES}/linux_cosmic_desktop.py --authorization\n'))
         capabilities, _ = tun_permissions()
         if capabilities:
-            run(['sudo', 'setcap', '-r', APP/'clash-tun-launcher'])
+            run(['sudo', 'setcap', '-r', APP/'peko-tun-launcher'])
         run(['sudo', 'chmod', '0755', APP/'libexec/resolvectl'])
     run(['sudo', 'systemctl', 'set-default', 'graphical.target'])
     run(['sudo', 'systemctl', 'add-wants', 'graphical.target', desktop.service])
@@ -333,7 +333,7 @@ def capture_gnome_failure(stage, desktop=GNOME):
     if session is None:
         raise RuntimeError('No active GNOME X11 session is available for a screenshot')
     _, environment = session
-    screenshot = HOME / f'cor-failure-{secrets.token_hex(8)}.png'
+    screenshot = HOME / f'peko-failure-{secrets.token_hex(8)}.png'
     try:
         subprocess.run(as_user('env', *(f'{key}={value}' for key, value in environment.items()),
                                'gnome-screenshot', '--file', screenshot),
@@ -364,12 +364,12 @@ def x11_windows(environment):
     windows, = wait_for('X11 client list kept changing during enumeration', listing,
                         timeout=guest_budget(5, 15))
     return [line.split(maxsplit=1)[0] for line in windows.splitlines()
-            if line.endswith(' Clash of Rust')]
+            if line.endswith(' Peko')]
 
 
 def desktop_wayland_sockets(runtime):
     return set(output(as_user('find', runtime, '-maxdepth', '1', '-type', 's',
-                              '(', '-name', 'wayland-*', '-o', '-name', 'cor-wayland', ')',
+                              '(', '-name', 'wayland-*', '-o', '-name', 'peko-wayland', ')',
                               '-printf', r'%f\n'), cwd='/').splitlines())
 
 
@@ -563,9 +563,9 @@ def prepare_cinnamon_gui(backend):
 
 def verify_cinnamon_gui(environment, backend):
     from linux_mint_desktop import PROBE_DIR
-    environment = dict(environment, COR_LINUX_GUEST='true', LC_ALL='C.UTF-8')
+    environment = dict(environment, PEKO_LINUX_GUEST='true', LC_ALL='C.UTF-8')
     command = as_user('env', *(f'{key}={value}' for key, value in environment.items()),
-                      '/opt/cor-test-python/bin/python3', '-B',
+                      '/opt/peko-test-python/bin/python3', '-B',
                       HOME/PROBE_DIR/'linux_mint_desktop.py', backend)
     source = HOME/f'gui-{backend}'
     try:
@@ -632,10 +632,10 @@ def verify_native_cosmic(report):
              timeout=guest_budget(90, 300))
     if existing := core_processes(uid=uid):
         raise RuntimeError(f'COSMIC session has unexpected cores before GUI launch: {existing}')
-    environment.update(COR_LINUX_GUEST='true', LC_ALL='C.UTF-8',
-                       COR_LINUX_VM_ACCELERATION=os.environ.get('COR_LINUX_VM_ACCELERATION', ''))
+    environment.update(PEKO_LINUX_GUEST='true', LC_ALL='C.UTF-8',
+                       PEKO_LINUX_VM_ACCELERATION=os.environ.get('PEKO_LINUX_VM_ACCELERATION', ''))
     command = as_user('env', *(f'{key}={value}' for key, value in environment.items()),
-                      '/opt/cor-test-python/bin/python3', '-B', COSMIC_PROBES/'linux_cosmic_desktop.py')
+                      '/opt/peko-test-python/bin/python3', '-B', COSMIC_PROBES/'linux_cosmic_desktop.py')
     source = HOME/'gui-wayland'
     try:
         run(command, timeout=420)
@@ -695,7 +695,7 @@ def main():
     stage = parser.parse_args().stage
     release = platform.freedesktop_os_release()
     desktop = desktop_for_release(release)
-    if (not is_disposable_test_environment() or os.environ.get('COR_LINUX_GUEST') != 'true'
+    if (not is_disposable_test_environment() or os.environ.get('PEKO_LINUX_GUEST') != 'true'
             or desktop is None or os.geteuid() == 0):
         raise RuntimeError('This check requires a disposable Linux desktop compatibility VM')
     if stage in native_stages and not (desktop == CINNAMON

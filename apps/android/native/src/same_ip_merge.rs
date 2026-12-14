@@ -1,8 +1,8 @@
 //! Mobile Same-IP protocol priority editor draft and active-subscription merge preview state.
 
 use anyhow::Result;
-use clash_mobile_runtime::Session;
-use clash_mobile_runtime::core::{
+use peko_mobile_runtime::Session;
+use peko_mobile_runtime::core::{
     self,
     config::{
         Language, Settings,
@@ -283,7 +283,7 @@ impl MobileSameIpMergeState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clash_mobile_runtime::NativeHost;
+    use peko_mobile_runtime::NativeHost;
     use serde_json::{Value, json};
     use std::sync::Arc;
 

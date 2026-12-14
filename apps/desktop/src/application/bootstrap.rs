@@ -14,10 +14,10 @@ pub(crate) fn run() -> anyhow::Result<()> {
         return platform::launch_after_install();
     }
     #[cfg(windows)]
-    if let Some(result) = clash_of_rust::control::background_helper_main() {
+    if let Some(result) = peko::control::background_helper_main() {
         return result;
     }
-    if let Some(result) = clash_of_rust::claude_check::system::helper_main() {
+    if let Some(result) = peko::claude_check::system::helper_main() {
         if let Err(error) = result {
             eprintln!(
                 "{}",
@@ -120,8 +120,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
             if !update_restart() || std::time::Instant::now() >= deadline {
                 #[cfg(any(target_os = "linux", target_os = "macos"))]
                 if !background_start() {
-                    let _ =
-                        clash_of_rust::config::atomic_write(&store.root.join("show-window"), b"");
+                    let _ = peko::config::atomic_write(&store.root.join("show-window"), b"");
                 }
                 return Ok(());
             }
@@ -131,7 +130,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
     };
     let store = startup_store()?;
     let language = startup_language(&store.root);
-    let _gui_session = clash_of_rust::control::GuiSession::register(store)?;
+    let _gui_session = peko::control::GuiSession::register(store)?;
     #[cfg(windows)]
     if let Err(error) = platform::notification::prepare_process() {
         eprintln!(

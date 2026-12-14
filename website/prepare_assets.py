@@ -118,7 +118,7 @@ def terminal_records(previews, commit):
             record = json.loads((directory / f"background-tui-{name}.json").read_text(encoding="utf-8"))
             text = "\n".join(line["text"] for line in record["lines"])
             navigation = "8 操作" if lang == "zh" else "8 Commands"
-            if record.get("source") != "actual-cor-pty" or f"v{version}" not in text or navigation not in text:
+            if record.get("source") != "actual-peko-pty" or f"v{version}" not in text or navigation not in text:
                 raise ValueError(f"Expected a {lang} {name} PTY capture from {version} in {directory}")
             terminal[lang][name] = {**record, "version": version, "commit": commit}
     return terminal

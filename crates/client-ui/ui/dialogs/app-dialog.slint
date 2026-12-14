@@ -1,8 +1,8 @@
-import { Motion, Presence } from "../components/motion.slint";
+import { Motion, Presence, BusySpinner } from "../components/motion.slint";
 import { DiagnosticActions } from "../components/notice.slint";
 import { Theme, AccentPalette } from "../theme/palette.slint";
 import { GeometryTarget } from "../components/geometry.slint";
-import { UiData, UiActions, Intent } from "../state.slint";
+import { UiData, UiActions, Intent, TrafficDetailItem } from "../state.slint";
 import { ApplicationRulesEditor } from "application-rules.slint";
 import { ApplicationCaptureEditor } from "application-capture.slint";
 import { PageScroll, Label, Caption, Paragraph, Heading, Panel, ContentPanel, ActionButton, Badge, Field, Select, SettingRow, Divider } from "../components/controls.slint";
@@ -13,6 +13,166 @@ import { LoadBalanceEditor } from "load-balance-editor.slint";
 import { GroupHealthDialog } from "group-health-dialog.slint";
 import { ImportPluginsDialog } from "import-plugins-dialog.slint";
 import { PluginFieldsForm } from "plugin-fields-form.slint";
+
+component TrafficDimensionRow inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <string> dimension;
+    in property <string> raw-value;
+    in property <bool> has-prev: false;
+    spacing: 0px;
+    if root.has-prev: Divider { }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        padding-top: 9px;
+        padding-bottom: 9px;
+        spacing: 8px;
+        cross-axis-alignment: center;
+        Caption {
+            text: root.label;
+            width: 52px * Theme.text-scale;
+            horizontal-stretch: 0;
+        }
+        Label {
+            text: root.value;
+            font-weight: 500;
+            horizontal-stretch: 1;
+            min-width: 0px;
+            wrap: word-wrap;
+        }
+        ActionButton {
+            dense: true;
+            modal-control: true;
+            text: @tr("筛选");
+            clicked => {
+                UiActions.dispatch(Intent.traffic-add-filter, root.dimension, root.raw-value);
+                UiActions.dispatch(Intent.cancel-confirm, "", "");
+            }
+        }
+    }
+}
+
+component TrafficBreakdownSection inherits VerticalLayout {
+    in property <string> title;
+    in property <[TrafficDetailItem]> items;
+    spacing: 6px;
+    Caption {
+        text: root.title;
+        font-weight: 600;
+        color: Theme.secondary;
+    }
+    Panel {
+        border-radius: 14px;
+        clip: true;
+        height: list-col.preferred-height;
+        list-col := VerticalLayout {
+            padding: 1px;
+            spacing: 0px;
+            for item[idx] in root.items: item-row-box := Rectangle {
+                property <bool> interactive: !UiData.notice-modal;
+                property <bool> keyboard-focus: false;
+                height: max(44px, item-row.preferred-height + 14px);
+                background: b-area.has-hover ? Theme.chrome-hover : transparent;
+                border-width: item-row-box.interactive && item-row-box.keyboard-focus && item-keys.has-focus ? 1px : 0px;
+                border-color: Theme.ink;
+                animate background { duration: Motion.fast; enabled: Motion.active; }
+                accessible-role: button;
+                accessible-enabled: item-row-box.interactive;
+                accessible-label: item.label + (item.subtitle != "" ? " · " + item.subtitle : "") + " · " + item.total-text + " · " + item.share-text;
+                accessible-action-default => {
+                    if item-row-box.interactive {
+                        UiActions.dispatch(Intent.traffic-add-filter, item.dimension, item.key);
+                        UiActions.dispatch(Intent.cancel-confirm, "", "");
+                    }
+                }
+                forward-focus: item-keys;
+                if idx > 0: Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.subtle-line; }
+                item-keys := FocusScope {
+                    enabled: item-row-box.interactive;
+                    focus-gained(reason) => { item-row-box.keyboard-focus = reason == FocusReason.tab-navigation; }
+                    key-pressed(event) => {
+                        item-row-box.keyboard-focus = true;
+                        if event.text == "\n" || event.text == Key.Return || event.text == " " {
+                            UiActions.dispatch(Intent.traffic-add-filter, item.dimension, item.key);
+                            UiActions.dispatch(Intent.cancel-confirm, "", "");
+                            return accept;
+                        }
+                        return reject;
+                    }
+                }
+                b-area := TouchArea {
+                    enabled: item-row-box.interactive;
+                    mouse-cursor: pointer;
+                    clicked => {
+                        item-row-box.keyboard-focus = false;
+                        item-keys.focus();
+                        UiActions.dispatch(Intent.traffic-add-filter, item.dimension, item.key);
+                        UiActions.dispatch(Intent.cancel-confirm, "", "");
+                    }
+                }
+                item-row := HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 10px;
+                    spacing: 10px;
+                    cross-axis-alignment: center;
+                    VerticalLayout {
+                        spacing: 3px;
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        Label {
+                            text: item.label;
+                            font-weight: 500;
+                            overflow: elide;
+                            wrap: no-wrap;
+                        }
+                        if item.subtitle != "": Caption {
+                            text: item.subtitle;
+                            overflow: elide;
+                            wrap: no-wrap;
+                        }
+                        Rectangle {
+                            height: 2px;
+                            border-radius: 1px;
+                            background: Theme.subtle-line;
+                            clip: true;
+                            Rectangle {
+                                x: 0px;
+                                y: 0px;
+                                height: parent.height;
+                                width: parent.width * clamp(item.share-fraction, 0.0, 1.0);
+                                background: Theme.accent.with-alpha(0.75);
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 0;
+                        spacing: 1px;
+                        Label {
+                            text: item.total-text;
+                            font-weight: 600;
+                            horizontal-alignment: right;
+                            wrap: no-wrap;
+                        }
+                        Caption {
+                            text: item.share-text + " · " + item.connections-text;
+                            font-size: 11.5px * Theme.text-scale;
+                            horizontal-alignment: right;
+                            wrap: no-wrap;
+                        }
+                    }
+                    Image {
+                        width: 12px;
+                        height: 12px;
+                        horizontal-stretch: 0;
+                        source: @image-url("../icons/chevron-right.svg");
+                        colorize: b-area.has-hover ? Theme.ink : Theme.muted;
+                    }
+                }
+            }
+        }
+    }
+}
 export component AppDialog inherits Rectangle {
     property <length> action-width: max(88px, max(copy-measure.preferred-width, max(disconnect-measure.preferred-width, dismiss-measure.preferred-width)) + 28px);
     copy-measure := Label { visible: false; text: root.kind == 15 ? @tr("复制规则原文") : root.kind == 13 ? @tr("复制全文") : @tr("复制详情"); }
@@ -337,108 +497,132 @@ export component AppDialog inherits Rectangle {
                         }
                         if root.kind == 24: VerticalLayout {
                             spacing: Theme.page-gap;
-                            VerticalLayout {
-                                spacing: 6px;
-                                if UiData.traffic-detail-app != "": HorizontalLayout {
-                                    spacing: 8px; cross-axis-alignment: center;
-                                    Caption { text: @tr("traffic" => "应用"); width: 56px; horizontal-stretch: 0; }
-                                    Label { text: UiData.traffic-detail-app; horizontal-stretch: 1; min-width: 0px; wrap: word-wrap; }
-                                    ActionButton { dense: true; modal-control: true; text: @tr("筛选"); clicked => { UiActions.dispatch(Intent.traffic-add-filter, "app", UiData.traffic-detail-app-raw); UiActions.dispatch(Intent.cancel-confirm, "", ""); } }
+                            ContentPanel {
+                                border-radius: 14px;
+                                horizontal-padding: 14px;
+                                vertical-padding: 12px;
+                                gap: 10px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    cross-axis-alignment: center;
+                                    VerticalLayout {
+                                        spacing: 2px;
+                                        horizontal-stretch: 1;
+                                        Caption { text: @tr("总流量"); color: Theme.muted; }
+                                        Label {
+                                            text: UiData.traffic-detail-total;
+                                            font-size: 19px * Theme.text-scale;
+                                            font-weight: 600;
+                                        }
+                                    }
+                                    Badge {
+                                        text: @tr("占比") + " " + UiData.traffic-detail-share;
+                                        tone: 0;
+                                    }
                                 }
-                                if UiData.traffic-detail-group != "": HorizontalLayout {
-                                    spacing: 8px; cross-axis-alignment: center;
-                                    Caption { text: @tr("分组"); width: 56px; horizontal-stretch: 0; }
-                                    Label { text: UiData.traffic-detail-group; horizontal-stretch: 1; min-width: 0px; wrap: word-wrap; }
-                                    ActionButton { dense: true; modal-control: true; text: @tr("筛选"); clicked => { UiActions.dispatch(Intent.traffic-add-filter, "group", UiData.traffic-detail-group-raw); UiActions.dispatch(Intent.cancel-confirm, "", ""); } }
+                                if UiData.traffic-detail-down-fraction >= 0.0: Rectangle {
+                                    height: 5px;
+                                    border-radius: 2.5px;
+                                    background: Theme.success.with-alpha(Theme.dark ? 0.72 : 0.78);
+                                    clip: true;
+                                    Rectangle {
+                                        x: 0px;
+                                        y: 0px;
+                                        height: parent.height;
+                                        width: parent.width * clamp(UiData.traffic-detail-down-fraction, 0.0, 1.0);
+                                        background: Theme.accent;
+                                    }
                                 }
-                                if UiData.traffic-detail-policy != "": HorizontalLayout {
-                                    spacing: 8px; cross-axis-alignment: center;
-                                    Caption { text: @tr("节点"); width: 56px; horizontal-stretch: 0; }
-                                    Label { text: UiData.traffic-detail-policy; horizontal-stretch: 1; min-width: 0px; wrap: word-wrap; }
-                                    ActionButton { dense: true; modal-control: true; text: @tr("筛选"); clicked => { UiActions.dispatch(Intent.traffic-add-filter, "policy", UiData.traffic-detail-policy-raw); UiActions.dispatch(Intent.cancel-confirm, "", ""); } }
-                                }
-                                if UiData.traffic-detail-source != "": HorizontalLayout {
-                                    spacing: 8px; cross-axis-alignment: center;
-                                    Caption { text: @tr("badge" => "订阅"); width: 56px; horizontal-stretch: 0; }
-                                    Label { text: UiData.traffic-detail-source; horizontal-stretch: 1; min-width: 0px; wrap: word-wrap; }
-                                    ActionButton { dense: true; modal-control: true; text: @tr("筛选"); clicked => { UiActions.dispatch(Intent.traffic-add-filter, "source", UiData.traffic-detail-source-raw); UiActions.dispatch(Intent.cancel-confirm, "", ""); } }
-                                }
-                                if UiData.traffic-detail-host != "": HorizontalLayout {
-                                    spacing: 8px; cross-axis-alignment: center;
-                                    Caption { text: @tr("网站"); width: 56px; horizontal-stretch: 0; }
-                                    Label { text: UiData.traffic-detail-host; horizontal-stretch: 1; min-width: 0px; wrap: word-wrap; }
-                                    ActionButton { dense: true; modal-control: true; text: @tr("筛选"); clicked => { UiActions.dispatch(Intent.traffic-add-filter, "host", UiData.traffic-detail-host-raw); UiActions.dispatch(Intent.cancel-confirm, "", ""); } }
+                                Divider { }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    cross-axis-alignment: center;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        spacing: 2px;
+                                        Caption { text: @tr("下载"); }
+                                        Label { text: UiData.traffic-detail-download; color: Theme.accent; font-weight: 600; wrap: no-wrap; overflow: elide; }
+                                    }
+                                    Rectangle { width: 1px; height: 28px; background: Theme.subtle-line; horizontal-stretch: 0; }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        spacing: 2px;
+                                        Caption { text: @tr("上传"); }
+                                        Label { text: UiData.traffic-detail-upload; color: Theme.success; font-weight: 600; wrap: no-wrap; overflow: elide; }
+                                    }
+                                    Rectangle { width: 1px; height: 28px; background: Theme.subtle-line; horizontal-stretch: 0; }
+                                    VerticalLayout {
+                                        horizontal-stretch: 0.9;
+                                        min-width: 0px;
+                                        spacing: 2px;
+                                        Caption { text: @tr("连接数"); }
+                                        Label { text: UiData.traffic-detail-connections; font-weight: 600; wrap: no-wrap; overflow: elide; }
+                                    }
                                 }
                             }
-                            Divider { }
-                            GridLayout {
+
+                            if UiData.traffic-detail-app != "" || UiData.traffic-detail-group != "" || UiData.traffic-detail-policy != "" || UiData.traffic-detail-source != "" || UiData.traffic-detail-host != "": Panel {
+                                border-radius: 14px;
+                                clip: true;
+                                height: dims-col.preferred-height;
+                                dims-col := VerticalLayout {
+                                    padding: 1px;
+                                    spacing: 0px;
+                                    if UiData.traffic-detail-app != "": TrafficDimensionRow {
+                                        label: @tr("traffic" => "应用");
+                                        value: UiData.traffic-detail-app;
+                                        dimension: "app";
+                                        raw-value: UiData.traffic-detail-app-raw;
+                                        has-prev: false;
+                                    }
+                                    if UiData.traffic-detail-group != "": TrafficDimensionRow {
+                                        label: @tr("分组");
+                                        value: UiData.traffic-detail-group;
+                                        dimension: "group";
+                                        raw-value: UiData.traffic-detail-group-raw;
+                                        has-prev: UiData.traffic-detail-app != "";
+                                    }
+                                    if UiData.traffic-detail-policy != "": TrafficDimensionRow {
+                                        label: @tr("节点");
+                                        value: UiData.traffic-detail-policy;
+                                        dimension: "policy";
+                                        raw-value: UiData.traffic-detail-policy-raw;
+                                        has-prev: UiData.traffic-detail-app != "" || UiData.traffic-detail-group != "";
+                                    }
+                                    if UiData.traffic-detail-source != "": TrafficDimensionRow {
+                                        label: @tr("badge" => "订阅");
+                                        value: UiData.traffic-detail-source;
+                                        dimension: "source";
+                                        raw-value: UiData.traffic-detail-source-raw;
+                                        has-prev: UiData.traffic-detail-app != "" || UiData.traffic-detail-group != "" || UiData.traffic-detail-policy != "";
+                                    }
+                                    if UiData.traffic-detail-host != "": TrafficDimensionRow {
+                                        label: @tr("网站");
+                                        value: UiData.traffic-detail-host;
+                                        dimension: "host";
+                                        raw-value: UiData.traffic-detail-host-raw;
+                                        has-prev: UiData.traffic-detail-app != "" || UiData.traffic-detail-group != "" || UiData.traffic-detail-policy != "" || UiData.traffic-detail-source != "";
+                                    }
+                                }
+                            }
+
+                            if UiData.traffic-detail-busy: HorizontalLayout {
+                                padding-top: 8px;
+                                padding-bottom: 8px;
                                 spacing: 8px;
-                                VerticalLayout { col: 0; row: 0; Caption { text: @tr("总流量"); } Label { text: UiData.traffic-detail-total; font-weight: 600; } }
-                                VerticalLayout { col: 1; row: 0; Caption { text: @tr("占比"); } Label { text: UiData.traffic-detail-share; font-weight: 600; } }
-                                VerticalLayout { col: 0; row: 1; Caption { text: @tr("下载"); } Label { text: UiData.traffic-detail-download; color: Theme.accent; } }
-                                VerticalLayout { col: 1; row: 1; Caption { text: @tr("上传"); } Label { text: UiData.traffic-detail-upload; color: Theme.success; } }
-                                VerticalLayout { col: 0; row: 2; Caption { text: @tr("连接数"); } Label { text: UiData.traffic-detail-connections; } }
+                                cross-axis-alignment: center;
+                                BusySpinner { size: 16px; fill: Theme.accent; }
+                                Caption { text: @tr("正在加载关联明细…"); }
                             }
-                            if UiData.traffic-detail-busy: Caption { text: @tr("正在加载关联明细…"); }
-                            if !UiData.traffic-detail-busy && UiData.traffic-detail-primary-title != "": VerticalLayout {
-                                spacing: 6px;
-                                Divider { }
-                                Caption { text: UiData.traffic-detail-primary-title; font-weight: 600; }
-                                for item in UiData.traffic-detail-primary: Rectangle {
-                                    height: max(36px, item-col.preferred-height + 8px);
-                                    border-radius: 8px;
-                                    background: p-area.has-hover ? Theme.inset : transparent;
-                                    p-area := TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => {
-                                            UiActions.dispatch(Intent.traffic-add-filter, item.dimension, item.key);
-                                            UiActions.dispatch(Intent.cancel-confirm, "", "");
-                                        }
-                                    }
-                                    item-col := HorizontalLayout {
-                                        padding-left: 8px; padding-right: 8px; spacing: 8px; cross-axis-alignment: center;
-                                        VerticalLayout {
-                                            spacing: 1px; horizontal-stretch: 1; min-width: 0px;
-                                            Label { text: item.label; overflow: elide; wrap: no-wrap; }
-                                            if item.subtitle != "": Caption { text: item.subtitle; overflow: elide; wrap: no-wrap; }
-                                        }
-                                        VerticalLayout {
-                                            horizontal-stretch: 0; spacing: 1px;
-                                            Label { text: item.total-text; horizontal-alignment: right; wrap: no-wrap; }
-                                            Caption { text: item.share-text + " · " + item.connections-text; horizontal-alignment: right; wrap: no-wrap; }
-                                        }
-                                    }
-                                }
+                            if !UiData.traffic-detail-busy && UiData.traffic-detail-primary-title != "": TrafficBreakdownSection {
+                                title: UiData.traffic-detail-primary-title;
+                                items: UiData.traffic-detail-primary;
                             }
-                            if !UiData.traffic-detail-busy && UiData.traffic-detail-secondary-title != "": VerticalLayout {
-                                spacing: 6px;
-                                Divider { }
-                                Caption { text: UiData.traffic-detail-secondary-title; font-weight: 600; }
-                                for item in UiData.traffic-detail-secondary: Rectangle {
-                                    height: max(36px, sec-col.preferred-height + 8px);
-                                    border-radius: 8px;
-                                    background: s-area.has-hover ? Theme.inset : transparent;
-                                    s-area := TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => {
-                                            UiActions.dispatch(Intent.traffic-add-filter, item.dimension, item.key);
-                                            UiActions.dispatch(Intent.cancel-confirm, "", "");
-                                        }
-                                    }
-                                    sec-col := HorizontalLayout {
-                                        padding-left: 8px; padding-right: 8px; spacing: 8px; cross-axis-alignment: center;
-                                        VerticalLayout {
-                                            spacing: 1px; horizontal-stretch: 1; min-width: 0px;
-                                            Label { text: item.label; overflow: elide; wrap: no-wrap; }
-                                            if item.subtitle != "": Caption { text: item.subtitle; overflow: elide; wrap: no-wrap; }
-                                        }
-                                        VerticalLayout {
-                                            horizontal-stretch: 0; spacing: 1px;
-                                            Label { text: item.total-text; horizontal-alignment: right; wrap: no-wrap; }
-                                            Caption { text: item.share-text + " · " + item.connections-text; horizontal-alignment: right; wrap: no-wrap; }
-                                        }
-                                    }
-                                }
+                            if !UiData.traffic-detail-busy && UiData.traffic-detail-secondary-title != "": TrafficBreakdownSection {
+                                title: UiData.traffic-detail-secondary-title;
+                                items: UiData.traffic-detail-secondary;
                             }
                         }
                     }

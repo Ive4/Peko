@@ -1,6 +1,6 @@
 //! Explicit opt-in tests against the bundled Meow core.
 //! OS proxy/TUN smoke tests require scripts/test-proxy-modes.py on disposable CI.
-use clash_of_rust::{
+use peko::{
     config::{Settings, Store},
     engine::{Engine, Scope},
 };
@@ -138,7 +138,7 @@ fn free_port() -> u16 {
 #[cfg(windows)]
 #[test]
 fn application_capture_windows() {
-    use clash_client_core::geodata::{GEO_FILES, GeoFile, GeoManifest, MANIFEST, hash_file};
+    use peko_client_core::geodata::{GEO_FILES, GeoFile, GeoManifest, MANIFEST, hash_file};
 
     let directory = tempfile::tempdir().unwrap();
     let resources = directory.path().join("resources");
@@ -186,7 +186,7 @@ fn application_capture_windows() {
 #[tokio::test]
 #[ignore = "Requires bundled Meow resources and a disposable loopback network"]
 async fn http_rule_provider_survives_subscription_refresh() {
-    use clash_of_rust::{
+    use peko::{
         config::{
             overrides::Change,
             source_view::{Position, Request, View},
@@ -369,7 +369,7 @@ async fn http_rule_provider_survives_subscription_refresh() {
 }
 
 fn assert_system_proxy_ports(store: &Store, port: u16) {
-    use clash_of_rust::platform::{self, ProxyState, ProxyValue};
+    use peko::platform::{self, ProxyState, ProxyValue};
     let path = store.root.join("system-proxy.json");
     assert!(
         platform::is_owned(&path).unwrap(),
@@ -414,7 +414,7 @@ async fn check_network_refresh(engine: &mut Engine, store: &Store) {
     let journal = std::fs::read(store.root.join("system-proxy.json")).ok();
     let before = engine.poll(Scope::Home).await.unwrap();
     let config: serde_json::Value = engine.api.get("configs").await.unwrap();
-    let proxies: clash_of_rust::api::Proxies = engine.api.get("proxies").await.unwrap();
+    let proxies: peko::api::Proxies = engine.api.get("proxies").await.unwrap();
     engine.api.refresh_network(&raw).await.unwrap();
     let after = engine.poll(Scope::Home).await.unwrap();
     assert!(after.running);
@@ -422,7 +422,7 @@ async fn check_network_refresh(engine: &mut Engine, store: &Store) {
     assert_eq!(after.system_proxy, before.system_proxy);
     let current: serde_json::Value = engine.api.get("configs").await.unwrap();
     assert_eq!(current["mode"], config["mode"]);
-    let current: clash_of_rust::api::Proxies = engine.api.get("proxies").await.unwrap();
+    let current: peko::api::Proxies = engine.api.get("proxies").await.unwrap();
     for (name, proxy) in proxies.proxies {
         if proxy.kind == "Selector" && !proxy.now.is_empty() {
             assert_eq!(current.proxies[&name].now, proxy.now);
@@ -444,7 +444,7 @@ async fn check_network_refresh(engine: &mut Engine, store: &Store) {
 
 #[cfg(target_os = "macos")]
 async fn check_macos_proxy_bypass_edits(engine: &mut Engine, store: &Store) {
-    use clash_of_rust::{
+    use peko::{
         engine::ProxyMode,
         platform::{ProxyState, ProxyValue, macos},
     };
@@ -495,9 +495,9 @@ async fn check_macos_proxy_bypass_edits(engine: &mut Engine, store: &Store) {
 #[tokio::test]
 #[ignore = "Requires the disposable native proxy/TUN CI wrapper"]
 async fn basic_system_proxy_and_tun() {
-    use clash_of_rust::engine::ProxyMode;
+    use peko::engine::ProxyMode;
     #[cfg(windows)]
-    use clash_of_rust::platform;
+    use peko::platform;
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     assert_eq!(std::env::var("CLASH_PROXY_SMOKE").as_deref(), Ok("1"));
@@ -514,7 +514,7 @@ async fn basic_system_proxy_and_tun() {
             "Windows TUN must work in an ordinary GUI token"
         );
         let directory = platform::windows_service::installed_directory().unwrap();
-        for artifact in ["clash-tun-launcher.exe", "meow.exe", "wintun.dll"] {
+        for artifact in ["peko-tun-launcher.exe", "meow.exe", "wintun.dll"] {
             let path = directory.join(artifact);
             assert!(path.is_file(), "privileged artifact {artifact} is missing");
             assert!(
@@ -523,7 +523,7 @@ async fn basic_system_proxy_and_tun() {
             );
         }
         assert!(
-            !std::process::Command::new(directory.join("clash-tun-launcher.exe"))
+            !std::process::Command::new(directory.join("peko-tun-launcher.exe"))
                 .arg("--windows-service-install")
                 .status()
                 .unwrap()
@@ -928,8 +928,8 @@ async fn basic_system_proxy_and_tun() {
         assert!(engine.poll(Scope::Home).await.unwrap().tun);
         println!("PASS: macOS saved TUN restarts directly through its authorized core");
     }
-    if let Some(helper_log) = clash_of_rust::platform::network_helper_log() {
-        let report = clash_client_core::support::collect(&store.root, Some(&helper_log));
+    if let Some(helper_log) = peko::platform::network_helper_log() {
+        let report = peko_client_core::support::collect(&store.root, Some(&helper_log));
         let evidence = &report["local_evidence"];
         assert_eq!(evidence["core_startup"]["data"]["state"], "succeeded");
         assert_eq!(evidence["core_startup"]["data"]["saved_proxy_mode"], "tun");
@@ -963,7 +963,7 @@ async fn basic_system_proxy_and_tun() {
         assert!(state.running && state.tun && !state.system_proxy);
         assert!(!platform::is_elevated());
         if let Some(path) = std::env::var_os("CLASH_SERVICE_CRASH_REPORT") {
-            clash_of_rust::config::atomic_write(
+            peko::config::atomic_write(
                 std::path::Path::new(&path),
                 &serde_json::to_vec(&serde_json::json!({
                     "pid":std::process::id(), "controller":engine.settings.controller_port, "mixed":mixed_port,
@@ -1008,13 +1008,13 @@ async fn basic_system_proxy_and_tun() {
     // Exercise the same native proxy/TUN lifecycle through the authenticated
     // console transport, including a GUI facade attaching without a second core.
     let engine = std::sync::Arc::new(tokio::sync::Mutex::new(engine));
-    clash_of_rust::control::serve(&engine, clash_of_rust::control::Owner::Daemon)
+    peko::control::serve(&engine, peko::control::Owner::Daemon)
         .await
         .unwrap();
-    let remote = clash_of_rust::control::Remote::discover(&store, Duration::from_secs(60))
+    let remote = peko::control::Remote::discover(&store, Duration::from_secs(60))
         .unwrap()
         .unwrap();
-    use clash_of_rust::control::{Command as Control, Meta};
+    use peko::control::{Command as Control, Meta};
     let _: serde_json::Value = remote.request(Control::Start).await.unwrap();
     println!("CLI smoke: shared owner started; attaching GUI facade");
     let attach_store = store.clone();
@@ -1183,13 +1183,12 @@ async fn basic_system_proxy_and_tun() {
         .find(|p| p.id == active)
         .unwrap()
         .is_default();
-    let previous =
-        clash_of_rust::rule_manager::ProfileRules::for_profile(&meta.settings, &active, builtin);
-    let revision = clash_of_rust::rule_manager::revision(&previous).unwrap();
+    let previous = peko::rule_manager::ProfileRules::for_profile(&meta.settings, &active, builtin);
+    let revision = peko::rule_manager::revision(&previous).unwrap();
     console(&cli, &store, &["rule", "add", "DOMAIN,cli.test,REJECT"]).await;
     facade.poll(Scope::Other).await.unwrap();
     assert!(
-        clash_of_rust::rule_manager::ProfileRules::for_profile(&facade.settings, &active, builtin)
+        peko::rule_manager::ProfileRules::for_profile(&facade.settings, &active, builtin)
             .custom
             .iter()
             .any(|rule| rule.rule == "DOMAIN,cli.test,REJECT")
@@ -1330,7 +1329,7 @@ async fn basic_system_proxy_and_tun() {
         started,
         "the CLI login/start entry did not start its own core"
     );
-    let gui = clash_of_rust::control::GuiSession::register(store.clone()).unwrap();
+    let gui = peko::control::GuiSession::register(store.clone()).unwrap();
     console(&cli, &store, &["stop"]).await;
     assert!(
         store.root.join("control.json").exists(),
@@ -1341,7 +1340,7 @@ async fn basic_system_proxy_and_tun() {
     console(&cli, &store, &["stop"]).await;
     assert!(
         !store.root.join("control.json").exists(),
-        "cor stop returned before its independent owner finished cleanup"
+        "peko-cli stop returned before its independent owner finished cleanup"
     );
     println!("PASS: native system proxy, HTTP forwarding, TUN capture and cleanup");
 }

@@ -619,7 +619,7 @@ fn connection_route(connection: api::Connection) -> Option<Route> {
 pub fn client(port: Option<u16>) -> Result<Client> {
     let mut builder = crate::network::client_builder()
         .no_proxy()
-        .user_agent("Clash-of-Rust/region-diagnostics")
+        .user_agent("Peko/region-diagnostics")
         .connect_timeout(Duration::from_secs(4))
         .timeout(Duration::from_secs(8))
         .redirect(reqwest::redirect::Policy::none());

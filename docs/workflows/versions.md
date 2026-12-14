@@ -10,7 +10,7 @@
 
 ## 版本与更新通道
 
-版本格式见[版本管理](../development.md#版本管理)。打包器从所选 CI 提交读取 `Cargo.toml` 的基础版本和 `fork-revision.txt` 的维护号，使用完整版本核对构建清单、包名、收据、Windows PE 字符串 `FileVersion` 和 Android `versionName`。Windows 数字版本使用基础版本加 `.0`。macOS 系统版本字段使用基础版本，`ClashOfRustVersion` 保存完整版本。DEB 的维护包版本使用 `0.7.5+f1`，RPM 和 Arch 使用 `0.7.5.1`，系统包管理器可按维护号升级。
+版本格式见[版本管理](../development.md#版本管理)。打包器从所选 CI 提交读取 `Cargo.toml` 的基础版本和 `fork-revision.txt` 的维护号，使用完整版本核对构建清单、包名、收据、Windows PE 字符串 `FileVersion` 和 Android `versionName`。Windows 数字版本使用基础版本加 `.0`。macOS 系统版本字段使用基础版本，`PekoVersion` 保存完整版本。DEB 的维护包版本使用 `0.7.5+f1`，RPM 和 Arch 使用 `0.7.5.1`，系统包管理器可按维护号升级。
 
 桌面、CLI 与 Android 共用[更新通道选择](../../crates/client-core/src/update/channel.rs)。关闭“包含预发布版本”时，只选择线上最新正式版；桌面与 CLI 允许确认后返回较低正式版，Android 仅提示比本地更高的版本，不提供降级入口。开启后纳入预发布版，并只提供比本地更高的版本。先比较基础版本，再按数字比较 `-fN` 维护号。同一基础版本的维护版高于无后缀版本，其余后缀沿用 SemVer。选出通道最高版本后再和本地比较，构建元数据不参与排序。假设线上正式版为 `0.6.4`、预发布版为 `0.6.5-dev.1.example`：
 
@@ -21,13 +21,13 @@
 | `0.6.4` | 关闭 | 已是最新正式版，不提示其他旧正式版。 |
 | `0.6.4` | 开启 | 提供 `0.6.5-dev.1.example`，需确认预发布风险后安装。 |
 
-各端从 `Ive4/Clash-of-Rust` 获取应用发布信息、安装包及 SHA256 校验文件。正式版读取 `/releases/latest`。开启预发布时额外读取 `/releases?per_page=10` 的第一页，与 `latest` 正式版一起比较。发布预发布时应使目标条目留在第一页。查询忽略草稿和非法标签。维护版按 GitHub 的 `prerelease` 标记进入相应通道，历史 `dev`、`fix` 等预发布后缀仍归入预发布通道。每个元数据响应上限为 2 MiB。开启预发布且第一页检查失败时，本轮暂不提供安装目标，界面和 [CLI](../cli/maintenance.md) 提示检查未完成。列表恢复后重新检查即可直接选择通道内最高版本。[GitHub 发布页](https://github.com/Ive4/Clash-of-Rust/releases) · [更新查询实现](../../crates/client-core/src/update/metadata.rs) · [CLI 更新说明](../cli/maintenance.md)
+各端从 `Ive4/Peko` 获取应用发布信息、安装包及 SHA256 校验文件。正式版读取 `/releases/latest`。开启预发布时额外读取 `/releases?per_page=10` 的第一页，与 `latest` 正式版一起比较。发布预发布时应使目标条目留在第一页。查询忽略草稿和非法标签。维护版按 GitHub 的 `prerelease` 标记进入相应通道，历史 `dev`、`fix` 等预发布后缀仍归入预发布通道。每个元数据响应上限为 2 MiB。开启预发布且第一页检查失败时，本轮暂不提供安装目标，界面和 [CLI](../cli/maintenance.md) 提示检查未完成。列表恢复后重新检查即可直接选择通道内最高版本。[GitHub 发布页](https://github.com/Ive4/Peko/releases) · [更新查询实现](../../crates/client-core/src/update/metadata.rs) · [CLI 更新说明](../cli/maintenance.md)
 
 通道由用户设置决定，安装过的预发布不要求仍保留在 GitHub。桌面 API 不可用时，通过 GitHub 网页的 latest 跳转识别正式版，并核对本平台安装包与校验文件是否可读。官方 Arch 在 `latest` 缺少匹配附件时可在同一个十条第一页内寻找有完整附件的正式版。格式校验允许合法的 `0.999.0`，版本管理规则要求避免无意跳号。
 
 安装风险提示依据实际目标所属的通道。CLI 先显示目标再确认，下载前复核版本及标记。目标变化时须重新确认，见[CLI 安装](../cli/maintenance.md#安装结果与更新设置)。
 
-官方 [Arch x86_64 原生包](linux-expansion.md#arch-linux-原生包)使用 Release 的 `.pkg.tar.zst` 和 SHA256。GUI 与 `cor update install` 共用版本检查和下载，用户授权后由 `pacman -U` 安装。安装助手核对包身份、目标版本和当前已安装版本，并将校验后的只读快照交给包管理器。Fedora 与 openSUSE 仍分别提示 DNF 和 Zypper，旧 `pacman` 标记仍提示使用包管理器。Linux DEB 版本按本机架构匹配附件并校验 SHA256。
+官方 [Arch x86_64 原生包](linux-expansion.md#arch-linux-原生包)使用 Release 的 `.pkg.tar.zst` 和 SHA256。GUI 与 `peko-cli update install` 共用版本检查和下载，用户授权后由 `pacman -U` 安装。安装助手核对包身份、目标版本和当前已安装版本，并将校验后的只读快照交给包管理器。Fedora 与 openSUSE 仍分别提示 DNF 和 Zypper，旧 `pacman` 标记仍提示使用包管理器。Linux DEB 版本按本机架构匹配附件并校验 SHA256。
 
 Geo、订阅与安装包下载沿用[共享下载策略](../network-paths.md#测速与下载为何不能直接比较)：检测持续低速和明显掉速，每条路线最多重连一次，再按可用路线回退；最后一路重连后允许慢网继续。订阅保留较短的单次请求超时。Geo 和更新包使用 256 KiB 异步缓冲写入并核验完整性。
 

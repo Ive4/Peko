@@ -1,5 +1,5 @@
 use crate::messages;
-use clash_mobile_runtime::core::{config::Language, error_message};
+use peko_mobile_runtime::core::{config::Language, error_message};
 
 pub(crate) fn failure(error: &str, detail: Option<&str>, language: Language) -> String {
     let error = error_message::localize(error, language);

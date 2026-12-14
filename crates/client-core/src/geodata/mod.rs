@@ -520,7 +520,7 @@ fn download_client(route: &crate::network::Route) -> Result<reqwest::Client> {
     Ok(route
         .apply(
             crate::network::client_builder()
-                .user_agent(format!("clash-of-rust/{}", crate::VERSION))
+                .user_agent(format!("peko/{}", crate::VERSION))
                 .connect_timeout(Duration::from_secs(10))
                 .read_timeout(Duration::from_secs(30))
                 .timeout(Duration::from_secs(30 * 60)),

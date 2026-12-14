@@ -4,8 +4,8 @@ use crate::tui::{
     model::{Action, Page, State, demo_poll},
     render,
 };
-use clash_client_core::config::Language;
-use clash_client_runtime::{
+use peko_client_core::config::Language;
+use peko_client_runtime::{
     control::Owner,
     update::{Asset, Available, Package},
 };
@@ -32,7 +32,7 @@ fn available(package: bool) -> Available {
         package_manager: None,
         package: package.then(|| Package {
             asset: Asset {
-                name: "clash-of-rust.deb".into(),
+                name: "peko.deb".into(),
                 size: 1024,
                 digest: None,
             },
@@ -111,7 +111,7 @@ fn home_update_states_never_invent_an_installable_package() {
 #[test]
 fn english_home_preserves_routes_and_explains_native_updates() {
     let mut state = state();
-    state.language = clash_client_core::config::Language::English;
+    state.language = peko_client_core::config::Language::English;
     let mut managed = available(false);
     managed.package_manager = Some("pacman");
     home::accept(&mut state, Ok(Some(managed)));
@@ -134,7 +134,7 @@ fn english_home_preserves_routes_and_explains_native_updates() {
         let has_offer = available.is_some();
         home::accept_check(
             &mut state,
-            Ok(clash_client_runtime::update::Check {
+            Ok(peko_client_runtime::update::Check {
                 available,
                 preview_incomplete: true,
             }),
@@ -189,7 +189,7 @@ fn update_task_failure_is_rendered_in_the_current_language() {
 
 #[test]
 fn home_localizes_the_builtin_subscription_name_and_preserves_imported_names() {
-    use clash_client_core::config::{Language, Profile};
+    use peko_client_core::config::{Language, Profile};
 
     for (builtin, source, name, english_name) in [
         (
@@ -380,7 +380,7 @@ fn channel_changes_and_owner_loss_cancel_old_update_requests_and_confirmations()
 
 #[test]
 fn home_language_is_available_offline_and_during_protection() {
-    use clash_client_core::{
+    use peko_client_core::{
         claude_check::protection::{Previous, Protection},
         config::{Language, LanguagePreference},
     };
@@ -409,7 +409,7 @@ fn home_language_is_available_offline_and_during_protection() {
         "protected".into(),
         Previous {
             mode: "rule".into(),
-            proxy_mode: clash_client_runtime::engine::ProxyMode::Off,
+            proxy_mode: peko_client_runtime::engine::ProxyMode::Off,
             selectors: Default::default(),
         },
     )));
@@ -425,7 +425,7 @@ fn home_language_is_available_offline_and_during_protection() {
 
 #[test]
 fn protection_blocks_home_mutations_and_updates_but_keeps_the_unlock_entry() {
-    use clash_client_core::claude_check::protection::{Previous, Protection};
+    use peko_client_core::claude_check::protection::{Previous, Protection};
     let mut state = state();
     home::accept(&mut state, Ok(Some(available(true))));
     home::begin_check(&mut state, Instant::now()).unwrap();
@@ -435,7 +435,7 @@ fn protection_blocks_home_mutations_and_updates_but_keeps_the_unlock_entry() {
             "protected".into(),
             Previous {
                 mode: "rule".into(),
-                proxy_mode: clash_client_runtime::engine::ProxyMode::Off,
+                proxy_mode: peko_client_runtime::engine::ProxyMode::Off,
                 selectors: Default::default(),
             },
         )));
@@ -443,7 +443,7 @@ fn protection_blocks_home_mutations_and_updates_but_keeps_the_unlock_entry() {
     assert!(!state.updates.checking);
     assert!(!home::items(&state).contains(&"update_install"));
     assert!(home::begin_check(&mut state, Instant::now()).is_err());
-    state.language = clash_client_core::config::Language::English;
+    state.language = peko_client_core::config::Language::English;
     for key in ["core", "run_mode", "proxy_mode", "active_profile"] {
         select(&mut state, key);
         state.key(Key::Enter);
@@ -467,14 +467,14 @@ fn protection_blocks_home_mutations_and_updates_but_keeps_the_unlock_entry() {
 
 #[test]
 fn protection_allows_stopped_core_recovery_but_rejects_stop_and_stale_state() {
-    use clash_client_core::claude_check::protection::{Previous, Protection};
+    use peko_client_core::claude_check::protection::{Previous, Protection};
     let mut state = state();
     let protection = std::sync::Arc::new(Protection::new(
         uuid::Uuid::new_v4().to_string(),
         "protected".into(),
         Previous {
             mode: "rule".into(),
-            proxy_mode: clash_client_runtime::engine::ProxyMode::Off,
+            proxy_mode: peko_client_runtime::engine::ProxyMode::Off,
             selectors: Default::default(),
         },
     ));

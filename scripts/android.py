@@ -31,7 +31,7 @@ ABIS = {
     'armv7': ('armeabi-v7a', 'armv7-linux-androideabi', 'armv7a-linux-androideabi', 'arm-linux-androideabi'),
     'x64': ('x86_64', 'x86_64-linux-android', 'x86_64-linux-android', 'x86_64-linux-android'),
 }
-PROTECTION_DEATH_LAUNCH_FILE = 'cor-protection-death-launch'
+PROTECTION_DEATH_LAUNCH_FILE = 'peko-protection-death-launch'
 PROTECTION_DEATH_GUEST_LAUNCH = '/data/local/tmp/' + PROTECTION_DEATH_LAUNCH_FILE
 PROTECTION_DEATH_BOOT_COUNT = ['shell', 'settings', 'get', 'global', 'boot_count']
 ANDROID_TEST_DIAGNOSTICS = {
@@ -155,7 +155,7 @@ def sdk_install_command(directory, packages):
 def prepare_sdk_manager():
     sdk = Path(os.environ['ANDROID_HOME'])
     versions = android_versions()
-    device_root = Path(os.environ['RUNNER_TEMP']) / 'cor-sdk-install'
+    device_root = Path(os.environ['RUNNER_TEMP']) / 'peko-sdk-install'
     manager = sdk_bin()
     if not (manager/'android').is_file():
         bootstrap = sdk/'cmdline-tools/latest/bin'
@@ -169,7 +169,7 @@ def prepare_sdk_manager():
 def prepare_sdk(package_only=False):
     sdk = Path(os.environ['ANDROID_HOME'])
     versions = android_versions()
-    device_root = Path(os.environ['RUNNER_TEMP']) / 'cor-sdk-install'
+    device_root = Path(os.environ['RUNNER_TEMP']) / 'peko-sdk-install'
     manager = prepare_sdk_manager()
     packages = ['platform-tools@' + versions['platform_tools'], 'build-tools;' + versions['build_tools']]
     if not package_only:
@@ -401,7 +401,7 @@ def validate_apk(path, arch):
 
 def apk_identity(metadata, version):
     package=re.search(r"package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']+)'",metadata)
-    if not package or package[1]!='org.clashofrust.android' or package[3]!=version:
+    if not package or package[1]!='org.peko.android' or package[3]!=version:
         raise ValueError('APK package/version differs from source')
     # Current aapt2 calls this minSdkVersion; older versions print sdkVersion.
     minimum=re.search(r"(?m)^(?:minSdkVersion|sdkVersion):'([0-9]+)'$",metadata)
@@ -418,7 +418,7 @@ def prepare_maven_cache():
     cache = home / modules
     arch = 'x64'
     seed_resources()
-    with tempfile.TemporaryDirectory(prefix='cor-gradle-online-', dir=home.parent) as temporary:
+    with tempfile.TemporaryDirectory(prefix='peko-gradle-online-', dir=home.parent) as temporary:
         online = dict(os.environ, GRADLE_USER_HOME=temporary)
         command = gradle(*GRADLE_BUILD_TASKS, arch=arch)
         for attempt in range(5):
@@ -485,13 +485,13 @@ def build(arch, gradle_offline=False):
     restored_profiles = profiles if (
         ci and any(profile.is_dir() for profile in profiles)
     ) else ()
-    packages = ['-p', 'clash-mobile-runtime', '-p', 'clash-android']
+    packages = ['-p', 'peko-mobile-runtime', '-p', 'peko-android']
     ui_tests = arch == 'x64' and mobile_ui_tests()
-    targets = ['--all-targets', '--features', 'clash-android/mobile-ui-tests'] if ui_tests else ['--lib']
+    targets = ['--all-targets', '--features', 'peko-android/mobile-ui-tests'] if ui_tests else ['--lib']
     cargo_build(['cargo', 'clippy', *packages, '--release', *targets, '--locked', '--', '-D', 'warnings'],
                 cwd=ROOT, env=build_env)
-    test_packages = packages if extended_tests() or enabled('COR_CI_ANDROID_ROUTING_TESTS') else ['-p', 'clash-android']
-    ui_targets = (['--features', 'clash-android/mobile-ui-tests',
+    test_packages = packages if extended_tests() or enabled('PEKO_CI_ANDROID_ROUTING_TESTS') else ['-p', 'peko-android']
+    ui_targets = (['--features', 'peko-android/mobile-ui-tests',
                    '--test', 'mobile_lists', '--test', 'scroll_remount', '--test', 'claude_report_blocks']
                   if ui_tests else [])
     run(['cargo', 'test', *test_packages, '--release', '--locked', '--lib', *ui_targets,
@@ -555,9 +555,9 @@ def build(arch, gradle_offline=False):
         'CXXSTDLIB':'c++_shared',
         'RUSTFLAGS':'-C link-arg=-Wl,-z,max-page-size=16384',
     })
-    cargo_build(['cargo', 'clippy', '-p', 'clash-android', '--target', target, '--release', '--locked',
+    cargo_build(['cargo', 'clippy', '-p', 'peko-android', '--target', target, '--release', '--locked',
                  '--', '-D', 'warnings'], cwd=ROOT, env=env, restored_profiles=restored_profiles)
-    cargo_build(['cargo', 'build', '-p', 'clash-android', '--target', target, '--release', '--locked'], cwd=ROOT, env=env)
+    cargo_build(['cargo', 'build', '-p', 'peko-android', '--target', target, '--release', '--locked'], cwd=ROOT, env=env)
     if ci:
         workspace_sources(ROOT, save=True)
     compiler_cache_checkpoint(ROOT)
@@ -572,7 +572,7 @@ def build(arch, gradle_offline=False):
     for method in ('ready', 'nativeApply', 'nativeStartTun', 'nativeStopTun', 'nativeSetProtector', 'updateSystemDns',
                    'nativeSetConnectionOwner', 'socketDiagnostics', 'applicationRoutingDiagnostics',
                    'notificationStatus'):
-        if 'Java_org_clashofrust_android_MobileCore_'+method not in names:
+        if 'Java_org_peko_android_MobileCore_'+method not in names:
             raise ValueError('Missing Android core JNI export: '+method)
     shutil.copy2(library, destination)
     shutil.copy2(cxx_runtime, destination)
@@ -784,7 +784,7 @@ def start_test_log(report, marker, adb=None, verify_device=None):
 
 
 def stop_app_before_test():
-    command=[ADB,'shell','am','force-stop','org.clashofrust.android']
+    command=[ADB,'shell','am','force-stop','org.peko.android']
     for attempt in range(3):
         try:
             run(command,timeout=15,capture_output=True,text=True)
@@ -920,11 +920,11 @@ def input_method_crashes(log, package):
 
 def runtime_crash_status(log, scoped=True):
     native_crashes = [
-        {'process': 'org.clashofrust.android', 'exception': 'RustPanic: ' + match.group(1)[:500]}
+        {'process': 'org.peko.android', 'exception': 'RustPanic: ' + match.group(1)[:500]}
         for match in re.finditer(r'\bE\s+RustPanic\s*:\s*([^\r\n]+)', log)
     ]
     return {'schema': 1, 'log_scoped': scoped,
-            'application_crashes': process_crashes(log, 'org.clashofrust.android') + native_crashes,
+            'application_crashes': process_crashes(log, 'org.peko.android') + native_crashes,
             'system_ui_crashes': process_crashes(log, 'com.android.systemui')}
 
 
@@ -1009,20 +1009,20 @@ def platform_ime_control(report, ime_service):
         package_details=subprocess.run([ADB,'shell','dumpsys','package',package],
                                        capture_output=True,timeout=15)
         (directory/'input-method-package.txt').write_bytes(package_details.stdout+package_details.stderr)
-        run([ADB,'shell','am','force-stop','org.clashofrust.android'])
-        run([ADB,'shell','am','force-stop','org.clashofrust.android.test'])
+        run([ADB,'shell','am','force-stop','org.peko.android'])
+        run([ADB,'shell','am','force-stop','org.peko.android.test'])
         cleared=subprocess.run([ADB,'shell','pm','clear',package],capture_output=True,text=True,timeout=30)
         (directory/'reset.txt').write_text(cleared.stdout+cleared.stderr)
         if cleared.returncode or cleared.stdout.strip()!='Success':
             raise RuntimeError('Could not reset emulator input method for native control')
         run([ADB,'shell','ime','enable',ime_service],timeout=15)
         run([ADB,'shell','ime','set',ime_service],timeout=15)
-        marker=f'cor-native-ime-{os.getpid()}-{time.time_ns()}'
+        marker=f'peko-native-ime-{os.getpid()}-{time.time_ns()}'
         capture=start_test_log(directory,marker)
         error=None
         try:
             run([ADB,'shell','am','start','-W','-n',
-                 'org.clashofrust.android.test/org.clashofrust.android.PlatformImeControlActivity',
+                 'org.peko.android.test/org.peko.android.PlatformImeControlActivity',
                  '--ei','show_requests',str(requests)],timeout=30)
             deadline=time.monotonic()+15
             while time.monotonic()<deadline:
@@ -1052,7 +1052,7 @@ def platform_ime_control(report, ime_service):
             screenshot=subprocess.run([ADB,'exec-out','screencap','-p'],capture_output=True,timeout=15)
             (directory/'screenshot.png').write_bytes(screenshot.stdout)
             try:
-                pull_device_report('/sdcard/Android/data/org.clashofrust.android.test/files/platform-ime-control',
+                pull_device_report('/sdcard/Android/data/org.peko.android.test/files/platform-ime-control',
                                 directory,required=True,required_pattern='state.json')
                 state=json.loads((directory/'ime-report/state.json').read_text())
                 result['editor_state']=state
@@ -1091,7 +1091,7 @@ def network_origin_handler():
             if held and self.headers.get('Content-Length') != '1':
                 self.send_error(400)
                 return
-            body = b'cor-android-network-ok'
+            body = b'peko-android-network-ok'
             self.send_response(200)
             self.send_header('Content-Length', str(len(body) + int(held)))
             self.end_headers()
@@ -1162,38 +1162,38 @@ def protection_death_origin(port=18081):
             server.shutdown()
 
 
-def cor_ci_avd_path():
+def peko_ci_avd_path():
     runner_temp = os.environ.get('RUNNER_TEMP')
     if not runner_temp:
-        raise RuntimeError('Set RUNNER_TEMP to the directory used to launch the disposable cor-ci emulator')
-    path = Path(runner_temp, 'cor-emulator/.android/avd/cor-ci.avd').absolute()
+        raise RuntimeError('Set RUNNER_TEMP to the directory used to launch the disposable peko-ci emulator')
+    path = Path(runner_temp, 'peko-emulator/.android/avd/peko-ci.avd').absolute()
     if path.resolve() != path:
-        raise RuntimeError('The disposable cor-ci emulator path must not traverse a symbolic link')
+        raise RuntimeError('The disposable peko-ci emulator path must not traverse a symbolic link')
     return path
 
 
-def cor_ci_device(expected_path, device=None):
+def peko_ci_device(expected_path, device=None):
     if device is None:
         serial = subprocess.check_output([ADB, 'get-serialno'], text=True, timeout=15).strip()
         if not re.fullmatch(r'emulator-\d+', serial):
-            raise RuntimeError('Protection process death requires a disposable cor-ci emulator')
+            raise RuntimeError('Protection process death requires a disposable peko-ci emulator')
         device = [ADB, '-s', serial]
     avd = subprocess.check_output(device + ['emu', 'avd', 'path'], text=True, timeout=15).splitlines()
     if len(avd) != 2 or avd[1] != 'OK' or Path(avd[0]) != expected_path:
-        raise RuntimeError('Protection process death requires the disposable cor-ci emulator')
+        raise RuntimeError('Protection process death requires the disposable peko-ci emulator')
     return device
 
 
 def protection_death_device(device=None, *, launch_identity=None, expected_path=None):
-    avd_path = cor_ci_avd_path()
+    avd_path = peko_ci_avd_path()
     if expected_path is not None and avd_path != expected_path:
-        raise RuntimeError('The disposable cor-ci emulator path changed during protection process death')
+        raise RuntimeError('The disposable peko-ci emulator path changed during protection process death')
     launch_file = avd_path / PROTECTION_DEATH_LAUNCH_FILE
     if launch_file.is_symlink() or not launch_file.is_file():
-        raise RuntimeError('Start the disposable cor-ci emulator with scripts/android.py before testing')
+        raise RuntimeError('Start the disposable peko-ci emulator with scripts/android.py before testing')
     saved_launch = launch_file.read_text().strip()
     token, _, boot_count = saved_launch.partition(':')
-    device = cor_ci_device(avd_path, device)
+    device = peko_ci_device(avd_path, device)
     if (not re.fullmatch(r'[0-9a-f]{32}', token) or not re.fullmatch(r'[0-9]+', boot_count) or
             (launch_identity is not None and saved_launch != launch_identity) or
             device_property('ro.build.version.sdk', adb=device) != '36' or
@@ -1201,15 +1201,15 @@ def protection_death_device(device=None, *, launch_identity=None, expected_path=
                                     text=True, timeout=15).strip() != saved_launch or
             subprocess.check_output(device + PROTECTION_DEATH_BOOT_COUNT,
                                     text=True, timeout=15).strip() != boot_count):
-        raise RuntimeError('Protection process death requires the current API 36 cor-ci emulator launch')
+        raise RuntimeError('Protection process death requires the current API 36 peko-ci emulator launch')
     return device, saved_launch
 
 
 def record_protection_death_launch(avd_path, device):
-    cor_ci_device(avd_path, device)
+    peko_ci_device(avd_path, device)
     boot_count = subprocess.check_output(device + PROTECTION_DEATH_BOOT_COUNT, text=True, timeout=15).strip()
     if not re.fullmatch(r'[0-9]+', boot_count):
-        raise RuntimeError('Could not identify the API 36 cor-ci emulator boot')
+        raise RuntimeError('Could not identify the API 36 peko-ci emulator boot')
     launch_identity = f'{uuid.uuid4().hex}:{boot_count}'
     run(device + ['shell', f'printf %s {launch_identity} > {PROTECTION_DEATH_GUEST_LAUNCH}'],
         timeout=15, capture_output=True, text=True)
@@ -1217,7 +1217,7 @@ def record_protection_death_launch(avd_path, device):
 
 
 def test_protection_process_death(device, report, status, verify_device):
-    package = 'org.clashofrust.android'
+    package = 'org.peko.android'
     shell = device + ['shell']
     token = uuid.uuid4().hex
 
@@ -1250,7 +1250,7 @@ def test_protection_process_death(device, report, status, verify_device):
         raise RuntimeError('Could not identify the original protection test PID')
     status['victim_pid'] = int(victim)
     prepared = phase('prepareAndKill').splitlines()
-    if (prepared.count(f'INSTRUMENTATION_STATUS: cor_death_prepared={token}:{victim}') != 1
+    if (prepared.count(f'INSTRUMENTATION_STATUS: peko_death_prepared={token}:{victim}') != 1
             or 'INSTRUMENTATION_RESULT: shortMsg=Process crashed.' not in prepared
             or 'INSTRUMENTATION_CODE: 0' not in prepared
             or any(line.strip() in ('OK (1 test)', 'FAILURES!!!') for line in prepared)):
@@ -1272,8 +1272,8 @@ def test_protection_process_death(device, report, status, verify_device):
     status['recovery_pid'] = int(replacement)
     recovered = phase('recoverAfterDeath', '-e', 'death_pid', victim).splitlines()
     summaries = [line.strip() for line in recovered]
-    if (recovered.count(f'INSTRUMENTATION_STATUS: cor_death_observed={token}:{victim}:{replacement}') != 1
-            or recovered.count(f'INSTRUMENTATION_STATUS: cor_death_tun={token}:{replacement}') != 1
+    if (recovered.count(f'INSTRUMENTATION_STATUS: peko_death_observed={token}:{victim}:{replacement}') != 1
+            or recovered.count(f'INSTRUMENTATION_STATUS: peko_death_tun={token}:{replacement}') != 1
             or 'OK (1 test)' not in summaries
             or 'INSTRUMENTATION_STATUS_CODE: 0' not in recovered
             or 'INSTRUMENTATION_CODE: -1' not in recovered
@@ -1326,7 +1326,7 @@ def collect_protection_death_evidence(device, report, log_capture, marker, verif
 
 
 def cleanup_protection_death(device, report, verify_device):
-    package = 'org.clashofrust.android'
+    package = 'org.peko.android'
     commands = {
         'force_stop': ['am', 'force-stop', package],
         'clear_fixture': ['pm', 'clear', package],
@@ -1415,7 +1415,7 @@ def run_protection_death_test(apk, test_apk, report):
             diagnostics = tuple(f'{key}.txt' for key in ANDROID_TEST_DIAGNOSTICS)
             for name in (*previous_reports, *installations, *diagnostics):
                 (report/name).unlink(missing_ok=True)
-            avd_path = cor_ci_avd_path()
+            avd_path = peko_ci_avd_path()
             device, launch_identity = protection_death_device(expected_path=avd_path)
             status['serial'] = device[-1]
 
@@ -1434,7 +1434,7 @@ def run_protection_death_test(apk, test_apk, report):
                 'ro.product.manufacturer', 'ro.product.model', 'ro.product.cpu.abi',
             )}
             write_json(report/'device.json', properties)
-            marker = f'cor-android-test-{os.getpid()}-{time.time_ns()}'
+            marker = f'peko-android-test-{os.getpid()}-{time.time_ns()}'
             log_capture = start_test_log(report, marker, adb=device, verify_device=verify_device)
             with protection_death_followup(cleanup_protection_death, device, report, verify_device):
                 with protection_death_followup(collect_protection_death_evidence, device, report,
@@ -1475,7 +1475,7 @@ def test(arch, apk=None, test_apk=None, ime_only=False, ime_probe=False,
     # Exercise Android's real first-use dialog; pre-granting consent hides
     # ordering bugs between authorization, protection DNS and VPN startup.
     if network_tests and not routing_only:
-        run([ADB,'shell','appops','set','org.clashofrust.android','ACTIVATE_VPN','default'])
+        run([ADB,'shell','appops','set','org.peko.android','ACTIVATE_VPN','default'])
     if routing_only:
         report = report / 'application-rules'
     if ime_only:
@@ -1509,7 +1509,7 @@ def test(arch, apk=None, test_apk=None, ime_only=False, ime_probe=False,
             raise ValueError('Could not identify the active Android input method')
         properties['input_method']=ime_service
     write_json(report/'device.json',properties)
-    marker=f'cor-android-test-{os.getpid()}-{time.time_ns()}'
+    marker=f'peko-android-test-{os.getpid()}-{time.time_ns()}'
     log_capture=start_test_log(report,marker)
     try:
         outputs=[]
@@ -1544,10 +1544,10 @@ def test(arch, apk=None, test_apk=None, ime_only=False, ime_probe=False,
                 statuses.append(status)
                 write_json(report/'instrumentation-status.json',{'schema':1,'cases':statuses})
                 command = [ADB,'shell','am','instrument','-w','-e','class',
-                    f'org.clashofrust.android.{test_class}#{case}',
+                    f'org.peko.android.{test_class}#{case}',
                     '-e','ime_round',str(iteration),
                     '-e','ime_probe',str(ime_probe).lower(),
-                    'org.clashofrust.android.test/androidx.test.runner.AndroidJUnitRunner']
+                    'org.peko.android.test/androidx.test.runner.AndroidJUnitRunner']
                 timeout = 600 if applications_only else 240
                 try:
                     result = subprocess.run(command,text=True,capture_output=True,timeout=timeout)
@@ -1594,19 +1594,19 @@ def test(arch, apk=None, test_apk=None, ime_only=False, ime_probe=False,
         if ime_only:
             write_json(report/'input-method-status.json',
                        {'schema':1,'input_method':ime_service,'log_scoped':log_error is None,'crashes':crashes})
-        remote_report='/sdcard/Android/data/org.clashofrust.android/files/ime-report'
+        remote_report='/sdcard/Android/data/org.peko.android/files/ime-report'
         remote_report+='/'+('production' if ime_probe else 'regression')
         capture_error=None
         try:
             if 'measurementDiagnosticsDistinguishFailuresAndExport' in cases:
-                pull_device_report('/sdcard/Android/data/org.clashofrust.android/files/measurement-diagnostics',
+                pull_device_report('/sdcard/Android/data/org.peko.android/files/measurement-diagnostics',
                                    report, required=True, required_pattern='result.json',
                                    name='measurement-diagnostics')
                 validate_measurement_diagnostics(report / 'measurement-diagnostics',
                                                  int(properties['ro.build.version.sdk']))
             if applications_only:
                 destination = report / 'application-preview'
-                pull_device_report('/sdcard/Android/data/org.clashofrust.android/files/application-preview',
+                pull_device_report('/sdcard/Android/data/org.peko.android/files/application-preview',
                                    report, required=True, name='application-preview')
                 validate_application_preview(destination, int(api))
                 if summary := os.environ.get('GITHUB_STEP_SUMMARY'):
@@ -1929,7 +1929,7 @@ def main():
     parser.add_argument('--legacy',action='store_true',help='Use the approved Android 12 IME regression image')
     parser.add_argument('--ime-only',action='store_true',help='Run only the subscription input-method regression')
     parser.add_argument('--protection-death-only', action='store_true',
-                        help='Run only the protection recovery test on the disposable API 36 cor-ci AVD')
+                        help='Run only the protection recovery test on the disposable API 36 peko-ci AVD')
     parser.add_argument('--api',type=int,help='Use an approved Android test image')
     args=parser.parse_args()
     if args.gradle_offline and args.operation != 'build':
@@ -1955,7 +1955,7 @@ def main():
     if args.protection_death_only and (args.operation != 'test' or args.ime_only or args.arch != 'x64'):
         parser.error('--protection-death-only requires test --arch x64 without --ime-only')
     if args.operation=='emulator':
-        avd_path=cor_ci_avd_path()
+        avd_path=peko_ci_avd_path()
         (avd_path/PROTECTION_DEATH_LAUNCH_FILE).unlink(missing_ok=True)
         avds=avd_path.parent
         user_home=avds.parent
@@ -1967,7 +1967,7 @@ def main():
         env=dict(os.environ,ANDROID_SDK_ROOT=str(sdk),ANDROID_USER_HOME=str(user_home),
                  ANDROID_AVD_HOME=str(avds),ANDROID_SDK_HOME=str(device_root))
         with sdk_emulator_for_avd(sdk, emulator):
-            run([manager/'avdmanager','create','avd','--force','--name','cor-ci','--path',avd_path,
+            run([manager/'avdmanager','create','avd','--force','--name','peko-ci','--path',avd_path,
                  '--device','pixel_6','--package',image],input='no\n',text=True,env=env)
         report=ROOT/'target/android-report/x64'; report.mkdir(parents=True,exist_ok=True)
         if args.legacy or args.api is not None:
@@ -1977,13 +1977,13 @@ def main():
         cores=min(4,os.cpu_count() or 1)
         print(f'Disposable Android emulator: 4096 MiB RAM, {cores} virtual CPUs',flush=True)
         with (report/'emulator.txt').open('w') as log:
-            process=subprocess.Popen([emulator,'-avd','cor-ci','-no-window','-no-audio','-no-boot-anim','-no-snapshot','-no-metrics',
+            process=subprocess.Popen([emulator,'-avd','peko-ci','-no-window','-no-audio','-no-boot-anim','-no-snapshot','-no-metrics',
                 '-gpu','swiftshader_indirect','-memory','4096','-cores',str(cores)],
                 env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
         run([ADB,'start-server'],env=env,timeout=30)
         wait_emulator_boot(process,env,report)
         protection_death_image = image.startswith('system-images;android-36;')
-        adb = cor_ci_device(avd_path) if protection_death_image else [ADB]
+        adb = peko_ci_device(avd_path) if protection_death_image else [ADB]
         run(adb+['shell','settings','put','global','private_dns_mode','off'])
         run(adb+['shell','input','keyevent','KEYCODE_WAKEUP'])
         run(adb+['shell','wm','dismiss-keyguard'])

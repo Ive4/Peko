@@ -1,7 +1,7 @@
 use crate::args::{Args, COMMANDS, Spec, VALUES};
 use crate::messages;
 use anyhow::{Result, ensure};
-use clash_client_core::config::Language;
+use peko_client_core::config::Language;
 
 pub(super) struct Field {
     pub label: String,
@@ -40,6 +40,7 @@ pub(super) fn setting_title(key: &str, language: Language) -> &str {
         "accent_color" => messages::tui_setting_title_accent_color(language),
         "text_scale" => messages::tui_setting_title_text_scale(language),
         "tray_speed" => messages::tui_setting_title_tray_speed(language),
+        "log_level" => messages::tui_setting_title_log_level(language),
         "update_prereleases" => messages::tui_setting_title_update_prereleases(language),
         "update_check_interval_minutes" => messages::tui_setting_title_update_interval(language),
         "geo_update_interval_minutes" => messages::tui_setting_title_geo_update_interval(language),
@@ -74,7 +75,7 @@ pub(super) fn setting_title(key: &str, language: Language) -> &str {
         "proxy_mode" => messages::tui_setting_title_proxy_mode(language),
         "node_sort" => messages::tui_setting_title_node_sort(language),
         "tui_node_sort" => messages::tui_setting_title_tui_node_sort(language),
-        "language" => clash_client_core::messages::settings_language_title(language),
+        "language" => peko_client_core::messages::settings_language_title(language),
         "rule_overrides" => messages::tui_settings_category_rule_shortcuts(language),
         "rule_profiles" => messages::tui_setting_title_rule_profiles(language),
         "application_rules" => messages::tui_setting_title_application_rules(language),
@@ -317,7 +318,7 @@ impl Form {
                     && index == 1
                     && !field.value.trim_start().starts_with('[')
                 {
-                    serde_json::to_string(&clash_client_core::config::parse_fake_ip_exclusions(
+                    serde_json::to_string(&peko_client_core::config::parse_fake_ip_exclusions(
                         &field.value,
                     )?)?
                 } else {
@@ -352,7 +353,7 @@ impl Form {
 }
 
 pub(super) fn setting_value(
-    settings: &clash_client_core::config::Settings,
+    settings: &peko_client_core::config::Settings,
     key: &str,
     language: Language,
 ) -> serde_json::Value {
@@ -371,6 +372,7 @@ pub(super) fn setting_value(
         "accent_color" => json!(settings.accent_color),
         "text_scale" => json!(settings.text_scale),
         "tray_speed" => json!(settings.tray_speed),
+        "log_level" => json!(settings.log_level),
         "update_prereleases" => json!(settings.update_prereleases),
         "update_check_interval_minutes" => json!(settings.update_check_interval_minutes),
         "dns_override" => json!(settings.dns_override),
@@ -399,6 +401,9 @@ pub(super) fn setting_value(
         "language" => json!(settings.language),
         "proxy_groups_paginated" => json!(settings.proxy_groups_paginated),
         "profiles_paginated" => json!(settings.profiles_paginated),
+        "traffic_stats_enabled" => json!(settings.traffic_stats_enabled),
+        "traffic_stats_record_hosts" => json!(settings.traffic_stats_record_hosts),
+        "traffic_stats_record_apps" => json!(settings.traffic_stats_record_apps),
         "rule_overrides" => json!(settings.rule_overrides),
         "rule_profiles" => json!(messages::tui_setting_rule_profile_count(
             language,

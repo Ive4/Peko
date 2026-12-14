@@ -1,4 +1,4 @@
-use clash_mobile_runtime::core::{
+use peko_mobile_runtime::core::{
     config::Language,
     countries,
     ip_check::{CheckResult, Service},
@@ -7,7 +7,7 @@ use clash_mobile_runtime::core::{
 };
 
 use crate::messages;
-use clash_mobile_runtime::core::model::contains_query;
+use peko_mobile_runtime::core::model::contains_query;
 
 pub(crate) fn category_row(
     category: &ip_report::Category,
@@ -150,7 +150,7 @@ pub(crate) fn detail_rows(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clash_mobile_runtime::core::ip_check::{State, TargetExit, services};
+    use peko_mobile_runtime::core::ip_check::{State, TargetExit, services};
 
     #[test]
     fn site_report_localizes_category_details_and_keeps_category_keys() {

@@ -26,7 +26,7 @@
         <div>
           <ul class="pkgs" data-pkgs></ul>
           <p class="how">Run the installer and follow the prompts. Upgrading over an older version keeps your subscriptions and settings.</p>
-          <p class="how">The installer adds <code>cor</code> to PATH by default. Reopen your terminal to run it.</p>
+          <p class="how">The installer adds <code>peko-cli</code> to PATH by default. Reopen your terminal to run it.</p>
           <p class="how">For a Defender alert, <a href="#verify">check SHA256</a>, then follow the <a href="{{docs}}/workflows/release.md#windows-defender-告警" target="_blank" rel="noopener">alert notes</a>.</p>
         </div>
       </section>
@@ -42,7 +42,7 @@
             <li>On openSUSE, run <code>sudo zypper install ./package.rpm</code></li>
             <li>On Arch Linux x86_64, run <code>sudo pacman -U ./package.pkg.tar.zst</code></li>
           </ul>
-          <p class="how">Use <code>uname -m</code> to check your architecture. <code>x86_64</code> means x64 or amd64, and <code>aarch64</code> means ARM64. Run <code>cor</code> after installation.</p>
+          <p class="how">Use <code>uname -m</code> to check your architecture. <code>x86_64</code> means x64 or amd64, and <code>aarch64</code> means ARM64. Run <code>peko-cli</code> after installation.</p>
         </div>
       </section>
 
@@ -50,7 +50,7 @@
         <div><h2>macOS</h2><p>macOS 14 or later</p><span class="yours" data-yours></span></div>
         <div>
           <ul class="pkgs" data-pkgs></ul>
-          <p class="how">Open the DMG, drag Peko into Applications and launch it once from there. It configures PATH for your account. Open a new login shell to run <code>cor</code>.</p>
+          <p class="how">Open the DMG, drag Peko into Applications and launch it once from there. It configures PATH for your account. Open a new login shell to run <code>peko-cli</code>.</p>
           <p class="how">The app is not notarized by Apple, so macOS stops it the first time. Allow it under Privacy &amp; Security as <a href="https://support.apple.com/en-us/102445" target="_blank" rel="noopener">Apple describes</a>.</p>
         </div>
       </section>
@@ -90,7 +90,7 @@ shasum -a 256 the-file-name.dmg</pre>
     <div class="qa">
       <details><summary>Is there an iOS version?</summary><p>No. The repository has an interface prototype for iOS and nothing you can install.</p></details>
       <details><summary>Which Linux distributions are tested?</summary><p>Version {{stable_version}} passed basic proxy and TUN checks on Ubuntu, Debian, Linux Mint, Pop!_OS, Zorin OS, Fedora, openSUSE and Arch Linux. Each version's release notes describe what was tested.</p></details>
-      <details><summary>Do the Linux packages work without a desktop?</summary><p>Yes. They include <code>cor</code>, which needs no display. Run <code>cor start</code> and use TUN on a server.</p></details>
+      <details><summary>Do the Linux packages work without a desktop?</summary><p>Yes. They include <code>peko-cli</code>, which needs no display. Run <code>peko-cli start</code> and use TUN on a server.</p></details>
       <details><summary>Will an update lose my settings?</summary><p>No. Upgrades keep subscriptions and personal settings. The Windows uninstaller can delete all data if you ask it to; that option is off by default.</p></details>
     </div>
   </section>

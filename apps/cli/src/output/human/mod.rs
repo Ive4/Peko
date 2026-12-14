@@ -8,12 +8,12 @@ mod table;
 use crate::args::Args;
 use crate::messages;
 use anyhow::Result;
-use clash_client_core::claude_check::{
+use fields::{clean, label_in, scalar_in, text_in};
+use peko_client_core::claude_check::{
     Group, Report, group_routes, order_summary, route_group_value_in, summary_order,
 };
-use clash_client_core::config::Language;
-use clash_client_core::error_message::localize_diagnostic;
-use fields::{clean, label_in, scalar_in, text_in};
+use peko_client_core::config::Language;
+use peko_client_core::error_message::localize_diagnostic;
 use serde::Deserialize;
 use serde_json::Value;
 use std::io::Write;
@@ -168,7 +168,7 @@ pub(super) fn write(out: &mut dyn Write, args: &Args, value: &Value) -> Result<(
                 &text_in(value, "target", language),
                 language,
             )?;
-            use clash_client_core::network_tools::{entry_detail_in, entry_label_in};
+            use peko_client_core::network_tools::{entry_detail_in, entry_label_in};
             for (label, key) in [
                 ("系统 DNS", "system_dns"),
                 ("内核 DNS", "core_dns"),
@@ -223,8 +223,8 @@ pub(super) fn write(out: &mut dyn Write, args: &Args, value: &Value) -> Result<(
                     let code = entry["code"].as_str().unwrap_or("");
                     field_in(
                         out,
-                        &clean(&clash_client_core::network_tools::entry_label_in(label, language)),
-                        &clean(&clash_client_core::network_tools::entry_detail_in(
+                        &clean(&peko_client_core::network_tools::entry_label_in(label, language)),
+                        &clean(&peko_client_core::network_tools::entry_detail_in(
                             label, detail, code, language,
                         )),
                         language,
@@ -294,7 +294,7 @@ pub(super) fn write(out: &mut dyn Write, args: &Args, value: &Value) -> Result<(
                         error.map_or_else(
                             || text_in(row, "error", language),
                             |error| {
-                                clean(&clash_client_core::error_message::localize(error, language))
+                                clean(&peko_client_core::error_message::localize(error, language))
                             },
                         ),
                     ]
@@ -372,10 +372,10 @@ pub(super) fn write(out: &mut dyn Write, args: &Args, value: &Value) -> Result<(
                             let count = value.as_object().map_or(0, |settings| settings.len());
                             let summary = match language {
                                 Language::SimplifiedChinese => {
-                                    format!("已保存 {count} 个订阅的规则设置；详见 cor rule list")
+                                    format!("已保存 {count} 个订阅的规则设置；详见 peko-cli rule list")
                                 }
                                 _ => {
-                                    format!("Rule settings for {count} subscriptions; see cor rule list")
+                                    format!("Rule settings for {count} subscriptions; see peko-cli rule list")
                                 }
                             };
                             field_in(out, &name, &summary, language)?;
@@ -387,10 +387,10 @@ pub(super) fn write(out: &mut dyn Write, args: &Args, value: &Value) -> Result<(
                                 .count();
                             let summary = match language {
                                 Language::SimplifiedChinese => {
-                                    format!("{count} / 5 项已开启；详见 cor rule shortcut")
+                                    format!("{count} / 5 项已开启；详见 peko-cli rule shortcut")
                                 }
                                 _ => {
-                                    format!("{count} / 5 enabled; see cor rule shortcut")
+                                    format!("{count} / 5 enabled; see peko-cli rule shortcut")
                                 }
                             };
                             field_in(out, &name, &summary, language)?;
@@ -422,7 +422,7 @@ pub(super) fn write(out: &mut dyn Write, args: &Args, value: &Value) -> Result<(
             }
             let source = value["source"]
                 .as_str()
-                .and_then(clash_client_core::geodata::GeoSource::parse)
+                .and_then(peko_client_core::geodata::GeoSource::parse)
                 .unwrap_or_default();
             field_in(
                 out,
@@ -466,7 +466,7 @@ pub(super) fn write(out: &mut dyn Write, args: &Args, value: &Value) -> Result<(
         "fake-ip preset" => {
             let preset = value["preset"]
                 .as_str()
-                .and_then(clash_client_core::config::FakeIpFilterPreset::parse)
+                .and_then(peko_client_core::config::FakeIpFilterPreset::parse)
                 .unwrap_or_default();
             field_in(
                 out,
@@ -613,7 +613,7 @@ pub(super) fn write(out: &mut dyn Write, args: &Args, value: &Value) -> Result<(
                     field_in(
                         out,
                         language.text("更新方式", "Update method"),
-                        &clash_client_runtime::update::package_manager_update_hint_in(
+                        &peko_client_runtime::update::package_manager_update_hint_in(
                             manager, language,
                         ),
                         language,
@@ -642,13 +642,13 @@ pub(super) fn write(out: &mut dyn Write, args: &Args, value: &Value) -> Result<(
                 );
             }
             if value["preview_check_incomplete"] == true {
-                message(out, clash_client_runtime::update::incomplete_preview(language))?;
+                message(out, peko_client_runtime::update::incomplete_preview(language))?;
             }
             Ok(())
         }
         "update install" if value["state"] == "succeeded" => message(
             out,
-            &clash_client_runtime::update::localize_installation_message(
+            &peko_client_runtime::update::localize_installation_message(
                 &text_in(value, "message", language),
                 language,
             ),
@@ -656,8 +656,8 @@ pub(super) fn write(out: &mut dyn Write, args: &Args, value: &Value) -> Result<(
         "update install" => message(
             out,
             language.text(
-                "安装包已校验，安装助手已启动，尚未确认安装完成。\n查看结果：cor update status（沿用原账户和 --data-dir 参数）\n安装成功后可用 cor start 启动后台。",
-                "Package verified and installer started; installation is not yet confirmed.\nCheck the result: cor update status (using the same account and --data-dir).\nAfter installation, use cor start to start the background process.",
+                "安装包已校验，安装助手已启动，尚未确认安装完成。\n查看结果：peko-cli update status（沿用原账户和 --data-dir 参数）\n安装成功后可用 peko-cli start 启动后台。",
+                "Package verified and installer started; installation is not yet confirmed.\nCheck the result: peko-cli update status (using the same account and --data-dir).\nAfter installation, use peko-cli start to start the background process.",
             ),
         ),
         "update status" => {
@@ -679,7 +679,7 @@ pub(super) fn write(out: &mut dyn Write, args: &Args, value: &Value) -> Result<(
                 field_in(
                     out,
                     language.text("安装结果", "Installation result"),
-                    &clash_client_runtime::update::localize_installation_message(
+                    &peko_client_runtime::update::localize_installation_message(
                         &text_in(value, "message", language),
                         language,
                     ),
@@ -689,8 +689,8 @@ pub(super) fn write(out: &mut dyn Write, args: &Args, value: &Value) -> Result<(
                     message(
                         out,
                         language.text(
-                            "稍后运行 cor update status 查看结果；若安装已退出，请导出诊断",
-                            "Run cor update status later; export diagnostics if the installer has exited",
+                            "稍后运行 peko-cli update status 查看结果；若安装已退出，请导出诊断",
+                            "Run peko-cli update status later; export diagnostics if the installer has exited",
                         ),
                     )
                 } else {
@@ -933,7 +933,7 @@ fn network_notice(out: &mut dyn Write, value: &Value, language: Language) -> Res
 }
 
 fn diagnose(out: &mut dyn Write, value: &Value, language: Language) -> Result<()> {
-    use clash_client_core::probe::HTTP_HEADER_TIMING_EVIDENCE;
+    use peko_client_core::probe::HTTP_HEADER_TIMING_EVIDENCE;
 
     let evidence = &value["local_evidence"];
     let helper_log = &evidence["network_helper_log"];
@@ -1126,7 +1126,7 @@ fn tun_configuration(value: &Value, language: Language) -> String {
 }
 
 fn backup(out: &mut dyn Write, args: &Args, value: &Value) -> Result<()> {
-    use clash_client_runtime::{
+    use peko_client_runtime::{
         config::backup::RestoreScope,
         engine::{backup_export_note, describe_restore},
     };
@@ -1185,7 +1185,7 @@ fn rows(value: &Value) -> &[Value] {
 }
 
 pub(super) fn download_progress(
-    progress: &clash_client_core::update::Progress,
+    progress: &peko_client_core::update::Progress,
     language: Language,
 ) -> String {
     let route = clean(&progress.routing_in(language));
@@ -1221,13 +1221,13 @@ fn tree(
             }
             let signal = (language == Language::English && context == Some("signals"))
                 .then(|| {
-                    serde_json::from_value::<clash_client_core::claude_check::Signal>(value.clone())
+                    serde_json::from_value::<peko_client_core::claude_check::Signal>(value.clone())
                         .ok()
                 })
                 .flatten();
             let route = (language == Language::English && context == Some("routes"))
                 .then(|| {
-                    serde_json::from_value::<clash_client_core::claude_check::Route>(value.clone())
+                    serde_json::from_value::<peko_client_core::claude_check::Route>(value.clone())
                         .ok()
                 })
                 .flatten();
@@ -1293,7 +1293,7 @@ fn tree(
 }
 
 fn pac(out: &mut dyn Write, language: Language, value: &Value) -> Result<()> {
-    use clash_client_runtime::engine::{PacEffective, localize_pac_error};
+    use peko_client_runtime::engine::{PacEffective, localize_pac_error};
     let revision = value["revision"].as_str();
     if let Some(decision) = value["decision"].as_str() {
         field_in(

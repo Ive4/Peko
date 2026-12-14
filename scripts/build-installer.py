@@ -25,7 +25,7 @@ def require_deb_tools():
 
 
 def stage_linux_helpers(binary, stage, arch):
-    launcher = binary.with_name('clash-tun-launcher')
+    launcher = binary.with_name('peko-tun-launcher')
     validate_binary_arch(launcher,'linux',arch)
     helpers = stage/'libexec'
     helpers.mkdir()
@@ -40,45 +40,45 @@ def build_deb(payload, version, arch):
     require_deb_tools()
     # A WSL checkout may reside on NTFS, where chmod is not honored. Debian
     # control metadata and file modes must be staged on a native filesystem.
-    with tempfile.TemporaryDirectory(prefix='clash-of-rust-deb-',dir='/tmp') as work:
+    with tempfile.TemporaryDirectory(prefix='peko-deb-',dir='/tmp') as work:
         return _build_deb(payload, version, arch, Path(work))
 
 
 def _build_deb(payload, version, arch, work):
     deb_arch = {'x64':'amd64', 'arm64':'arm64'}[arch]
-    root = work/'debian/clash-of-rust'
-    application = root/'opt/clash-of-rust'
+    root = work/'debian/peko'
+    application = root/'opt/peko'
     shutil.copytree(payload, application)
     # Normalize permissions even when source files reside on a Windows mount.
     for path in root.rglob('*'):
-        path.chmod(0o755 if path.is_dir() or path in (application/'clash-of-rust', application/'cor', application/'clash-desktop-ui', application/'clash-tun-launcher', application/'libexec/resolvectl', application/'resources'/core_filename('linux')) else 0o644)
+        path.chmod(0o755 if path.is_dir() or path in (application/'peko', application/'peko-cli', application/'peko-desktop-ui', application/'peko-tun-launcher', application/'libexec/resolvectl', application/'resources'/core_filename('linux')) else 0o644)
     binary_directory = root/'usr/bin'
     binary_directory.mkdir(parents=True)
-    (binary_directory/'clash-of-rust').symlink_to('/opt/clash-of-rust/clash-of-rust')
-    (binary_directory/'cor').symlink_to('/opt/clash-of-rust/cor')
-    menu = root/'usr/share/applications/clash-of-rust.desktop'
+    (binary_directory/'peko').symlink_to('/opt/peko/peko')
+    (binary_directory/'peko-cli').symlink_to('/opt/peko/peko-cli')
+    menu = root/'usr/share/applications/peko.desktop'
     menu.parent.mkdir(parents=True)
-    shutil.copyfile(ROOT/'resources/linux/clash-of-rust.desktop', menu)
-    policy = root/'usr/share/polkit-1/actions/org.clashofrust.tun.policy'
+    shutil.copyfile(ROOT/'resources/linux/peko.desktop', menu)
+    policy = root/'usr/share/polkit-1/actions/org.peko.tun.policy'
     policy.parent.mkdir(parents=True)
-    shutil.copyfile(ROOT/'resources/linux/org.clashofrust.tun.policy', policy)
-    icon = root/'usr/share/icons/hicolor/128x128/apps/clash-of-rust.png'
+    shutil.copyfile(ROOT/'resources/linux/org.peko.tun.policy', policy)
+    icon = root/'usr/share/icons/hicolor/128x128/apps/peko.png'
     icon.parent.mkdir(parents=True)
     shutil.copyfile(ROOT/'resources/icons/app.png', icon)
-    documentation = root/'usr/share/doc/clash-of-rust'
+    documentation = root/'usr/share/doc/peko'
     documentation.mkdir(parents=True)
     shutil.copyfile(payload/'resources/THIRD-PARTY-NOTICES.txt', documentation/'copyright')
     with (documentation/'changelog.gz').open('wb') as stream:
         with gzip.GzipFile(filename='', fileobj=stream, mode='wb', mtime=0) as compressed:
-            compressed.write(f'Clash of Rust {version}\n\nNative Rust desktop client and native platform checks.\n'.encode())
+            compressed.write(f'Peko {version}\n\nNative Rust desktop client and native platform checks.\n'.encode())
     # dpkg's symbol database computes minimum versions for this build's ELF ABI.
     source_control = work/'debian/control'
     source_control.parent.mkdir(exist_ok=True)
-    source_control.write_text(f'Source: clash-of-rust\n\nPackage: clash-of-rust\nArchitecture: {deb_arch}\nDescription: Native desktop client for Meow-rs\n', encoding='utf-8')
+    source_control.write_text(f'Source: peko\n\nPackage: peko\nArchitecture: {deb_arch}\nDescription: Native desktop client for Meow-rs\n', encoding='utf-8')
     control = root/'DEBIAN'
     control.mkdir()
     control.chmod(0o755)
-    binaries = ('clash-of-rust', 'clash-desktop-ui', 'cor', 'clash-tun-launcher')
+    binaries = ('peko', 'peko-desktop-ui', 'peko-cli', 'peko-tun-launcher')
     output = subprocess.check_output(['dpkg-shlibdeps', '-O',
                                       *(f'-e{application / name}' for name in binaries)],
                                      cwd=work, text=True)
@@ -88,11 +88,11 @@ def _build_deb(payload, version, arch, work):
     dependencies = ', '.join([abi, *GUI_DEPENDENCIES])
     installed_size = sum(p.stat().st_size for p in root.rglob('*') if p.is_file() and not p.is_symlink())
     (control/'control').write_text(
-        f'Package: clash-of-rust\nVersion: {deb_version(version)}\nArchitecture: {deb_arch}\n'
+        f'Package: peko\nVersion: {deb_version(version)}\nArchitecture: {deb_arch}\n'
         'Section: net\nPriority: optional\nMaintainer: F021 <flmqs@outlook.com>\n'
         f'Installed-Size: {(installed_size+1023)//1024}\nDepends: {dependencies}\n'
         'Recommends: pkexec | policykit-1\n'
-        'Homepage: https://github.com/Ive4/Clash-of-Rust\n'
+        'Homepage: https://github.com/Ive4/Peko\n'
         'Description: Native Rust desktop client for Meow-rs\n'
         ' Includes the Meow core, offline Geo databases and native platform checks.\n', encoding='utf-8')
     checksums = []
@@ -139,24 +139,24 @@ def main():
     with staging_directory('release') as stage:
         stage_resources(resources,stage,args.system)
         shutil.copy2(binary, stage/('peko.exe' if args.system == 'windows' else binary.name))
-        renderer = binary.with_name('clash-desktop-ui.exe' if args.system == 'windows' else 'clash-desktop-ui')
+        renderer = binary.with_name('peko-desktop-ui.exe' if args.system == 'windows' else 'peko-desktop-ui')
         validate_binary_arch(renderer, args.system, args.arch)
         shutil.copy2(renderer, stage/renderer.name)
-        cli = binary.with_name('cor.exe' if args.system == 'windows' else 'cor')
+        cli = binary.with_name('peko-cli.exe' if args.system == 'windows' else 'peko-cli')
         validate_binary_arch(cli, args.system, args.arch)
         shutil.copy2(cli, stage/cli.name)
         if args.system == 'linux':
             stage_linux_helpers(binary,stage,args.arch)
         if args.system == 'windows':
-            shutil.copy2(binary.with_name('clash-tun-launcher.exe'), stage/'clash-tun-launcher.exe')
+            shutil.copy2(binary.with_name('peko-tun-launcher.exe'), stage/'peko-tun-launcher.exe')
             artifact = ROOT/'dist'/package_filename(version, f'windows-{args.arch}-setup.exe')
-            run([nsis(args.proxy),'/V2','/INPUTCHARSET','UTF8',f'/DAPP_VERSION={version}',f'/DAPP_NUMERIC_VERSION={numeric_version(version)}',f'/DAPP_ARCH={args.arch}',f'/DPAYLOAD={stage}',f'/DOUTPUT={artifact}',ROOT/'installer/clash-of-rust.nsi'])
+            run([nsis(args.proxy),'/V2','/INPUTCHARSET','UTF8',f'/DAPP_VERSION={version}',f'/DAPP_NUMERIC_VERSION={numeric_version(version)}',f'/DAPP_ARCH={args.arch}',f'/DPAYLOAD={stage}',f'/DOUTPUT={artifact}',ROOT/'installer/peko.nsi'])
             if file_version(artifact) != version:
                 raise ValueError('Installer PE version differs from package version')
             artifacts.append(artifact)
         elif args.system == 'macos':
             from macos_package import build_dmg
-            shutil.copy2(binary.with_name('clash-tun-launcher'), stage/'clash-tun-launcher')
+            shutil.copy2(binary.with_name('peko-tun-launcher'), stage/'peko-tun-launcher')
             artifacts.append(build_dmg(stage, version, args.arch))
         else:
             artifacts.append(build_deb(stage,version,args.arch))
@@ -173,7 +173,7 @@ def build_inputs(args, version):
     if version != package_version():
         raise ValueError('Prebuilt application version cannot be overridden')
     payload = args.prebuilt/'payload'
-    return payload/'resources', payload/('clash-of-rust.exe' if args.system == 'windows' else 'clash-of-rust')
+    return payload/'resources', payload/('peko.exe' if args.system == 'windows' else 'peko')
 
 
 if __name__ == '__main__':

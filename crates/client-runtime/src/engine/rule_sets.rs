@@ -698,7 +698,7 @@ impl Engine {
             && catalog.view(active).bindings.iter().any(|b| b.set_id == id)
         {
             self.api
-                .rule_provider_count(&format!("cor-set-{}", id.0))
+                .rule_provider_count(&format!("peko-set-{}", id.0))
                 .await
                 .ok()
                 .flatten()
@@ -1720,7 +1720,7 @@ fn fake_ip_preset_matches(
     let Some(sha_path) = fake_ip_preset_sha256_path(runtime, preset) else {
         return false;
     };
-    let expected_hex = clash_client_core::file_hash::hex(*remote_digest);
+    let expected_hex = peko_client_core::file_hash::hex(*remote_digest);
     let Ok(saved_hex) = std::fs::read_to_string(&sha_path) else {
         return false;
     };
@@ -1763,7 +1763,7 @@ async fn fetch_and_validate_fake_ip_preset(
     preset: FakeIpFilterPreset,
     assets: &BTreeMap<String, ReleaseAssetInfo>,
     runtime: &std::path::Path,
-    routes: &[clash_client_core::network::Route],
+    routes: &[peko_client_core::network::Route],
     validation: &super::ValidationContext,
     base_settings: &Settings,
     allow_non_github_in_test: bool,
@@ -1780,7 +1780,7 @@ async fn fetch_and_validate_fake_ip_preset(
     validate_fake_ip_preset_candidate(validation, base_settings, preset, &bytes).await?;
     Ok(Some((
         bytes,
-        clash_client_core::file_hash::hex(remote_digest),
+        peko_client_core::file_hash::hex(remote_digest),
     )))
 }
 
@@ -2309,15 +2309,15 @@ async fn download_https(
     for (index, route) in routes.iter().enumerate() {
         for attempt in 0..2 {
             let retry_slow =
-                clash_client_core::download::monitor_slow(index + 1 < routes.len(), attempt);
-            match clash_client_core::config::rule_sets::download_snapshot_route(
+                peko_client_core::download::monitor_slow(index + 1 < routes.len(), attempt);
+            match peko_client_core::config::rule_sets::download_snapshot_route(
                 url, route, retry_slow,
             )
             .await
             {
                 Ok(bytes) => return Ok(bytes),
                 Err(error) => {
-                    let retry = clash_client_core::download::retry_same_route(&error, attempt);
+                    let retry = peko_client_core::download::retry_same_route(&error, attempt);
                     last = Some(error);
                     if !retry {
                         break;

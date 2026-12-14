@@ -13,19 +13,19 @@ class CaptureBundleTests(unittest.TestCase):
             output = Path(temporary)
             executable = build_capture.write_metadata(output, 'ABCDE12345', '0.7.3')
             extension = output / (
-                'Clash of Rust.app/Contents/Library/SystemExtensions/'
-                'org.clashofrust.desktop.capture.systemextension'
+                'Peko.app/Contents/Library/SystemExtensions/'
+                'org.peko.desktop.capture.systemextension'
             )
             self.assertEqual(executable, extension / 'Contents/MacOS/CaptureProvider')
             self.assertFalse(executable.exists())
             info = plistlib.loads((extension / 'Contents/Info.plist').read_bytes())
             self.assertEqual(info['CFBundlePackageType'], 'SYSX')
-            self.assertEqual(info['CFBundleIdentifier'], 'org.clashofrust.desktop.capture')
+            self.assertEqual(info['CFBundleIdentifier'], 'org.peko.desktop.capture')
             self.assertEqual(info['CFBundleExecutable'], executable.name)
             self.assertEqual(info['LSMinimumSystemVersion'], '14.0')
             ne = info['NetworkExtension']
             self.assertEqual(ne['NEProviderClasses'], {
-                'com.apple.networkextension.app-proxy': 'ClashCapture.TransparentProxyProvider',
+                'com.apple.networkextension.app-proxy': 'PekoCapture.TransparentProxyProvider',
             })
             for filename in ('app.entitlements', 'extension.entitlements'):
                 entitlements = plistlib.loads((output / filename).read_bytes())

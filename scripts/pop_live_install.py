@@ -9,10 +9,10 @@ import time
 from linux_vm_console import Console
 
 
-DISK_SERIAL = 'cor-pop-install'
+DISK_SERIAL = 'peko-pop-install'
 DISK_DEVICE = f'virtio-blk-pci,drive=compatdisk,serial={DISK_SERIAL}'
 INSTALLED_READY = (
-    'test -f /var/lib/cor-pop-install-complete && '
+    'test -f /var/lib/peko-pop-install-complete && '
     'test "$(findmnt -n -o SOURCE --target /)" = /dev/vda2 && '
     'test "$(findmnt -n -o FSTYPE --target /)" = ext4'
 )
@@ -46,9 +46,9 @@ INSTALL = """\
 set -eu
 expected_serial="$1"
 media="$2"
-seed=/mnt/cor-test
+seed=/mnt/peko-test
 disk=/dev/vda
-target=/mnt/cor-installed
+target=/mnt/peko-installed
 fail() {
     printf 'Pop!_OS installer: %s\\n' "$*" >&2
     exit 1
@@ -67,7 +67,7 @@ test -f "$squashfs" && test -r "$squashfs" || fail "Cannot read $squashfs"
 remove="/cdrom$media/filesystem.manifest-remove"
 test -r "$remove" || fail "Cannot read $remove"
 printf 'Pop!_OS installer: starting distinst\\n'
-distinst -s "$squashfs" -r "$remove" -h cor-linux-test -k us -l en_US.UTF-8 \\
+distinst -s "$squashfs" -r "$remove" -h peko-linux-test -k us -l en_US.UTF-8 \\
     -b "$disk" -t "$disk:gpt" \\
     -n "$disk:primary:start:512M:fat32:mount=/boot/efi:flags=esp" \\
     -n "$disk:primary:512M:-4096M:ext4:mount=/" \\
@@ -88,18 +88,18 @@ chroot "$target" install -d -m 0700 -o ubuntu -g ubuntu /home/ubuntu/.ssh
 install -m 0600 "$seed/authorized-key" "$target/home/ubuntu/.ssh/authorized_keys"
 chroot "$target" chown ubuntu:ubuntu /home/ubuntu/.ssh/authorized_keys
 printf '%s\\n' 'PermitRootLogin no' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' \\
-    > "$target/etc/ssh/sshd_config.d/00-cor-compatibility.conf"
-printf '%s\\n' 'ubuntu ALL=(ALL) NOPASSWD:ALL' > "$target/etc/sudoers.d/80-cor-compatibility"
-chmod 0440 "$target/etc/sudoers.d/80-cor-compatibility"
-install -m 0700 "$seed/cor-install-ssh" "$target/usr/local/sbin/cor-install-ssh"
-install -m 0644 "$seed/cor-guest-ssh.service" "$target/etc/systemd/system/cor-guest-ssh.service"
-ln -s ../cor-guest-ssh.service "$target/etc/systemd/system/multi-user.target.wants/cor-guest-ssh.service"
+    > "$target/etc/ssh/sshd_config.d/00-peko-compatibility.conf"
+printf '%s\\n' 'ubuntu ALL=(ALL) NOPASSWD:ALL' > "$target/etc/sudoers.d/80-peko-compatibility"
+chmod 0440 "$target/etc/sudoers.d/80-peko-compatibility"
+install -m 0700 "$seed/peko-install-ssh" "$target/usr/local/sbin/peko-install-ssh"
+install -m 0644 "$seed/peko-guest-ssh.service" "$target/etc/systemd/system/peko-guest-ssh.service"
+ln -s ../peko-guest-ssh.service "$target/etc/systemd/system/multi-user.target.wants/peko-guest-ssh.service"
 systemctl --root="$target" set-default multi-user.target
-touch "$target/var/lib/cor-pop-install-complete"
+touch "$target/var/lib/peko-pop-install-complete"
 sync
 umount "$target"
 trap - EXIT
-printf '%s\\n' cor-pop-install-complete
+printf '%s\\n' peko-pop-install-complete
 """
 
 
@@ -111,8 +111,8 @@ def installer_media(iso, directory, public_key, ssh_unit, install_ssh):
         ('authorized-key', public_key + '\n'),
         ('installer-password', secrets.token_hex(32) + '\n'),
         ('install.sh', INSTALL),
-        ('cor-guest-ssh.service', ssh_unit),
-        ('cor-install-ssh', install_ssh),
+        ('peko-guest-ssh.service', ssh_unit),
+        ('peko-install-ssh', install_ssh),
     ):
         descriptor = os.open(share/name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(descriptor, 'w') as stream:
@@ -142,7 +142,7 @@ def install(iso, directory, public_key, command, console_log, ssh_unit, install_
         '-append', f'boot=casper live-media-path={media} noprompt {kernel_console}'
                    f'systemd.unit=multi-user.target systemd.debug_shell={serial_device} '
                    f'systemd.mask=serial-getty@{serial_device}.service{installer_mask}',
-        '-virtfs', f'local,path={share},mount_tag=cor-test,security_model=none,readonly=on',
+        '-virtfs', f'local,path={share},mount_tag=peko-test,security_model=none,readonly=on',
         '-serial', f'unix:{serial},server=on,wait=off', '-no-reboot',
         '-nic', 'none',
     ]
@@ -166,12 +166,12 @@ def install(iso, directory, public_key, command, console_log, ssh_unit, install_
                                 'test -S /run/dbus/system_bus_socket; do sleep 5; done && '
                                 'udevadm wait --timeout=45 /dev/vda',
                                 timeout=ARM_LIVE_SERVICES_TIMEOUT)
-            console.command('mkdir -p /mnt/cor-test && mount -t 9p '
-                            '-o trans=virtio,version=9p2000.L,ro cor-test /mnt/cor-test')
-            install_command = shlex.join(['sh', '/mnt/cor-test/install.sh', DISK_SERIAL, media])
+            console.command('mkdir -p /mnt/peko-test && mount -t 9p '
+                            '-o trans=virtio,version=9p2000.L,ro peko-test /mnt/peko-test')
+            install_command = shlex.join(['sh', '/mnt/peko-test/install.sh', DISK_SERIAL, media])
             evidence = console.command(install_command,
                                        timeout=ARM_INSTALL_TIMEOUT if architecture == 'aarch64' else 2100)
-            if 'cor-pop-install-complete' not in evidence.splitlines():
+            if 'peko-pop-install-complete' not in evidence.splitlines():
                 raise RuntimeError('Pop!_OS installer did not complete disk provisioning')
             console.command('systemd-run --on-active=2s /usr/bin/systemctl poweroff')
             if process.wait(timeout=90) != 0:

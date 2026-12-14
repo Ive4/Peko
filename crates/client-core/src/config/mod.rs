@@ -103,10 +103,9 @@ pub const DEFAULT_GEO_UPDATE_INTERVAL_MINUTES: u32 = 1440;
 pub const MAX_GEO_UPDATE_INTERVAL_MINUTES: u32 = 43200;
 pub const DEFAULT_PAC_UPDATE_INTERVAL_MINUTES: u32 = 360;
 pub const MAX_PAC_UPDATE_INTERVAL_MINUTES: u32 = 43200;
-pub const DEFAULT_WEBDAV_BACKUP_URL: &str =
-    "https://dav.jianguoyun.com/dav/clash-of-rust/backup.zip";
+pub const DEFAULT_WEBDAV_BACKUP_URL: &str = "https://dav.jianguoyun.com/dav/peko/backup.zip";
 
-/// Settings exposed by `cor config get`, excluding the controller port that
+/// Settings exposed by `peko-cli config get`, excluding the controller port that
 /// the runtime reserves itself.
 pub const READABLE_SETTINGS: &[&str] = &[
     "mixed_port",
@@ -118,6 +117,7 @@ pub const READABLE_SETTINGS: &[&str] = &[
     "accent_color",
     "text_scale",
     "tray_speed",
+    "log_level",
     "update_prereleases",
     "update_check_interval_minutes",
     "dns_override",
@@ -154,7 +154,7 @@ pub const READABLE_SETTINGS: &[&str] = &[
     "application_rules",
 ];
 
-/// Settings accepted by `cor config set`; lifecycle settings use dedicated
+/// Settings accepted by `peko-cli config set`; lifecycle settings use dedicated
 /// commands so their validation and rollback cannot be bypassed.
 pub const MUTABLE_SETTINGS: &[&str] = &[
     "mixed_port",
@@ -165,6 +165,7 @@ pub const MUTABLE_SETTINGS: &[&str] = &[
     "accent_color",
     "text_scale",
     "tray_speed",
+    "log_level",
     "update_prereleases",
     "update_check_interval_minutes",
     "dns_override",
@@ -342,6 +343,76 @@ impl AutoSwitchPolicy {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LogLevel {
+    #[serde(rename = "debug")]
+    Debug,
+    #[serde(rename = "info")]
+    Info,
+    #[default]
+    #[serde(rename = "warning", alias = "warn")]
+    Warn,
+    #[serde(rename = "error")]
+    Error,
+    #[serde(rename = "silent")]
+    Silent,
+}
+
+impl LogLevel {
+    pub const ALL: [Self; 5] = [
+        Self::Debug,
+        Self::Info,
+        Self::Warn,
+        Self::Error,
+        Self::Silent,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Debug => "debug",
+            Self::Info => "info",
+            Self::Warn => "warning",
+            Self::Error => "error",
+            Self::Silent => "silent",
+        }
+    }
+
+    pub const fn is_default(&self) -> bool {
+        matches!(self, Self::Warn)
+    }
+
+    pub fn label(self, language: Language) -> &'static str {
+        match self {
+            Self::Debug => crate::messages::log_level_debug(language),
+            Self::Info => crate::messages::log_level_info(language),
+            Self::Warn => crate::messages::log_level_warn(language),
+            Self::Error => crate::messages::log_level_error(language),
+            Self::Silent => crate::messages::log_level_silent(language),
+        }
+    }
+
+    pub fn description(self, language: Language) -> &'static str {
+        match self {
+            Self::Debug => crate::messages::log_level_debug_hint(language),
+            Self::Info => crate::messages::log_level_info_hint(language),
+            Self::Warn => crate::messages::log_level_warn_hint(language),
+            Self::Error => crate::messages::log_level_error_hint(language),
+            Self::Silent => crate::messages::log_level_silent_hint(language),
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "debug" => Some(Self::Debug),
+            "info" => Some(Self::Info),
+            "warn" | "warning" => Some(Self::Warn),
+            "error" | "err" => Some(Self::Error),
+            "silent" | "off" | "none" => Some(Self::Silent),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RuleOverrides {
@@ -458,6 +529,8 @@ pub struct Settings {
     pub accent_color: AccentColor,
     pub text_scale: u16,
     pub tray_speed: bool,
+    #[serde(default)]
+    pub log_level: LogLevel,
     pub update_prereleases: bool,
     pub update_check_interval_minutes: u32,
     pub dns_override: bool,
@@ -555,6 +628,7 @@ impl Default for Settings {
             accent_color: AccentColor::default(),
             text_scale: 100,
             tray_speed: false,
+            log_level: LogLevel::default(),
             update_prereleases: false,
             update_check_interval_minutes: 360,
             dns_override: true,
@@ -957,7 +1031,9 @@ pub struct Store {
 
 impl Store {
     pub fn default_root() -> Result<PathBuf> {
-        if let Some(path) = std::env::var_os("CLASH_OF_RUST_DATA_DIR") {
+        if let Some(path) =
+            std::env::var_os("PEKO_DATA_DIR").or_else(|| std::env::var_os("CLASH_OF_RUST_DATA_DIR"))
+        {
             return Ok(PathBuf::from(path));
         }
         Self::peko_root()
@@ -977,7 +1053,8 @@ impl Store {
 
     pub fn discover() -> Result<Self> {
         let root = Self::default_root()?;
-        if std::env::var_os("CLASH_OF_RUST_DATA_DIR").is_none()
+        if std::env::var_os("PEKO_DATA_DIR").is_none()
+            && std::env::var_os("CLASH_OF_RUST_DATA_DIR").is_none()
             && let Some(legacy) = Self::legacy_root()
         {
             migrate_legacy_data(&legacy, &root)?;
@@ -1434,7 +1511,7 @@ pub fn runtime_config_with_extensions(
         map.insert(
             Value::from("listeners"),
             yaml_serde::to_value([serde_json::json!({
-                "name": "cor-download-direct",
+                "name": "peko-download-direct",
                 "type": "mixed",
                 "listen": "127.0.0.1",
                 "port": settings.direct_download_port,
@@ -1449,7 +1526,10 @@ pub fn runtime_config_with_extensions(
     if !map.contains_key(Value::from("tcp-idle-timeout")) {
         map.insert(Value::from("tcp-idle-timeout"), Value::from(600u64));
     }
-    map.insert(Value::from("log-level"), Value::from("info"));
+    map.insert(
+        Value::from("log-level"),
+        Value::from(settings.log_level.as_str()),
+    );
     let process_mode = if settings.traffic_stats_enabled && settings.traffic_stats_record_apps {
         "strict"
     } else {
@@ -1933,6 +2013,7 @@ mod tests {
             ("direct_download_port", json!(12345)),
             ("secret", json!("changed-fixture")),
             ("update_prereleases", json!(true)),
+            ("log_level", json!("debug")),
             ("update_check_interval_minutes", json!(0)),
             ("dns_override", json!(false)),
             ("fake_ip", json!(false)),
@@ -2111,7 +2192,7 @@ mod tests {
         let custom = Settings {
             geo_update_interval_minutes: 4320,
             pac_update_interval_minutes: 1440,
-            webdav_backup_url: "https://dav.example.test/cor/backup.zip".into(),
+            webdav_backup_url: "https://dav.example.test/peko-cli/backup.zip".into(),
             ..legacy.clone()
         };
         store.save_settings(&custom).unwrap();
@@ -2120,7 +2201,7 @@ mod tests {
         assert_eq!(loaded.pac_update_interval_minutes, 1440);
         assert_eq!(
             loaded.webdav_backup_url,
-            "https://dav.example.test/cor/backup.zip"
+            "https://dav.example.test/peko-cli/backup.zip"
         );
         assert!(
             store
@@ -2569,7 +2650,7 @@ dns:
         assert_eq!(result["unified-delay"].as_bool(), Some(true));
         assert_eq!(result["keep-alive-interval"].as_u64(), Some(30));
         assert_eq!(result["geodata-loader"].as_str(), Some("memconservative"));
-        assert_eq!(result["log-level"].as_str(), Some("info"));
+        assert_eq!(result["log-level"].as_str(), Some("warning"));
         assert_eq!(result["tun"]["stack"].as_str(), Some("lwip"));
         assert!(result["tun"]["auto-detect-interface"].is_null());
         assert_eq!(result["tun"]["mtu"].as_u64(), Some(1400));
@@ -2577,6 +2658,45 @@ dns:
             parse_profile(raw).unwrap()[Value::from("tcp-concurrent")].as_bool(),
             Some(false)
         );
+    }
+
+    #[test]
+    fn log_level_defaults_to_warn_and_controls_runtime_yaml() {
+        let settings = Settings::default();
+        assert_eq!(settings.log_level, LogLevel::Warn);
+        assert_eq!(settings.log_level.as_str(), "warning");
+
+        let legacy: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(legacy.log_level, LogLevel::Warn);
+
+        let warn_alias: Settings = serde_json::from_str(r#"{"log_level":"warn"}"#).unwrap();
+        assert_eq!(warn_alias.log_level, LogLevel::Warn);
+
+        assert_eq!(LogLevel::parse("WARN"), Some(LogLevel::Warn));
+        assert_eq!(LogLevel::parse("warning"), Some(LogLevel::Warn));
+        assert_eq!(LogLevel::parse("debug"), Some(LogLevel::Debug));
+        assert_eq!(LogLevel::parse("info"), Some(LogLevel::Info));
+        assert_eq!(LogLevel::parse("error"), Some(LogLevel::Error));
+        assert_eq!(LogLevel::parse("silent"), Some(LogLevel::Silent));
+        assert_eq!(LogLevel::parse("off"), Some(LogLevel::Silent));
+        assert_eq!(LogLevel::parse("trace"), None);
+
+        let raw = "proxies: []\nrules: ['MATCH,DIRECT']\n";
+        for (level, expected) in [
+            (LogLevel::Debug, "debug"),
+            (LogLevel::Info, "info"),
+            (LogLevel::Warn, "warning"),
+            (LogLevel::Error, "error"),
+            (LogLevel::Silent, "silent"),
+        ] {
+            let customized = Settings {
+                log_level: level,
+                ..Default::default()
+            };
+            let runtime: Value =
+                yaml_serde::from_str(&runtime_config(raw, &customized).unwrap()).unwrap();
+            assert_eq!(runtime["log-level"].as_str(), Some(expected));
+        }
     }
 
     #[test]
@@ -2813,7 +2933,7 @@ dns:
             .unwrap(),
         )
         .unwrap();
-        let filters = runtime["rule-providers"]["COR-FakeIP-Domains"]["payload"]
+        let filters = runtime["rule-providers"]["PEKO-FakeIP-Domains"]["payload"]
             .as_sequence()
             .unwrap();
         for domain in ["+.fu021.shop", "ds.fu021.shop"] {
@@ -2947,7 +3067,7 @@ dns:
                 yaml_serde::from_str(&runtime_config(&raw, &loaded).unwrap()).unwrap();
             let bypasses = |config: &Value, pattern: &str| {
                 if mode == "blacklist" {
-                    config["rule-providers"]["COR-FakeIP-Domains"]["payload"]
+                    config["rule-providers"]["PEKO-FakeIP-Domains"]["payload"]
                         .as_sequence()
                         .unwrap()
                         .contains(&Value::from(pattern))
@@ -2993,7 +3113,7 @@ dns:
             .unwrap();
         let result: Value = yaml_serde::from_str(&runtime_config(raw, &settings).unwrap()).unwrap();
         assert!(
-            result["rule-providers"]["COR-FakeIP-Domains"]["payload"]
+            result["rule-providers"]["PEKO-FakeIP-Domains"]["payload"]
                 .as_sequence()
                 .unwrap()
                 .contains(&Value::from("+.tailscale.com"))

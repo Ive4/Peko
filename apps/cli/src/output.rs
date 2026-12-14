@@ -1,10 +1,10 @@
 use crate::args::Args;
 use anyhow::{Result, ensure};
-use clash_client_core::config::{Language, Profile};
+use peko_client_core::config::{Language, Profile};
 use serde_json::{Value, json};
 use std::io::{IsTerminal, Write};
 mod human;
-pub(crate) use clash_client_core::support::redact;
+pub(crate) use peko_client_core::support::redact;
 
 pub(crate) fn writes_json(args: &Args) -> bool {
     args.get("output").is_some() || args.flag("json") || args.flag("jsonl")
@@ -28,25 +28,25 @@ pub(crate) fn localized_error(error: &anyhow::Error, language: Language) -> Stri
         .map(|cause| {
             let message = cause.to_string();
             let translated =
-                clash_client_runtime::engine::localize_backup_message(&message, language);
+                peko_client_runtime::engine::localize_backup_message(&message, language);
             if translated != message {
                 return translated.to_owned();
             }
-            let translated = clash_client_core::error_message::localize(&message, language);
+            let translated = peko_client_core::error_message::localize(&message, language);
             if translated != message {
                 translated.into_owned()
             } else {
-                clash_client_runtime::update::localize_check_error(&message, language).into_owned()
+                peko_client_runtime::update::localize_check_error(&message, language).into_owned()
             }
         })
         .collect::<Vec<_>>()
         .join(": ");
-    clash_client_runtime::engine::localize_pac_error(&detail, language)
+    peko_client_runtime::engine::localize_pac_error(&detail, language)
 }
 
 pub fn download_progress(
-    progress: &clash_client_core::update::Progress,
-    language: clash_client_core::config::Language,
+    progress: &peko_client_core::update::Progress,
+    language: peko_client_core::config::Language,
 ) -> String {
     human::download_progress(progress, language)
 }
@@ -76,7 +76,7 @@ pub fn emit(args: &Args, value: Value) -> Result<()> {
 
 pub(crate) fn save(path: &std::path::Path, command: &str, value: &Value) -> Result<()> {
     let bytes = serde_json::to_vec_pretty(&json!({"schema":1,"command":command,"data":value}))?;
-    clash_client_core::config::atomic_write(path, &bytes)
+    peko_client_core::config::atomic_write(path, &bytes)
 }
 
 fn needs_failure_hint(args: &Args, value: &Value) -> bool {
@@ -119,8 +119,8 @@ fn write_output(out: &mut dyn Write, args: &Args, value: &Value) -> Result<()> {
 }
 
 pub(crate) fn extension_preview_summary(
-    diff: &clash_client_core::config::profile_extensions::ExtensionDiff,
-    language: clash_client_core::config::Language,
+    diff: &peko_client_core::config::profile_extensions::ExtensionDiff,
+    language: peko_client_core::config::Language,
 ) -> String {
     let lines = [
         (language.text("新增", "Added"), &diff.added),
@@ -171,7 +171,7 @@ pub(crate) async fn read_line(prompt: &str) -> Result<String> {
     // reader thread keeps Ctrl+C responsive and never delays runtime shutdown.
     let (sender, receiver) = tokio::sync::oneshot::channel();
     std::thread::Builder::new()
-        .name("cor-confirm".into())
+        .name("peko-cli-confirm".into())
         .spawn(move || {
             let mut answer = String::new();
             let result = std::io::stdin().read_line(&mut answer).map(|_| answer);
@@ -180,7 +180,7 @@ pub(crate) async fn read_line(prompt: &str) -> Result<String> {
     Ok(receiver.await??)
 }
 
-pub fn on_off(value: &str, language: clash_client_core::config::Language) -> Result<bool> {
+pub fn on_off(value: &str, language: peko_client_core::config::Language) -> Result<bool> {
     match value {
         "on" => Ok(true),
         "off" => Ok(false),
@@ -205,10 +205,10 @@ mod tests {
 
     #[test]
     fn localized_errors_translate_known_protection_message_and_preserve_external_values() {
-        use clash_client_core::config::Language;
+        use peko_client_core::config::Language;
 
         let error =
-            anyhow::anyhow!(clash_client_core::protection::READ_ONLY_NOTICE).context("节点 東京");
+            anyhow::anyhow!(peko_client_core::protection::READ_ONLY_NOTICE).context("节点 東京");
         let english = localized_error(&error, Language::English);
         assert!(
             english.starts_with("节点 東京: Disable Claude protection first"),
@@ -218,7 +218,7 @@ mod tests {
             localized_error(&error, Language::SimplifiedChinese),
             format!(
                 "节点 東京: {}",
-                clash_client_core::protection::READ_ONLY_NOTICE
+                peko_client_core::protection::READ_ONLY_NOTICE
             )
         );
         let unknown = anyhow::anyhow!("节点 東京");
@@ -234,7 +234,7 @@ mod tests {
             localized_error(&package, Language::English),
             "Could not read the package: permission denied"
         );
-        let invalid_rule = clash_client_core::rule_manager::parts("DOMAIN,,DIRECT")
+        let invalid_rule = peko_client_core::rule_manager::parts("DOMAIN,,DIRECT")
             .err()
             .unwrap();
         assert_eq!(
@@ -249,7 +249,7 @@ mod tests {
 
     #[test]
     fn update_progress_uses_the_requested_language_and_preserves_the_node() {
-        use clash_client_core::{config::Language, update::Progress};
+        use peko_client_core::{config::Language, update::Progress};
 
         let progress = Progress {
             received: 1024,
@@ -326,7 +326,7 @@ mod tests {
 
     #[test]
     fn claude_default_output_summarizes_and_details_preserve_source_evidence() {
-        use clash_client_core::claude_check::{Environment, Evidence, Group, Report, Signal};
+        use peko_client_core::claude_check::{Environment, Evidence, Group, Report, Signal};
 
         let mut report = Report::new(Environment::Core, "test");
         let mut risk = Signal::new(
@@ -356,12 +356,12 @@ mod tests {
         let details = render(&["claude", "check", "--details"], exported.clone());
         assert!(details.contains("示例数据源") && details.contains("逐来源证据"));
         let browser = render(&["claude", "browser"], exported["report"].clone());
-        assert!(browser.contains("cor claude browser --details"));
+        assert!(browser.contains("peko-cli claude browser --details"));
     }
 
     #[test]
     fn claude_route_summary_groups_domains_and_keeps_failures_visible() {
-        use clash_client_core::claude_check::{Environment, Report, Route};
+        use peko_client_core::claude_check::{Environment, Report, Route};
 
         let mut report = Report::new(Environment::Core, "test");
         report.routes = ["api.anthropic.com", "claude.ai", "claude.com"]
@@ -390,9 +390,7 @@ mod tests {
 
     #[test]
     fn english_claude_summary_keeps_json_and_route_evidence_unchanged() {
-        use clash_client_core::claude_check::{
-            Environment, Evidence, Group, Report, Route, Signal,
-        };
+        use peko_client_core::claude_check::{Environment, Evidence, Group, Report, Route, Signal};
 
         let mut report = Report::new(Environment::Core, "test");
         report.signals.push(Signal::new(
@@ -424,7 +422,7 @@ mod tests {
         ));
         assert!(english.contains("Claude domain routes: 2 domains · Route recorded"));
         assert!(english.contains("Unexpected route · failed.example: Connection failed"));
-        assert!(english.contains("Full report: cor claude check --details"));
+        assert!(english.contains("Full report: peko-cli claude check --details"));
         let details = render_in(&["claude", "check", "--details"], value.clone(), "en");
         assert!(details.contains("Observations:"));
         assert!(details.contains("Item: Exit IP quality · 203.0.113.12"));
@@ -500,10 +498,10 @@ mod tests {
     fn update_handoff_and_result_have_distinct_output() {
         let handed_off = render(&["update", "install"], json!({"shutdown":true}));
         assert!(handed_off.contains("尚未确认安装完成"));
-        assert!(handed_off.contains("cor update status"));
+        assert!(handed_off.contains("peko-cli update status"));
         let completed_install = render(
             &["update", "install"],
-            json!({"state":"succeeded","version":"0.6.7","message":"已更新至 0.6.7；可用 cor start 启动后台","error":false}),
+            json!({"state":"succeeded","version":"0.6.7","message":"已更新至 0.6.7；可用 peko-cli start 启动后台","error":false}),
         );
         assert!(completed_install.contains("已更新至 0.6.7"));
         assert!(!completed_install.contains("尚未确认安装完成"));
@@ -567,14 +565,15 @@ mod tests {
     fn failed_group_tests_offer_network_recovery_without_changing_json() {
         let all_failed = json!({"节点 A": 0, "节点 B": 0});
         let human = render(&["node", "test", "--all"], all_failed.clone());
-        assert!(human.contains("cor proxy off"));
-        assert!(human.contains("cor diagnose --output cor-diagnose.json"));
+        assert!(human.contains("peko-cli proxy off"));
+        assert!(human.contains("peko-cli diagnose --output peko-diagnose.json"));
         assert!(
-            !render(&["node", "test", "--all"], json!({"A": 1, "B": 0})).contains("cor proxy off")
+            !render(&["node", "test", "--all"], json!({"A": 1, "B": 0}))
+                .contains("peko-cli proxy off")
         );
-        assert!(!render(&["node", "test", "A"], json!({"A": 0})).contains("cor proxy off"));
+        assert!(!render(&["node", "test", "A"], json!({"A": 0})).contains("peko-cli proxy off"));
         let json = render(&["node", "test", "--all", "--json"], all_failed);
-        assert!(!json.contains("cor proxy off"));
+        assert!(!json.contains("peko-cli proxy off"));
     }
 
     #[test]
@@ -808,12 +807,12 @@ mod tests {
             "Core: Running · CLI background",
             "Proxy: TUN · Rule mode",
             "Reference route: PROXY → Node A",
-            "cor connection list",
+            "peko-cli connection list",
             "Claude protection: Off",
             "Download 1.5 KiB/s · Upload 1.0 KiB/s",
             "Traffic uses an external TUN",
-            "sudo cor status --all-users",
-            "cor diagnose --output cor-diagnose.json",
+            "sudo peko-cli status --all-users",
+            "peko-cli diagnose --output peko-diagnose.json",
         ] {
             assert!(status.contains(expected), "{status}");
         }
@@ -839,7 +838,7 @@ mod tests {
             rule.contains("规则参考线路：PROXY → AUTO → 🇺🇸美国02-cn2"),
             "{rule}"
         );
-        assert!(rule.contains("cor connection list"), "{rule}");
+        assert!(rule.contains("peko-cli connection list"), "{rule}");
         let mut global = base.clone();
         global["mode"] = json!("global");
         global["route"] = json!(["GLOBAL", "🇺🇸美国02-cn2"]);
@@ -916,9 +915,12 @@ mod tests {
         assert!(status.contains("外部 TUN"));
         assert!(status.contains("Meta"));
         assert!(status.contains("当前用户范围未发现持有进程"), "{status}");
-        assert!(status.contains("sudo cor status --all-users"), "{status}");
+        assert!(
+            status.contains("sudo peko-cli status --all-users"),
+            "{status}"
+        );
         assert!(!status.contains("无法读取"), "{status}");
-        assert!(status.contains("cor diagnose --output cor-diagnose.json"));
+        assert!(status.contains("peko-cli diagnose --output peko-diagnose.json"));
         assert!(!status.contains("ipv6"));
         assert!(!status.contains("未检测连通性"));
         let report = render(
@@ -1023,7 +1025,7 @@ mod tests {
         );
         assert!(text.starts_with("内核已停止\n"));
         assert!(text.contains("外部 TUN"));
-        assert!(text.contains("cor diagnose --output cor-diagnose.json"));
+        assert!(text.contains("peko-cli diagnose --output peko-diagnose.json"));
     }
 
     #[test]

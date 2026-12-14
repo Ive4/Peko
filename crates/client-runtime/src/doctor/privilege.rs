@@ -1,6 +1,6 @@
 use super::runtime::CliServiceState;
 use crate::platform;
-use clash_client_core::{
+use peko_client_core::{
     config::{Language, Settings},
     doctor::{ActionKind, Category, CheckResult, EvidenceEntry, FixTier, Remediation, Status},
 };
@@ -125,7 +125,7 @@ pub(super) async fn check_tun_privilege(
                     )
                     .to_owned(),
                 steps: vec![],
-                command: Some("cor proxy tun".into()),
+                command: Some("peko-cli proxy tun".into()),
                 blocked_reason: None,
             });
         }
@@ -201,8 +201,8 @@ pub(super) async fn check_tun_privilege(
                     title,
                     if wants_tun { Status::Fail } else { Status::Warn },
                     language.text(
-                        "未检测到 /opt/clash-of-rust 的 DEB 固定安装，自动 TUN 授权仅支持官方安装包。",
-                        "Official DEB installation at /opt/clash-of-rust not found; automatic TUN authorization requires the installed package.",
+                        "未检测到 /opt/peko 的 DEB 固定安装，自动 TUN 授权仅支持官方安装包。",
+                        "Official DEB installation at /opt/peko not found; automatic TUN authorization requires the installed package.",
                     ),
                     "linux_deb_not_installed",
                     started.elapsed().as_millis() as u64,
@@ -262,7 +262,7 @@ pub(super) async fn check_tun_privilege(
                             )
                             .to_owned(),
                         steps: vec![],
-                        command: Some("sudo /opt/clash-of-rust/clash-of-rust --authorize-tun".into()),
+                        command: Some("sudo /opt/peko/peko --authorize-tun".into()),
                         blocked_reason: None,
                     })
                 }
@@ -342,7 +342,7 @@ pub(super) async fn check_tun_privilege(
                         )
                         .to_owned(),
                     steps: vec![],
-                    command: Some("cor proxy tun".into()),
+                    command: Some("peko-cli proxy tun".into()),
                     blocked_reason: None,
                 }),
                 Err(error) => CheckResult::issue(
@@ -375,7 +375,7 @@ pub(super) async fn check_tun_privilege(
                         )
                         .to_owned(),
                     steps: vec![],
-                    command: Some("cor proxy tun".into()),
+                    command: Some("peko-cli proxy tun".into()),
                     blocked_reason: None,
                 }),
             }
@@ -438,7 +438,7 @@ pub(super) async fn check_autostart(
             let _ = (&root, &res);
             std::env::var_os("HOME").is_some_and(|home| {
                 let plist = std::path::PathBuf::from(home)
-                    .join("Library/LaunchAgents/org.clashofrust.desktop.plist");
+                    .join("Library/LaunchAgents/org.peko.desktop.plist");
                 plist.exists() && matches!(enabled, Ok(false))
             })
         };
@@ -495,7 +495,7 @@ pub(super) async fn check_autostart(
                         )
                         .to_owned(),
                     steps: vec![],
-                    command: Some("cor service remove --yes".into()),
+                    command: Some("peko-cli service remove --yes".into()),
                     blocked_reason: None,
                 });
             }
@@ -525,7 +525,7 @@ pub(super) async fn check_autostart(
                         )
                         .to_owned(),
                     steps: vec![],
-                    command: Some("cor autostart on".into()),
+                    command: Some("peko-cli autostart on".into()),
                     blocked_reason: None,
                 });
             }
@@ -559,7 +559,7 @@ pub(super) async fn check_desktop_tray(data_root: &Path, language: Language) -> 
     let startup_path = data_root.join("desktop-startup.json");
 
     let startup_record = tokio::task::spawn_blocking(move || {
-        clash_client_core::doctor::rules::check_regular_file(&startup_path)
+        peko_client_core::doctor::rules::check_regular_file(&startup_path)
     })
     .await
     .ok()

@@ -1,6 +1,6 @@
 use super::*;
-use clash_client_core::config::profile_extensions::ProfileExtension;
-use clash_client_runtime::engine::{ProfileExtensionDocument, ProfileExtensionPreviewResult};
+use peko_client_core::config::profile_extensions::ProfileExtension;
+use peko_client_runtime::engine::{ProfileExtensionDocument, ProfileExtensionPreviewResult};
 use std::fs::File;
 
 pub(super) async fn execute(args: &Args) -> Result<()> {

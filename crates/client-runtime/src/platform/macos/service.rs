@@ -17,7 +17,7 @@ use std::{
 };
 
 const PROTOCOL: u32 = 11;
-const PREFIX: &str = "org.clashofrust.network";
+const PREFIX: &str = "org.peko.network";
 const LOG_NAME: &str = "network-service.log";
 const LIMIT: u64 = 256 * 1024;
 static STOP: AtomicBool = AtomicBool::new(false);
@@ -353,7 +353,7 @@ fn ensure_available_with(
         .canonicalize()?
         .parent()
         .context("无法定位网络助手")?
-        .join("clash-tun-launcher");
+        .join("peko-tun-launcher");
     ensure!(
         launcher.is_file(),
         "网络助手缺失，请使用完整的 macOS 安装包"
@@ -634,7 +634,7 @@ pub fn install(uid: u32) -> Result<()> {
         .prefix(&format!(".{label}-"))
         .tempdir_in("/Library/PrivilegedHelperTools")?;
     fs::set_permissions(candidate.path(), fs::Permissions::from_mode(0o755))?;
-    let launcher = candidate.path().join("clash-tun-launcher");
+    let launcher = candidate.path().join("peko-tun-launcher");
     let resources = candidate.path().join("resources");
     fs::create_dir(&resources)?;
     fs::set_permissions(&resources, fs::Permissions::from_mode(0o755))?;
@@ -684,7 +684,7 @@ pub fn install(uid: u32) -> Result<()> {
         fs::remove_dir_all(&destination)?;
     }
     fs::rename(candidate.path(), &destination)?;
-    let contents = plist(&label, &destination.join("clash-tun-launcher"), uid);
+    let contents = plist(&label, &destination.join("peko-tun-launcher"), uid);
     let staged = tempfile::NamedTempFile::new_in("/Library/LaunchDaemons")?;
     fs::write(staged.path(), contents)?;
     fs::set_permissions(staged.path(), fs::Permissions::from_mode(0o644))?;
@@ -712,7 +712,7 @@ pub fn serve(uid: u32) -> Result<()> {
     let executable = std::env::current_exe()?;
     log_event(format_args!("network helper starting protocol={PROTOCOL}"));
     ensure!(
-        executable.canonicalize()? == directory.join("clash-tun-launcher").canonicalize()?,
+        executable.canonicalize()? == directory.join("peko-tun-launcher").canonicalize()?,
         "请使用已安装的网络助手"
     );
     for path in [
@@ -1368,9 +1368,9 @@ mod tests {
     #[test]
     fn installed_service_has_fixed_root_paths_and_no_user_loader_environment() {
         let (label, directory, agent) = paths(501);
-        assert_eq!(label, "org.clashofrust.network.501");
+        assert_eq!(label, "org.peko.network.501");
         assert!(agent.starts_with("/Library/LaunchDaemons"));
-        let text = plist(&label, &directory.join("clash-tun-launcher"), 501);
+        let text = plist(&label, &directory.join("peko-tun-launcher"), 501);
         assert!(text.contains("--macos-network-service"));
         assert!(!text.contains("EnvironmentVariables"));
         assert!(!text.contains("/Applications"));

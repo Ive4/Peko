@@ -4,7 +4,7 @@ mod application_policies;
 
 use super::{AndroidIntent, AndroidWindow, Headless, MobileData, application_routing};
 use anyhow::Result;
-use clash_mobile_runtime::{NativeHost, Session, core::config::Language};
+use peko_mobile_runtime::{NativeHost, Session, core::config::Language};
 use serde_json::{Value, json};
 use slint::{
     ComponentHandle,
@@ -82,11 +82,11 @@ async fn invalid_application_rule_name_uses_the_display_language() {
         .to_string();
     assert_eq!(error, "规则名称需为 1～40 个字符，不含换行");
     assert_eq!(
-        clash_mobile_runtime::core::error_message::localize(&error, Language::English),
+        peko_mobile_runtime::core::error_message::localize(&error, Language::English),
         "Rule names must contain 1–40 characters without line breaks"
     );
     assert_eq!(
-        clash_mobile_runtime::core::error_message::localize(&error, Language::SimplifiedChinese),
+        peko_mobile_runtime::core::error_message::localize(&error, Language::SimplifiedChinese),
         error
     );
     assert!(editor.view(&session, Language::English).editing);

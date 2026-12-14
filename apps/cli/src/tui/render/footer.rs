@@ -257,14 +257,14 @@ pub(super) fn lines(
                 state
                     .language
                     .text(
-                        "诊断：cor diagnose --output cor-diagnose.json",
-                        "Diagnostics: cor diagnose --output cor-diagnose.json",
+                        "诊断：peko-cli diagnose --output peko-diagnose.json",
+                        "Diagnostics: peko-cli diagnose --output peko-diagnose.json",
                     )
                     .into()
             } else {
                 format!(
                     "v{} · {}",
-                    clash_client_core::VERSION,
+                    peko_client_core::VERSION,
                     state.language.text(
                         "本机后台 · 每秒采样，变化时绘制",
                         "Local backend · samples every second; redraws on change",

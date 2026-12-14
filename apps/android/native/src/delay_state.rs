@@ -1,4 +1,4 @@
-use clash_mobile_runtime::core::{api, proxy_order};
+use peko_mobile_runtime::core::{api, proxy_order};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]

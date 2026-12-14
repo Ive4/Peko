@@ -32,7 +32,7 @@ mod mobile_core;
     )
 )]
 mod messages {
-    use clash_mobile_runtime::core::config::Language;
+    use peko_mobile_runtime::core::config::Language;
     include!(concat!(env!("OUT_DIR"), "/messages.rs"));
 }
 #[cfg(any(target_os = "android", test))]

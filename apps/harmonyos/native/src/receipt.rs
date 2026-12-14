@@ -1,7 +1,7 @@
 use crate::scope::{ScopeCandidate, ScopeDraft, read_draft, validate_candidate, write_draft};
 use anyhow::{Context, Result, ensure};
-use clash_client_core::application_scope::Scope;
-use clash_client_core::config::atomic_write;
+use peko_client_core::application_scope::Scope;
+use peko_client_core::config::atomic_write;
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File, OpenOptions, TryLockError},

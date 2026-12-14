@@ -11,7 +11,7 @@ enum CaptureError: Int, Error, CustomNSError {
     case originalEndpoint
     case privateIngressUnavailable
 
-    static let errorDomain = "org.clashofrust.desktop.capture"
+    static let errorDomain = "org.peko.desktop.capture"
     var errorCode: Int { rawValue }
 }
 
@@ -74,7 +74,7 @@ struct ApplicationScope: Codable, Equatable {
 }
 
 struct CapturePreference: Codable, Equatable {
-    static let key = "org.clashofrust.desktop.capture.preference"
+    static let key = "org.peko.desktop.capture.preference"
     static let maxBytes = 96 * 1024
 
     private let schema: Int

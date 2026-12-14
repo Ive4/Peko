@@ -4,7 +4,7 @@
 
 ## 工具与路径
 
-| 工具 | CLI 子命令 `cor network …` | 检查内容 |
+| 工具 | CLI 子命令 `peko-cli network …` | 检查内容 |
 | --- | --- | --- |
 | 网站检查 | `check URL` | 快速定位解析、代理入口、双协议响应及真实命中规则和策略链；结果可转入专项工具 |
 | DNS 查询 | `dns HOST` | 系统/内核解析对照及指定类型记录、TTL、返回码；结果不同不单独视为故障 |
@@ -23,13 +23,13 @@
 
 ### 原入口迁移
 
-“规则与出口”并入网站检查；静态规则预判和配置类型/数量差异摘要移除，不再维持另一套不完整的规则判断。配置查询使用 `cor config get`、`cor config effective`，校验使用 `cor config check`。
+“规则与出口”并入网站检查；静态规则预判和配置类型/数量差异摘要移除，不再维持另一套不完整的规则判断。配置查询使用 `peko-cli config get`、`peko-cli config effective`，校验使用 `peko-cli config check`。
 
-流量汇总已移除；当前连接的上传、下载和规则可在连接页或通过 `cor connection list` 查看。
+流量汇总已移除；当前连接的上传、下载和规则可在连接页或通过 `peko-cli connection list` 查看。
 
 节点详情归代理页：只列完整名称和协议；节点本身是策略组时追加当前链路，不重复所在策略组、延迟说明等已在界面中呈现的信息。内核版本与连接状态使用已有状态/诊断入口，不继续提供单次托管堆的独立“性能分析”。
 
-旧 CLI `network explain/rule/config-diff/traffic/performance/node` 仍能识别，执行时返回非零退出码及迁移提示，不发起检查、不静默改变 JSON 结果。它们从普通工具菜单、补全和 TUI 操作列表移除，`cor help all` 与明确查询旧命令帮助仍说明迁移。
+旧 CLI `network explain/rule/config-diff/traffic/performance/node` 仍能识别，执行时返回非零退出码及迁移提示，不发起检查、不静默改变 JSON 结果。它们从普通工具菜单、补全和 TUI 操作列表移除，`peko-cli help all` 与明确查询旧命令帮助仍说明迁移。
 
 网站及 HTTP 检查经现有内核代理，不自动启动内核、切换节点或回退 DIRECT。HTTP 403、500 等只证明收到响应，不证明服务可用；下载则要求成功状态。重定向不会自动跳转。输入允许省略协议；网站检查的双协议选择见 [CLI 检查](cli/maintenance.md#配置诊断与检测)，其余 HTTP 工具使用解析后的目标，TLS 工具强制 HTTPS。
 

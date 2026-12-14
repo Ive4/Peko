@@ -45,7 +45,7 @@ impl RuleChange {
         self,
         document: &Document,
         draft: &mut ProfileRules,
-        geo_source: clash_client_core::geodata::GeoSource,
+        geo_source: peko_client_core::geodata::GeoSource,
     ) -> Result<()> {
         rule_for(document, draft, self, geo_source)
     }
@@ -68,6 +68,13 @@ pub(super) fn setting(settings: &Settings, key: &str, value: Value) -> Result<Se
         && let Some(policy) = crate::config::AutoSwitchPolicy::parse(raw)
     {
         serde_json::to_value(policy)?
+    } else if key == "log_level" {
+        let raw = value
+            .as_str()
+            .context("日志级别应为 debug、info、warning、error 或 silent")?;
+        let level = crate::config::LogLevel::parse(raw)
+            .context("日志级别应为 debug、info、warning、error 或 silent")?;
+        serde_json::to_value(level)?
     } else {
         value
     };
@@ -93,7 +100,7 @@ pub(super) fn rule(
         document,
         draft,
         change,
-        clash_client_core::geodata::GeoSource::MetaCubeX,
+        peko_client_core::geodata::GeoSource::MetaCubeX,
     )
 }
 
@@ -101,7 +108,7 @@ pub(super) fn rule_for(
     document: &Document,
     draft: &mut ProfileRules,
     change: RuleChange,
-    geo_source: clash_client_core::geodata::GeoSource,
+    geo_source: peko_client_core::geodata::GeoSource,
 ) -> Result<()> {
     let (rows, _) = document.rows_for(draft, geo_source);
     let locate = |value: &str| -> Result<usize> {
@@ -477,5 +484,31 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn log_level_setting_accepts_aliases_and_rejects_invalid_values() {
+        let settings = Settings::default();
+        assert_eq!(settings.log_level, crate::config::LogLevel::Warn);
+        for (raw, expected) in [
+            ("debug", crate::config::LogLevel::Debug),
+            ("INFO", crate::config::LogLevel::Info),
+            ("warn", crate::config::LogLevel::Warn),
+            ("warning", crate::config::LogLevel::Warn),
+            ("error", crate::config::LogLevel::Error),
+            ("silent", crate::config::LogLevel::Silent),
+            ("off", crate::config::LogLevel::Silent),
+        ] {
+            let next = setting(&settings, "log_level", serde_json::json!(raw)).unwrap();
+            assert_eq!(next.log_level, expected);
+        }
+        for invalid in [
+            serde_json::json!("trace"),
+            serde_json::json!("verbose"),
+            serde_json::json!(123),
+            serde_json::Value::Null,
+        ] {
+            assert!(setting(&settings, "log_level", invalid).is_err());
+        }
     }
 }

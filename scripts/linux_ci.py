@@ -104,7 +104,7 @@ def inputs():
 
 
 def tools_directory():
-    return Path(os.environ.get('COR_LINUX_TOOLS_DIR', ROOT/'target/linux-tools'))
+    return Path(os.environ.get('PEKO_LINUX_TOOLS_DIR', ROOT/'target/linux-tools'))
 
 
 def image_identity(value, arch):
@@ -225,7 +225,7 @@ def cache_downloads(vm=False):
 
 def guest_python(remote, environment, script, timeout):
     bootstrap = "import sys; sys.path.insert(0,'scripts'); "
-    remote(environment+'/opt/cor-test-python/bin/python3 -c '+shlex.quote(
+    remote(environment+'/opt/peko-test-python/bin/python3 -c '+shlex.quote(
         bootstrap+script), timeout=timeout)
 
 
@@ -234,15 +234,15 @@ def guest_deb_downloads(ssh, remote, environment, staging, records=None):
         "import json,pathlib,runpy,subprocess; "
         "from linux_apt import OPTIONS,archive_records,privileged; "
         "packages=runpy.run_path('scripts/test-release-package.py')['compatibility_download_dependencies'](); "
-        "pathlib.Path('/home/ubuntu/cor-apt-plan-archives').mkdir(exist_ok=True); "
+        "pathlib.Path('/home/ubuntu/peko-apt-plan-archives').mkdir(exist_ok=True); "
         "result=privileged([*OPTIONS,'-o','Acquire::ForceHash=SHA256','--print-uris',"
-        "'-o','Dir::Cache::archives=/home/ubuntu/cor-apt-plan-archives',"
+        "'-o','Dir::Cache::archives=/home/ubuntu/peko-apt-plan-archives',"
         "'install','-y','--no-install-recommends',*packages],120,stdout=subprocess.PIPE,text=True); "
-        "pathlib.Path('/home/ubuntu/cor-apt-plan.json').write_text(json.dumps(archive_records(result.stdout)))"
+        "pathlib.Path('/home/ubuntu/peko-apt-plan.json').write_text(json.dumps(archive_records(result.stdout)))"
     )
     if records is None:
         guest_python(remote, environment, script, timeout=180)
-        records = json.loads(subprocess.check_output([*ssh, 'cat ~/cor-apt-plan.json'], timeout=60))
+        records = json.loads(subprocess.check_output([*ssh, 'cat ~/peko-apt-plan.json'], timeout=60))
     from linux_apt import matches, source_url, valid_source
     if not isinstance(records, dict) or len(records) > 4096:
         raise ValueError('Guest APT download plan is invalid')
@@ -269,7 +269,7 @@ def guest_deb_downloads(ssh, remote, environment, staging, records=None):
         for path in archives:
             tar.add(path, arcname=path.name, recursive=False)
     with archive.open('rb') as stream:
-        remote('mkdir -p ~/cor-apt && tar xf - -C ~/cor-apt', stdin=stream, timeout=600)
+        remote('mkdir -p ~/peko-apt && tar xf - -C ~/peko-apt', stdin=stream, timeout=600)
     print(f'Guest APT inputs: staged {len(archives)} verified archives from the official Ubuntu repositories',
           flush=True)
 
@@ -286,14 +286,14 @@ def build_image():
     value = inputs()
     dockerfile = ROOT/'resources/linux/ubuntu20.Dockerfile'
     identity = image_identity(value, host_arch())
-    tag = 'cor-ubuntu20:' + identity[:20]
+    tag = 'peko-ubuntu20:' + identity[:20]
     inspect = ['docker', 'image', 'inspect', '--format={{.Id}}', tag]
     present = subprocess.run(inspect, capture_output=True, text=True)
     if present.returncode == 0:
         return tag
     archive = download(value['architectures'][host_arch()]['python'],
                        tools_directory()/'python.tar.gz')
-    with tempfile.TemporaryDirectory(prefix='cor-build-image-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='peko-build-image-') as temporary:
         directory = Path(temporary)
         certificates = system_ca_bundle()
         shutil.copyfile(certificates, directory/'bootstrap-ca.crt')
@@ -318,20 +318,20 @@ def container(command):
                  '--env', 'RUSTUP_HOME='+str(rustup),
                  '--env', 'PATH=/opt/python/bin:'+str(cargo/'bin')+':/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
                  '--env', 'GITHUB_ACTIONS=true', '--env', 'PYTHONDONTWRITEBYTECODE=1',
-                 '--env', 'COR_LINUX_BASELINE='+BASELINE]
+                 '--env', 'PEKO_LINUX_BASELINE='+BASELINE]
     for key in ('BUILD_INPUTS_DIR', 'GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY',
                 'GITHUB_REPOSITORY', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT', 'RUST_BACKTRACE',
-                'COR_CI_EXTENDED_TESTS', 'COR_CI_LINUX_USER_TESTS', 'COR_CI_DESKTOP_UI_TESTS',
-                'COR_CI_UPDATE_TESTS', 'COR_CI_PROXY_BENCHMARK'):
+                'PEKO_CI_EXTENDED_TESTS', 'PEKO_CI_LINUX_USER_TESTS', 'PEKO_CI_DESKTOP_UI_TESTS',
+                'PEKO_CI_UPDATE_TESTS', 'PEKO_CI_PROXY_BENCHMARK'):
         if key in os.environ:
             # Runner summary files live outside the source mount.
             if key in ('GITHUB_OUTPUT', 'GITHUB_STEP_SUMMARY'):
                 path = Path(os.environ[key])
                 arguments.extend(['--volume', f'{path.parent}:{path.parent}'])
             arguments.extend(['--env', key])
-    if cache := os.environ.get('COR_LINUX_APT_CACHE'):
+    if cache := os.environ.get('PEKO_LINUX_APT_CACHE'):
         Path(cache).mkdir(parents=True, exist_ok=True)
-        arguments.extend(['--volume', cache + ':' + cache, '--env', 'COR_LINUX_APT_CACHE=' + cache])
+        arguments.extend(['--volume', cache + ':' + cache, '--env', 'PEKO_LINUX_APT_CACHE=' + cache])
     run([*arguments, tag, *command], timeout=3300)
 
 
@@ -488,13 +488,13 @@ class VmGuest:
                     '-o', 'ControlMaster=auto', '-o', 'ControlPersist=60',
                     '-o', 'ControlPath='+str(directory/'ssh-control'),
                     '-p', str(port), 'ubuntu@127.0.0.1']
-        self.environment = ('cd ~/cor-source && GITHUB_ACTIONS=true COR_LINUX_GUEST=true '
-                            f'COR_LINUX_VM_ACCELERATION={"kvm" if kvm else "tcg"} '
-                            'BUILD_INPUTS_DIR=dependency-snapshot RUNNER_TEMP=/home/ubuntu/cor-runner-temp '
-                            'COR_LINUX_APT_CACHE=/home/ubuntu/cor-apt '
-                            'PATH=/opt/cor-test-python/bin:$PATH PYTHONDONTWRITEBYTECODE=1 ')
+        self.environment = ('cd ~/peko-source && GITHUB_ACTIONS=true PEKO_LINUX_GUEST=true '
+                            f'PEKO_LINUX_VM_ACCELERATION={"kvm" if kvm else "tcg"} '
+                            'BUILD_INPUTS_DIR=dependency-snapshot RUNNER_TEMP=/home/ubuntu/peko-runner-temp '
+                            'PEKO_LINUX_APT_CACHE=/home/ubuntu/peko-apt '
+                            'PATH=/opt/peko-test-python/bin:$PATH PYTHONDONTWRITEBYTECODE=1 ')
         extended = target.full_desktop and not target.hosted
-        self.environment += f'COR_CI_EXTENDED_TESTS={str(extended).lower()} '
+        self.environment += f'PEKO_CI_EXTENDED_TESTS={str(extended).lower()} '
         try:
             ready_command = 'true'
             if target.image_format == 'iso':
@@ -541,7 +541,7 @@ class VmGuest:
                 else:
                     vga = command.index('-vga')
                     command[vga:vga+2] = ['-device', 'virtio-vga-gl']
-                command.extend(['-device', 'virtio-tablet-pci', '-name', 'cor-cosmic-compatibility'])
+                command.extend(['-device', 'virtio-tablet-pci', '-name', 'peko-cosmic-compatibility'])
             self.console_path = REPORT / ('vm-console-' + label + '.log')
             self.console = self.console_path.open('w')
             self.process = subprocess.Popen(command, stdout=self.console, stderr=subprocess.STDOUT, env=environment)
@@ -586,11 +586,11 @@ class VmGuest:
         if self.target.writable_arm_uefi:
             user_data['growpart'] = {'mode': 'off'}
             user_data['resize_rootfs'] = False
-        metadata = f'instance-id: cor-linux-{uuid.uuid4().hex}\n'
+        metadata = f'instance-id: peko-linux-{uuid.uuid4().hex}\n'
         if self.target.family == 'fedora':
             user_data['preserve_hostname'] = True
         else:
-            metadata += 'local-hostname: cor-linux-test\n'
+            metadata += 'local-hostname: peko-linux-test\n'
         (directory/'user-data').write_text('#cloud-config\n'+json.dumps(user_data))
         (directory/'meta-data').write_text(metadata)
         seed = directory/'seed.img'
@@ -673,11 +673,11 @@ class VmGuest:
         started = time.monotonic()
         try:
             with archive.open('rb') as stream:
-                self.remote('mkdir -p ~/cor-source ~/cor-apt && tar xzf - -C ~/cor-source',
+                self.remote('mkdir -p ~/peko-source ~/peko-apt && tar xzf - -C ~/peko-source',
                             stdin=stream, timeout=300)
             with python.open('rb') as stream:
-                self.remote('sudo mkdir -p /opt/cor-test-python && sudo tar xzf - '
-                            '-C /opt/cor-test-python --strip-components=1', stdin=stream, timeout=120)
+                self.remote('sudo mkdir -p /opt/peko-test-python && sudo tar xzf - '
+                            '-C /opt/peko-test-python --strip-components=1', stdin=stream, timeout=120)
         finally:
             self.stage_seconds = round(time.monotonic() - started, 3)
 
@@ -696,7 +696,7 @@ class VmGuest:
                 archive = Path(temporary)/'report.tar.gz'
                 with archive.open('wb') as output:
                     result = subprocess.run(
-                        [*self.ssh, 'cd ~/cor-source && if test -d target/linux-report; '
+                        [*self.ssh, 'cd ~/peko-source && if test -d target/linux-report; '
                                     'then tar czf - target/linux-report; fi'],
                         stdout=output, stderr=subprocess.PIPE, timeout=60)
                 if result.returncode:
@@ -774,7 +774,7 @@ def prepare_vm_guest(guest, directory, frozen=None):
         guest.python('from linux_apt import update_indexes; update_indexes()', timeout=1050)
         if guest.target.family == 'debian' and guest.architecture == 'aarch64' and not guest.kvm:
             print('Debian ARM64 TCG: using compression level 1 for guest initramfs rebuilds', flush=True)
-            guest.remote('sudo tee /etc/initramfs-tools/conf.d/zz-cor-ci-compression >/dev/null',
+            guest.remote('sudo tee /etc/initramfs-tools/conf.d/zz-peko-ci-compression >/dev/null',
                          input='COMPRESSLEVEL=1\n', text=True, timeout=15)
         if (guest.target.family, guest.target.release) == ('ubuntu', BASELINE):
             guest_deb_downloads(guest.ssh, guest.remote, guest.environment, directory/'guest-debs')
@@ -817,7 +817,7 @@ def hosted_test(package_run_id, target, fixture=None):
         environment.pop('GH_TOKEN', None)
         environment.pop('GITHUB_TOKEN', None)
         if target.full_desktop:
-            environment['COR_CI_EXTENDED_TESTS'] = 'true'
+            environment['PEKO_CI_EXTENDED_TESTS'] = 'true'
         run(compatibility_command(target, sys.executable), env=environment,
             timeout=3600 if target.full_desktop else 1500)
         if fixture:
@@ -879,7 +879,7 @@ def container_test(package_run_id, target, image):
           flush=True)
     try:
         fetch_compatibility_package(package_run_id, target.arch, rpm=target.package_format == 'rpm')
-        with tempfile.TemporaryDirectory(prefix='cor-linux-container-') as temporary:
+        with tempfile.TemporaryDirectory(prefix='peko-linux-container-') as temporary:
             directory = Path(temporary)
             with tarfile.open(vm_source_archive(directory, include_frozen_apt=False)) as source:
                 source.extractall(directory, filter='data')
@@ -900,12 +900,12 @@ def container_test(package_run_id, target, image):
             REPORT.mkdir(parents=True, exist_ok=True)
             if not Path('/dev/net/tun').is_char_device():
                 run(['sudo', 'modprobe', 'tun'], timeout=30)
-            name = 'cor-linux-compat-' + uuid.uuid4().hex
+            name = 'peko-linux-compat-' + uuid.uuid4().hex
             architecture = {'x64': 'amd64', 'arm64': 'arm64'}[target.arch]
             if image_download:
                 rootfs = (extract_container_archive(image_archive, directory, architecture) if image_archive
                           else download(image_rootfs, directory/'container-rootfs.tar.gz'))
-                image = f'cor-{target.family}-compatibility:{target.release}-{target.arch}'
+                image = f'peko-{target.family}-compatibility:{target.release}-{target.arch}'
                 run(['docker', 'image', 'import', '--platform', f'linux/{architecture}', rootfs, image], timeout=120)
             command = [
                 'docker', 'run', '--rm', '--name', name, '--init', '--privileged',
@@ -916,8 +916,8 @@ def container_test(package_run_id, target, image):
                 '--mount', f'type=bind,src={python},dst=/work/python,readonly',
                 '--mount', f'type=bind,src={REPORT},dst=/work/target/linux-report',
                 '--workdir', '/work', '--entrypoint', '/bin/sh',
-                '--env', 'GITHUB_ACTIONS=true', '--env', 'COR_LINUX_GUEST=true',
-                '--env', 'COR_LINUX_COMPAT_CONTAINER=true', '--env', 'PYTHONDONTWRITEBYTECODE=1',
+                '--env', 'GITHUB_ACTIONS=true', '--env', 'PEKO_LINUX_GUEST=true',
+                '--env', 'PEKO_LINUX_COMPAT_CONTAINER=true', '--env', 'PYTHONDONTWRITEBYTECODE=1',
                 '--env', 'BUILD_INPUTS_DIR=dependency-snapshot',
                 image, 'scripts/linux-compatibility-container.sh',
                 str(os.getuid()), str(os.getgid()), target.family, target.release,
@@ -962,7 +962,7 @@ def collect_arch_package(guest, directory, ci_run_id):
     for filename in ('arch-receipt.json', name):
         path = work/filename
         with path.open('wb') as output:
-            guest.remote('cat -- ' + shlex.quote(f'cor-source/dist/linux-arch/{filename}'),
+            guest.remote('cat -- ' + shlex.quote(f'peko-source/dist/linux-arch/{filename}'),
                          stdout=output, timeout=120)
     preserve_arch_package(work, ci_run_id)
 
@@ -994,11 +994,11 @@ def verify_vm_package(guest, directory, package_run_id, frozen=False, timings=No
     started = time.monotonic()
     try:
         with archive.open('rb') as stream:
-            guest.remote('tar xzf - -C ~/cor-source', stdin=stream, timeout=300)
+            guest.remote('tar xzf - -C ~/peko-source', stdin=stream, timeout=300)
     finally:
         timings['package_transfer'] = round(time.monotonic() - started, 3)
-    extra = 'COR_UBUNTU_VM_FROZEN=true ' if frozen else ''
-    command = shlex.join(compatibility_command(guest.target, '/opt/cor-test-python/bin/python3',
+    extra = 'PEKO_UBUNTU_VM_FROZEN=true ' if frozen else ''
+    command = shlex.join(compatibility_command(guest.target, '/opt/peko-test-python/bin/python3',
                                                prepare_desktop_login=guest.target.hosted))
     bookworm_tcg = ((guest.target.family, guest.target.release, guest.target.arch, guest.kvm)
                     == ('debian', '12', 'arm64', False))
@@ -1041,7 +1041,7 @@ def verify_vm_package(guest, directory, package_run_id, frozen=False, timings=No
                     if phase == 'first-login' and cosmic:
                         from linux_cosmic_authorization import verify_dialogs
                         verify_dialogs(guest, REPORT)
-                    guest.remote(guest.environment + '/opt/cor-test-python/bin/python3 '
+                    guest.remote(guest.environment + '/opt/peko-test-python/bin/python3 '
                                  'scripts/linux_desktop_login.py ' + phase, timeout=timeout)
                 except Exception:
                     with contextlib.suppress(OSError):
@@ -1073,7 +1073,7 @@ def verify_vm_package(guest, directory, package_run_id, frozen=False, timings=No
                 deadline = (3600 if guest.architecture == 'aarch64' and not guest.kvm
                             else 2400 if slow_guest else 1800)
                 require_gui = guest.target.family == 'ubuntu' and guest.target.full_desktop
-                command = published_update_command('/opt/cor-test-python/bin/python3',
+                command = published_update_command('/opt/peko-test-python/bin/python3',
                                                    'target/linux-update-fixture', deadline, require_gui=require_gui)
                 guest.remote(guest.environment + shlex.join(command),
                              timeout=deadline + PUBLISHED_UPDATE_CLEANUP_SECONDS
@@ -1108,7 +1108,7 @@ def vm_test(package_run_id, target, fixture=None, *, package_staged=False):
     temporary_root = Path(os.environ.get('RUNNER_TEMP', tempfile.gettempdir())).resolve()
     if temporary_root.is_relative_to(ROOT):
         raise ValueError('VM files must stay outside the checkout')
-    with tempfile.TemporaryDirectory(prefix='cor-linux-vm-', dir=temporary_root) as temporary:
+    with tempfile.TemporaryDirectory(prefix='peko-linux-vm-', dir=temporary_root) as temporary:
         directory = Path(temporary)
         phase_started = time.monotonic()
         archive = vm_source_archive(
@@ -1236,8 +1236,8 @@ def main():
         require_actions()
         if host_arch() != args.expect_arch:
             raise RuntimeError('Linux compatibility runner architecture mismatch')
-        old_run = os.environ.get('COR_LINUX_UPDATE_FROM_CI', '')
-        release_tag = os.environ.get('COR_LINUX_UPDATE_RELEASE', '')
+        old_run = os.environ.get('PEKO_LINUX_UPDATE_FROM_CI', '')
+        release_tag = os.environ.get('PEKO_LINUX_UPDATE_RELEASE', '')
         if bool(old_run) != bool(release_tag) or (old_run and not old_run.isdecimal()):
             raise ValueError('Published update testing requires both a previous CI run and release tag')
         if old_run and args.expect_arch != 'x64':

@@ -1,12 +1,12 @@
 # 导入插件规范（Import Plugin Protocol v2）
 
-本文档定义 `Clash-of-Rust` 的导入插件接口契约（`api_version: 2`）、隔离会话模型与全端接入行为。外部项目按本规范提供 `manifest.json` 与 `entry.js`，即可将自定义订阅协议、面板账号登录态、站点识别码或非标准配置格式转换为标准 Clash Meta YAML，并交由 `Clash-of-Rust` 全面接管后续管理。
+本文档定义 `Peko` 的导入插件接口契约（`api_version: 2`）、隔离会话模型与全端接入行为。外部项目按本规范提供 `manifest.json` 与 `entry.js`，即可将自定义订阅协议、面板账号登录态、站点识别码或非标准配置格式转换为标准 Clash Meta YAML，并交由 `Peko` 全面接管后续管理。
 
 > 本协议从 v1 直接升级至 `api_version: 2`（`SUPPORTED_API_VERSION = 2`），不兼容旧 `api_version: 1` 清单。
 
 ## 设计边界
 
-1. **插件只做导入与按需拉取，管理权 100% 归 Clash-of-Rust**：插件产出标准 Clash Meta YAML（或标准远程订阅 URL）后即退出。订阅切换、源码查看、订阅扩展、自定义规则、规则集库、全局覆写、备份恢复与 Meow 内核运行均由各端宿主原生管理。
+1. **插件只做导入与按需拉取，管理权 100% 归 Peko**：插件产出标准 Clash Meta YAML（或标准远程订阅 URL）后即退出。订阅切换、源码查看、订阅扩展、自定义规则、规则集库、全局覆写、备份恢复与 Meow 内核运行均由各端宿主原生管理。
 2. **启用前强制获取新配置（可选生命周期）**：声明 `lifecycle.before_activate = true` 的插件订阅，每次激活配置或建立代理/VPN 连接前都会触发插件的 `before_activate` 事件拉取最新 YAML，不默认沿用旧缓存；拉取失败或登录态失效时中止激活，避免携带过期凭据触发服务端风控。
 3. **隔离会话与凭据保护**：插件的 `secret` 输入字段与 `session` 会话态按订阅单独隔离存储，不写入 YAML、不回显到 UI 表单或配置列表，也不进入订阅源码或诊断导出。编辑与诊断仅使用脱敏视图 `ProfilePluginBindingView`（公开字段、已保存凭据键名集合、是否存在缓存会话）。
 4. **受控网络与审批机制**：插件运行在独立 QuickJS 沙箱中，无法直接访问文件系统或发起裸网络请求；所有 HTTP 请求由宿主校验 `allowed_hosts` 与 `https_only` 后代发，并复用多路线下载器。安装或文件摘要变更后须经用户批准/启用方可运行。
@@ -208,7 +208,7 @@ interface ResolveContext {
    - 提供与桌面一致的插件管理页、新增订阅插件模式、动态表单与 `reauth_required` 重新认证闭环，并在激活订阅或发起 VPN/内核连接前自动执行 `before_activate` 检查。
    - HarmonyOS 通过原生 FFI（`pluginAction`）统一管理本地插件目录，在单槽位 `imported` 上执行导入、编辑、重新认证与 VPN 连接前 `before_activate`，当用户改用本地 YAML 导入时自动清理旧插件绑定。
 3. **CLI 与 TUI**：
-   - CLI：`cor plugin install|list|enable|disable|remove|test|import`、`cor profile add <SOURCE>`（含 `https://` `url_prefixes` 自动匹配）、`cor profile edit-plugin <ID> [--name ...] [--input ...] [--clear-input] [--fields-json ...] [--clear-secret KEY ...] [--refresh] [--reauth]`。
+   - CLI：`peko-cli plugin install|list|enable|disable|remove|test|import`、`peko-cli profile add <SOURCE>`（含 `https://` `url_prefixes` 自动匹配）、`peko-cli profile edit-plugin <ID> [--name ...] [--input ...] [--clear-input] [--fields-json ...] [--clear-secret KEY ...] [--refresh] [--reauth]`。
    - TUI：内置插件目录页、动态导入表单与重新认证操作视图。
 
 ---

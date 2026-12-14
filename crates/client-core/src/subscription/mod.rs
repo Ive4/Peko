@@ -9,7 +9,7 @@ mod info;
 mod name;
 pub mod schedule;
 pub use encryption::{AGE_KEY_LIMIT, AgeKeyUpdate, AgeSecretKey};
-pub use info::{SummaryPart, summary, summary_parts};
+pub use info::{SummaryPart, summary, summary_parts, updated_timestamp};
 
 const LIMIT: usize = 10 * 1024 * 1024;
 pub const UNNAMED_NAME: &str = "未命名订阅";
@@ -309,7 +309,7 @@ mod tests {
         assert!(request.starts_with("GET /private-subscription?token=secret HTTP/1.1"));
         assert_eq!(
             agent(&request),
-            "clash.meta mihomo ClashMeta clash-verge ClashVerge ClashMetaForAndroid clash-of-rust"
+            "clash.meta mihomo ClashMeta clash-verge ClashVerge ClashMetaForAndroid peko"
         );
         assert!(request.contains("application/yaml"));
     }

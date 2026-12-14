@@ -25,7 +25,7 @@ pub(super) async fn show(title: &str, message: &str) -> Result<()> {
     )
     .await?;
     let hints = HashMap::from([
-        ("desktop-entry", Variant::from("clash-of-rust")),
+        ("desktop-entry", Variant::from("peko")),
         ("urgency", Variant::from(1u8)),
         ("resident", Variant::from(false)),
     ]);
@@ -37,7 +37,7 @@ pub(super) async fn show(title: &str, message: &str) -> Result<()> {
             &(
                 "Peko",
                 0u32,
-                "clash-of-rust",
+                "peko",
                 title,
                 body,
                 Vec::<&str>::new(),

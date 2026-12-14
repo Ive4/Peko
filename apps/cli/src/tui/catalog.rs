@@ -9,12 +9,12 @@ use super::{
 };
 use crate::messages;
 use anyhow::{Context, Result, ensure};
-use clash_client_core::{
+use peko_client_core::{
     config::{Language, Profile},
     rule_manager::{Document, ShortcutStatus},
     subscription::{self, SummaryPart},
 };
-use clash_client_runtime::control::{Command, Poll, Remote};
+use peko_client_runtime::control::{Command, Poll, Remote};
 use std::{
     sync::Arc,
     time::{Duration, Instant},

@@ -1,6 +1,6 @@
 //! Claude report state, classification and cancelable diagnostic tasks.
 use super::*;
-use clash_of_rust::claude_check::{
+use peko::claude_check::{
     self as check, Environment, Evidence, Group, Report, Signal, browser::Session,
 };
 
@@ -171,7 +171,7 @@ impl Entry<'_> {
                 signal.display_title_in(language),
                 if signal.group == Group::Dns
                     && !signal.ip.is_empty()
-                    && clash_of_rust::probe::country_name(&signal.country).is_some()
+                    && peko::probe::country_name(&signal.country).is_some()
                 {
                     signal.ip.clone()
                 } else {
@@ -485,8 +485,8 @@ impl App {
                         if let Some(port) = port {
                             let client = check::client(Some(port)).map_err(|e| e.to_string())?;
                             check::network(&client, &mut report, "通过内核混合端口的探测请求").await;
-                            report.signals.extend(check::enhanced::configuration(&clash_of_rust::api::Api::new(&detection_settings).map_err(|e|e.to_string())?, &detection_settings).await);
-                            if let Ok(routes)=clash_of_rust::api::Api::new(&detection_settings).map_err(|e|e.to_string())?.get::<check::ObservedConnections>("connections").await {report.routes=routes.connections;}
+                            report.signals.extend(check::enhanced::configuration(&peko::api::Api::new(&detection_settings).map_err(|e|e.to_string())?, &detection_settings).await);
+                            if let Ok(routes)=peko::api::Api::new(&detection_settings).map_err(|e|e.to_string())?.get::<check::ObservedConnections>("connections").await {report.routes=routes.connections;}
                             report.signals.extend(check::system_dns(&client, "本机系统解析器；结果查询通过内核").await);
                             check::enhanced::extend(&client,&mut report).await;
                         } else {
@@ -673,7 +673,7 @@ impl App {
                     return Task::none();
                 };
                 let bytes = serde_json::to_vec_pretty(
-                    &serde_json::json!({"schema":1,"version":clash_of_rust::VERSION,"reports":self.claude.reports,"configuration_audit":self.claude.audit}),
+                    &serde_json::json!({"schema":1,"version":peko::VERSION,"reports":self.claude.reports,"configuration_audit":self.claude.audit}),
                 );
                 return Task::perform(
                     async move {
@@ -690,7 +690,7 @@ impl App {
                                     chrono::Utc::now().format("%Y%m%d-%H%M%S")
                                 ));
                         tokio::task::spawn_blocking(move || {
-                            clash_of_rust::config::atomic_write(&path, &bytes)?;
+                            peko::config::atomic_write(&path, &bytes)?;
                             Ok::<_, anyhow::Error>(format!("报告已导出：{}", path.display()))
                         })
                         .await
@@ -1087,7 +1087,7 @@ mod tests {
             assert_eq!(app.settings.claude_protection.as_ref(), Some(&saved));
         }
         app.page = Page::Rules;
-        let _ = app.intent(clash_desktop_protocol::Intent::ReportIssue, "测试故障", "");
+        let _ = app.intent(peko_desktop_protocol::Intent::ReportIssue, "测试故障", "");
         assert!(app.diagnosing);
         assert_eq!(app.settings.claude_protection.as_ref(), Some(&saved));
     }

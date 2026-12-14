@@ -1,6 +1,6 @@
 # 产品网站
 
-`website/` 是独立静态产品网站，正式地址为 https://cor.fu021.uk/ 。默认中文，英文位于 `en/`，通过语言按钮切换；不按浏览器语言或旧偏好自动跳转。首页、快速上手、GUI/TUI/CLI 三本手册、网络工具、下载与版本记录共八种页面，双语十六页，不连接本机控制器，也不改变代理或 TUN。
+`website/` 是独立静态产品网站，正式地址为 https://ive4.github.io/Peko/ 。默认中文，英文位于 `en/`，通过语言按钮切换；不按浏览器语言或旧偏好自动跳转。首页、快速上手、GUI/TUI/CLI 三本手册、网络工具、下载与版本记录共八种页面，双语十六页，不连接本机控制器，也不改变代理或 TUN。
 
 ## 预览与维护
 
@@ -71,12 +71,10 @@ python3 -B website/export_preview.py
 
 ## 部署
 
-[Cloudflare Workers 网站](https://cor.fu021.uk/)从仓库构建。仓库根目录执行 `python3 -B website/build.py`，再运行 `npx wrangler deploy`。现有显式传入 Worker 名称、静态目录和兼容日期的命令也使用根目录的 `wrangler.toml`，由首次迁移创建 SQLite Durable Object。推送来源分支可能触发现有自动部署，部署后可查询 `/api/visitors` 检查计数接口。
+[GitHub Pages 网站](https://ive4.github.io/Peko/)由 [.github/workflows/pages.yml](../.github/workflows/pages.yml) 自动构建并发布（推送至 `main` 且网站源码、构建脚本或共享品牌/外观资源变更时触发，也可手动触发）。工作流先执行 `python3 -B website/build.py`，再通过 `actions/upload-pages-artifact` 与 `actions/deploy-pages` 部署 `website/dist/`。`build.py` 会从 `SITE_URL` 提取子路径前缀（`/Peko`），为所有站内无扩展名链接补全前缀，GitHub Pages 直接支持 `/Peko/guide` 等无扩展名路由。
 
-根目录的 `wrangler.toml` 用 `workers_dev = false` 和 `preview_urls = false` 在每次部署时关闭 Worker 自带的生产域名、版本 URL 和 `workers.dev` 预览域名。正式站点由 Cloudflare 中单独设置的自定义域名绑定提供。[Wrangler 配置说明](https://developers.cloudflare.com/workers/wrangler/configuration/)
+仓库根目录的 `wrangler.toml` 与 `website/worker.mjs` 仍保留作为可选 Cloudflare Workers 入口（`VISITOR_HOST` 同步指向 `ive4.github.io`）。在无 Worker 的静态托管（如 GitHub Pages）下，`/api/visitors` 请求失败时页脚访客统计自动保持隐藏。
 
-迁移官网域名时，同步核对网站的 canonical、语言声明、站点地图、访客接口允许的主机，以及双语 README、Issue 模板和客户端指南入口。Search Console 使用 Cloudflare DNS 中 `fu021.uk` 的 TXT 记录验证，页面不嵌入 Google HTML 验证标签。旧域名的跨域永久跳转由 Cloudflare 管理，配置后应验证旧页面在跳转时保留路径和查询参数。
+迁移官网域名或部署路径时，同步核对 `website/build.py` 的 `SITE_URL`、`website/browser_check.cjs` 的 `basePath`、canonical、语言声明、站点地图、双语 README、Issue 模板和客户端指南入口（`crates/client-core/src/support.rs` 与 Android 测试）。
 
-为避免无关客户端提交触发网站构建，在 Workers 项目的 **Settings → Build → Build watch paths** 配置 Include paths，加入 `website/*`、`wrangler.toml`、`resources/icons/app.png`、`resources/icons/wordmark-light.svg`、`resources/icons/wordmark-dark.svg` 和 `resources/appearance/*`，Exclude paths 留空。这覆盖网站源码、构建脚本、部署配置、共享品牌和外观资源。该配置在 Cloudflare 账户中保存，保存后分别用网站输入变化和无关文件变化验证。按 [Cloudflare 官方说明](https://developers.cloudflare.com/workers/ci-cd/builds/build-watch-paths/)，空 push、至少 20 个提交或至少 3000 个文件变化仍会直接构建。
-
-构建复制 `_headers`、`_redirects`、`robots.txt` 和 `sitemap.xml`，canonical 与双语 alternate 均使用正式域名。旧 `/features` 跳至中文指南，`/zh/*` 跳至对应中文根路径，`/download` 继续有效。间距样式转换为外部规则以兼容 CSP；搜索引擎收录不作保证。
+构建复制 `_headers`、`_redirects`、`robots.txt` 和 `sitemap.xml`，canonical 与双语 alternate 均使用正式域名及子路径。`--file-links` 预览模式保留 `.html` 相对链接。间距样式转换为外部规则以兼容 CSP；搜索引擎收录不作保证。

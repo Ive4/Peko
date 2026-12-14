@@ -1,6 +1,6 @@
 use crate::messages;
 use anyhow::{Context, Result, ensure};
-use clash_mobile_runtime::{
+use peko_mobile_runtime::{
     PROTECTION_RECOVERY_FILE as RECOVERY_FILE, ProtectionRecoveryCommit, Session,
     core::{
         api::Api,
@@ -109,7 +109,7 @@ pub(crate) async fn prepare_enable(
 ) -> Result<Protection> {
     tokio::time::timeout(
         Duration::from_secs(20),
-        clash_mobile_runtime::prepare_protection(api, settings, raw),
+        peko_mobile_runtime::prepare_protection(api, settings, raw),
     )
     .await
     .context("确认保护节点超时")?
@@ -175,7 +175,7 @@ impl VpnBaseline {
     }
 
     pub(crate) fn save_for_disable(self, protection: &mut Protection) {
-        use clash_mobile_runtime::core::{model::ProxyMode, protection::MobileVpnPlan};
+        use peko_mobile_runtime::core::{model::ProxyMode, protection::MobileVpnPlan};
         protection.previous.proxy_mode = if self.connected {
             ProxyMode::Tun
         } else {
@@ -189,7 +189,7 @@ impl VpnBaseline {
     }
 
     pub(crate) fn target_for_disable(protection: &Protection) -> Self {
-        use clash_mobile_runtime::core::{model::ProxyMode, protection::MobileVpnPlan};
+        use peko_mobile_runtime::core::{model::ProxyMode, protection::MobileVpnPlan};
         let connected = protection.previous.proxy_mode == ProxyMode::Tun;
         let desired = match protection.previous_mobile_vpn_plan {
             None => Some(connected),
@@ -1181,7 +1181,7 @@ fn rollback_network(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clash_mobile_runtime::{
+    use peko_mobile_runtime::{
         NativeHost,
         core::{
             config::LanguagePreference,
@@ -1361,7 +1361,7 @@ mod tests {
                     self.network.lock().unwrap().rollback_status =
                         json!({"request":value["request"],"status":"failed"});
                 }
-                return clash_mobile_runtime::native_response(
+                return peko_mobile_runtime::native_response(
                     json!({"error":format!("fixture {operation} failure")}),
                 );
             }
@@ -2345,7 +2345,7 @@ mod tests {
     #[tokio::test]
     async fn stopped_guard_error_stops_blocking_disable_after_pause() {
         use crate::protection_service_state::acknowledge_stopped_pause;
-        use clash_mobile_runtime::core::claude_check::guard::Snapshot;
+        use peko_mobile_runtime::core::claude_check::guard::Snapshot;
 
         let root = tempfile::tempdir().unwrap();
         let host = Arc::new(Host::new(root.path()));

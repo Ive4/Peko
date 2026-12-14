@@ -1,5 +1,5 @@
 use super::runtime::BackendProbe;
-use clash_client_core::{
+use peko_client_core::{
     api::Api,
     config::Language,
     doctor::{
@@ -128,7 +128,7 @@ async fn check_proxy_loopback(probe_state: &BackendProbe, language: Language) ->
                 )
                 .to_owned(),
             steps: vec![],
-            command: Some("cor network check https://www.cloudflare.com/cdn-cgi/trace".into()),
+            command: Some("peko-cli network check https://www.cloudflare.com/cdn-cgi/trace".into()),
             blocked_reason: None,
         }),
         Err(_) => CheckResult::issue(
@@ -158,7 +158,7 @@ async fn check_proxy_loopback(probe_state: &BackendProbe, language: Language) ->
                 )
                 .to_owned(),
             steps: vec![],
-            command: Some("cor network phase https://www.cloudflare.com/cdn-cgi/trace".into()),
+            command: Some("peko-cli network phase https://www.cloudflare.com/cdn-cgi/trace".into()),
             blocked_reason: None,
         }),
     }
@@ -270,7 +270,7 @@ async fn check_dns_compare(probe_state: &BackendProbe, language: Language) -> Ch
                         )
                         .to_owned(),
                     steps: vec![],
-                    command: Some("cor network dns github.com".into()),
+                    command: Some("peko-cli network dns github.com".into()),
                     blocked_reason: None,
                 });
             }

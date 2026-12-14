@@ -114,7 +114,7 @@ pub fn configured_proxy(scheme: &str) -> Result<Option<String>> {
     }
     Ok(None)
 }
-const LABEL: &str = "org.clashofrust.desktop";
+const LABEL: &str = "org.peko.desktop";
 fn agent_path() -> Result<PathBuf> {
     let home = directories::BaseDirs::new().context("无法定位用户目录")?;
     Ok(home

@@ -1,14 +1,14 @@
 //! Desktop plugin manager state, dynamic form drafts, and async installation bridge.
 
 use super::*;
-use clash_client_core::{
+use peko_client_core::{
     import_plugins::{
         FieldType, InstalledPlugin, PluginManifest, ProfilePluginBindingView,
         install_import_plugin_from_source,
     },
     network::Route,
 };
-use clash_desktop_protocol::{
+use peko_desktop_protocol::{
     ImportPluginItem, Intent, PluginFieldItem, Text as SharedString, UiData,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -658,7 +658,7 @@ impl App {
                 editor.id.clone(),
                 trimmed_name,
                 editor.source.trim().to_owned(),
-                clash_client_core::subscription::AgeKeyUpdate::Keep,
+                peko_client_core::subscription::AgeKeyUpdate::Keep,
             );
             return self.dispatch(action);
         }
@@ -673,7 +673,7 @@ impl App {
             }
         };
         let retry_activate = form.retry_activate_after_reauth && reauth;
-        let request = clash_of_rust::engine::EditProfilePluginRequest {
+        let request = peko::engine::EditProfilePluginRequest {
             id: editor.id.clone(),
             name: trimmed_name,
             raw_input,
@@ -1044,8 +1044,8 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clash_client_core::import_plugins::ProfilePluginBinding;
-    use clash_desktop_protocol::{UiData, models::ViewModels};
+    use peko_client_core::import_plugins::ProfilePluginBinding;
+    use peko_desktop_protocol::{UiData, models::ViewModels};
     use serde_json::json;
 
     fn test_app_with_plugin() -> (tempfile::TempDir, App) {
@@ -1062,13 +1062,13 @@ mod tests {
             b"proxies: []\nrules: [MATCH,DIRECT]\n",
         )
         .unwrap();
-        let files = clash_of_rust::assets::GEO_FILES
+        let files = peko::assets::GEO_FILES
             .iter()
             .map(|name| {
                 let path = resources.join(name);
                 std::fs::write(&path, b"fixture").unwrap();
-                let (sha256, size) = clash_of_rust::assets::hash_file(&path).unwrap();
-                clash_of_rust::assets::GeoFile {
+                let (sha256, size) = peko::assets::hash_file(&path).unwrap();
+                peko::assets::GeoFile {
                     name: (*name).into(),
                     source: String::new(),
                     sha256,
@@ -1076,7 +1076,7 @@ mod tests {
                 }
             })
             .collect();
-        let manifest = clash_of_rust::assets::GeoManifest {
+        let manifest = peko::assets::GeoManifest {
             version: "fixture".into(),
             updated: 0,
             installed_at: None,
@@ -1084,7 +1084,7 @@ mod tests {
             files,
         };
         std::fs::write(
-            resources.join(clash_of_rust::assets::MANIFEST),
+            resources.join(peko::assets::MANIFEST),
             serde_json::to_vec(&manifest).unwrap(),
         )
         .unwrap();

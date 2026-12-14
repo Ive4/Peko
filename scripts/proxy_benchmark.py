@@ -49,12 +49,12 @@ class Payload(BaseHTTPRequestHandler):
         waited_ms = (time.monotonic() - started) * 1000
         self.send_response(204)
         self.send_header('Content-Length', '0')
-        self.send_header('X-Cor-Fixture-Wait-Ms', f'{waited_ms:.6f}')
+        self.send_header('X-Peko-Fixture-Wait-Ms', f'{waited_ms:.6f}')
         self.end_headers()
 
     def do_GET(self):
         if self.path in ('/pac-rules', '/pac-probe'):
-            body = PAC_RULES if self.path == '/pac-rules' else b'cor-pac-loopback\n'
+            body = PAC_RULES if self.path == '/pac-rules' else b'peko-pac-loopback\n'
             self.send_response(200)
             self.send_header('Content-Length', str(len(body)))
             self.send_header('Content-Type', 'text/plain; charset=ascii')
@@ -161,7 +161,7 @@ def save_report(path):
 
 @contextlib.contextmanager
 def fixture(*, uid=None, gid=None, benchmark=True):
-    with tempfile.TemporaryDirectory(prefix='cor-proxy-benchmark-') as folder:
+    with tempfile.TemporaryDirectory(prefix='peko-proxy-benchmark-') as folder:
         root = Path(folder)
         if host_system() == 'windows':
             from windows_ci import allow_ordinary_user_directory
@@ -183,10 +183,10 @@ def fixture(*, uid=None, gid=None, benchmark=True):
         openssl = openssl_executable()
         commands = [
             [openssl, 'req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-nodes', '-days', '1',
-             '-subj', '/CN=cor-loopback-test-ca', '-config', str(configuration),
+             '-subj', '/CN=peko-loopback-test-ca', '-config', str(configuration),
              '-extensions', 'ca_ext', '-keyout', str(root / 'ca-key.pem'), '-out', str(certificate)],
             [openssl, 'req', '-new', '-newkey', 'rsa:2048', '-sha256', '-nodes',
-             '-subj', '/CN=cor-loopback-fixture', '-config', str(configuration),
+             '-subj', '/CN=peko-loopback-fixture', '-config', str(configuration),
              '-keyout', str(root / 'key.pem'), '-out', str(root / 'request.pem')],
             [openssl, 'x509', '-req', '-sha256', '-days', '1', '-in', str(root / 'request.pem'),
              '-CA', str(certificate), '-CAkey', str(root / 'ca-key.pem'), '-CAcreateserial',

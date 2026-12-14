@@ -219,3 +219,19 @@ export component GeoSettingsContents inherits VerticalLayout {
     MParagraph { text: MobileData.geo-status; color: Theme.secondary; font-size: MobileTypography.font-size(14); }
     MButton { text: @tr("更新所有 Geo 数据"); busy: MobileData.geo-updating; enabled: !MobileData.working && !MobileData.geo-updating && !MobileData.protected && !MobileData.protection-pending; clicked => { MobileActions.request(MobileIntent.update-geo, "", ""); } }
 }
+export component LogLevelSettings inherits VerticalLayout {
+    alignment: start; spacing: 10px;
+    MSmall { text: @tr("日志"); font-weight: 600; }
+    MCard {
+        MText { text: @tr("日志级别"); }
+        MSmall { text: MobileData.core-log-level-hint; wrap: word-wrap; }
+        MSelect {
+            geometry-key: "core-log-level";
+            keyed-options: MobileData.core-log-level-options;
+            value: MobileData.core-log-level;
+            value-label: MobileData.core-log-level-label;
+            enabled: !MobileData.working && !MobileData.protected && !MobileData.protection-pending;
+            selected(index, value) => { MobileActions.request(MobileIntent.core-log-level, value, ""); }
+        }
+    }
+}

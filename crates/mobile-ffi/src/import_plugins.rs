@@ -2,7 +2,6 @@
 
 use super::{MobileSubscriptionUpdateOutcome, PendingMobileSubscriptionConflict, Session};
 use anyhow::{Context, Result, bail, ensure};
-use clash_client_core as core;
 use core::{
     config::Profile,
     import_plugins::{
@@ -12,6 +11,7 @@ use core::{
     },
     subscription::{DownloadedSubscription, UNNAMED_NAME},
 };
+use peko_client_core as core;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -637,8 +637,8 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clash_client_core::import_plugins::reauth_error_message;
-    use clash_client_core::subscription::AgeKeyUpdate;
+    use peko_client_core::import_plugins::reauth_error_message;
+    use peko_client_core::subscription::AgeKeyUpdate;
     use serde_json::{Value, json};
     use std::sync::Arc;
 

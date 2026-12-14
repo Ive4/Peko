@@ -9,10 +9,10 @@ use std::{
     },
 };
 
-pub(crate) const CORE: &str = "/opt/clash-of-rust/resources/meow";
+pub(crate) const CORE: &str = "/opt/peko/resources/meow";
 pub(crate) const CORE_NAME: &CStr = c"meow";
-pub(crate) const LAUNCHER: &str = "/opt/clash-of-rust/clash-tun-launcher";
-pub(crate) const DNS_HELPER: &str = "/opt/clash-of-rust/libexec/resolvectl";
+pub(crate) const LAUNCHER: &str = "/opt/peko/peko-tun-launcher";
+pub(crate) const DNS_HELPER: &str = "/opt/peko/libexec/resolvectl";
 pub(crate) const NETWORK_CAPABILITIES: u64 = (1 << 12) | (1 << 13);
 
 pub(crate) fn trusted_metadata(metadata: &std::fs::Metadata, directory: bool) -> Result<()> {
@@ -49,10 +49,10 @@ fn installed_app() -> Result<File> {
     let root = File::open("/")?;
     trusted_metadata(&root.metadata()?, true)?;
     let opt = open_at(&root, c"opt", true)?;
-    let app = open_at(&opt, c"clash-of-rust", true)?;
+    let app = open_at(&opt, c"peko", true)?;
     // Validate the fixed executable as well as the target, without following links.
-    let _executable = open_at(&app, c"clash-of-rust", false)?;
-    let _launcher = open_at(&app, c"clash-tun-launcher", false)?;
+    let _executable = open_at(&app, c"peko", false)?;
+    let _launcher = open_at(&app, c"peko-tun-launcher", false)?;
     Ok(app)
 }
 

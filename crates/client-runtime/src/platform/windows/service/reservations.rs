@@ -205,6 +205,7 @@ mod tests {
             reserve_capture: false,
             capture_rundown: None,
             reserve_config_digest: None,
+            stop_when_idle: false,
         }
     }
 

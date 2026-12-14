@@ -66,7 +66,7 @@ pub fn available_port() -> Result<u16> {
 }
 
 fn dynamic_store() -> Result<cf::Owned> {
-    let name = cf::string("Clash of Rust protection")?;
+    let name = cf::string("Peko protection")?;
     cf::Owned::new(unsafe { SCDynamicStoreCreate(ptr::null(), name.0, None, ptr::null_mut()) })
 }
 
@@ -246,7 +246,7 @@ pub(super) fn refresh(path: &Path, lease: &mut Option<Lease>) -> Result<()> {
     ensure!(previous.port >= 1024, "请先关闭旧版保护后重试");
     let current = services()?;
     let prefix = format!(
-        "State:/Network/Service/org.clashofrust.protection.{}",
+        "State:/Network/Service/org.peko.protection.{}",
         previous.uid,
     );
     let sources = overlay::originals(&current, &previous.resolvers, &prefix);
@@ -329,10 +329,7 @@ pub(super) fn verify(lease: &Option<Lease>, port: u16) -> Result<()> {
         "系统 DNS 尚未进入保护入口"
     );
     let lease = lease.as_ref().unwrap();
-    let prefix = format!(
-        "State:/Network/Service/org.clashofrust.protection.{}",
-        lease.uid
-    );
+    let prefix = format!("State:/Network/Service/org.peko.protection.{}", lease.uid);
     let current = services()?;
     let sources = overlay::originals(&current, &lease.resolvers, &prefix);
     let plan = overlay::plan(&sources, &prefix, PORT)
@@ -440,7 +437,7 @@ pub(super) fn enable(
             "系统分域 DNS 与保护范围重叠，无法可靠阻止 DNS 回退，未启用保护"
         );
         ensure_nonconflicting_split(&snapshot.split_dns)?;
-        let prefix = format!("State:/Network/Service/org.clashofrust.protection.{uid}");
+        let prefix = format!("State:/Network/Service/org.peko.protection.{uid}");
         ensure!(
             services()?.keys().all(|key| !key.starts_with(&prefix)),
             "保护 DNS 解析器已存在，请先退出其他客户端"

@@ -4,10 +4,10 @@ use reqwest::{Client, Response, StatusCode, Url, header};
 use serde::{Deserialize, de::DeserializeOwned};
 use std::time::Duration;
 
-pub const RELEASES: &str = "https://github.com/Ive4/Clash-of-Rust/releases";
+pub const RELEASES: &str = "https://github.com/Ive4/Peko/releases";
 pub const API: Endpoints<'static> = Endpoints {
-    latest: "https://api.github.com/repos/Ive4/Clash-of-Rust/releases/latest",
-    first_page: "https://api.github.com/repos/Ive4/Clash-of-Rust/releases?per_page=10",
+    latest: "https://api.github.com/repos/Ive4/Peko/releases/latest",
+    first_page: "https://api.github.com/repos/Ive4/Peko/releases?per_page=10",
 };
 pub const RESPONSE_LIMIT: usize = 2 * 1024 * 1024;
 pub const PACKAGE_LIMIT: u64 = 512 * 1024 * 1024;
@@ -170,7 +170,7 @@ pub fn client(route: &Route) -> Result<Client> {
         .apply(
             crate::network::client_builder()
                 .no_proxy()
-                .user_agent(format!("Clash-of-Rust/{}", crate::VERSION))
+                .user_agent(format!("Peko/{}", crate::VERSION))
                 .connect_timeout(Duration::from_secs(5))
                 .timeout(REQUEST_TIMEOUT)
                 .redirect(reqwest::redirect::Policy::none()),

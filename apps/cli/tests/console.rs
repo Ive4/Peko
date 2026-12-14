@@ -1,7 +1,7 @@
 //! The console entry point must stay usable without a display or installed core.
 use std::process::Command;
-fn cor() -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_cor"));
+fn peko_cli() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_peko-cli"));
     command.env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
     command
 }
@@ -20,9 +20,9 @@ fn help_version_completion_and_usage_do_not_initialize_a_backend() {
         vec!["completion", "bash"],
         vec!["__complete", "config", "set", "theme_mode", ""],
     ] {
-        let result = cor()
+        let result = peko_cli()
             .args(arguments)
-            .env("CLASH_OF_RUST_DATA_DIR", root.path().join("unused"))
+            .env("PEKO_DATA_DIR", root.path().join("unused"))
             .output()
             .unwrap();
         assert!(
@@ -39,7 +39,7 @@ fn help_version_completion_and_usage_do_not_initialize_a_backend() {
         vec!["node", "list", "--typo"],
         vec!["config", "override", "apply"],
     ] {
-        let result = cor().args(arguments).output().unwrap();
+        let result = peko_cli().args(arguments).output().unwrap();
         assert_eq!(result.status.code(), Some(2));
         assert!(result.stdout.is_empty());
     }
@@ -52,8 +52,11 @@ fn help_uses_the_saved_language_and_accepts_a_read_only_override() {
     let contents = r#"{"language":"zh-CN"}"#;
     std::fs::write(&settings, contents).unwrap();
 
-    for (options, heading) in [(&[][..], "用法：cor "), (&["--lang=en"][..], "Usage: cor ")] {
-        let result = cor()
+    for (options, heading) in [
+        (&[][..], "用法：peko-cli "),
+        (&["--lang=en"][..], "Usage: peko-cli "),
+    ] {
+        let result = peko_cli()
             .args(["help", "profile", "add", "--data-dir"])
             .arg(root.path())
             .args(options)
@@ -71,11 +74,11 @@ fn agent_guide_is_discoverable_localized_and_available_offline() {
     let root = tempfile::tempdir().unwrap();
     let data = root.path().join("unused");
     let run = |arguments: &[&str]| {
-        let result = cor()
+        let result = peko_cli()
             .args(arguments)
             .arg("--resources")
             .arg(root.path().join("missing-resources"))
-            .env("CLASH_OF_RUST_DATA_DIR", &data)
+            .env("PEKO_DATA_DIR", &data)
             .output()
             .unwrap();
         assert!(result.status.success(), "{:?}", result.stderr);
@@ -95,9 +98,7 @@ fn agent_guide_is_discoverable_localized_and_available_offline() {
         }
         let markdown = run(&["--lang", language, "agent", "guide"]);
         assert!(markdown.starts_with(&format!("# Peko · {heading}\n")));
-        assert!(
-            markdown.contains("https://github.com/Ive4/Clash-of-Rust/blob/main/docs/README.md")
-        );
+        assert!(markdown.contains("https://github.com/Ive4/Peko/blob/main/docs/README.md"));
         for format in ["--json", "--jsonl"] {
             let json = run(&["agent", "guide", format, "--lang", language]);
             let envelope: serde_json::Value = serde_json::from_str(&json).unwrap();
@@ -106,15 +107,18 @@ fn agent_guide_is_discoverable_localized_and_available_offline() {
             assert_eq!(envelope["data"]["markdown"], markdown);
         }
     }
-    let completion = cor().args(["__complete", "agent", "g"]).output().unwrap();
+    let completion = peko_cli()
+        .args(["__complete", "agent", "g"])
+        .output()
+        .unwrap();
     assert!(completion.status.success());
     assert_eq!(completion.stdout, b"guide\n");
 }
 
 #[tokio::test]
 async fn dns_uses_only_the_controller_and_preserves_machine_output() {
-    use clash_client_core::config::atomic_write;
-    use clash_client_runtime::control::PROTOCOL;
+    use peko_client_core::config::atomic_write;
+    use peko_client_runtime::control::PROTOCOL;
     use serde_json::{Value, json};
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
@@ -183,14 +187,14 @@ async fn dns_uses_only_the_controller_and_preserves_machine_output() {
         }
     });
     for expected_success in [false, true] {
-        let mut command = tokio::process::Command::from(cor());
+        let mut command = tokio::process::Command::from(peko_cli());
         command
             .args(["--json", "dns", "fixture.test", "--timeout=2", "--data-dir"])
             .arg(root.path())
             .kill_on_drop(true);
         let output = tokio::select! {
             output = tokio::time::timeout(std::time::Duration::from_secs(5), command.output()) => output.unwrap().unwrap(),
-            _ = mixed.accept() => panic!("cor dns contacted the mixed port"),
+            _ = mixed.accept() => panic!("peko-cli dns contacted the mixed port"),
         };
         assert_eq!(output.status.success(), expected_success);
         if expected_success {
@@ -213,8 +217,8 @@ async fn dns_uses_only_the_controller_and_preserves_machine_output() {
 
 #[tokio::test]
 async fn logs_localize_human_output_and_search_but_preserve_raw_records() {
-    use clash_client_core::config::atomic_write;
-    use clash_client_runtime::control::PROTOCOL;
+    use peko_client_core::config::atomic_write;
+    use peko_client_runtime::control::PROTOCOL;
     use serde_json::{Value, json};
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
@@ -276,7 +280,7 @@ async fn logs_localize_human_output_and_search_but_preserve_raw_records() {
         }
     });
     let run = |language: &str, options: &[&str]| {
-        let mut command = tokio::process::Command::from(cor());
+        let mut command = tokio::process::Command::from(peko_cli());
         command
             .arg("logs")
             .args(options)
@@ -338,8 +342,8 @@ async fn logs_localize_human_output_and_search_but_preserve_raw_records() {
 #[tokio::test]
 async fn profile_list_localizes_human_output_and_preserves_machine_output() {
     use chrono::{DateTime, Local};
-    use clash_client_core::config::atomic_write;
-    use clash_client_runtime::control::PROTOCOL;
+    use peko_client_core::config::atomic_write;
+    use peko_client_runtime::control::PROTOCOL;
     use serde_json::{Value, json};
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
@@ -439,7 +443,7 @@ async fn profile_list_localizes_human_output_and_preserves_machine_output() {
         }
     });
     let list = |options: &[&str]| {
-        let mut command = cor();
+        let mut command = peko_cli();
         command
             .args(["profile", "list", "--timeout=2", "--data-dir"])
             .arg(root.path())
@@ -570,8 +574,8 @@ async fn mock_control_backend(
     root: &std::path::Path,
     mut respond: impl FnMut(&serde_json::Value) -> serde_json::Value + Send + 'static,
 ) -> tokio::task::JoinHandle<()> {
-    use clash_client_core::config::atomic_write;
-    use clash_client_runtime::control::PROTOCOL;
+    use peko_client_core::config::atomic_write;
+    use peko_client_runtime::control::PROTOCOL;
     use serde_json::{Value, json};
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
@@ -665,7 +669,7 @@ async fn profile_extension_cli_requires_confirmation_and_applies_the_reviewed_ca
     }).await;
 
     let invoke = |subcommand: &str| {
-        let mut command = tokio::process::Command::from(cor());
+        let mut command = tokio::process::Command::from(peko_cli());
         command
             .args(["--json", "--timeout=2", "--data-dir"])
             .arg(root.path());
@@ -734,7 +738,7 @@ async fn profile_extension_cli_requires_confirmation_and_applies_the_reviewed_ca
 }
 
 async fn subscription_backend(root: &std::path::Path) -> tokio::task::JoinHandle<()> {
-    use clash_client_core::{config, rule_manager::Document};
+    use peko_client_core::{config, rule_manager::Document};
     use serde_json::json;
 
     let meta = json!({"result": {
@@ -799,7 +803,7 @@ async fn notify_localizes_the_default_and_preserves_explicit_messages() {
         ("zh-CN", None, "喵!"),
         ("en", Some("用户正文: custom"), "用户正文: custom"),
     ] {
-        let mut command = cor();
+        let mut command = peko_cli();
         command
             .args([
                 "notify",
@@ -828,7 +832,7 @@ async fn rule_list_localizes_warnings_and_preserves_quiet_and_machine_output() {
     let root = tempfile::tempdir().unwrap();
     let server = subscription_backend(root.path()).await;
     let list = |language: &str, options: &[&str]| {
-        let mut command = cor();
+        let mut command = peko_cli();
         command
             .args(["rule", "list", "--timeout=2", "--data-dir"])
             .arg(root.path())
@@ -881,7 +885,7 @@ async fn profile_update_localizes_human_error_and_preserves_machine_output() {
     let root = tempfile::tempdir().unwrap();
     let server = subscription_backend(root.path()).await;
     let update = |language: &str, options: &[&str]| {
-        let mut command = cor();
+        let mut command = peko_cli();
         command
             .args(["profile", "update", "fixture", "--timeout=2", "--data-dir"])
             .arg(root.path())
@@ -938,7 +942,7 @@ fn usage_errors_follow_the_selected_language_without_initializing_the_backend() 
         ),
         (vec!["unknown"], "未知命令：unknown"),
     ] {
-        let result = cor()
+        let result = peko_cli()
             .args(arguments)
             .arg("--data-dir")
             .arg(root.path())
@@ -961,7 +965,7 @@ fn offline_node_list_localizes_invalid_saved_data_without_writing_it() {
     let profile = profile_dir.join(format!("{profile_id}.yaml"));
     std::fs::create_dir(&profile_dir).unwrap();
     let assert_localized_failure = |language, expected| {
-        let result = cor()
+        let result = peko_cli()
             .args([language, "node", "list", "--data-dir"])
             .arg(root.path())
             .output()
@@ -969,7 +973,10 @@ fn offline_node_list_localizes_invalid_saved_data_without_writing_it() {
         assert_eq!(result.status.code(), Some(1));
         assert!(result.stdout.is_empty());
         let stderr = String::from_utf8(result.stderr).unwrap();
-        assert!(stderr.starts_with(&format!("cor: {expected}")), "{stderr}");
+        assert!(
+            stderr.starts_with(&format!("peko-cli: {expected}")),
+            "{stderr}"
+        );
         assert!(!root.path().join("control.json").exists());
     };
     for (settings_text, profile_text, chinese, english) in [
@@ -1025,7 +1032,7 @@ fn english_cli_explains_confirmation_and_terminal_requirements() {
             "--json and --jsonl cannot be combined",
         ),
     ] {
-        let result = cor()
+        let result = peko_cli()
             .args(arguments)
             .args(["--lang=en", "--data-dir"])
             .arg(&data)
@@ -1048,7 +1055,7 @@ fn service_status_localizes_a_real_service_query_timeout() {
     let systemctl = root.path().join("systemctl");
     std::fs::write(&systemctl, "#!/bin/sh\nexec /bin/sleep 30\n").unwrap();
     std::fs::set_permissions(systemctl, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let result = cor()
+    let result = peko_cli()
         .args(["service", "status", "--lang=en", "--quiet", "--data-dir"])
         .arg(root.path().join("data"))
         .env("PATH", root.path())
@@ -1069,7 +1076,7 @@ fn service_status_localizes_a_real_service_query_timeout() {
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn service_status_localizes_native_failures_and_preserves_machine_errors() {
-    use clash_client_runtime::{config::Store, platform::cli_service};
+    use peko_client_runtime::{config::Store, platform::cli_service};
     use serde_json::{Value, json};
     use std::os::unix::fs::PermissionsExt;
 
@@ -1094,7 +1101,7 @@ async fn service_status_localizes_native_failures_and_preserves_machine_errors()
     .unwrap();
     std::fs::set_permissions(systemctl, std::fs::Permissions::from_mode(0o700)).unwrap();
     let status = |language: &str, format: Option<&str>| {
-        let mut command = cor();
+        let mut command = peko_cli();
         command
             .args([
                 "service",
@@ -1170,10 +1177,10 @@ fn help_reads_ordered_system_languages_on_first_install_and_upgrade() {
     let settings = data.join("settings.json");
     let legacy = r#"{"dark":true}"#;
     for (system, heading) in [
-        ("fr-FR:zh_CN:en", "用法：cor "),
-        ("zh-Hant-HK:en:zh_CN", "Usage: cor "),
+        ("fr-FR:zh_CN:en", "用法：peko-cli "),
+        ("zh-Hant-HK:en:zh_CN", "Usage: peko-cli "),
     ] {
-        let result = cor()
+        let result = peko_cli()
             .args(["help", "--data-dir"])
             .arg(&data)
             .env_remove("LC_ALL")
@@ -1206,7 +1213,7 @@ fn help_respects_linux_message_locale_precedence_and_c_locale() {
             None,
             "zh_CN.UTF-8",
             None,
-            "Usage: cor ",
+            "Usage: peko-cli ",
         ),
         (
             Some("zh_CN"),
@@ -1214,7 +1221,7 @@ fn help_respects_linux_message_locale_precedence_and_c_locale() {
             None,
             "zh_CN.UTF-8",
             None,
-            "Usage: cor ",
+            "Usage: peko-cli ",
         ),
         (
             None,
@@ -1222,7 +1229,7 @@ fn help_respects_linux_message_locale_precedence_and_c_locale() {
             None,
             "zh_CN.UTF-8",
             None,
-            "Usage: cor ",
+            "Usage: peko-cli ",
         ),
         (
             None,
@@ -1230,7 +1237,7 @@ fn help_respects_linux_message_locale_precedence_and_c_locale() {
             None,
             "zh_CN.UTF-8",
             None,
-            "Usage: cor ",
+            "Usage: peko-cli ",
         ),
         (
             None,
@@ -1238,7 +1245,7 @@ fn help_respects_linux_message_locale_precedence_and_c_locale() {
             Some("fr_FR.UTF-8"),
             "zh_CN.UTF-8",
             None,
-            "Usage: cor ",
+            "Usage: peko-cli ",
         ),
         (
             Some("fr:zh_CN"),
@@ -1246,7 +1253,7 @@ fn help_respects_linux_message_locale_precedence_and_c_locale() {
             None,
             "en_US.UTF-8",
             None,
-            "用法：cor ",
+            "用法：peko-cli ",
         ),
         (
             Some("fr:C:zh_CN"),
@@ -1254,7 +1261,7 @@ fn help_respects_linux_message_locale_precedence_and_c_locale() {
             None,
             "zh_CN.UTF-8",
             None,
-            "Usage: cor ",
+            "Usage: peko-cli ",
         ),
         (
             Some("fr"),
@@ -1262,7 +1269,7 @@ fn help_respects_linux_message_locale_precedence_and_c_locale() {
             None,
             "zh_CN.UTF-8",
             None,
-            "Usage: cor ",
+            "Usage: peko-cli ",
         ),
         (
             None,
@@ -1270,10 +1277,10 @@ fn help_respects_linux_message_locale_precedence_and_c_locale() {
             None,
             "en_US.UTF-8",
             Some("zh-CN"),
-            "用法：cor ",
+            "用法：peko-cli ",
         ),
     ] {
-        let mut command = cor();
+        let mut command = peko_cli();
         command
             .args(["help", "--data-dir"])
             .arg(&data)
@@ -1319,7 +1326,7 @@ fn update_status_reads_the_result_without_spawning_a_backend() {
             )
             .unwrap();
         }
-        let output = cor()
+        let output = peko_cli()
             .args(["--json", "--data-dir"])
             .arg(root.path())
             .args(["update", "status"])
@@ -1382,8 +1389,8 @@ fn update_status_localizes_known_results_without_changing_saved_or_json_messages
         ),
         (
             "failed",
-            "更新失败：DEB 安装失败（exit status: 1）：example details；恢复后台也失败：connection refused；请运行 cor start",
-            "Update failed: DEB installation failed (exit status: 1): example details; background recovery also failed: connection refused; run cor start",
+            "更新失败：DEB 安装失败（exit status: 1）：example details；恢复后台也失败：connection refused；请运行 peko-cli start",
+            "Update failed: DEB installation failed (exit status: 1): example details; background recovery also failed: connection refused; run peko-cli start",
         ),
         (
             "failed",
@@ -1392,8 +1399,8 @@ fn update_status_localizes_known_results_without_changing_saved_or_json_messages
         ),
         (
             "failed",
-            "已安装 0.6.7，但恢复后台失败：example details；请运行 cor status 检查后重试",
-            "Installed 0.6.7, but could not restore the background process: example details; check cor status and retry",
+            "已安装 0.6.7，但恢复后台失败：example details；请运行 peko-cli status 检查后重试",
+            "Installed 0.6.7, but could not restore the background process: example details; check peko-cli status and retry",
         ),
         (
             "failed",
@@ -1407,7 +1414,7 @@ fn update_status_localizes_known_results_without_changing_saved_or_json_messages
         });
         let saved = serde_json::to_vec(&record).unwrap();
         std::fs::write(&path, &saved).unwrap();
-        let mut command = cor();
+        let mut command = peko_cli();
         command
             .args(["--lang=en", "--data-dir"])
             .arg(root.path())
@@ -1420,7 +1427,7 @@ fn update_status_localizes_known_results_without_changing_saved_or_json_messages
         assert!(json_output.status.success());
         let value: serde_json::Value = serde_json::from_slice(&json_output.stdout).unwrap();
         assert_eq!(value["data"]["message"], message);
-        let chinese = cor()
+        let chinese = peko_cli()
             .args(["--lang=zh-CN", "--data-dir"])
             .arg(root.path())
             .args(["update", "status"])
@@ -1438,7 +1445,7 @@ fn network_check_localizes_offline_output_and_preserves_json() {
     let root = tempfile::tempdir().unwrap();
     let data = root.path().join("unused");
     let check = |options: &[&str]| {
-        let result = cor()
+        let result = peko_cli()
             .args(["network", "check", "example.test", "--data-dir"])
             .arg(&data)
             .args(options)
@@ -1491,7 +1498,7 @@ fn invalid_network_target_localizes_human_output_and_preserves_machine_output() 
     let root = tempfile::tempdir().unwrap();
     let data = root.path().join("unused");
     let check = |tool: &str, options: &[&str]| {
-        let result = cor()
+        let result = peko_cli()
             .args(["network", tool, "ftp://example.test", "--data-dir"])
             .arg(&data)
             .args(options)
@@ -1531,7 +1538,7 @@ fn invalid_network_target_localizes_human_output_and_preserves_machine_output() 
     assert!(invalid.stdout.is_empty());
     let error = String::from_utf8(invalid.stderr).unwrap();
     assert!(
-        error.starts_with("cor: Enter a domain or HTTP/HTTPS URL: Enter an HTTP/HTTPS URL\n"),
+        error.starts_with("peko-cli: Enter a domain or HTTP/HTTPS URL: Enter an HTTP/HTTPS URL\n"),
         "{error}"
     );
     assert!(!data.exists());
@@ -1541,7 +1548,7 @@ fn invalid_network_target_localizes_human_output_and_preserves_machine_output() 
 fn network_only_restart_does_not_spawn_a_missing_backend() {
     let root = tempfile::tempdir().unwrap();
     let data = root.path().join("data");
-    let result = cor()
+    let result = peko_cli()
         .args([
             "restart",
             "--network-only",
@@ -1605,7 +1612,7 @@ async fn rule_set_cli_uses_catalog_generation_and_reports_pending_activation() {
             None => panic!("missing backend command"),
         }
     }).await;
-    let mut command = cor();
+    let mut command = peko_cli();
     command
         .args(["--lang", "en", "--timeout=2", "--data-dir"])
         .arg(root.path())
@@ -1645,7 +1652,7 @@ async fn rule_set_cli_uses_catalog_generation_and_reports_pending_activation() {
         ],
     ] {
         let subcommand = arguments[1];
-        let mut command = cor();
+        let mut command = peko_cli();
         command
             .args(["--json", "--timeout=2", "--data-dir"])
             .arg(root.path())
@@ -1689,20 +1696,20 @@ async fn backup_commands_require_preview_and_confirmation() {
 
     let root = tempfile::tempdir().unwrap();
     let absent = root.path().join("untouched");
-    let unavailable = cor()
+    let unavailable = peko_cli()
         .args(["--lang=en", "--data-dir"])
         .arg(&absent)
         .args(["backup", "preview", "fixture.zip", "--scope", "profiles"])
         .output()
         .unwrap();
     assert_eq!(unavailable.status.code(), Some(3));
-    assert!(String::from_utf8_lossy(&unavailable.stderr).contains("cor run --no-core"));
+    assert!(String::from_utf8_lossy(&unavailable.stderr).contains("peko-cli run --no-core"));
     assert!(!absent.exists());
 
     let saved = root.path().join("settings.json");
     std::fs::write(&saved, b"{}").unwrap();
     let command = |path: &str, scope: Option<&str>, yes: bool| {
-        let mut command = cor();
+        let mut command = peko_cli();
         command
             .current_dir(root.path())
             .args(["--lang", "en", "--timeout=2", "--data-dir"])
@@ -1887,7 +1894,7 @@ async fn pac_commands_parse_and_report_errors_through_authenticated_control() {
         }
     }).await;
     let command = |arguments: &[&str], machine: bool| {
-        let mut command = tokio::process::Command::from(cor());
+        let mut command = tokio::process::Command::from(peko_cli());
         command
             .args(["--lang=en", "--timeout=2", "--data-dir"])
             .arg(root.path());
@@ -1942,18 +1949,18 @@ async fn pac_commands_parse_and_report_errors_through_authenticated_control() {
         report["error"]["next_action"]
             .as_str()
             .unwrap()
-            .contains("cor pac status")
+            .contains("peko-cli pac status")
     );
     let output = command(&["refresh"], false).output().await.unwrap();
     assert_eq!(output.status.code(), Some(1));
     let error = String::from_utf8(output.stderr).unwrap();
-    assert!(error.starts_with("cor: "));
+    assert!(error.starts_with("peko-cli: "));
     assert!(error.contains("built-in PAC"));
     server.abort();
 }
 
 fn diagnostics_command(root: &std::path::Path, arguments: &[&str]) -> tokio::process::Command {
-    let mut command = tokio::process::Command::from(cor());
+    let mut command = tokio::process::Command::from(peko_cli());
     command
         .args(["--lang=en", "--timeout=1", "--data-dir"])
         .arg(root)
@@ -1964,7 +1971,7 @@ fn diagnostics_command(root: &std::path::Path, arguments: &[&str]) -> tokio::pro
 
 #[tokio::test]
 async fn connection_history_commands_have_exit_codes_and_filters() {
-    use clash_client_runtime::engine::Snapshot;
+    use peko_client_runtime::engine::Snapshot;
     use serde_json::{Value, json};
 
     let root = tempfile::tempdir().unwrap();

@@ -1,7 +1,7 @@
 //! One command catalogue drives parsing, help and shell completions.
 use crate::messages;
 use anyhow::{Result, bail, ensure};
-use clash_client_core::config::{Language, LanguagePreference, Store};
+use peko_client_core::config::{Language, LanguagePreference, Store};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
@@ -1138,7 +1138,7 @@ fn validate(args: &Args) -> Result<()> {
         }
         "pac set" => {
             ensure!(
-                clash_client_runtime::engine::PacSource::subscription(&args.positional[0], true)
+                peko_client_runtime::engine::PacSource::subscription(&args.positional[0], true)
                     .is_ok(),
                 messages::pac_https_required(language)
             );
@@ -1176,7 +1176,7 @@ fn validate(args: &Args) -> Result<()> {
                 for token in raw.split(',') {
                     ensure!(
                         !token.trim().is_empty()
-                            && clash_client_core::doctor::Category::parse(token).is_some(),
+                            && peko_client_core::doctor::Category::parse(token).is_some(),
                         "{}",
                         match language {
                             Language::SimplifiedChinese => format!(
@@ -1215,7 +1215,7 @@ fn validate(args: &Args) -> Result<()> {
                 )
             );
             if let Some(raw) = args.get("fix-id") {
-                let known = clash_client_core::doctor::KNOWN_FIX_IDS.join(", ");
+                let known = peko_client_core::doctor::KNOWN_FIX_IDS.join(", ");
                 ensure!(
                     !raw.trim().is_empty(),
                     "{}",
@@ -1229,7 +1229,7 @@ fn validate(args: &Args) -> Result<()> {
                 for token in raw.split(',') {
                     let id = token.trim();
                     ensure!(
-                        !id.is_empty() && clash_client_core::doctor::is_known_fix_id(id),
+                        !id.is_empty() && peko_client_core::doctor::is_known_fix_id(id),
                         "{}",
                         match language {
                             Language::SimplifiedChinese => {
@@ -1336,10 +1336,10 @@ fn validate(args: &Args) -> Result<()> {
             messages::command_connection_close_requires_one_selection(language)
         ),
         "rule add" => {
-            clash_client_core::rule_manager::parts(&args.positional[0])?;
+            peko_client_core::rule_manager::parts(&args.positional[0])?;
         }
         "rule edit" => {
-            clash_client_core::rule_manager::parts(&args.positional[1])?;
+            peko_client_core::rule_manager::parts(&args.positional[1])?;
         }
         "rule move" => {
             ensure!(
@@ -1508,7 +1508,7 @@ fn parse_inner(input: impl IntoIterator<Item = String>, language: Language) -> R
     if !help {
         ensure!(
             (spec.min..=spec.max).contains(&positional.len()),
-            "{}cor {}",
+            "{}peko-cli {}",
             messages::help_usage_prefix(language),
             spec.usage
         );
@@ -1525,10 +1525,10 @@ pub fn localized_help(prefix: &str, language: Language) -> String {
     let usage = messages::help_usage_prefix(language);
     let command = messages::help_command_token(language);
     let options = messages::help_options_token(language);
-    let mut out = format!("Peko CLI {}\n\n", clash_client_core::VERSION);
+    let mut out = format!("Peko CLI {}\n\n", peko_client_core::VERSION);
     if prefix.is_empty() {
         let common = messages::help_common_commands(language);
-        out += &format!("{usage}cor <{command}> [{options}]\n\n{common}\n");
+        out += &format!("{usage}peko-cli <{command}> [{options}]\n\n{common}\n");
         for path in [
             "ui",
             "start",
@@ -1564,13 +1564,13 @@ pub fn localized_help(prefix: &str, language: Language) -> String {
             .join(messages::help_command_separator(language));
         let other = messages::help_other_commands(language);
         let full = messages::help_all_commands_and_options(language);
-        out += &format!("\n{other}{advanced}\n{full}cor help all\n");
+        out += &format!("\n{other}{advanced}\n{full}peko-cli help all\n");
     } else if prefix == "all" {
         let all = messages::help_all_commands(language);
-        out += &format!("{usage}cor <{command}> [{options}]\n\n{all}\n");
+        out += &format!("{usage}peko-cli <{command}> [{options}]\n\n{all}\n");
     } else if let Some(spec) = COMMANDS.iter().find(|s| s.path == prefix) {
         out += &format!(
-            "{}\n\n{usage}cor {}\n\n",
+            "{}\n\n{usage}peko-cli {}\n\n",
             spec.localized_description(language),
             spec.usage
         );
@@ -1583,7 +1583,7 @@ pub fn localized_help(prefix: &str, language: Language) -> String {
         }
     } else {
         let heading = messages::help_commands_heading(language);
-        out += &format!("{usage}cor {prefix} <{command}> [{options}]\n\n{heading}\n");
+        out += &format!("{usage}peko-cli {prefix} <{command}> [{options}]\n\n{heading}\n");
     }
     for spec in COMMANDS.iter().filter(|spec| {
         prefix == "all"
@@ -1601,21 +1601,21 @@ pub fn localized_help(prefix: &str, language: Language) -> String {
     let example = match prefix {
         "profile add" => Some(messages::help_example_profile_add(language)),
         "profile import" => Some(messages::help_example_profile_import(language)),
-        "node list" => Some("cor node list Proxy --sort latency --limit 50"),
+        "node list" => Some("peko-cli node list Proxy --sort latency --limit 50"),
         "node select" => Some(messages::help_example_node_select(language)),
-        "rule add" => Some("cor rule add 'DOMAIN-SUFFIX,example.com,DIRECT' --position 1"),
-        "rule shortcut" => Some("cor rule shortcut ads on"),
-        "connection list" => Some("cor connection list --watch --sort download-rate --jsonl"),
-        "connection history" => Some("cor connection history --failed --json"),
-        "connection diagnostics" => Some("cor connection diagnostics on"),
-        "dns results" => Some("cor dns results --filter example.test"),
-        "logs" => Some("cor logs --follow --level warning --filter DNS --jsonl"),
-        "config set" => Some("cor config set dns_override true"),
-        "ip-check" => Some("cor ip-check --category AI --output ai-report.json"),
-        "claude audit" => Some("cor claude audit --offline --output claude-audit.json"),
-        "doctor" => Some("cor doctor --online --json"),
-        "env" => Some("eval \"$(cor env --shell bash)\""),
-        "" => Some("cor start\n  cor proxy system\n  cor status --watch --jsonl"),
+        "rule add" => Some("peko-cli rule add 'DOMAIN-SUFFIX,example.com,DIRECT' --position 1"),
+        "rule shortcut" => Some("peko-cli rule shortcut ads on"),
+        "connection list" => Some("peko-cli connection list --watch --sort download-rate --jsonl"),
+        "connection history" => Some("peko-cli connection history --failed --json"),
+        "connection diagnostics" => Some("peko-cli connection diagnostics on"),
+        "dns results" => Some("peko-cli dns results --filter example.test"),
+        "logs" => Some("peko-cli logs --follow --level warning --filter DNS --jsonl"),
+        "config set" => Some("peko-cli config set dns_override true"),
+        "ip-check" => Some("peko-cli ip-check --category AI --output ai-report.json"),
+        "claude audit" => Some("peko-cli claude audit --offline --output claude-audit.json"),
+        "doctor" => Some("peko-cli doctor --online --json"),
+        "env" => Some("eval \"$(peko-cli env --shell bash)\""),
+        "" => Some("peko-cli start\n  peko-cli proxy system\n  peko-cli status --watch --jsonl"),
         _ => None,
     };
     if let Some(example) = example {
@@ -1742,10 +1742,10 @@ fn option_help(key: &str, command: &str, language: Language) -> String {
 
 pub fn completion(shell: &str) -> Result<String> {
     Ok(match shell {
-        "bash" => "_cor_complete() {\n  local IFS=$'\\n'\n  COMPREPLY=( $(cor __complete \"${COMP_WORDS[@]:1}\") )\n}\ncomplete -F _cor_complete cor\n".into(),
-        "zsh" => "#compdef cor\n_cor() {\n  local -a candidates\n  candidates=(\"${(@f)$(cor __complete \"${(@)words[2,-1]}\")}\")\n  compadd -a candidates\n}\ncompdef _cor cor\n".into(),
-        "fish" => "function __cor_complete\n  set -l tokens (commandline -opc)\n  set -e tokens[1]\n  cor __complete $tokens (commandline -ct)\nend\ncomplete -c cor -f -a '(__cor_complete)'\n".into(),
-        "powershell" => "Register-ArgumentCompleter -Native -CommandName cor -ScriptBlock {\n  param($wordToComplete, $commandAst, $cursorPosition)\n  $words = @($commandAst.CommandElements | Select-Object -Skip 1 | ForEach-Object { $_.Extent.Text.Trim('\"').Trim(\"'\") })\n  if ($words.Count -eq 0 -or $words[-1] -ne $wordToComplete) { $words += $wordToComplete }\n  cor __complete @words | ForEach-Object { [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_) }\n}\n".into(),
+        "bash" => "_cor_complete() {\n  local IFS=$'\\n'\n  COMPREPLY=( $(peko-cli __complete \"${COMP_WORDS[@]:1}\") )\n}\ncomplete -F _cor_complete peko-cli\n".into(),
+        "zsh" => "#compdef peko-cli\n_cor() {\n  local -a candidates\n  candidates=(\"${(@f)$(peko-cli __complete \"${(@)words[2,-1]}\")}\")\n  compadd -a candidates\n}\ncompdef _cor peko-cli\n".into(),
+        "fish" => "function __cor_complete\n  set -l tokens (commandline -opc)\n  set -e tokens[1]\n  peko-cli __complete $tokens (commandline -ct)\nend\ncomplete -c peko-cli -f -a '(__cor_complete)'\n".into(),
+        "powershell" => "Register-ArgumentCompleter -Native -CommandName peko-cli -ScriptBlock {\n  param($wordToComplete, $commandAst, $cursorPosition)\n  $words = @($commandAst.CommandElements | Select-Object -Skip 1 | ForEach-Object { $_.Extent.Text.Trim('\"').Trim(\"'\") })\n  if ($words.Count -eq 0 -or $words[-1] -ne $wordToComplete) { $words += $wordToComplete }\n  peko-cli __complete @words | ForEach-Object { [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_) }\n}\n".into(),
         _ => bail!("补全支持 bash、zsh、fish、powershell"),
     })
 }
@@ -1879,8 +1879,8 @@ fn position_candidates(path: &str, positional: &[String]) -> Vec<String> {
         ("rule shortcut", 1) => &["on", "off"],
         ("completion", 0) => &["bash", "zsh", "fish", "powershell"],
         ("fake-ip preset", 0) => &["none", "dustinwin", "dustinwin-lite"],
-        ("config get", 0) => clash_client_core::config::READABLE_SETTINGS,
-        ("config set", 0) => clash_client_core::config::MUTABLE_SETTINGS,
+        ("config get", 0) => peko_client_core::config::READABLE_SETTINGS,
+        ("config set", 0) => peko_client_core::config::MUTABLE_SETTINGS,
         ("config set", 1) => {
             return positional.first().map_or_else(Vec::new, |key| {
                 setting_values(key)
@@ -1903,10 +1903,16 @@ fn setting_values(key: &str) -> &'static [&'static str] {
         | "fake_ip"
         | "ipv6"
         | "udp"
+        | "proxy_groups_paginated"
+        | "profiles_paginated"
+        | "traffic_stats_enabled"
+        | "traffic_stats_record_hosts"
+        | "traffic_stats_record_apps"
         | "merge_same_ip_protocols"
         | "merge_same_ip_match_domains" => &["false", "true"],
         "merge_same_ip_protocol_priority" => &["recommended"],
         "auto_switch_policy" => &["balanced", "conservative", "sensitive", "classic"],
+        "log_level" => &["debug", "info", "warning", "error", "silent"],
         "theme_mode" => &["system", "light", "dark"],
         "language" => LanguagePreference::TAGS,
         "accent_color" => &["teal", "blue", "purple", "rose", "amber", "slate"],
@@ -1939,7 +1945,7 @@ pub(crate) fn option_values(path: &str, option: &str) -> &'static [&'static str]
             "privilege",
             "online",
         ],
-        "fix-id" if path == "doctor" => clash_client_core::doctor::KNOWN_FIX_IDS,
+        "fix-id" if path == "doctor" => peko_client_core::doctor::KNOWN_FIX_IDS,
         "source" if path == "geo update" => &["metacubex", "dustinwin-all", "dustinwin-lite"],
         "format" if path == "rule-set import" => &["yaml", "text", "mrs"],
         "format" if path == "rule-set apply-scheme" => &["mrs", "text"],
@@ -2077,7 +2083,7 @@ mod tests {
     }
     #[test]
     fn network_inspection_commands_validate_targets_and_options_independently() {
-        for tool in clash_client_core::network_tools::Tool::ALL {
+        for tool in peko_client_core::network_tools::Tool::ALL {
             let mut command = vec!["network", tool.id()];
             if tool.needs_target() {
                 command.push("🇰🇷 韩国 01");
@@ -2126,8 +2132,8 @@ mod tests {
     #[test]
     fn default_help_is_compact_and_full_help_keeps_compatible_commands() {
         let compact = help("");
-        assert!(compact.contains("cor help all"));
-        assert!(compact.contains("cor node help"));
+        assert!(compact.contains("peko-cli help all"));
+        assert!(compact.contains("peko-cli node help"));
         assert!(!compact.contains("profile import"));
         let full = args(&["help", "all"]).unwrap();
         assert!(full.help);
@@ -2240,7 +2246,7 @@ mod tests {
             assert!(help(&path).contains("已移除"));
             assert!(help("all").contains(&path));
         }
-        for tool in clash_client_core::network_tools::Tool::ALL {
+        for tool in peko_client_core::network_tools::Tool::ALL {
             assert!(menu.contains(&format!("network {}", tool.id())));
             assert!(candidates.lines().any(|candidate| candidate == tool.id()));
         }

@@ -1,6 +1,6 @@
 "use strict";
 document.documentElement.classList.add("js");
-const REPO = "Fu021/Clash-of-Rust";
+const REPO = "Ive4/Peko";
 const WEB = `https://github.com/${REPO}`;
 const API = `https://api.github.com/repos/${REPO}`;
 const ZH = document.documentElement.lang === "zh-CN";
@@ -106,7 +106,7 @@ function visitorIdentifier() {
       resolve(null);
       return;
     }
-    const request = indexedDB.open("cor-site-visitors", 1);
+    const request = indexedDB.open("peko-site-visitors", 1);
     request.onupgradeneeded = () => request.result.createObjectStore("browser");
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
@@ -138,7 +138,7 @@ async function showVisitors(slot) {
   const identifier = await visitorIdentifier().catch(() => null);
   const response = await fetch("/api/visitors", {
     method: identifier ? "POST" : "GET",
-    headers: identifier ? { "X-Cor-Visitor": identifier } : {},
+    headers: identifier ? { "X-Peko-Visitor": identifier } : {},
     credentials: "omit",
     redirect: "error",
     signal: AbortSignal.timeout(4000),

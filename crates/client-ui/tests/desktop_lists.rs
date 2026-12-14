@@ -78,14 +78,14 @@ slint::slint! {
     export component SettingsScrollProbe inherits Window {
         title: "SettingsScrollProbe";
         preferred-width: 740px; preferred-height: 460px;
+        in-out property <float> text-scale <=> Theme.text-scale;
         in-out property <length> offset <=> UiData.scroll-settings;
         in-out property <string> draft <=> UiData.mixed-port;
         out property <int> active-section: settings.active-section;
         out property <color> selected-color: Theme.accent-wash;
-        property <int> navigation-request: -1;
+        in-out property <int> navigation-request <=> settings.navigation-request;
         settings := SettingsPage {
             width: parent.width; height: parent.height;
-            navigation-request <=> root.navigation-request;
         }
     }
 
@@ -193,7 +193,7 @@ fn headless(width: u32, height: u32) -> (Rc<MinimalSoftwareWindow>, Rc<Cell<Dura
 
 #[test]
 fn theme_cards_keep_equal_width_and_select_their_own_theme_after_reflow() {
-    use clash_client_ui as desktop;
+    use peko_client_ui as desktop;
 
     let (adapter, clock) = headless(1440, 800);
     let window = desktop::AppWindow::new().unwrap();
@@ -267,7 +267,7 @@ fn theme_cards_keep_equal_width_and_select_their_own_theme_after_reflow() {
 
 #[test]
 fn proxy_node_columns_keep_the_same_width_across_themes_and_rows() {
-    use clash_client_ui as desktop;
+    use peko_client_ui as desktop;
 
     let (adapter, clock) = headless(950, 700);
     let window = desktop::AppWindow::new().unwrap();
@@ -544,7 +544,7 @@ fn yaml_drag_selection_scrolls_at_a_capped_speed_and_accepts_the_wheel() {
 
 #[test]
 fn node_pagination_returns_to_the_first_row_before_showing_a_one_node_page() {
-    use clash_client_ui as desktop;
+    use peko_client_ui as desktop;
 
     let (adapter, clock) = headless(950, 700);
     let window = desktop::AppWindow::new().unwrap();
@@ -675,8 +675,8 @@ fn node_pagination_returns_to_the_first_row_before_showing_a_one_node_page() {
 
 #[test]
 fn desktop_connections_cancel_close_when_a_refresh_replaces_the_pressed_row() {
-    use clash_client_ui::models::reconcile;
     use i_slint_core::{input::TouchPhase, lengths::LogicalPoint, platform::InternalEvent};
+    use peko_client_ui::models::reconcile;
 
     let (adapter, clock) = headless(1050, 540);
     let desktop = DesktopConnectionsProbe::new().unwrap();
@@ -823,7 +823,6 @@ fn desktop_connections_cancel_close_when_a_refresh_replaces_the_pressed_row() {
 
 #[test]
 fn desktop_connections_keyboard_and_accessibility_close_the_intended_row() {
-    use clash_client_ui::models::reconcile;
     use i_slint_core::{
         accessibility::{
             AccessibilityAction, AccessibleStringProperty, SupportedAccessibilityAction,
@@ -832,6 +831,7 @@ fn desktop_connections_keyboard_and_accessibility_close_the_intended_row() {
         items::ItemRc,
         window::WindowInner,
     };
+    use peko_client_ui::models::reconcile;
 
     let (adapter, clock) = headless(1050, 540);
     let desktop = DesktopConnectionsProbe::new().unwrap();
@@ -939,7 +939,6 @@ fn desktop_connections_keyboard_and_accessibility_close_the_intended_row() {
 
 #[test]
 fn desktop_logs_keep_focus_for_the_same_record_and_reject_a_replaced_row() {
-    use clash_client_ui::models::reconcile;
     use i_slint_core::{
         accessibility::{
             AccessibilityAction, AccessibleStringProperty, accessible_descendents,
@@ -948,6 +947,7 @@ fn desktop_logs_keep_focus_for_the_same_record_and_reject_a_replaced_row() {
         items::ItemRc,
         window::WindowInner,
     };
+    use peko_client_ui::models::reconcile;
 
     let (adapter, clock) = headless(950, 540);
     let desktop = DesktopLogsProbe::new().unwrap();
@@ -1444,6 +1444,114 @@ fn settings_navigation_switches_categories_and_preserves_drafts() {
 }
 
 #[test]
+fn settings_page_adapts_layout_across_widths_and_text_scales() {
+    let (adapter, clock) = headless(1280, 800);
+    let settings = SettingsScrollProbe::new().unwrap();
+    let targets = Rc::new(RefCell::new(
+        std::collections::BTreeMap::<String, Vec<f32>>::new(),
+    ));
+    let measured = targets.clone();
+    let geometry = settings.global::<UiGeometry>();
+    geometry.on_measured(move |key, bounds| {
+        measured
+            .borrow_mut()
+            .insert(key.to_string(), bounds.iter().collect());
+    });
+    geometry.set_enabled(true);
+    settings.show().unwrap();
+
+    // Wide viewport: settings cards stretch to the full content width instead of leaving a void on the right.
+    for width in [950u32, 1280u32] {
+        adapter.set_size(slint::PhysicalSize::new(width, 800));
+        settings.set_text_scale(1.0);
+        advance(&clock, Duration::from_millis(300));
+        targets.borrow_mut().clear();
+        geometry.set_revision(geometry.get_revision().wrapping_add(1));
+        frame(&adapter, width as usize, 800);
+
+        let bounds = targets.borrow();
+        let guide = &bounds["settings-open-guide"];
+        let language = &bounds["language"];
+        let right_edge = guide[0] + guide[2];
+        assert!(
+            (right_edge - (width as f32 - 16.0)).abs() <= 4.0,
+            "settings card did not expand to full width at {width}px: guide={guide:?}"
+        );
+        assert!(
+            (language[0] + language[2] - right_edge).abs() <= 4.0,
+            "language select right edge mismatch at {width}px: language={language:?}, guide={guide:?}"
+        );
+        let tab0 = &bounds["settings-section:0"];
+        let tab5 = &bounds["settings-section:5"];
+        assert!(
+            (tab0[1] - tab5[1]).abs() <= 1.0,
+            "inline tabs should stay on one row at {width}px: tab0={tab0:?}, tab5={tab5:?}"
+        );
+    }
+
+    // Narrow / 1.5x text scale: FormRow controls stack below titles without clipping.
+    adapter.set_size(slint::PhysicalSize::new(680, 700));
+    settings.set_text_scale(1.5);
+    advance(&clock, Duration::from_millis(300));
+    targets.borrow_mut().clear();
+    geometry.set_revision(geometry.get_revision().wrapping_add(1));
+    frame(&adapter, 680, 700);
+    {
+        let bounds = targets.borrow();
+        let tab5 = &bounds["settings-section:5"];
+        assert!(
+            tab5[0] + tab5[2] <= 680.5,
+            "inline tab overflows 680px viewport: tab5={tab5:?}"
+        );
+        let language = &bounds["language"];
+        let guide = &bounds["settings-open-guide"];
+        assert!(
+            language[0] <= 20.0 && language[0] + language[2] <= 680.0,
+            "stacked language select should align left within viewport: {language:?}"
+        );
+        assert!(
+            guide[0] <= 20.0 && guide[0] + guide[2] <= 680.0,
+            "stacked guide button should align left within viewport: {guide:?}"
+        );
+    }
+
+    // Extra narrow width at 1.5x text scale: inline tabs and interval presets wrap cleanly inside viewport.
+    settings.set_navigation_request(4);
+    adapter.set_size(slint::PhysicalSize::new(540, 700));
+    settings.set_text_scale(1.5);
+    advance(&clock, Duration::from_millis(300));
+    targets.borrow_mut().clear();
+    geometry.set_revision(geometry.get_revision().wrapping_add(1));
+    frame(&adapter, 540, 700);
+    {
+        let bounds = targets.borrow();
+        let tab0 = &bounds["settings-section:0"];
+        let tab2 = &bounds["settings-section:2"];
+        let tab5 = &bounds["settings-section:5"];
+        assert!(
+            tab2[1] > tab0[1] + tab0[3] - 1.0,
+            "inline tabs should wrap into additional rows when narrower than single-row width: tab0={tab0:?}, tab2={tab2:?}"
+        );
+        assert!(
+            tab5[0] + tab5[2] <= 540.5,
+            "wrapped tab overflows 540px viewport: tab5={tab5:?}"
+        );
+        let preset_first = &bounds["subscription-interval-preset:0"];
+        let preset_last = &bounds["subscription-interval-preset:1440"];
+        assert!(
+            preset_last[1] > preset_first[1] + preset_first[3] - 1.0,
+            "interval presets should wrap into 2x2 grid when very narrow: first={preset_first:?}, last={preset_last:?}"
+        );
+        assert!(
+            preset_last[0] + preset_last[2] <= 540.5,
+            "interval preset overflows narrow viewport: {preset_last:?}"
+        );
+    }
+
+    settings.hide().unwrap();
+}
+
+#[test]
 fn subscriptions_keep_uniform_card_heights_without_density_toggle() {
     let (adapter, clock) = headless(950, 640);
     let page = DesktopSubscriptionsProbe::new().unwrap();
@@ -1545,7 +1653,7 @@ fn subscriptions_keep_uniform_card_heights_without_density_toggle() {
 
 #[test]
 fn auto_managed_proxy_group_cards_block_select_node_while_preserving_delay() {
-    use clash_client_ui as desktop;
+    use peko_client_ui as desktop;
 
     let (adapter, clock) = headless(950, 700);
     let window = desktop::AppWindow::new().unwrap();
@@ -1665,7 +1773,7 @@ fn auto_managed_proxy_group_cards_block_select_node_while_preserving_delay() {
 
 #[test]
 fn group_switch_policy_selector_renders_only_for_auto_groups_and_dispatches_selection() {
-    use clash_client_ui as desktop;
+    use peko_client_ui as desktop;
 
     let (adapter, clock) = headless(950, 700);
     let window = desktop::AppWindow::new().unwrap();
@@ -1808,7 +1916,7 @@ fn group_switch_policy_selector_renders_only_for_auto_groups_and_dispatches_sele
 
 #[test]
 fn desktop_window_renders_subtle_outer_border_and_hides_it_when_maximized() {
-    use clash_client_ui as desktop;
+    use peko_client_ui as desktop;
 
     let (adapter, clock) = headless(950, 700);
     let window = desktop::AppWindow::new().unwrap();
@@ -1871,7 +1979,7 @@ fn desktop_window_renders_subtle_outer_border_and_hides_it_when_maximized() {
 
 #[test]
 fn desktop_window_rounded_corners_keep_continuous_border_across_dpi_scales() {
-    use clash_client_ui as desktop;
+    use peko_client_ui as desktop;
 
     fn has_border_coverage(
         pixel: slint::Rgb8Pixel,
@@ -2072,7 +2180,7 @@ fn desktop_window_rounded_corners_keep_continuous_border_across_dpi_scales() {
 
 #[test]
 fn opening_desktop_dialogs_and_notices_does_not_retrigger_window_property_sync() {
-    use clash_client_ui as desktop;
+    use peko_client_ui as desktop;
 
     struct TrackingWindowAdapter {
         window: slint::Window,
@@ -2241,7 +2349,7 @@ fn opening_desktop_dialogs_and_notices_does_not_retrigger_window_property_sync()
 
 #[test]
 fn home_connections_align_four_left_columns_matching_connections_page() {
-    use clash_client_ui as desktop;
+    use peko_client_ui as desktop;
 
     let (adapter, clock) = headless(950, 700);
     let window = desktop::AppWindow::new().unwrap();

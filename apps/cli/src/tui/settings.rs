@@ -2,12 +2,14 @@ use super::form::{self, Form};
 use super::model::Page;
 use crate::messages;
 use anyhow::{Context, Result, ensure};
-use clash_client_core::{
-    config::{AutoSwitchPolicy, Language, LanguagePreference, SubscriptionGroupConflictPolicy},
+use peko_client_core::{
+    config::{
+        AutoSwitchPolicy, Language, LanguagePreference, LogLevel, SubscriptionGroupConflictPolicy,
+    },
     proxy_order::NodeSort,
 };
-use clash_client_runtime::control::{Command, Poll};
-use clash_client_runtime::engine::ProxyMode;
+use peko_client_runtime::control::{Command, Poll};
+use peko_client_runtime::engine::ProxyMode;
 use serde_json::{Value, json};
 
 pub(super) const KEYS: &[&str] = &[
@@ -16,6 +18,7 @@ pub(super) const KEYS: &[&str] = &[
     "claude_protection",
     "tui_node_sort",
     "language",
+    "log_level",
     "mixed_port",
     "dns_override",
     "fake_ip",
@@ -59,9 +62,8 @@ const NETWORK_KEYS: &[&str] = &[
 
 pub(super) fn category(key: &str, language: Language) -> &'static str {
     match key {
-        "run_mode" | "proxy_mode" | "claude_protection" | "tui_node_sort" | "language" => {
-            messages::tui_settings_category_general(language)
-        }
+        "run_mode" | "proxy_mode" | "claude_protection" | "tui_node_sort" | "language"
+        | "log_level" => messages::tui_settings_category_general(language),
         key if NETWORK_KEYS.contains(&key) => messages::tui_settings_category_network(language),
         "update_prereleases" => messages::tui_settings_category_updates(language),
         "active_profile" => messages::tui_settings_category_subscriptions(language),
@@ -134,7 +136,7 @@ pub(super) fn title(key: &str, language: Language) -> &str {
 
 pub(super) fn language_display(preference: LanguagePreference, language: Language) -> &'static str {
     preference.explicit().map_or_else(
-        || clash_client_core::messages::settings_language_follow_system(language),
+        || peko_client_core::messages::settings_language_follow_system(language),
         Language::native_name,
     )
 }
@@ -172,7 +174,7 @@ fn proxy_mode_label(mode: ProxyMode, language: Language) -> &'static str {
 }
 
 fn proxy_selection_label(
-    selection: clash_client_runtime::engine::ProxySelection,
+    selection: peko_client_runtime::engine::ProxySelection,
     language: Language,
 ) -> String {
     let selection = selection.normalized();
@@ -208,7 +210,7 @@ pub(super) fn value(poll: &Poll, key: &str, language: Language) -> Value {
                 .iter()
                 .find(|profile| Some(&profile.id) == poll.meta.settings.active_profile.as_ref())
                 .is_some_and(|profile| {
-                    clash_client_core::rule_manager::ProfileRules::for_profile(
+                    peko_client_core::rule_manager::ProfileRules::for_profile(
                         &poll.meta.settings,
                         &profile.id,
                         profile.builtin,
@@ -252,6 +254,7 @@ pub(super) fn display(poll: &Poll, key: &str, language: Language) -> String {
         )
         .into(),
         "auto_switch_policy" => poll.meta.settings.auto_switch_policy.label(language).into(),
+        "log_level" => poll.meta.settings.log_level.label(language).into(),
         "merge_same_ip_protocol_priority" => poll
             .meta
             .settings
@@ -268,7 +271,7 @@ pub(super) fn display(poll: &Poll, key: &str, language: Language) -> String {
         }
         "fake_ip_disabled_defaults" => {
             let disabled = poll.meta.settings.fake_ip_disabled_defaults.len();
-            let defaults = clash_client_core::config::DEFAULT_FAKE_IP_EXCLUSIONS.len();
+            let defaults = peko_client_core::config::DEFAULT_FAKE_IP_EXCLUSIONS.len();
             messages::tui_fake_ip_disabled_count(language, defaults, disabled)
         }
         "run_mode" => routing_mode_label(value.as_str().unwrap_or(""), language).into(),
@@ -297,10 +300,10 @@ fn group_conflict_label(
 ) -> &'static str {
     match policy {
         SubscriptionGroupConflictPolicy::PreferLocal => {
-            clash_client_core::messages::subscription_group_conflict_prefer_local(language)
+            peko_client_core::messages::subscription_group_conflict_prefer_local(language)
         }
         SubscriptionGroupConflictPolicy::PreferUpdated => {
-            clash_client_core::messages::subscription_group_conflict_prefer_updated(language)
+            peko_client_core::messages::subscription_group_conflict_prefer_updated(language)
         }
     }
 }
@@ -504,6 +507,11 @@ pub(super) fn open(poll: &Poll, key: &str, language: Language) -> Result<Form> {
                 ),
             ],
         ),
+        "log_level" => choices(
+            &mut form,
+            1,
+            &LogLevel::ALL.map(|level| (level.as_str(), level.label(language))),
+        ),
         "tui_node_sort" => choices(
             &mut form,
             1,
@@ -589,7 +597,7 @@ pub(super) fn command_in(args: &crate::args::Args, language: Language) -> Result
         "config set" => {
             ensure!(
                 KEYS.contains(&first.as_str())
-                    && clash_client_core::config::MUTABLE_SETTINGS.contains(&first.as_str()),
+                    && peko_client_core::config::MUTABLE_SETTINGS.contains(&first.as_str()),
                 "{}",
                 messages::tui_settings_use_dedicated_action(language)
             );

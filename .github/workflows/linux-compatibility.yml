@@ -17,8 +17,8 @@ on:
 env:
   BUILD_INPUTS_DIR: dependency-snapshot
   PYTHONDONTWRITEBYTECODE: '1'
-  COR_CI_EXTENDED_TESTS: 'false'
-  COR_CI_LINUX_USER_TESTS: 'false'
+  PEKO_CI_EXTENDED_TESTS: 'false'
+  PEKO_CI_LINUX_USER_TESTS: 'false'
 permissions:
   actions: read
   contents: read
@@ -71,7 +71,7 @@ jobs:
         run: python3 scripts/build_inputs.py versions
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
-          python-version: ${{ env.COR_PYTHON }}
+          python-version: ${{ env.PEKO_PYTHON }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: dependency-snapshot
@@ -97,7 +97,7 @@ jobs:
         id: vm-downloads
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
-          path: ${{ runner.temp }}/cor-host-apt
+          path: ${{ runner.temp }}/peko-host-apt
           key: ${{ steps.vm-tools.outputs.key }}
           restore-keys: ${{ steps.vm-tools.outputs.prefix }}
       - name: Install virtual machine tools
@@ -105,7 +105,7 @@ jobs:
         shell: python
         env:
           QEMU_PACKAGES: ${{ matrix.qemu }}
-          COR_LINUX_APT_CACHE: ${{ runner.temp }}/cor-host-apt
+          PEKO_LINUX_APT_CACHE: ${{ runner.temp }}/peko-host-apt
         run: |
           import os, pathlib, subprocess
           import sys
@@ -120,7 +120,7 @@ jobs:
         if: matrix.qemu != '' && github.ref == 'refs/heads/main' && steps.vm-downloads.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
-          path: ${{ runner.temp }}/cor-host-apt
+          path: ${{ runner.temp }}/peko-host-apt
           key: ${{ steps.vm-tools.outputs.key }}
       - name: Verify the installed CI candidate on the target distribution
         env:
@@ -129,9 +129,9 @@ jobs:
           SUITE: ${{ inputs.suite }}
           RELEASE: ${{ matrix.release }}
           EXPECTED_ARCH: ${{ matrix.arch }}
-          COR_LINUX_TOOLS_DIR: ${{ runner.temp }}/cor-linux-tools
-          COR_LINUX_UPDATE_FROM_CI: ${{ matrix.arch == 'x64' && inputs.update_from_ci || '' }}
-          COR_LINUX_UPDATE_RELEASE: ${{ matrix.arch == 'x64' && inputs.update_release || '' }}
+          PEKO_LINUX_TOOLS_DIR: ${{ runner.temp }}/peko-linux-tools
+          PEKO_LINUX_UPDATE_FROM_CI: ${{ matrix.arch == 'x64' && inputs.update_from_ci || '' }}
+          PEKO_LINUX_UPDATE_RELEASE: ${{ matrix.arch == 'x64' && inputs.update_release || '' }}
         run: >
           python3 scripts/linux_ci.py verify --package-run-id "$SOURCE_RUN"
           --suite "$SUITE" --release "$RELEASE" --expect-arch "$EXPECTED_ARCH"

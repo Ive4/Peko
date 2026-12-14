@@ -111,7 +111,7 @@ class DocumentationTests(unittest.TestCase):
 
 class LinuxGuestTests(unittest.TestCase):
     def test_guest_environment_accepts_only_a_provisioned_local_vm(self):
-        with patch.dict(os.environ, {'COR_LINUX_GUEST': 'true'}, clear=True), \
+        with patch.dict(os.environ, {'PEKO_LINUX_GUEST': 'true'}, clear=True), \
                 patch.object(guest.sys, 'platform', 'linux'), \
                 patch.object(guest.os, 'geteuid', return_value=1000, create=True) as uid, \
                 patch.object(guest, 'LOCAL_GUEST_MARKER') as marker, \
@@ -182,7 +182,7 @@ class WindowsGnuPackageTests(unittest.TestCase):
             steps[2],
             [
                 'cargo', 'build', '--target-dir', str(build.ROOT/'target/desktop'),
-                '-p', 'clash-of-rust', '-p', 'clash-desktop-ui', '-p', 'clash-cli',
+                '-p', 'peko', '-p', 'peko-desktop-ui', '-p', 'peko-cli', '-p', 'peko-tun-launcher',
                 '--release', '--locked', '--bins',
             ],
         )
@@ -352,7 +352,7 @@ class ArtifactTests(unittest.TestCase):
             marker = root / 'source-commit.txt'
             with patch.object(artifacts, 'ROOT', root), \
                     patch.object(artifacts.subprocess, 'check_output') as git, \
-                    patch.dict(os.environ, {'COR_LINUX_GUEST': 'true', 'GITHUB_ACTIONS': 'true'}):
+                    patch.dict(os.environ, {'PEKO_LINUX_GUEST': 'true', 'GITHUB_ACTIONS': 'true'}):
                 marker.write_text(self.commit + '\n')
                 self.assertEqual(artifacts.commit(), self.commit)
                 marker.write_text('unverified-source')
@@ -435,7 +435,7 @@ class ArtifactTests(unittest.TestCase):
                 artifacts.wait_package(client, 42, 'linux', 'x64', self.commit)
 
     def test_vm_package_fetch_checks_archives_and_receipts_before_using_them(self):
-        package = f'Clash-of-Rust-{self.version}-linux-amd64.deb'
+        package = build.package_filename(self.version, 'linux-amd64.deb')
         binary = b'isolated-tun-test'
         payload = b'verified-deb'
         receipt = {'schema': 1, 'tests_passed': True, 'system': 'linux', 'arch': 'x64',
@@ -501,8 +501,8 @@ class ArtifactTests(unittest.TestCase):
                 return json.dumps({'reason': 'compiler-artifact', 'profile': {'test': True},
                                    'executable': str(root/'target'/name),
                                    'target': {'name': name, 'kind': [kind], 'src_path': str(root/'source.rs')}})
-            entries = [message('clash_of_rust', 'lib'), message('clash_client_core', 'lib'),
-                       message('clash-of-rust', 'bin'), message('ui_models', 'test'),
+            entries = [message('peko', 'lib'), message('peko_client_core', 'lib'),
+                       message('peko', 'bin'), message('ui_models', 'test'),
                        message('memory_benchmark', 'example')]
             with patch.object(artifacts, 'ROOT', root):
                 with self.assertRaisesRegex(ValueError, 'Required proxy/TUN'):
@@ -523,7 +523,7 @@ class ArtifactTests(unittest.TestCase):
         header = bytearray(64)
         header[:6] = b'\x7fELF\x02\x01'
         struct.pack_into('<H', header, 18, 62)
-        for path in (payload/'clash-of-rust', payload/'clash-desktop-ui', payload/'clash-tun-launcher', payload/'cor', resources/'meow'):
+        for path in (payload/'peko', payload/'peko-desktop-ui', payload/'peko-tun-launcher', payload/'peko-cli', resources/'meow'):
             path.write_bytes(header)
         (payload/'LICENSE').write_text('fixture license')
         (resources/'Meow-LICENSE.txt').write_text('fixture core license')
@@ -547,7 +547,7 @@ class ArtifactTests(unittest.TestCase):
             tests[name] = 'tests/'+name
         records = {path.relative_to(root/'input').as_posix():
                    {'sha256': build.sha256(path), 'size': path.stat().st_size,
-                    'executable': path.name in tests or path.name in ('clash-of-rust', 'clash-desktop-ui', 'clash-tun-launcher', 'cor', 'meow')}
+                    'executable': path.name in tests or path.name in ('peko', 'peko-desktop-ui', 'peko-tun-launcher', 'peko-cli', 'meow')}
                    for path in (root/'input').rglob('*') if path.is_file()}
         manifest = {'schema': artifacts.BUILD_SCHEMA, 'commit': self.commit, 'version': self.version, 'system': 'linux',
                     'arch': 'x64', 'profile': 'release', 'cargo_lock_sha256': build.sha256(root/'Cargo.lock'),
@@ -569,7 +569,7 @@ class ArtifactTests(unittest.TestCase):
                 # Cleanup must still reject a payload missing the smoke test
                 # consumed by the packaging jobs.
                 manifest = copy.deepcopy(original)
-                del manifest['files']['payload/clash-desktop-ui']
+                del manifest['files']['payload/peko-desktop-ui']
                 build.write_json(root/'input/manifest.json', manifest)
                 with self.assertRaisesRegex(ValueError, 'required native payload'):
                     artifacts.verify_build(root/'input', 'linux', 'x64', self.commit)
@@ -584,7 +584,7 @@ class ArtifactTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     artifacts.verify_build(root/'input', 'linux', 'x64', self.commit)
                 build.write_json(root/'input/manifest.json', original)
-                (root/'input/payload/clash-of-rust').write_bytes(b'corrupt executable')
+                (root/'input/payload/peko').write_bytes(b'corrupt executable')
                 with self.assertRaises(ValueError):artifacts.verify_build(root/'input', 'linux', 'x64', self.commit)
 
     def test_local_staging_preserves_uploaded_identity_and_checks_payload_and_archive(self):
@@ -602,7 +602,7 @@ class ArtifactTests(unittest.TestCase):
                  patch.object(artifacts, 'release_module') as network:
                 artifacts.stage_local_build(archive, root/'staged', 'linux', 'x64',
                                             self.commit, 123, 'a'*64)
-                self.assertEqual(json.loads((root/'staged/source-artifact.json').read_text()),
+                self.assertEqual(json.loads((root/'staged/source-artifact.json').read_text(encoding='utf-8')),
                                  {'id': 123, 'name': 'build-linux-x64', 'digest': 'sha256:'+'a'*64})
                 network.assert_not_called()
                 with self.assertRaises(ValueError):
@@ -629,8 +629,8 @@ class ArtifactTests(unittest.TestCase):
                         'upstream': {'linux': {'image': image}, 'meow': meow}}
             manifest['build_inputs'] = snapshot
             manifest['linux_baseline'] = {'distribution': '20.04', 'image': image}
-            names = ('payload/clash-of-rust', 'payload/clash-desktop-ui', 'payload/clash-tun-launcher',
-                     'payload/cor', 'payload/resources/meow', 'tests/core_integration')
+            names = ('payload/peko', 'payload/peko-desktop-ui', 'payload/peko-tun-launcher',
+                     'payload/peko-cli', 'payload/resources/meow', 'tests/core_integration')
             manifest['linux_elf'] = {name: {'sha256': manifest['files'][name]['sha256'],
                                             'glibc': ['GLIBC_2.31']} for name in names}
             with patch.object(artifacts, 'ROOT', root), patch.object(artifacts, 'package_version', return_value=self.version), \
@@ -701,9 +701,9 @@ class ArtifactTests(unittest.TestCase):
             with patch.object(artifacts, 'ROOT', root), patch.object(artifacts, 'package_version', return_value=self.version):
                 destination = root/'restored'
                 artifacts.fetch_build(client(), 77, 'linux', 'x64', destination, self.commit)
-                self.assertEqual(build.sha256(destination/'payload/clash-of-rust'), build.sha256(root/'input/payload/clash-of-rust'))
+                self.assertEqual(build.sha256(destination/'payload/peko'), build.sha256(root/'input/payload/peko'))
                 if build.os.name != 'nt':
-                    self.assertEqual((destination/'payload/clash-of-rust').stat().st_mode & 0o777, 0o755)
+                    self.assertEqual((destination/'payload/peko').stat().st_mode & 0o777, 0o755)
                 for key in ('bad_outer', 'bad_inner'):
                     with self.subTest(key=key), self.assertRaises(ValueError):
                         artifacts.fetch_build(client(**{key: True}), 77, 'linux', 'x64', root/key, self.commit)
@@ -716,7 +716,7 @@ class ArtifactTests(unittest.TestCase):
              patch.object(module, 'package_version', return_value=self.version), \
              patch.object(module, 'run') as run, patch.object(build, 'download') as download:
             resources, binary = module.build_inputs(args, self.version)
-            self.assertEqual(binary, Path('ci-build/payload/clash-of-rust'))
+            self.assertEqual(binary, Path('ci-build/payload/peko'))
             self.assertEqual(resources, Path('ci-build/payload/resources'))
             run.assert_not_called(); download.assert_not_called()
             with self.assertRaises(ValueError):module.build_inputs(args, '9.9.9')
@@ -737,15 +737,15 @@ class ArtifactTests(unittest.TestCase):
                      'peak_extra_heap_bytes': 1048576, 'retained_extra_heap_bytes': 524288}
                     for workload in ('rules', 'connections', 'proxies')
                     for mode in ('streamed', 'buffered') for refresh in (1, 5)]
-            (output/'api.jsonl').write_text('\n'.join(json.dumps(row) for row in rows))
+            (output/'api.jsonl').write_text('\n'.join(json.dumps(row) for row in rows), encoding='utf-8')
             sample = {'elapsed_ms': 0, 'gui': {'rss_bytes': 1048576}, 'core': {'rss_bytes': 2097152}, 'total': {'pss_bytes': None}}
             for scene in ('home', 'proxies-collapsed', 'proxies-search', 'home-after-proxies'):
-                (output/(scene+'.jsonl')).write_text(json.dumps(sample))
+                (output/(scene+'.jsonl')).write_text(json.dumps(sample), encoding='utf-8')
             metadata = {'source_commit': self.commit, 'version': self.version, 'profile': 'release',
                         'repetitions': 1, 'workload': 'light', 'rows': 1000,
                         'gui_fixture': {'nodes': 100, 'groups': 5, 'rules': 1000}}
             with patch.dict(build.os.environ, {}, clear=True):module.summarize(output, metadata)
-            report = (output/'README.md').read_text()
+            report = (output/'README.md').read_text(encoding='utf-8')
             self.assertIn('| proxies | streamed | 5 | 1.00 | 0.50 |', report)
             self.assertIn('| home | 1.00 | 2.00 | unknown |', report)
             self.assertIn('100 nodes, 5 groups × 100 members, 1,000 rules', report)

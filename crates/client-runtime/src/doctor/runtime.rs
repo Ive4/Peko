@@ -1,5 +1,5 @@
 use crate::control::{self, Command, Endpoint, Meta, Owner, Remote};
-use clash_client_core::{
+use peko_client_core::{
     api::Api,
     config::{Language, Store},
     doctor::{ActionKind, Category, CheckResult, EvidenceEntry, FixTier, Remediation, Status},
@@ -136,7 +136,7 @@ pub(super) fn check_backend(probe: &BackendProbe, language: Language) -> CheckRe
                 )
                 .to_owned(),
             steps: vec![],
-            command: Some("cor status".into()),
+            command: Some("peko-cli status".into()),
             blocked_reason: None,
         });
     }
@@ -172,7 +172,7 @@ pub(super) fn check_backend(probe: &BackendProbe, language: Language) -> CheckRe
                 )
                 .to_owned(),
             steps: vec![],
-            command: Some("cor start".into()),
+            command: Some("peko-cli start".into()),
             blocked_reason: None,
         });
     }
@@ -207,7 +207,7 @@ pub(super) fn check_backend(probe: &BackendProbe, language: Language) -> CheckRe
                 )
                 .to_owned(),
             steps: vec![],
-            command: Some("cor diagnose --offline --output cor-diagnose.json".into()),
+            command: Some("peko-cli diagnose --offline --output peko-diagnose.json".into()),
             blocked_reason: None,
         });
     }
@@ -267,7 +267,7 @@ pub(super) async fn check_core(probe: &BackendProbe, language: Language) -> Chec
                 )
                 .to_owned(),
             steps: vec![],
-            command: Some("cor start".into()),
+            command: Some("peko-cli start".into()),
             blocked_reason: None,
         };
         if meta.settings.claude_protection.is_some() {
@@ -384,7 +384,7 @@ pub(super) async fn check_core(probe: &BackendProbe, language: Language) -> Chec
                 )
                 .to_owned(),
             steps: vec![],
-            command: Some("cor restart".into()),
+            command: Some("peko-cli restart".into()),
             blocked_reason: None,
         }),
         Err(_) => CheckResult::issue(
@@ -411,7 +411,7 @@ pub(super) async fn check_core(probe: &BackendProbe, language: Language) -> Chec
                 )
                 .to_owned(),
             steps: vec![],
-            command: Some("cor restart".into()),
+            command: Some("peko-cli restart".into()),
             blocked_reason: None,
         }),
     }
@@ -421,10 +421,14 @@ pub(super) async fn check_core(probe: &BackendProbe, language: Language) -> Chec
 pub(super) fn cli_executable() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let name = exe.file_stem()?.to_str()?;
-    if name == "cor" {
+    if name == "peko-cli" {
         return Some(exe);
     }
-    let sibling = exe.with_file_name(if cfg!(windows) { "cor.exe" } else { "cor" });
+    let sibling = exe.with_file_name(if cfg!(windows) {
+        "peko-cli.exe"
+    } else {
+        "peko-cli"
+    });
     sibling.is_file().then_some(sibling)
 }
 
@@ -482,7 +486,7 @@ pub(super) async fn inspect_cli_service(
                             )
                             .to_owned(),
                         steps: vec![],
-                        command: Some("cor service install --yes".into()),
+                        command: Some("peko-cli service install --yes".into()),
                         blocked_reason: None,
                     });
                     return (
@@ -730,7 +734,7 @@ async fn inspect_linux_service(
                     )
                     .to_owned(),
                 steps: vec![],
-                command: Some("cor service remove --yes && cor service install --yes".into()),
+                command: Some("peko-cli service remove --yes && peko-cli service install --yes".into()),
                 blocked_reason: None,
             }),
             CliServiceState {
@@ -846,7 +850,7 @@ async fn inspect_macos_service(
             CliServiceState::default(),
         );
     };
-    let plist_path = PathBuf::from(home).join("Library/LaunchAgents/org.clash-of-rust.cli.plist");
+    let plist_path = PathBuf::from(home).join("Library/LaunchAgents/org.peko.cli.plist");
     let text = match std::fs::read_to_string(&plist_path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -900,7 +904,7 @@ async fn inspect_macos_service(
         // SAFETY: geteuid takes no pointers and always succeeds on Unix.
         libc::geteuid()
     };
-    let target = format!("gui/{uid}/org.clash-of-rust.cli");
+    let target = format!("gui/{uid}/org.peko.cli");
     let query = tokio::time::timeout(
         Duration::from_secs(3),
         tokio::process::Command::new("launchctl")
@@ -937,7 +941,9 @@ async fn inspect_macos_service(
                     )
                     .to_owned(),
                 steps: vec![],
-                command: Some("cor service remove --yes && cor service install --yes".into()),
+                command: Some(
+                    "peko-cli service remove --yes && peko-cli service install --yes".into(),
+                ),
                 blocked_reason: None,
             }),
             CliServiceState {

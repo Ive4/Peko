@@ -20,7 +20,7 @@
     <h2>Choose a tool. Enter a target. Read the result.</h2>
     <p>Open Network diagnostics, choose a tool and enter a domain or URL. Options and results stay in one card; leaving the page clears them.</p>
     {{shot:network}}
-    <details class="benchmark-details"><summary>See the terminal interface</summary><div class="benchmark-body">{{terminal:network}}<p>Run <code>cor</code>, press <kbd>6</kbd> and use <kbd>←</kbd> / <kbd>→</kbd> to choose a tool. Press <kbd>/</kbd> to enter a target, then Enter to finish and Enter again to run.</p></div></details>
+    <details class="benchmark-details"><summary>See the terminal interface</summary><div class="benchmark-body">{{terminal:network}}<p>Run <code>peko-cli</code>, press <kbd>6</kbd> and use <kbd>←</kbd> / <kbd>→</kbd> to choose a tool. Press <kbd>/</kbd> to enter a target, then Enter to finish and Enter again to run.</p></div></details>
     <div class="interface-links"><a href="guide.html#checks">GUI manual</a><a href="tui.html#network">TUI manual</a><a href="cli.html#network">CLI manual</a><a href="#check">Explore the checks ↓</a></div>
   </section>
   <section id="choose">
@@ -44,7 +44,7 @@
   <section id="runtime">
     <h2>Rules, configuration and runtime status</h2>
     <p id="explain">The <a href="#check">website check</a> shows the matched rule and policy chain of a real request.</p>
-    <p><span id="rule"></span><span id="config-diff"></span>Read configuration with <code>cor config get</code> or <code>cor config effective</code>; validate with <code>cor config check</code>.</p>
+    <p><span id="rule"></span><span id="config-diff"></span>Read configuration with <code>peko-cli config get</code> or <code>peko-cli config effective</code>; validate with <code>peko-cli config check</code>.</p>
     <p><span id="traffic"></span><span id="node"></span><span id="performance"></span>See Connections for individual traffic, Proxies for node details, and Home or diagnostics for core status.</p>
   </section>
 
@@ -75,11 +75,11 @@
     <p>After a real check, press <kbd>e</kbd>, enter a path and confirm the JSON export. If writing fails, change the path and retry; demo mode does not write files.</p>
     <h3>From the command line</h3>
     <p>Add <code>--json</code> to print the report, or <code>--output FILE</code> to save it.</p>
-<pre class="term" aria-label="Saving a report"><span class="p">$ </span>cor network phase example.com --seconds 5
-<span class="p">$ </span>cor network stability example.com --count 10 --interval-ms 500
-<span class="p">$ </span>cor network check example.com --json
-<span class="p">$ </span>cor network tls example.com --output tls-report.json</pre>
-    <p>The JSON holds <code>schema</code>, <code>tool</code>, a <code>target</code> reduced to its origin, <code>elapsed_ms</code>, <code>status</code> and a list of <code>entries</code>. Each entry has a <code>label</code>, a <code>detail</code>, a <code>code</code> and <code>success</code>, where <code>null</code> means a note or something that could not be confirmed. <code>cor network check</code> keeps its earlier JSON shape.</p>
+<pre class="term" aria-label="Saving a report"><span class="p">$ </span>peko-cli network phase example.com --seconds 5
+<span class="p">$ </span>peko-cli network stability example.com --count 10 --interval-ms 500
+<span class="p">$ </span>peko-cli network check example.com --json
+<span class="p">$ </span>peko-cli network tls example.com --output tls-report.json</pre>
+    <p>The JSON holds <code>schema</code>, <code>tool</code>, a <code>target</code> reduced to its origin, <code>elapsed_ms</code>, <code>status</code> and a list of <code>entries</code>. Each entry has a <code>label</code>, a <code>detail</code>, a <code>code</code> and <code>success</code>, where <code>null</code> means a note or something that could not be confirmed. <code>peko-cli network check</code> keeps its earlier JSON shape.</p>
   </section>
 
   <section id="where">
@@ -88,8 +88,8 @@
       <tbody>
         <tr><th scope="row">Desktop window</th><td>Open Network diagnostics directly from the sidebar. Input, action and result share one card.</td></tr>
         <tr><th scope="row">Android</th><td>The same tools, reached from the Tools entry. Route trace depends on the system having traceroute.</td></tr>
-        <tr><th scope="row">Command line</th><td><code>cor network</code> followed by the tool and its target, on Windows, Linux and macOS.</td></tr>
-        <tr><th scope="row">Terminal interface</th><td>Run <code>cor</code> and press <kbd>6</kbd> to open Network. Use <kbd>←</kbd> / <kbd>→</kbd> to change tools. Press <kbd>/</kbd> to enter a target, then Enter to finish and Enter again to run. Press <kbd>Esc</kbd> to cancel.</td></tr>
+        <tr><th scope="row">Command line</th><td><code>peko-cli network</code> followed by the tool and its target, on Windows, Linux and macOS.</td></tr>
+        <tr><th scope="row">Terminal interface</th><td>Run <code>peko-cli</code> and press <kbd>6</kbd> to open Network. Use <kbd>←</kbd> / <kbd>→</kbd> to change tools. Press <kbd>/</kbd> to enter a target, then Enter to finish and Enter again to run. Press <kbd>Esc</kbd> to cancel.</td></tr>
       </tbody>
     </table>
     <p style="margin-top:1.4rem"><a class="more" href="download.html">Download stable</a> · <a href="{{docs}}/network-tools.md" target="_blank" rel="noopener">Technical details (Chinese)</a></p>

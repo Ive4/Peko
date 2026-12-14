@@ -40,8 +40,8 @@ fn advance(clock: &Cell<Duration>, duration: Duration) {
     }
 }
 
-fn populate_sample_doctor_data(window: &clash_client_ui::AppWindow) {
-    use clash_client_ui::{DoctorCategoryItem, DoctorCheckItem, DoctorFixItem, UiData};
+fn populate_sample_doctor_data(window: &peko_client_ui::AppWindow) {
+    use peko_client_ui::{DoctorCategoryItem, DoctorCheckItem, DoctorFixItem, UiData};
 
     let data = window.global::<UiData>();
     data.set_page(11);
@@ -201,7 +201,7 @@ fn populate_sample_doctor_data(window: &clash_client_ui::AppWindow) {
 
 #[test]
 fn doctor_page_renders_across_sizes_themes_and_scales_with_valid_geometry() {
-    use clash_client_ui::{AppWindow, Theme, UiData, UiGeometry};
+    use peko_client_ui::{AppWindow, Theme, UiData, UiGeometry};
 
     let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     let clock = Rc::new(Cell::new(Duration::ZERO));

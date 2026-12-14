@@ -16,7 +16,7 @@ unsafe extern "C" {
 }
 
 pub(super) fn read() -> Result<Routes> {
-    let name = cf::string("Clash of Rust network recovery")?;
+    let name = cf::string("Peko network recovery")?;
     let store = cf::Owned::new(unsafe {
         SCDynamicStoreCreate(ptr::null(), name.0, None, ptr::null_mut())
     })?;

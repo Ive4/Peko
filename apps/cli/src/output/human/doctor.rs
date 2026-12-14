@@ -1,7 +1,7 @@
 use super::fields::clean;
 use anyhow::Result;
-use clash_client_core::config::Language;
-use clash_client_core::doctor::{CategorySummary, DoctorReport, FixReport, Status};
+use peko_client_core::config::Language;
+use peko_client_core::doctor::{CategorySummary, DoctorReport, FixReport, Status};
 use serde_json::Value;
 use std::io::Write;
 
@@ -156,8 +156,8 @@ fn write_report(out: &mut dyn Write, report: &DoctorReport, language: Language) 
             out,
             "{}",
             language.text(
-                "提示：运行 cor doctor --online 可附加本地代理外网闭环与 DNS 对照检查。",
-                "Tip: run cor doctor --online to include proxy loopback and DNS comparison probes.",
+                "提示：运行 peko-cli doctor --online 可附加本地代理外网闭环与 DNS 对照检查。",
+                "Tip: run peko-cli doctor --online to include proxy loopback and DNS comparison probes.",
             )
         )?;
     }
@@ -278,7 +278,7 @@ pub(super) fn write(out: &mut dyn Write, value: &Value, language: Language) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
-    use clash_client_core::doctor::{
+    use peko_client_core::doctor::{
         ActionKind, Category, CheckResult, EvidenceEntry, FixItemResult, FixItemStatus, FixTier,
         Remediation,
     };
@@ -320,7 +320,7 @@ mod tests {
                     )
                     .to_owned(),
             ],
-            command: Some("cor config set mixed_port 7891".into()),
+            command: Some("peko-cli config set mixed_port 7891".into()),
             blocked_reason: Some(
                 language
                     .text("Claude 保护启用中。", "Claude protection is active.")
@@ -342,7 +342,7 @@ mod tests {
                     "[FAIL] 混合端口 (network.mixed_port)",
                     "证据：mixed_port=7890, suggested_port=7891",
                     "建议修复：切换到空闲端口 7891。",
-                    "命令：cor config set mixed_port 7891",
+                    "命令：peko-cli config set mixed_port 7891",
                     "限制：Claude 保护启用中。",
                     "汇总：通过 1 · 警告 0 · 失败 1",
                 ],
@@ -356,7 +356,7 @@ mod tests {
                     "[FAIL] Mixed port (network.mixed_port)",
                     "Evidence: mixed_port=7890, suggested_port=7891",
                     "Suggested fix: Switch to free port 7891.",
-                    "Command: cor config set mixed_port 7891",
+                    "Command: peko-cli config set mixed_port 7891",
                     "Blocked: Claude protection is active.",
                     "Summary: Pass 1 · Warn 0 · Fail 1",
                 ],
@@ -428,7 +428,7 @@ mod tests {
                                 .text("需管理员授权。", "Requires admin.")
                                 .to_owned(),
                         ),
-                        command: Some("cor proxy tun".into()),
+                        command: Some("peko-cli proxy tun".into()),
                         elapsed_ms: 0,
                     },
                 ]
@@ -451,7 +451,7 @@ mod tests {
                         status: FixItemStatus::Failed,
                         summary: language.text("失败。", "Failed.").to_owned(),
                         detail: Some("io error".into()),
-                        command: Some("cor proxy off".into()),
+                        command: Some("peko-cli proxy off".into()),
                         elapsed_ms: 2,
                     },
                 ]

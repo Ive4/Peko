@@ -91,7 +91,7 @@ impl Session {
             .canonicalize()?
             .parent()
             .context("无法定位 TUN 助手")?
-            .join("clash-tun-launcher");
+            .join("peko-tun-launcher");
         let mut command = tokio::process::Command::new(launcher);
         command.args([
             "--macos-bridge",
@@ -359,7 +359,7 @@ fn serve(socket: &Path, uid: u32, token: &str, idle_limit: Duration) -> Result<(
     // Freeze the authorized executable in a root-private directory. A later
     // user-space app replacement must never change what this lease executes.
     let frozen = tempfile::Builder::new()
-        .prefix("clash-core-root-")
+        .prefix("peko-core-root-")
         .tempdir()?;
     let core = frozen.path().join("meow");
     std::fs::copy(&source, &core)?;

@@ -1,8 +1,8 @@
 use super::*;
-use clash_client_core::config::profile_extensions::{
+use peko_client_core::config::profile_extensions::{
     ExtensionMode, ProfileExtension, StandardExtension,
 };
-use clash_client_core::subscription::schedule::PendingUpdate;
+use peko_client_core::subscription::schedule::PendingUpdate;
 use std::{
     collections::BTreeMap,
     sync::{
@@ -193,7 +193,7 @@ async fn mobile_profile_extensions_confirm_snapshot_and_refresh_with_the_same_ap
         )
         .unwrap();
     let (cold, _) = Session::cold_android_runtime(root.path(), true).unwrap();
-    assert!(cold.contains("PROCESS-NAME,org.example.browser,cor-application-"));
+    assert!(cold.contains("PROCESS-NAME,org.example.browser,peko-application-"));
 
     let new_raw = RAW.replace("192.0.2.1", "192.0.2.2");
     let update = PendingUpdate::capture(session.profile().clone(), &session.store).unwrap();

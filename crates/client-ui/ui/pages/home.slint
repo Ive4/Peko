@@ -31,7 +31,7 @@ component ProxyMethodIndicator inherits Rectangle {
     accessible-label: root.label;
     accessible-action-default => { if root.interactive { root.clicked(); } }
     forward-focus: key-scope;
-    min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+    min-width: 0px; preferred-width: indicator-content.preferred-width; horizontal-stretch: 1;
     border-radius: 7px;
     border-width: 1px;
     border-color: root.interactive && root.keyboard-focus && key-scope.has-focus ? Theme.ink
@@ -45,10 +45,10 @@ component ProxyMethodIndicator inherits Rectangle {
         : root.interactive && area.has-hover ? Theme.chrome-hover : transparent;
     opacity: root.enabled ? 1 : (root.active ? 0.72 : 0.48);
     animate background, border-color, opacity { duration: Motion.fast; enabled: Motion.active; }
-    HorizontalLayout {
+    indicator-content := HorizontalLayout {
         x: 0px; y: root.press-offset; width: parent.width; height: parent.height;
-        padding-left: 5px; padding-right: 5px;
-        spacing: 5px; alignment: center; cross-axis-alignment: center;
+        padding-left: 4px; padding-right: 4px;
+        spacing: 4px; alignment: center; cross-axis-alignment: center;
         Rectangle {
             width: 7px; height: 7px; border-radius: 3.5px;
             horizontal-stretch: 0; vertical-stretch: 0;
@@ -111,7 +111,7 @@ component ProxyMethodBar inherits Rectangle {
     HorizontalLayout {
         padding: 3px; spacing: 3px; cross-axis-alignment: center;
         ProxyMethodIndicator {
-            height: parent.height - 6px; label: @tr("系统代理");
+            height: parent.height - 6px; label: @tr("系统");
             geometry-key: "proxy-toggle:system";
             active: root.system-active; error: root.system-error; enabled: root.enabled;
             clicked => { root.toggled("system"); }
@@ -131,35 +131,241 @@ component ProxyMethodBar inherits Rectangle {
     }
 }
 
+component ProfileLink inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <length> font-size: 12px * Theme.text-scale;
+    in property <string> geometry-key;
+    callback clicked();
+    property <bool> interactive: root.enabled && !ControlAccess.modal-blocked() && !ControlAccess.notice-blocked();
+    property <bool> keyboard-focus: false;
+    if UiGeometry.enabled && root.geometry-key != "": GeometryTarget {
+        key: root.geometry-key;
+        bounds: [root.absolute-position.x, root.absolute-position.y, root.width, root.height];
+    }
+    height: max(22px, root.font-size * 1.4 + 4px);
+    min-width: 0px;
+    preferred-width: label.preferred-width + 12px;
+    max-width: label.preferred-width + 12px;
+    horizontal-stretch: 1;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: root.interactive && root.keyboard-focus && key-scope.has-focus ? Theme.ink
+        : root.interactive && area.has-hover ? Theme.line : transparent;
+    background: root.interactive && area.has-hover ? Theme.chrome-hover : transparent;
+    animate background, border-color { duration: Motion.fast; enabled: Motion.active; }
+    accessible-role: button;
+    accessible-enabled: root.interactive;
+    accessible-label: root.text;
+    accessible-action-default => { if root.interactive { root.clicked(); } }
+    forward-focus: key-scope;
+    label := Caption {
+        x: 6px; y: 0px; width: max(0px, parent.width - 12px); height: parent.height;
+        text: root.text;
+        font-size: root.font-size;
+        color: root.interactive && area.has-hover ? Theme.ink : Theme.secondary;
+        horizontal-alignment: left;
+    }
+    key-scope := FocusScope {
+        enabled: root.interactive;
+        focus-gained(reason) => { root.keyboard-focus = reason == FocusReason.tab-navigation; }
+        key-pressed(event) => {
+            root.keyboard-focus = true;
+            if event.text == "\n" || event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    area := TouchArea {
+        enabled: root.interactive;
+        mouse-cursor: pointer;
+        clicked => {
+            root.keyboard-focus = false;
+            key-scope.focus();
+            root.clicked();
+        }
+    }
+}
+
+component HeroNodeTitle inherits Rectangle {
+    in property <string> text;
+    in property <length> font-size: 21px * Theme.text-scale;
+    in property <bool> enabled: true;
+    callback clicked();
+    property <bool> interactive: root.enabled && !ControlAccess.modal-blocked() && !ControlAccess.notice-blocked();
+    property <bool> keyboard-focus: false;
+    height: max(30px, node.preferred-height);
+    border-radius: 6px;
+    border-width: root.interactive && root.keyboard-focus && key-scope.has-focus ? 1px : 0px;
+    border-color: Theme.ink;
+    accessible-role: button;
+    accessible-enabled: root.interactive;
+    accessible-label: root.text;
+    accessible-action-default => { if root.interactive { root.clicked(); } }
+    forward-focus: key-scope;
+    node := Label {
+        width: parent.width; height: parent.height;
+        text: root.text;
+        font-size: root.font-size; font-weight: 600;
+        color: root.interactive && area.has-hover ? Theme.accent : Theme.ink;
+    }
+    key-scope := FocusScope {
+        enabled: root.interactive;
+        focus-gained(reason) => { root.keyboard-focus = reason == FocusReason.tab-navigation; }
+        key-pressed(event) => {
+            root.keyboard-focus = true;
+            if event.text == "\n" || event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    area := TouchArea {
+        enabled: root.interactive;
+        mouse-cursor: pointer;
+        clicked => {
+            root.keyboard-focus = false;
+            key-scope.focus();
+            root.clicked();
+        }
+    }
+}
+
 component TelemetryCell inherits Rectangle {
     in property <string> title;
     in property <string> value;
     in property <string> detail;
     in property <brush> value-color: Theme.ink;
     in property <bool> interactive: false;
+    in property <string> geometry-key;
     callback clicked();
+    property <bool> active: root.interactive && !ControlAccess.modal-blocked() && !ControlAccess.notice-blocked();
+    property <bool> keyboard-focus: false;
+    if UiGeometry.enabled && root.geometry-key != "": GeometryTarget {
+        key: root.geometry-key;
+        bounds: [root.absolute-position.x, root.absolute-position.y, root.width, root.height];
+    }
     preferred-width: 0px; min-width: 0px; horizontal-stretch: 1;
     height: content.preferred-height;
-    background: root.interactive && area.has-hover ? Theme.chrome-hover : transparent;
-    border-radius: 8px;
+    background: root.active && area.has-hover ? Theme.chrome-hover : transparent;
+    border-radius: 0px;
+    border-width: root.active && root.keyboard-focus && key-scope.has-focus ? 1px : 0px;
+    border-color: Theme.ink;
     animate background { duration: Motion.fast; enabled: Motion.active; }
+    accessible-role: button;
+    accessible-enabled: root.active;
+    accessible-label: root.title + " · " + root.value + (root.detail != "" ? " · " + root.detail : "");
+    accessible-action-default => { if root.active { root.clicked(); } }
+    forward-focus: key-scope;
+    key-scope := FocusScope {
+        enabled: root.active;
+        focus-gained(reason) => { root.keyboard-focus = reason == FocusReason.tab-navigation; }
+        key-pressed(event) => {
+            root.keyboard-focus = true;
+            if event.text == "\n" || event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
     area := TouchArea {
-        enabled: root.interactive;
-        mouse-cursor: root.interactive ? pointer : default;
-        clicked => { root.clicked(); }
+        enabled: root.active;
+        mouse-cursor: root.active ? pointer : default;
+        clicked => {
+            root.keyboard-focus = false;
+            key-scope.focus();
+            root.clicked();
+        }
     }
     content := VerticalLayout {
-        padding-left: 14px; padding-right: 12px; padding-top: 11px; padding-bottom: 11px;
-        spacing: 3px;
-        Caption { text: root.title; font-size: 11.5px * Theme.text-scale; color: Theme.muted; }
-        Label { text: root.value; font-size: 18px * Theme.text-scale; font-weight: 600; color: root.value-color; }
-        Caption { text: root.detail; font-size: 11.5px * Theme.text-scale; }
+        padding-left: 14px; padding-right: 12px; padding-top: 9px; padding-bottom: 9px;
+        spacing: 2px;
+        Caption { text: root.title; font-size: 11.5px * Theme.text-scale; color: Theme.muted; preferred-width: 0px; }
+        Label { text: root.value; font-size: 17px * Theme.text-scale; font-weight: 600; color: root.value-color; preferred-width: 0px; }
+        Caption { text: root.detail; font-size: 11.5px * Theme.text-scale; preferred-width: 0px; }
+    }
+}
+
+component HomeTelemetryGrid inherits VerticalLayout {
+    in property <bool> modal-free: true;
+    spacing: 0px;
+    HorizontalLayout {
+        spacing: 0px; vertical-stretch: 1;
+        TelemetryCell {
+            title: @tr("↓ 下载速率");
+            value: UiData.running ? UiData.download-rate : "—";
+            value-color: UiData.running ? Theme.accent : Theme.muted;
+            detail: @tr("累计 {}", UiData.download-total);
+            interactive: root.modal-free;
+            clicked => { UiActions.dispatch(Intent.navigate, "12", ""); }
+        }
+        Rectangle { width: 1px; background: Theme.subtle-line; }
+        TelemetryCell {
+            title: @tr("↑ 上传速率");
+            value: UiData.running ? UiData.upload-rate : "—";
+            value-color: UiData.running ? Theme.success : Theme.muted;
+            detail: @tr("累计 {}", UiData.upload-total);
+            interactive: root.modal-free;
+            clicked => { UiActions.dispatch(Intent.navigate, "12", ""); }
+        }
+    }
+    Divider { }
+    HorizontalLayout {
+        spacing: 0px; vertical-stretch: 1;
+        TelemetryCell {
+            geometry-key: "home-telemetry:delay";
+            title: @tr("节点延迟");
+            value: UiData.running ? (UiData.home-node-delay != "" ? UiData.home-node-delay : "—") : "—";
+            value-color: UiData.running ? Theme.tone-color(UiData.home-node-delay-tone) : Theme.muted;
+            detail: UiData.running
+                ? (UiData.home-node-route != "" ? UiData.home-node-route : @tr("当前出站节点"))
+                : @tr("内核未运行");
+            interactive: root.modal-free;
+            clicked => { UiActions.dispatch(Intent.navigate, "1", ""); }
+        }
+        Rectangle { width: 1px; background: Theme.subtle-line; }
+        TelemetryCell {
+            title: @tr("活跃连接");
+            value: UiData.running ? UiData.connection-count : "0";
+            detail: UiData.running ? @tr("当前内核连接") : @tr("内核未运行");
+            interactive: root.modal-free;
+            clicked => { UiActions.dispatch(Intent.navigate, "3", ""); }
+        }
+    }
+    Divider { }
+    HorizontalLayout {
+        spacing: 0px; vertical-stretch: 1;
+        TelemetryCell {
+            geometry-key: "home-telemetry:subscription";
+            title: @tr("订阅用量");
+            value: UiData.home-profile-usage != "" ? UiData.home-profile-usage : "—";
+            detail: UiData.home-profile-detail != "" ? UiData.home-profile-detail : @tr("当前配置");
+            interactive: root.modal-free;
+            clicked => { UiActions.dispatch(Intent.navigate, "2", ""); }
+        }
+        Rectangle { width: 1px; background: Theme.subtle-line; }
+        TelemetryCell {
+            geometry-key: "home-telemetry:updated";
+            title: @tr("订阅更新");
+            value: UiData.home-profile-updated != "" ? UiData.home-profile-updated : "—";
+            detail: UiData.home-profile-update-interval < -1 ? ""
+                : UiData.home-profile-update-interval < 0 ? @tr("本地文件")
+                : UiData.home-profile-update-interval > 0 ? @tr("每 {} 分钟自动", UiData.home-profile-update-interval)
+                : @tr("手动更新");
+            interactive: root.modal-free;
+            clicked => { UiActions.dispatch(Intent.navigate, "2", ""); }
+        }
     }
 }
 
 export component HomePage inherits PageSurface {
     property <bool> any-proxy: UiData.proxy-system || UiData.proxy-tun || UiData.proxy-pac;
     property <string> mixed-port-text: UiData.mixed-port != "" ? UiData.mixed-port : "7890";
+    property <bool> modal-free: UiData.modal == 0 && !UiData.notice-modal;
     property <bool> controls-enabled: UiData.running && !UiData.working && !UiData.core-reloading && !UiData.protected && !UiData.protection-pending;
     property <bool> system-error: (UiData.retry-core && !UiData.core-starting) || (UiData.running && UiData.proxy-system && UiData.network-alert != "");
     property <bool> tun-error: (UiData.retry-core && !UiData.core-starting) || (UiData.running && UiData.proxy-tun && UiData.network-alert != "");
@@ -170,12 +376,7 @@ export component HomePage inherits PageSurface {
         : UiData.core-reloading ? @tr("重新加载中")
         : UiData.retry-core ? @tr("启动失败")
         : "● " + (!UiData.running ? @tr("内核已关闭") : root.any-proxy ? @tr("已连接") : @tr("仅端口代理"));
-    property <string> status-caption-full: UiData.core-starting
-        ? (!UiData.ready ? @tr("正在初始化内核与配置…") : @tr("正在启动内核，请稍候…"))
-        : UiData.core-reloading ? @tr("正在重新加载内核配置…")
-        : !UiData.running ? @tr("开启 VPN 以恢复代理")
-        : root.route-summary + "  ·  " + root.mode-label + @tr("模式  ·  点击节点可切换");
-    property <string> status-caption-compact: UiData.core-starting
+    property <string> status-caption: UiData.core-starting
         ? (!UiData.ready ? @tr("正在初始化内核与配置…") : @tr("正在启动内核，请稍候…"))
         : UiData.core-reloading ? @tr("正在重新加载内核配置…")
         : !UiData.running ? @tr("开启 VPN 以恢复代理")
@@ -185,24 +386,18 @@ export component HomePage inherits PageSurface {
         : UiData.retry-core ? @tr("重试启动")
         : UiData.running ? @tr("关闭 VPN")
         : @tr("开启 VPN");
-    property <bool> power-enabled: (UiData.ready || UiData.retry-core) && !UiData.working && !UiData.core-reloading && (UiData.retry-core || (!UiData.core-starting && !UiData.protected && !UiData.protection-pending)) && UiData.modal == 0 && !UiData.notice-modal;
-    property <string> route-cell-value: UiData.core-starting ? @tr("启动中")
-        : UiData.core-reloading ? @tr("重载中")
-        : UiData.running ? root.route-summary : @tr("已关闭");
-    property <color> route-cell-color: UiData.core-starting ? Theme.warning
-        : UiData.core-reloading ? Theme.accent
-        : UiData.running ? (root.any-proxy ? Theme.ink : Theme.accent) : Theme.muted;
+    property <bool> power-enabled: (UiData.ready || UiData.retry-core) && !UiData.working && !UiData.core-reloading && (UiData.retry-core || (!UiData.core-starting && !UiData.protected && !UiData.protection-pending)) && root.modal-free;
     property <bool> split-hero: root.width >= 660px && Theme.text-scale <= 1.25;
     property <length> hero-controls-width: root.split-hero
-        ? max(240px, (root.width - 10px) * 0.58 - 28px)
-        : max(180px, root.width - 28px);
-    property <bool> stacked-footer: Theme.text-scale > 1.25 || root.hero-controls-width < 340px * Theme.text-scale;
+        ? max(240px, (root.width - 14px) / 2 - 18px)
+        : max(180px, root.width - 22px);
+    property <bool> stacked-footer: Theme.text-scale > 1.25 || root.hero-controls-width < 300px * Theme.text-scale;
     property <length> mode-choice-width: root.stacked-footer
         ? root.hero-controls-width
-        : max(136px, (root.hero-controls-width - 8px) * 0.43);
+        : max(136px, (root.hero-controls-width - 8px) * 0.45);
     property <length> proxy-bar-width: root.stacked-footer
         ? root.hero-controls-width
-        : max(168px, root.hero-controls-width - 8px - root.mode-choice-width);
+        : max(164px, root.hero-controls-width - 8px - root.mode-choice-width);
     property <string> route-summary: UiData.proxy-tun && UiData.proxy-system ? @tr("TUN + 系统代理")
         : UiData.proxy-tun && UiData.proxy-pac ? @tr("TUN + PAC")
         : UiData.proxy-tun ? @tr("TUN 全局接管")
@@ -217,52 +412,57 @@ export component HomePage inherits PageSurface {
             alignment: start; padding-top: 2px; padding-right: 4px; spacing: 10px;
             if root.split-hero: HorizontalLayout {
                 spacing: 10px;
-                Panel {
-                    min-width: 0px; preferred-width: 0px; horizontal-stretch: 3;
+                left-panel := Panel {
+                    min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
                     height: max(hero-left.preferred-height, hero-right.preferred-height);
+                    if UiGeometry.enabled: GeometryTarget {
+                        key: "home-hero-left";
+                        bounds: [left-panel.absolute-position.x, left-panel.absolute-position.y, left-panel.width, left-panel.height];
+                    }
                     border-radius: 14px;
                     border-color: Theme.seasonal ? Theme.trim : UiData.running ? Theme.accent.with-alpha(0.28) : Theme.line;
-                    drop-shadow-blur: Theme.seasonal ? 16px : Theme.dark ? 0px : 10px; drop-shadow-offset-y: Theme.seasonal ? 4px : Theme.dark ? 0px : 2px;
-                    drop-shadow-color: Theme.seasonal ? #0219214d : Theme.dark ? transparent : #0000000e;
                     clip: true;
                     hero-left := VerticalLayout {
                         spacing: 0px;
                         Rectangle {
-                            height: connection.preferred-height;
-                            background: !Theme.seasonal && UiData.running
-                                ? @linear-gradient(135deg, Theme.accent.with-alpha(Theme.dark ? 0.14 : 0.08) 0%, transparent 62%)
-                                : transparent;
+                            min-height: connection.preferred-height;
+                            preferred-height: connection.preferred-height;
+                            vertical-stretch: 1;
+                            background: transparent;
                             if Theme.seasonal: PostalLandscape {
                                 x: parent.width * 0.27; width: parent.width - self.x; height: parent.height;
                                 inline-art: true; connected: UiData.running;
                             }
                             connection := HorizontalLayout {
-                                width: parent.width;
-                                padding-left: 16px; padding-right: 16px; padding-top: 14px; padding-bottom: 12px;
+                                x: 0px; y: (parent.height - self.height) / 2;
+                                width: parent.width; height: self.preferred-height;
+                                padding-left: 16px; padding-right: 16px; padding-top: 16px; padding-bottom: 14px;
                                 spacing: 14px; cross-axis-alignment: center;
                                 VerticalLayout {
-                                    spacing: 5px; min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                                    spacing: 6px; min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
                                     HorizontalLayout {
-                                        spacing: 8px; cross-axis-alignment: center;
+                                        spacing: 6px; cross-axis-alignment: center;
                                         Badge {
                                             text: root.status-text;
                                             tone: root.status-tone;
                                             loading-kind: root.status-loading;
                                         }
-                                        Caption { text: UiData.profile; preferred-width: 0px; font-size: 12px * Theme.text-scale; }
-                                    }
-                                    Rectangle {
-                                        height: max(30px, node.preferred-height);
-                                        node := Label {
-                                            width: parent.width; height: parent.height;
-                                            text: UiData.node == "" ? @tr("选择一个节点") : UiData.node;
-                                            font-size: 21px * Theme.text-scale; font-weight: 600;
+                                        ProfileLink {
+                                            geometry-key: "home-profile-link";
+                                            text: UiData.profile;
+                                            enabled: root.modal-free;
+                                            clicked => { UiActions.dispatch(Intent.navigate, "2", ""); }
                                         }
-                                        TouchArea { mouse-cursor: pointer; clicked => { UiActions.dispatch(Intent.navigate, "1", ""); } }
+                                    }
+                                    HeroNodeTitle {
+                                        text: UiData.node == "" ? @tr("选择一个节点") : UiData.node;
+                                        font-size: 21px * Theme.text-scale;
+                                        enabled: root.modal-free;
+                                        clicked => { UiActions.dispatch(Intent.navigate, "1", ""); }
                                     }
                                     Caption {
                                         font-size: 12px * Theme.text-scale;
-                                        text: root.status-caption-full;
+                                        text: root.status-caption;
                                     }
                                 }
                                 ConnectionPower {
@@ -281,8 +481,9 @@ export component HomePage inherits PageSurface {
                                 }
                             }
                         }
-                        if !Theme.seasonal: Divider { }
+                        if !Theme.seasonal: Divider { vertical-stretch: 0; }
                         GridLayout {
+                            vertical-stretch: 0;
                             padding: 9px; spacing: 8px;
                             ChoiceBar {
                                 col: 0; row: 0;
@@ -308,52 +509,16 @@ export component HomePage inherits PageSurface {
                         }
                     }
                 }
-                Panel {
-                    min-width: 0px; preferred-width: 0px; horizontal-stretch: 2;
+                right-panel := Panel {
+                    min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
                     height: max(hero-left.preferred-height, hero-right.preferred-height);
+                    if UiGeometry.enabled: GeometryTarget {
+                        key: "home-hero-right";
+                        bounds: [right-panel.absolute-position.x, right-panel.absolute-position.y, right-panel.width, right-panel.height];
+                    }
                     border-radius: 14px;
                     clip: true;
-                    hero-right := VerticalLayout {
-                        spacing: 0px;
-                        HorizontalLayout {
-                            spacing: 0px; vertical-stretch: 1;
-                            TelemetryCell {
-                                title: @tr("↓ 下载速率");
-                                value: UiData.running ? UiData.download-rate : "—";
-                                value-color: UiData.running ? Theme.accent : Theme.muted;
-                                detail: @tr("累计 {}", UiData.download-total);
-                                interactive: UiData.modal == 0 && !UiData.notice-modal;
-                                clicked => { UiActions.dispatch(Intent.navigate, "12", ""); }
-                            }
-                            Rectangle { width: 1px; background: Theme.subtle-line; }
-                            TelemetryCell {
-                                title: @tr("↑ 上传速率");
-                                value: UiData.running ? UiData.upload-rate : "—";
-                                value-color: UiData.running ? Theme.success : Theme.muted;
-                                detail: @tr("累计 {}", UiData.upload-total);
-                                interactive: UiData.modal == 0 && !UiData.notice-modal;
-                                clicked => { UiActions.dispatch(Intent.navigate, "12", ""); }
-                            }
-                        }
-                        Divider { }
-                        HorizontalLayout {
-                            spacing: 0px; vertical-stretch: 1;
-                            TelemetryCell {
-                                title: @tr("活跃连接");
-                                value: UiData.running ? UiData.connection-count : "0";
-                                detail: @tr("点击查看连接详情");
-                                interactive: UiData.modal == 0 && !UiData.notice-modal;
-                                clicked => { UiActions.dispatch(Intent.navigate, "3", ""); }
-                            }
-                            Rectangle { width: 1px; background: Theme.subtle-line; }
-                            TelemetryCell {
-                                title: @tr("当前接管");
-                                value: root.route-cell-value;
-                                value-color: root.route-cell-color;
-                                detail: root.mode-label + @tr("模式");
-                            }
-                        }
-                    }
+                    hero-right := HomeTelemetryGrid { modal-free: root.modal-free; }
                 }
             }
             if !root.split-hero: VerticalLayout {
@@ -366,9 +531,7 @@ export component HomePage inherits PageSurface {
                         spacing: 0px;
                         Rectangle {
                             height: stack-conn.preferred-height;
-                            background: !Theme.seasonal && UiData.running
-                                ? @linear-gradient(135deg, Theme.accent.with-alpha(Theme.dark ? 0.14 : 0.08) 0%, transparent 62%)
-                                : transparent;
+                            background: transparent;
                             if Theme.seasonal: PostalLandscape {
                                 x: parent.width * 0.27; width: parent.width - self.x; height: parent.height;
                                 inline-art: true; connected: UiData.running;
@@ -377,27 +540,29 @@ export component HomePage inherits PageSurface {
                                 width: parent.width;
                                 padding: 14px; spacing: 14px; cross-axis-alignment: center;
                                 VerticalLayout {
-                                    spacing: 4px; min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                                    spacing: 5px; min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
                                     HorizontalLayout {
-                                        spacing: 8px; cross-axis-alignment: center;
+                                        spacing: 6px; cross-axis-alignment: center;
                                         Badge {
                                             text: root.status-text;
                                             tone: root.status-tone;
                                             loading-kind: root.status-loading;
                                         }
-                                        Caption { text: UiData.profile; preferred-width: 0px; }
-                                    }
-                                    Rectangle {
-                                        height: max(30px, stack-node.preferred-height);
-                                        stack-node := Label {
-                                            width: parent.width; height: parent.height;
-                                            text: UiData.node == "" ? @tr("选择一个节点") : UiData.node;
-                                            font-size: 20px * Theme.text-scale; font-weight: 600;
+                                        ProfileLink {
+                                            geometry-key: "home-profile-link";
+                                            text: UiData.profile;
+                                            enabled: root.modal-free;
+                                            clicked => { UiActions.dispatch(Intent.navigate, "2", ""); }
                                         }
-                                        TouchArea { mouse-cursor: pointer; clicked => { UiActions.dispatch(Intent.navigate, "1", ""); } }
+                                    }
+                                    HeroNodeTitle {
+                                        text: UiData.node == "" ? @tr("选择一个节点") : UiData.node;
+                                        font-size: 20px * Theme.text-scale;
+                                        enabled: root.modal-free;
+                                        clicked => { UiActions.dispatch(Intent.navigate, "1", ""); }
                                     }
                                     Caption {
-                                        text: root.status-caption-compact;
+                                        text: root.status-caption;
                                     }
                                 }
                                 ConnectionPower {
@@ -445,13 +610,7 @@ export component HomePage inherits PageSurface {
                 }
                 Panel {
                     height: stack-stats.preferred-height; border-radius: 14px; clip: true;
-                    stack-stats := GridLayout {
-                        spacing: 0px;
-                        TelemetryCell { col: 0; row: 0; title: @tr("↓ 下载速率"); value: UiData.running ? UiData.download-rate : "—"; value-color: UiData.running ? Theme.accent : Theme.muted; detail: @tr("累计 {}", UiData.download-total); interactive: UiData.modal == 0 && !UiData.notice-modal; clicked => { UiActions.dispatch(Intent.navigate, "12", ""); } }
-                        TelemetryCell { col: 1; row: 0; title: @tr("↑ 上传速率"); value: UiData.running ? UiData.upload-rate : "—"; value-color: UiData.running ? Theme.success : Theme.muted; detail: @tr("累计 {}", UiData.upload-total); interactive: UiData.modal == 0 && !UiData.notice-modal; clicked => { UiActions.dispatch(Intent.navigate, "12", ""); } }
-                        TelemetryCell { col: 0; row: 1; title: @tr("活跃连接"); value: UiData.running ? UiData.connection-count : "0"; detail: @tr("点击查看连接详情"); interactive: UiData.modal == 0 && !UiData.notice-modal; clicked => { UiActions.dispatch(Intent.navigate, "3", ""); } }
-                        TelemetryCell { col: 1; row: 1; title: @tr("当前接管"); value: root.route-cell-value; value-color: root.route-cell-color; detail: root.mode-label + @tr("模式"); }
-                    }
+                    stack-stats := HomeTelemetryGrid { modal-free: root.modal-free; }
                 }
             }
             NetworkOverview { available-width: root.width - 4px; }

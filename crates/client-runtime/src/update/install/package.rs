@@ -53,7 +53,7 @@ pub(super) fn open(path: &Path, expected: &str) -> Result<Verified> {
         hash.update(&buffer[..count]);
     }
     ensure!(
-        clash_client_core::file_hash::hex(hash.finalize()) == expected,
+        peko_client_core::file_hash::hex(hash.finalize()) == expected,
         "安装包校验失败，已停止安装"
     );
     file.rewind()?;
@@ -106,7 +106,7 @@ fn freeze(source: File) -> Result<(File, PathBuf)> {
     // SAFETY: the name is NUL terminated; a successful call returns a new owned fd.
     let descriptor = unsafe {
         libc::memfd_create(
-            c"cor-update".as_ptr(),
+            c"peko-update".as_ptr(),
             libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING,
         )
     };
@@ -144,7 +144,7 @@ mod tests {
     use super::*;
 
     fn expected() -> String {
-        clash_client_core::file_hash::hex(Sha256::digest(b"verified package"))
+        peko_client_core::file_hash::hex(Sha256::digest(b"verified package"))
     }
 
     #[test]

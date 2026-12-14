@@ -686,7 +686,7 @@ fn release_client(
     Ok(route
         .apply(
             crate::network::client_builder()
-                .user_agent(format!("clash-of-rust/{}", crate::VERSION))
+                .user_agent(format!("peko/{}", crate::VERSION))
                 .connect_timeout(Duration::from_secs(10))
                 .read_timeout(read_timeout)
                 .timeout(total_timeout),

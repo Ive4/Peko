@@ -495,7 +495,7 @@ pub(super) fn fake_ip_exceptions(map: &mut Mapping, exclusions: &[&str]) -> Resu
     }
     dns.insert(Value::from("fake-ip-filter"), Value::Sequence(filters));
     if let Some(patterns) = providers {
-        let providers = inline_fake_ip_domains(map, "COR-FakeIP-Whitelist", patterns)?;
+        let providers = inline_fake_ip_domains(map, "PEKO-FakeIP-Whitelist", patterns)?;
         let filters = map["dns"]["fake-ip-filter"]
             .as_sequence_mut()
             .expect("DNS filters were just constructed");
@@ -583,7 +583,7 @@ pub(super) fn apply_fake_ip_preset(map: &mut Mapping, preset: FakeIpFilterPreset
     provider.insert(Value::from("behavior"), Value::from("domain"));
     provider.insert(Value::from("format"), Value::from("mrs"));
     provider.insert(Value::from("path"), Value::from(path));
-    let name = insert_dns_provider(map, "COR-FakeIP-Preset", Value::Mapping(provider))?;
+    let name = insert_dns_provider(map, "PEKO-FakeIP-Preset", Value::Mapping(provider))?;
     let dns = map
         .get_mut(Value::from("dns"))
         .and_then(Value::as_mapping_mut)
@@ -704,7 +704,7 @@ pub(super) fn compile_meow_fake_ip_filters(map: &mut Mapping) -> Result<()> {
                     {
                         let provider = inline_dns_provider(
                             map,
-                            "COR-FakeIP-Rule",
+                            "PEKO-FakeIP-Rule",
                             "classical",
                             vec![Value::from(condition)],
                         )?;
@@ -738,7 +738,7 @@ pub(super) fn compile_meow_fake_ip_filters(map: &mut Mapping) -> Result<()> {
                     domains.push(Value::from(pattern));
                 }
             }
-            for provider in inline_fake_ip_domains(map, "COR-FakeIP-Domains", domains)? {
+            for provider in inline_fake_ip_domains(map, "PEKO-FakeIP-Domains", domains)? {
                 response_rules.push(meow_response_rule(&format!("rule-set:{provider}"), action)?);
             }
             default
@@ -878,7 +878,7 @@ mod tests {
             "  enhanced-mode: fake-ip\n  fake-ip-filter-mode: whitelist\n  fake-ip-filter: ['*', '+.corp.example', 'GEOSITE:cn,private', 'rule-set:existing']\n",
         );
         let existing: Value = yaml_serde::from_str(
-            "existing: {type: inline, behavior: domain, payload: ['+.vendor.example']}\nCOR-FakeIP-Whitelist: {type: inline, behavior: domain, payload: ['user.example']}\n",
+            "existing: {type: inline, behavior: domain, payload: ['+.vendor.example']}\nPEKO-FakeIP-Whitelist: {type: inline, behavior: domain, payload: ['user.example']}\n",
         )
         .unwrap();
         map.insert(Value::from("rule-providers"), existing.clone());
@@ -891,7 +891,7 @@ mod tests {
             .unwrap();
         let original = entries
             .iter()
-            .position(|line| *line == "RULE-SET,COR-FakeIP-Whitelist-1,fake-ip")
+            .position(|line| *line == "RULE-SET,PEKO-FakeIP-Whitelist-1,fake-ip")
             .unwrap();
         assert!(exception < original);
         assert!(entries.contains(&"GEOSITE,cn,fake-ip"));
@@ -899,10 +899,10 @@ mod tests {
         assert!(entries.contains(&"RULE-SET,existing,fake-ip"));
         assert_eq!(entries.last(), Some(&"MATCH,real-ip"));
         assert_eq!(
-            map["rule-providers"]["COR-FakeIP-Whitelist-1"]["payload"],
+            map["rule-providers"]["PEKO-FakeIP-Whitelist-1"]["payload"],
             yaml_serde::to_value(["*", "+.corp.example"]).unwrap()
         );
-        for name in ["existing", "COR-FakeIP-Whitelist"] {
+        for name in ["existing", "PEKO-FakeIP-Whitelist"] {
             assert_eq!(map["rule-providers"][name], existing[name]);
         }
         let once = map.clone();
@@ -1032,9 +1032,9 @@ mod tests {
         let rules = dns["response-rules"].as_sequence().unwrap();
         assert_eq!(rules[0]["match"], "+.example.test");
         assert_eq!(rules[0]["action"], "forward");
-        assert_eq!(rules[1]["match"], "rule-set:COR-FakeIP-Rule");
+        assert_eq!(rules[1]["match"], "rule-set:PEKO-FakeIP-Rule");
         assert_eq!(
-            map["rule-providers"]["COR-FakeIP-Rule"]["behavior"],
+            map["rule-providers"]["PEKO-FakeIP-Rule"]["behavior"],
             "classical"
         );
         assert_eq!(rules[2]["match"], "*");
@@ -1045,25 +1045,25 @@ mod tests {
     fn fake_ip_filter_preset_injects_mrs_provider_without_colliding_across_modes() {
         let mut blacklist = config("  enhanced-mode: fake-ip\n  fake-ip-filter: ['+.lan']\n");
         let existing: Value = yaml_serde::from_str(
-            "COR-FakeIP-Preset: {type: inline, behavior: domain, payload: ['a.test']}\n",
+            "PEKO-FakeIP-Preset: {type: inline, behavior: domain, payload: ['a.test']}\n",
         )
         .unwrap();
         blacklist.insert(Value::from("rule-providers"), existing);
         apply_fake_ip_preset(&mut blacklist, FakeIpFilterPreset::DustinWin).unwrap();
         compile_meow_fake_ip_filters(&mut blacklist).unwrap();
         assert_eq!(
-            blacklist["rule-providers"]["COR-FakeIP-Preset-1"]["format"],
+            blacklist["rule-providers"]["PEKO-FakeIP-Preset-1"]["format"],
             "mrs"
         );
         assert_eq!(
-            blacklist["rule-providers"]["COR-FakeIP-Preset-1"]["path"],
+            blacklist["rule-providers"]["PEKO-FakeIP-Preset-1"]["path"],
             "./fakeip-presets/fakeip-filter.mrs"
         );
         let rules = blacklist["dns"]["response-rules"].as_sequence().unwrap();
         assert!(
             rules
                 .iter()
-                .any(|rule| rule["match"] == "rule-set:COR-FakeIP-Preset-1"
+                .any(|rule| rule["match"] == "rule-set:PEKO-FakeIP-Preset-1"
                     && rule["action"] == "forward")
         );
 
@@ -1073,7 +1073,7 @@ mod tests {
         apply_fake_ip_preset(&mut rule_mode, FakeIpFilterPreset::DustinWinLite).unwrap();
         compile_meow_fake_ip_filters(&mut rule_mode).unwrap();
         let rules = rule_mode["dns"]["response-rules"].as_sequence().unwrap();
-        assert_eq!(rules[0]["match"], "rule-set:COR-FakeIP-Preset");
+        assert_eq!(rules[0]["match"], "rule-set:PEKO-FakeIP-Preset");
         assert_eq!(rules[0]["action"], "forward");
         assert_eq!(rules[1]["match"], "*");
         assert_eq!(rules[1]["action"], "fake-ip");

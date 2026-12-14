@@ -59,7 +59,7 @@ fn host_state(path: &Path) -> bool {
     if path
         .file_name()
         .and_then(|name| name.to_str())
-        .and_then(|name| name.strip_prefix(".cor-cache-"))
+        .and_then(|name| name.strip_prefix(".peko-cache-"))
         .is_some_and(|suffix| uuid::Uuid::parse_str(suffix).is_ok())
     {
         return true;
@@ -157,7 +157,7 @@ impl Snapshot {
             .open(original)?;
         check(&root, uid, true)?;
         let directory = tempfile::Builder::new()
-            .prefix("clash-runtime-root-")
+            .prefix("peko-runtime-root-")
             .tempdir_in("/private/tmp")?;
         let mut files = Vec::new();
         collect(&root, Path::new(""), uid, &mut files, &mut 0, &mut 0)?;
@@ -182,7 +182,7 @@ impl Snapshot {
         ensure!(bytes.len() <= 32 * 1024 * 1024, "内核配置过大");
         std::fs::write(
             path,
-            clash_client_core::config::rule_sets::private_snapshot_payload(&bytes, original)?,
+            peko_client_core::config::rule_sets::private_snapshot_payload(&bytes, original)?,
         )?;
         std::fs::create_dir(directory.path().join("temp"))?;
         Ok(Self {
@@ -199,7 +199,7 @@ impl Snapshot {
         let owner = unsafe { libc::geteuid() };
         collect(&source, Path::new(""), owner, &mut files, &mut 0, &mut 0)?;
         for (relative, source, size) in files {
-            if clash_client_core::config::rule_sets::is_snapshot_file(&relative) {
+            if peko_client_core::config::rule_sets::is_snapshot_file(&relative) {
                 continue;
             }
             if relative.components().count() == 1
@@ -224,7 +224,7 @@ impl Snapshot {
                 parent = child;
             }
             check(&parent, self.uid, true)?;
-            let temporary = CString::new(format!(".cor-cache-{}", uuid::Uuid::new_v4()))?;
+            let temporary = CString::new(format!(".peko-cache-{}", uuid::Uuid::new_v4()))?;
             let name = CString::new(
                 relative
                     .file_name()
@@ -319,7 +319,7 @@ mod tests {
                 yaml_serde::from_str(&format!("proxy-providers: {{example: {{path: '{path}'}}}}"))
                     .unwrap();
             assert!(
-                clash_client_core::config::ingress::provider_paths(&mut config, directory.path())
+                peko_client_core::config::ingress::provider_paths(&mut config, directory.path())
                     .is_err()
             );
         }
@@ -440,12 +440,12 @@ mod tests {
             original.path().to_owned(),
             original.path().join("providers"),
         ] {
-            let name = format!(".cor-cache-{}", uuid::Uuid::new_v4());
+            let name = format!(".peko-cache-{}", uuid::Uuid::new_v4());
             let staged = parent.join(&name);
             std::fs::write(&staged, b"incomplete cache transfer").unwrap();
             std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o000)).unwrap();
         }
-        let provider = Path::new("providers/.cor-cache-nodes.yaml");
+        let provider = Path::new("providers/.peko-cache-nodes.yaml");
         std::fs::write(original.path().join(provider), b"provider cache").unwrap();
         let snapshot = Snapshot::new(original.path(), uid).unwrap();
         assert!(
@@ -455,7 +455,7 @@ mod tests {
                     .unwrap()
                     .file_name()
                     .as_encoded_bytes()
-                    .starts_with(b".cor-cache-"))
+                    .starts_with(b".peko-cache-"))
         );
         assert_eq!(
             std::fs::read(snapshot.directory.path().join(provider)).unwrap(),

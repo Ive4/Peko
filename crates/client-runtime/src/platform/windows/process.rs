@@ -348,7 +348,7 @@ fn user_environment(token: HANDLE, data_dir: Option<&Path>) -> Result<Vec<u16>> 
     let mut overrides = Vec::new();
     if let Some(data_dir) = data_dir {
         ensure!(data_dir.is_absolute(), "更新数据目录无效");
-        overrides.push(("CLASH_OF_RUST_DATA_DIR", data_dir.as_os_str()));
+        overrides.push(("PEKO_DATA_DIR", data_dir.as_os_str()));
     }
     build_environment_block(entries, &overrides)
 }
@@ -721,10 +721,10 @@ mod tests {
             .collect();
         let keys: Vec<_> = entries
             .iter()
-            .filter(|entry| entry.starts_with("CLASH_OF_RUST_DATA_DIR="))
+            .filter(|entry| entry.starts_with("PEKO_DATA_DIR="))
             .cloned()
             .collect();
-        assert_eq!(keys, [format!("CLASH_OF_RUST_DATA_DIR={}", path.display())]);
+        assert_eq!(keys, [format!("PEKO_DATA_DIR={}", path.display())]);
         assert!(user_environment(token.as_raw_handle(), Some(Path::new("relative"))).is_err());
     }
 
@@ -763,7 +763,7 @@ mod tests {
                 .map(|(flag, path)| (flag == "1", std::path::PathBuf::from(path)))
                 .unwrap();
             assert_eq!(super::super::is_elevated(), expected_elevated);
-            let data = std::env::var_os("CLASH_OF_RUST_DATA_DIR").unwrap();
+            let data = std::env::var_os("PEKO_DATA_DIR").unwrap();
             assert_eq!(std::path::PathBuf::from(data), root.join("profile"));
             std::fs::create_dir(&root).unwrap();
             let store = crate::config::Store::at(root.join("profile")).unwrap();
@@ -840,7 +840,7 @@ mod tests {
                     .then(|| std::path::PathBuf::from(value))
             })
             .unwrap();
-        let root = temporary.join(format!("cor-desktop-launch-{}", uuid::Uuid::new_v4()));
+        let root = temporary.join(format!("peko-cli-desktop-launch-{}", uuid::Uuid::new_v4()));
         assert!(!root.exists());
         let arguments = [
             "--exact".into(),
@@ -939,7 +939,7 @@ mod tests {
     #[test]
     fn quoted_arguments_preserve_unicode_quotes_and_trailing_backslashes() {
         let values = [
-            OsString::from(r"C:\Program Files\cor.exe"),
+            OsString::from(r"C:\Program Files\peko-cli.exe"),
             OsString::from("节点 名称"),
             OsString::from("quote\"slash\\\""),
             OsString::from(r"C:\data dir\\"),

@@ -2,13 +2,13 @@
 
 ## 客户端兼容与格式
 
-桌面 GUI、`cor` 与 Android 共用订阅下载器。请求的 User-Agent 为 `clash.meta mihomo ClashMeta clash-verge ClashVerge ClashMetaForAndroid clash-of-rust`，本客户端标识不携带版本号；同时接受 YAML 响应。标识只参与服务端格式识别，不转换节点协议。
+桌面 GUI、`peko-cli` 与 Android 共用订阅下载器。请求的 User-Agent 为 `clash.meta mihomo ClashMeta clash-verge ClashVerge ClashMetaForAndroid peko`，本客户端标识不携带版本号；同时接受 YAML 响应。标识只参与服务端格式识别，不转换节点协议。
 
 每条可用路线使用同一 User-Agent 请求，单条路线最多等待 30 秒；响应不兼容、HTTP 错误或网络故障可尝试其他可用代理及[内核直连入口](agent-failures/downloads.md#tun-下的更新直连)，不重复发送相同的客户端标识。直连回退不要求切换节点、规则模式或订阅；最后的系统网络仍可能受其他 VPN/TUN 影响。仅含复制同一 SS 配置的“不支持本机场协议”提示节点时拒绝更新；提示旁仍有真实节点或非空 provider 时保留配置，避免误拒可用订阅。
 
 订阅 URL 和显式格式参数保持原样。请求供应商提供 Meow 支持的 Clash Meta 风格 YAML。配置校验或重载失败会保留已有订阅和运行状态。
 
-遇到节点链接、Base64、sing-box/Xray 等其他内核配置，或 `proxies` / `proxy-providers` 结构错误时，桌面与 Android 顶部通知会明确提示“订阅格式不兼容，请选择 Mihomo/Clash Meta YAML 订阅”；`cor` 返回相同原因及失败退出码。不转换订阅，也不显示响应原文、节点凭据或订阅令牌。其他路线获取有效 YAML 时不报错，HTTP 拒绝和网络故障不冒充格式问题。定时更新的格式错误同样通知并记日志，桌面按事件去重，刷新不重复弹出；订阅已改变或关闭定时更新时，丢弃迟到的格式通知。
+遇到节点链接、Base64、sing-box/Xray 等其他内核配置，或 `proxies` / `proxy-providers` 结构错误时，桌面与 Android 顶部通知会明确提示“订阅格式不兼容，请选择 Mihomo/Clash Meta YAML 订阅”；`peko-cli` 返回相同原因及失败退出码。不转换订阅，也不显示响应原文、节点凭据或订阅令牌。其他路线获取有效 YAML 时不报错，HTTP 拒绝和网络故障不冒充格式问题。定时更新的格式错误同样通知并记日志，桌面按事件去重，刷新不重复弹出；订阅已改变或关闭定时更新时，丢弃迟到的格式通知。
 
 实现参考 Clash Verge Rev 的[默认 UA 与自定义入口](https://github.com/clash-verge-rev/clash-verge-rev/blob/4337bd85758d54d7b9044b2da3c9ac1176eae1f3/src-tauri/src/utils/network.rs#L244)。服务端实际匹配规则及用户订阅仍需现场验证，不能仅凭截图认定故意封禁。
 
@@ -70,7 +70,7 @@ Android 的「设置 → 备份与恢复」通过系统文件选择器导出和�
 
 在桌面「设置 → 备份」的远端备份区选择 WebDAV、GitHub Gist 或 Gitee。「上传备份」生成并上传当前数据的备份。密码、令牌和备份口令在每次提交时输入，表单会清除这些输入。
 
-WebDAV 文件地址默认指向坚果云 `https://dav.jianguoyun.com/dav/clash-of-rust/backup.zip`，支持自定义 HTTPS 文件地址并持久保存（不含用户名和密码，也可一键恢复坚果云默认）。上传会尝试创建新文件，已存在时请选择新地址。服务器上保存的 ZIP 可能包含节点凭据，选择仅自己可以访问的位置。
+WebDAV 文件地址默认指向坚果云 `https://dav.jianguoyun.com/dav/peko/backup.zip`，支持自定义 HTTPS 文件地址并持久保存（不含用户名和密码，也可一键恢复坚果云默认）。上传会尝试创建新文件，已存在时请选择新地址。服务器上保存的 ZIP 可能包含节点凭据，选择仅自己可以访问的位置。
 
 GitHub Gist 和 Gitee 使用服务令牌创建和读取备份片段，上传前用独立的备份口令执行 age 加密。保存备份编号和口令，恢复时仍需同一口令。片段内容在加密和编码后最多 10 MB，因此可上传的 ZIP 会更小。较大的备份可以使用 WebDAV，适用本地 ZIP 的容量限制。
 
@@ -84,7 +84,7 @@ GitHub Gist 和 Gitee 使用服务令牌创建和读取备份片段，上传前�
 
 也可以只在全局覆写中定义规则集，再到规则页新建 `RULE-SET,规则集名称,策略`，放在兜底规则之前。点击「应用修改」后，该自定义规则按订阅保存，订阅更新后重新合并。HTTP 规则集的下载也会受分流影响。若兜底规则会拦截下载地址，可给该规则集指定 `proxy: DIRECT` 或可用策略。此选项控制下载路径，匹配流量仍按引用规则的策略分流。
 
-桌面工具栏的外部打开图标用系统为 `.yaml` 关联的默认应用打开当前草稿，Linux 也可回退到纯文本默认应用。客户端约每 1.5 秒同步一次系统临时目录内 `cor-override-*/merge.yaml` 的已保存修改，可以重新打开同一副本。外部编辑期间，内置编辑区可查看、复制和查找。保存并关闭外部应用后，选「切回内置编辑」继续写，或选「应用并关闭」直接应用。切回会读入最后保存的内容并结束同步，应用成功或确认弃稿会清理副本。校验、读取或保存失败会保留草稿；应用期间有新保存时，外部编辑会话会保持打开。Android 使用内置编辑器，终端入口见[全局覆写操作](cli/tui.md#设置与管理表单)。
+桌面工具栏的外部打开图标用系统为 `.yaml` 关联的默认应用打开当前草稿，Linux 也可回退到纯文本默认应用。客户端约每 1.5 秒同步一次系统临时目录内 `peko-override-*/merge.yaml` 的已保存修改，可以重新打开同一副本。外部编辑期间，内置编辑区可查看、复制和查找。保存并关闭外部应用后，选「切回内置编辑」继续写，或选「应用并关闭」直接应用。切回会读入最后保存的内容并结束同步，应用成功或确认弃稿会清理副本。校验、读取或保存失败会保留草稿；应用期间有新保存时，外部编辑会话会保持打开。Android 使用内置编辑器，终端入口见[全局覆写操作](cli/tui.md#设置与管理表单)。
 
 桌面内置编辑区拖动选择时可用滚轮滚动，选区随指针延伸；指针拖出文本区后按越界距离限速滚动，不会一次跳过整段内容。
 
@@ -112,7 +112,7 @@ append-rules:
 
 导入的快照由客户端管理，移动或删除本地原文件后仍可应用。Android 通过系统文档选择器授权读取文件，将原始字节保存为应用私有快照。刷新本地快照需重新指定文件，HTTPS 快照使用已保存的地址。下载、校验或应用失败时，界面显示错误和最近一次成功时间。Android 的活动订阅重新加载失败时恢复上次成功的运行配置。对未激活订阅的绑定会在保存时校验，并在切换到该订阅时生效。受保护的配置不可修改。桌面使用私有内核快照时，界面将需要重启才生效的变更显示为「待重启生效」。
 
-一份快照可被多个订阅引用。生成运行 YAML 时，每个绑定生成独立的 `cor-set-<UUID>` provider 和相应的 `RULE-SET` 规则。绑定按保存顺序插入第一条无条件 `MATCH` 之前，没有兜底规则时追加在末尾。原始订阅 YAML 保持不变。
+一份快照可被多个订阅引用。生成运行 YAML 时，每个绑定生成独立的 `peko-set-<UUID>` provider 和相应的 `RULE-SET` 规则。绑定按保存顺序插入第一条无条件 `MATCH` 之前，没有兜底规则时追加在末尾。原始订阅 YAML 保持不变。
 
 ## 查看订阅源码
 
@@ -122,7 +122,7 @@ append-rules:
 
 覆写编辑和源码查看都为可见范围内常见的 YAML 键和短注释着色，正在输入的行保留原生光标与输入法显示。源码视图按段浏览。选中文本后可点击复制图标，也可用 `Ctrl+C`（macOS 为 `⌘C`）。覆写编辑上限 128 KiB，按一次 `Tab` 插入四个空格，支持 `Ctrl+Z`（macOS 为 `⌘Z`）撤销。「校验」检查当前草稿，「应用」才会写入。关闭页面、切换页面、退到托盘或将 Android 应用转入后台会释放文本、编辑历史和查找状态。各项提示按[错误分级](error-feedback.md#业务系统与检测)呈现。
 
-终端的[源码命令](cli/profiles-and-rules.md#订阅)和[覆写查询](cli/maintenance.md#配置诊断与检测)沿用同一预览和配置事务，查询默认遮盖凭据。[TUI](cli/tui.md#设置与管理表单)可在订阅页新增、编辑、更新和删除订阅，或查看源码；订阅页与规则页都可进入多行覆写编辑器。CLI 可用 `cor config override edit` 打开同一个编辑器，也可校验或应用文件和标准输入。
+终端的[源码命令](cli/profiles-and-rules.md#订阅)和[覆写查询](cli/maintenance.md#配置诊断与检测)沿用同一预览和配置事务，查询默认遮盖凭据。[TUI](cli/tui.md#设置与管理表单)可在订阅页新增、编辑、更新和删除订阅，或查看源码；订阅页与规则页都可进入多行覆写编辑器。CLI 可用 `peko-cli config override edit` 打开同一个编辑器，也可校验或应用文件和标准输入。
 
 ## 桌面应用分流后台
 
@@ -140,9 +140,9 @@ append-rules:
 
 ## 自动更新
 
-桌面 GUI、`cor` 后台与 Android 共用 `subscription_update_interval_minutes`，默认 360 分钟，范围 0–10080；0 关闭。桌面和 Android 设置页可修改，CLI 使用 `cor config set subscription_update_interval_minutes 360`。该间隔与节点定时测速独立。
+桌面 GUI、`peko-cli` 后台与 Android 共用 `subscription_update_interval_minutes`，默认 360 分钟，范围 0–10080；0 关闭。桌面和 Android 设置页可修改，CLI 使用 `peko-cli config set subscription_update_interval_minutes 360`。该间隔与节点定时测速独立。
 
-更新订阅时若新订阅中的策略组与本地跨订阅负载均衡组或标准订阅扩展策略组同名，手动更新会弹出冲突解决弹窗列出冲突策略组，让用户直接选择「以本地为主」「覆盖（以更新为主）」或「取消」完成更新；定时自动更新与终端沿用可移植设置 `subscription_group_conflict_policy`，默认 `prefer-local`（以本地为主），可切换为 `prefer-updated`（覆盖，以更新为主）。选择「以本地为主」时，冲突的同名策略组保留本地定义，非冲突部分沿用更新后的订阅；选择「覆盖（以更新为主）」时，冲突的同名策略组按更新后的订阅生效，跳过冲突的本地策略组并保留未冲突的本地策略组。弹窗中作出的选择会同步保存为当前策略，桌面与 Android 设置页及 `cor config set subscription_group_conflict_policy prefer-local|prefer-updated` 均可调整，切换后即时重新生成活动订阅的运行配置。
+更新订阅时若新订阅中的策略组与本地跨订阅负载均衡组或标准订阅扩展策略组同名，手动更新会弹出冲突解决弹窗列出冲突策略组，让用户直接选择「以本地为主」「覆盖（以更新为主）」或「取消」完成更新；定时自动更新与终端沿用可移植设置 `subscription_group_conflict_policy`，默认 `prefer-local`（以本地为主），可切换为 `prefer-updated`（覆盖，以更新为主）。选择「以本地为主」时，冲突的同名策略组保留本地定义，非冲突部分沿用更新后的订阅；选择「覆盖（以更新为主）」时，冲突的同名策略组按更新后的订阅生效，跳过冲突的本地策略组并保留未冲突的本地策略组。弹窗中作出的选择会同步保存为当前策略，桌面与 Android 设置页及 `peko-cli config set subscription_group_conflict_policy prefer-local|prefer-updated` 均可调整，切换后即时重新生成活动订阅的运行配置。
 
 桌面调度由当前数据目录的后台所有者执行，GUI 重开或 CLI 附加不会启动第二份任务。Android 调度属于 Activity 创建的移动会话：界面隐藏而会话仍在时可继续检查，Activity 销毁时取消会话并等待其运行时与写入任务退出，再允许新 Activity 打开同一配置。VPN 由独立服务维持，不随界面会话停止；重新打开界面后恢复定时检查，不提供无 Activity 时的独立订阅调度。
 
@@ -159,6 +159,6 @@ append-rules:
 面向同一服务器地址部署了多条兼容协议（如同时下发 VLESS、Trojan、Shadowsocks 等）的订阅，Peko 支持在**运行配置合成阶段**自动合并重复节点、仅保留每组优先级最高的协议，而不改写磁盘上保存的原始订阅源文件。
 
 - **边界**：该能力完全由 Peko 的配置编译与预览层实现（参见 [same_ip_merge.rs](../crates/client-core/src/config/same_ip_merge.rs) 与 [runtime_config_with_extensions](../crates/client-core/src/config/mod.rs)），不修改 `meow-rs` 内核协议或远端订阅内容。
-- **默认推荐顺序**：`vless > anytls > hysteria2 > tuic > trojan > wireguard > snell > vmess > ss > hysteria > ssr > socks5 > http`；桌面端与移动端均可在**设置 → 网络 → 协议优先级与合并预览**中开关同域名合并、置顶/上移/下移调整协议顺序、恢复推荐顺序、应用顺序并在应用前预览当前激活订阅的分组结果；CLI/TUI 可通过 `cor config set merge_same_ip_protocol_priority ...`（支持逗号分隔或 `recommended`）调整。
+- **默认推荐顺序**：`vless > anytls > hysteria2 > tuic > trojan > wireguard > snell > vmess > ss > hysteria > ssr > socks5 > http`；桌面端与移动端均可在**设置 → 网络 → 协议优先级与合并预览**中开关同域名合并、置顶/上移/下移调整协议顺序、恢复推荐顺序、应用顺序并在应用前预览当前激活订阅的分组结果；CLI/TUI 可通过 `peko-cli config set merge_same_ip_protocol_priority ...`（支持逗号分隔或 `recommended`）调整。
 - **同组判定与平局裁决**：IPv4/IPv6 与可选同域名（`merge_same_ip_match_domains`）经规范化后按 `(server, dialer-proxy)` 分组（保证中继链不同的节点不会误合并）；内置虚拟出站（`dns`、`rematch`、`direct`、`reject`）不参与合并；同一协议多条节点按 `reality-opts` > TLS > 原始订阅顺序裁决。
 - **引用安全重定向**：合并发生在订阅扩展与跨订阅均衡组注入之后、DNS 覆写与引用校验之前，被合并节点的引用会自动重定向并去重到保留节点（覆盖 `proxy-groups`、上游 `dialer-proxy`、`proxy-providers`、`rule-providers`、`listeners`、`rules`/`sub-rules` 与 DNS 配置）。

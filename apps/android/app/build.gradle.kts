@@ -17,7 +17,7 @@ val selectedAbi = providers.gradleProperty("appAbi").orNull
 val selectedNdkVersion = providers.gradleProperty("appNdkVersion").orNull
 
 android {
-    namespace = "org.clashofrust.android"
+    namespace = "org.peko.android"
     selectedNdkVersion?.let { ndkVersion = it }
     compileSdk {
         version = release(37) {
@@ -27,7 +27,7 @@ android {
     buildToolsVersion = "37.0.0"
     testBuildType = "release"
     defaultConfig {
-        applicationId = "org.clashofrust.android"
+        applicationId = "org.peko.android"
         minSdk = 26
         targetSdk = 36
         versionName = appVersion

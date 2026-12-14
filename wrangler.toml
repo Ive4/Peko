@@ -1,4 +1,4 @@
-name = "clash-of-rust"
+name = "peko"
 main = "website/worker.mjs"
 compatibility_date = "2026-11-13"
 workers_dev = false
@@ -9,7 +9,7 @@ directory = "website/dist"
 binding = "ASSETS"
 
 [vars]
-VISITOR_HOST = "cor.fu021.uk"
+VISITOR_HOST = "ive4.github.io"
 
 [[durable_objects.bindings]]
 name = "SITE_VISITORS"

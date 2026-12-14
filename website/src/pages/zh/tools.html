@@ -20,7 +20,7 @@
     <h2>选工具，查目标，看结果。</h2>
     <p>在“网络诊断”选择工具，输入域名或网址后运行。参数和结果在同一张卡片里，离开页面即清除。</p>
     {{shot:network}}
-    <details class="benchmark-details"><summary>在终端界面中查看</summary><div class="benchmark-body">{{terminal:network}}<p>运行 <code>cor</code> 后按 <kbd>6</kbd>，用 <kbd>←</kbd> / <kbd>→</kbd> 选工具。按 <kbd>/</kbd> 输入目标，回车结束输入，再按回车运行。</p></div></details>
+    <details class="benchmark-details"><summary>在终端界面中查看</summary><div class="benchmark-body">{{terminal:network}}<p>运行 <code>peko-cli</code> 后按 <kbd>6</kbd>，用 <kbd>←</kbd> / <kbd>→</kbd> 选工具。按 <kbd>/</kbd> 输入目标，回车结束输入，再按回车运行。</p></div></details>
     <div class="interface-links"><a href="guide.html#checks">GUI 手册</a><a href="tui.html#network">TUI 手册</a><a href="cli.html#network">CLI 手册</a><a href="#check">逐项检查 ↓</a></div>
   </section>
   <section id="choose">
@@ -44,7 +44,7 @@
   <section id="runtime">
     <h2>规则、配置与运行状态</h2>
     <p id="explain"><a href="#check">网站检查</a>显示真实请求命中的规则及策略链。</p>
-    <p><span id="rule"></span><span id="config-diff"></span>用 <code>cor config get</code> 或 <code>cor config effective</code> 查询配置，<code>cor config check</code> 校验配置。</p>
+    <p><span id="rule"></span><span id="config-diff"></span>用 <code>peko-cli config get</code> 或 <code>peko-cli config effective</code> 查询配置，<code>peko-cli config check</code> 校验配置。</p>
     <p><span id="traffic"></span><span id="node"></span><span id="performance"></span>连接流量看连接页，节点详情看代理页，内核状态看首页或诊断报告。</p>
   </section>
 
@@ -75,11 +75,11 @@
     <p>真实检查结束后按 <kbd>e</kbd>，填写路径并确认导出 JSON。写入失败可修改路径重试；演示模式不写文件。</p>
     <h3>在命令行里</h3>
     <p>加 <code>--json</code> 直接输出报告，或者用 <code>--output FILE</code> 保存到文件。</p>
-<pre class="term" aria-label="保存报告的命令"><span class="p">$ </span>cor network phase example.com --seconds 5
-<span class="p">$ </span>cor network stability example.com --count 10 --interval-ms 500
-<span class="p">$ </span>cor network check example.com --json
-<span class="p">$ </span>cor network tls example.com --output tls-report.json</pre>
-    <p>JSON 里有 <code>schema</code>、<code>tool</code>、只保留源站的 <code>target</code>、<code>elapsed_ms</code>、<code>status</code> 和一组 <code>entries</code>。每一项包含 <code>label</code>、<code>detail</code>、<code>code</code> 和 <code>success</code>；<code>success</code> 为 <code>null</code> 表示这是一条说明，或者结果未能确认。<code>cor network check</code> 沿用原来的 JSON 结构。</p>
+<pre class="term" aria-label="保存报告的命令"><span class="p">$ </span>peko-cli network phase example.com --seconds 5
+<span class="p">$ </span>peko-cli network stability example.com --count 10 --interval-ms 500
+<span class="p">$ </span>peko-cli network check example.com --json
+<span class="p">$ </span>peko-cli network tls example.com --output tls-report.json</pre>
+    <p>JSON 里有 <code>schema</code>、<code>tool</code>、只保留源站的 <code>target</code>、<code>elapsed_ms</code>、<code>status</code> 和一组 <code>entries</code>。每一项包含 <code>label</code>、<code>detail</code>、<code>code</code> 和 <code>success</code>；<code>success</code> 为 <code>null</code> 表示这是一条说明，或者结果未能确认。<code>peko-cli network check</code> 沿用原来的 JSON 结构。</p>
   </section>
 
   <section id="where">
@@ -88,8 +88,8 @@
       <tbody>
         <tr><th scope="row">桌面窗口</th><td>从侧栏直接打开“网络诊断”。输入、操作和结果在同一张卡片里。</td></tr>
         <tr><th scope="row">Android</th><td>同一套工具，从“工具”入口进入。路由追踪取决于系统里有没有 traceroute。</td></tr>
-        <tr><th scope="row">命令行</th><td><code>cor network</code> 后面跟工具名和目标，Windows、Linux、macOS 通用。</td></tr>
-        <tr><th scope="row">终端界面</th><td>运行 <code>cor</code>，按 <kbd>6</kbd> 进入工具页。用 <kbd>←</kbd> / <kbd>→</kbd> 切换工具。按 <kbd>/</kbd> 输入目标，回车结束输入，再按回车运行。按 <kbd>Esc</kbd> 取消。</td></tr>
+        <tr><th scope="row">命令行</th><td><code>peko-cli network</code> 后面跟工具名和目标，Windows、Linux、macOS 通用。</td></tr>
+        <tr><th scope="row">终端界面</th><td>运行 <code>peko-cli</code>，按 <kbd>6</kbd> 进入工具页。用 <kbd>←</kbd> / <kbd>→</kbd> 切换工具。按 <kbd>/</kbd> 输入目标，回车结束输入，再按回车运行。按 <kbd>Esc</kbd> 取消。</td></tr>
       </tbody>
     </table>
     <p style="margin-top:1.4rem"><a class="more" href="download.html">下载正式版</a> · <a href="{{docs}}/network-tools.md" target="_blank" rel="noopener">详细技术说明</a></p>

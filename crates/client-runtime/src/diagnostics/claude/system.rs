@@ -18,7 +18,7 @@ const ENV_KEYS: [&str; 10] = [
     "ANTHROPIC_BASE_URL",
 ];
 
-pub use clash_client_core::claude_check::preferences::{
+pub use peko_client_core::claude_check::preferences::{
     bounded, preference, proxy_bypass_display, redact_url, region_tag, timezone_country,
 };
 
@@ -289,7 +289,7 @@ fn apply_settings(env: &mut BTreeMap<String, String>, report: &mut Report, files
 }
 
 fn code_client(env: &BTreeMap<String, String>) -> Result<Client> {
-    let mut builder = clash_client_core::network::client_builder()
+    let mut builder = peko_client_core::network::client_builder()
         .no_proxy()
         .connect_timeout(Duration::from_secs(4))
         .timeout(Duration::from_secs(8))
@@ -419,7 +419,7 @@ pub fn helper_main() -> Option<Result<()>> {
             let bytes = serde_json::to_vec_pretty(&report)?;
             if let Some(url) = submit {
                 browser::validate_submit_url(&url)?;
-                let response = clash_client_core::network::client_builder()
+                let response = peko_client_core::network::client_builder()
                     .no_proxy()
                     .timeout(Duration::from_secs(8))
                     .redirect(reqwest::redirect::Policy::none())

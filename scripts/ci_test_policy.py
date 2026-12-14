@@ -15,7 +15,7 @@ def enabled(name):
 
 
 def extended_tests():
-    return enabled('COR_CI_EXTENDED_TESTS')
+    return enabled('PEKO_CI_EXTENDED_TESTS')
 
 
 def android_cases():
@@ -29,45 +29,45 @@ def android_cases():
                 'quickTileRestoresColdCoreWithoutOpeningTheActivity',
                 'measurementDiagnosticsDistinguishFailuresAndExport') + seasonal
     cases = ('basicSystemProxyAndTun',)
-    if enabled('COR_CI_ANDROID_ROUTING_TESTS'):
+    if enabled('PEKO_CI_ANDROID_ROUTING_TESTS'):
         cases += ('applicationRoutingPersistsAndKeepsOtherAppsOnline',)
-    if enabled('COR_CI_ANDROID_DIAGNOSTICS_TESTS'):
+    if enabled('PEKO_CI_ANDROID_DIAGNOSTICS_TESTS'):
         cases += ('measurementDiagnosticsDistinguishFailuresAndExport',)
     return cases + seasonal
 
 
 def linux_user_tests():
-    return extended_tests() or enabled('COR_CI_LINUX_USER_TESTS')
+    return extended_tests() or enabled('PEKO_CI_LINUX_USER_TESTS')
 
 
 def desktop_ui_tests():
-    return extended_tests() or enabled('COR_CI_DESKTOP_UI_TESTS')
+    return extended_tests() or enabled('PEKO_CI_DESKTOP_UI_TESTS')
 
 
 def mobile_ui_tests():
-    return extended_tests() or enabled('COR_CI_MOBILE_UI_TESTS')
+    return extended_tests() or enabled('PEKO_CI_MOBILE_UI_TESTS')
 
 
 def update_tests():
-    return extended_tests() or enabled('COR_CI_UPDATE_TESTS')
+    return extended_tests() or enabled('PEKO_CI_UPDATE_TESTS')
 
 
 def proxy_benchmark():
-    return enabled('COR_CI_PROXY_BENCHMARK')
+    return enabled('PEKO_CI_PROXY_BENCHMARK')
 
 
 def select(paths, extended=False):
     android = any(
-        path.startswith(('apps/android/app/src/main/java/org/clashofrust/android/ApplicationRouting',
-                         'apps/android/app/src/main/java/org/clashofrust/android/ApplicationOwners.java',
+        path.startswith(('apps/android/app/src/main/java/org/peko/android/ApplicationRouting',
+                         'apps/android/app/src/main/java/org/peko/android/ApplicationOwners.java',
                          'apps/android/native/src/android_meow',
                          'apps/android/native/src/application_policies',
-                         'apps/android/app/src/main/java/org/clashofrust/android/ApplicationCatalog.java',
+                         'apps/android/app/src/main/java/org/peko/android/ApplicationCatalog.java',
                          'apps/android/native/src/application_routing',
                          'crates/client-ui/ui/mobile/android/applications.slint',
-                         'apps/android/app/src/main/java/org/clashofrust/android/TunnelService.java',
-                         'apps/android/app/src/main/java/org/clashofrust/android/IncidentNotifications.java',
-                         'apps/android/app/src/androidTest/java/org/clashofrust/android/ProxyTunTest.java'))
+                         'apps/android/app/src/main/java/org/peko/android/TunnelService.java',
+                         'apps/android/app/src/main/java/org/peko/android/IncidentNotifications.java',
+                         'apps/android/app/src/androidTest/java/org/peko/android/ProxyTunTest.java'))
         or path.startswith(('crates/client-core/src/config/',
                              'crates/client-core/src/protection/',
                              'crates/mobile-ffi/src/',
@@ -108,9 +108,9 @@ def select(paths, extended=False):
     diagnostics = any(path.startswith(('crates/client-core/src/controller/',
                                       'crates/client-core/src/support.rs',
                                       'apps/android/native/',
-                                      'apps/android/app/src/main/java/org/clashofrust/android/NetworkOverview.java',
-                                      'apps/android/app/src/main/java/org/clashofrust/android/MainActivity.java',
-                                      'apps/android/app/src/main/java/org/clashofrust/android/IncidentNotifications.java',
+                                      'apps/android/app/src/main/java/org/peko/android/NetworkOverview.java',
+                                      'apps/android/app/src/main/java/org/peko/android/MainActivity.java',
+                                      'apps/android/app/src/main/java/org/peko/android/IncidentNotifications.java',
                                       'apps/android/app/src/androidTest/'))
                       or path in ('scripts/android.py', 'scripts/ci_test_policy.py')
                       for path in paths)

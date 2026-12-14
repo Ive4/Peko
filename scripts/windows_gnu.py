@@ -19,7 +19,7 @@ MINGW_TARGETS = {arch: f'{cpu}-w64-mingw32' for arch, cpu in ARCHITECTURES.items
 WRAPPERS = {'CC': 'clang', 'CXX': 'clang++', 'AR': 'ar', 'RANLIB': 'ranlib', 'WINDRES': 'windres'}
 RUNTIME_DLL = re.compile(
     r'(?:lib(?:c\+\+|unwind|gcc|stdc\+\+|winpthread)[\w-]*|'
-    r'(?:msvcp|msvcr|vcruntime|concrt|vcomp)\d[\w-]*|ucrtbased)\.dll', re.IGNORECASE)
+    r'(?:msvcp|msvcr|vcruntime|concrt|vcomp)\d[\w-]*|msvcrt|ucrtbased)\.dll', re.IGNORECASE)
 
 
 def llvm_mingw_identity():
@@ -217,7 +217,7 @@ def local_package_plan(
         steps.append(resource_command)
     steps.append([
         'cargo', 'build', '--target-dir', str(resolved_target_dir),
-        '-p', 'clash-of-rust', '-p', 'clash-desktop-ui', '-p', 'clash-cli',
+        '-p', 'peko', '-p', 'peko-desktop-ui', '-p', 'peko-cli', '-p', 'peko-tun-launcher',
         '--release', '--locked', '--bins',
     ])
     if not skip_installer:
@@ -247,7 +247,7 @@ def _export_and_extract(arch, target_dir, binaries_dir, export_dir, build_dir):
     cargo = shutil.which('cargo') or 'cargo'
     messages = cargo_messages([
         cargo, 'test', '--target-dir', str(target_dir),
-        '-p', 'clash-of-rust', '--test', 'core_integration',
+        '-p', 'peko', '--test', 'core_integration',
         '--release', '--locked', '--no-run', '--message-format=json',
     ])
     tests = test_binaries(messages)

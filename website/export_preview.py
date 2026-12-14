@@ -2,6 +2,7 @@
 import base64
 import json
 from pathlib import Path
+from build import BASE_PATH
 
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT / 'dist'
@@ -16,10 +17,12 @@ def export():
     css = (DIST/'site.css').read_text(encoding='utf-8')
     for key,value in assets.items(): css=css.replace(key,value)
     payload = json.dumps({'pages':pages,'assets':assets,'css':css,'theme':(DIST/'theme.js').read_text(encoding='utf-8'),'js':(DIST/'site.js').read_text(encoding='utf-8')},ensure_ascii=True).replace('<','\\u003c')
-    shell = '''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Clash of Rust — 网站预览</title><style>html,body{margin:0;height:100%;background:#f8f3e7}iframe{width:100%;height:100%;border:0;display:block}</style><iframe title="Clash of Rust website"></iframe><script id="bundle" type="application/json">PAYLOAD</script><script>
+    shell = '''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Peko — 网站预览</title><style>html,body{margin:0;height:100%;background:#f8f3e7}iframe{width:100%;height:100%;border:0;display:block}</style><iframe title="Peko website"></iframe><script id="bundle" type="application/json">PAYLOAD</script><script>
 const bundle=JSON.parse(document.getElementById('bundle').textContent);
 function showPage(route){
- const [path,hash]=route.split('#');const clean=path.replace(/^\\//,'');
+ const [path,hash]=route.split('#');const base=__BASE_PATH__;
+ const stripped=base&&path.startsWith(base)&&(path.length===base.length||path[base.length]==='/')?path.slice(base.length):path;
+ const clean=stripped.replace(/^\\//,'');
  const key=!clean||clean.endsWith('/')?clean+'index.html':clean.endsWith('.html')?clean:clean+'.html';
  if(!bundle.pages[key])return;
  let html=bundle.pages[key].replace(/<link[^>]+rel="(?:stylesheet|preload)"[^>]*>/g,'');
@@ -35,7 +38,7 @@ function showPage(route){
 }
 showPage(location.hash.slice(1)||'index.html');
 </script></html>'''
-    (ROOT/'preview.html').write_text(shell.replace('PAYLOAD',payload),encoding='utf-8')
+    (ROOT/'preview.html').write_text(shell.replace('PAYLOAD',payload).replace('__BASE_PATH__',json.dumps(BASE_PATH)),encoding='utf-8')
     print('Single-file preview:',ROOT/'preview.html')
 
 if __name__ == '__main__': export()

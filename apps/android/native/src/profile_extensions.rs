@@ -2,15 +2,15 @@ use super::{
     AndroidProfileExtensions, AndroidWindow, SelectOption, Session, Update, core, language_ui,
 };
 use anyhow::{Context, Result};
-use clash_mobile_runtime::profile_extensions::{
-    DownloadedProfileScript, PreparedProfileExtension, PreviewExpired, download_profile_script,
-};
 use core::config::{
     Language,
     profile_extensions::{
         CustomProfile, ExtensionDiff, ExtensionMode, MAX_SCRIPT_BYTES, ProfileExtension,
         ScriptApproval, StandardExtension,
     },
+};
+use peko_mobile_runtime::profile_extensions::{
+    DownloadedProfileScript, PreparedProfileExtension, PreviewExpired, download_profile_script,
 };
 use serde::{Deserialize, Serialize};
 use slint::{ComponentHandle, ModelRc, VecModel};

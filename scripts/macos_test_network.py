@@ -236,7 +236,7 @@ def guarded_tests():
 
 
 def service_paths():
-    label = f'org.clashofrust.network.{os.getuid()}'
+    label = f'org.peko.network.{os.getuid()}'
     return (label, Path('/Library/PrivilegedHelperTools')/label,
             Path('/Library/LaunchDaemons')/(label + '.plist'))
 

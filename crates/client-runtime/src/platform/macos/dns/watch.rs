@@ -36,7 +36,7 @@ pub(crate) struct Changes {
 }
 impl Changes {
     pub fn new() -> Result<Self> {
-        let name = cf::string("Clash of Rust DNS changes")?;
+        let name = cf::string("Peko DNS changes")?;
         let store = cf::Owned::new(unsafe {
             SCDynamicStoreCreate(ptr::null(), name.0, Some(changed), ptr::null_mut())
         })?;

@@ -5,13 +5,13 @@ import stat
 import subprocess
 import sys
 
-LOCAL_GUEST_MARKER = Path('/etc/clash-of-rust-compatibility-vm')
-LOCAL_GUEST_CONTENT = b'clash-of-rust disposable compatibility guest v1\n'
+LOCAL_GUEST_MARKER = Path('/etc/peko-compatibility-vm')
+LOCAL_GUEST_CONTENT = b'peko disposable compatibility guest v1\n'
 
 
 def is_local_guest():
     if (sys.platform != 'linux' or os.geteuid() == 0
-            or os.environ.get('COR_LINUX_GUEST') != 'true'):
+            or os.environ.get('PEKO_LINUX_GUEST') != 'true'):
         return False
     try:
         marker = LOCAL_GUEST_MARKER.lstat()

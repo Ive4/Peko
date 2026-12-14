@@ -366,7 +366,7 @@ fn ensure_hidden_selector(
     provider: &str,
 ) -> Result<String> {
     let name = format!(
-        "cor-application-{}",
+        "peko-application-{}",
         &crate::file_hash::hex(Sha256::digest(serde_json::to_vec(&(
             target,
             reject_missing,
@@ -594,7 +594,7 @@ pub fn runtime_with_context(
             predicates.push(Value::from(format!("PROCESS-NAME,{},REJECT", rule.package)));
         }
         predicates.push(Value::from(format!(
-            "PROCESS-NAME,cor-reject:{},REJECT",
+            "PROCESS-NAME,peko-reject:{},REJECT",
             rule.package
         )));
         routes.push(serde_json::json!({
@@ -625,7 +625,7 @@ pub fn runtime_with_context(
     config_map.insert(Value::from("rules"), Value::Sequence(predicates));
     config_map.insert(Value::from("find-process-mode"), Value::from("strict"));
     config_map.insert(
-        Value::from("cor-application-rules"),
+        Value::from("peko-application-rules"),
         yaml_serde::to_value(serde_json::json!({"schema": 1, "routes": routes}))?,
     );
     if managed {
@@ -667,7 +667,7 @@ mod tests {
             )
             .unwrap();
             assert_eq!(
-                runtime["cor-application-rules"]["routes"][0]["target"].as_str(),
+                runtime["peko-application-rules"]["routes"][0]["target"].as_str(),
                 Some(if reject { "REJECT" } else { "" })
             );
         }
@@ -700,7 +700,7 @@ mod tests {
                             &runtime(&source, &normalized, &settings, PROFILE, true).unwrap(),
                         )
                         .unwrap();
-                        let route = &output["cor-application-rules"]["routes"][0];
+                        let route = &output["peko-application-rules"]["routes"][0];
                         assert_eq!(route["missing_target"].as_bool(), Some(changed), "{name}");
                         if changed {
                             assert_eq!(route["target"].as_str(), Some("REJECT"));
@@ -814,8 +814,8 @@ mod tests {
             yaml_serde::from_str(&runtime(raw, raw, &saved, PROFILE, true).unwrap()).unwrap();
         assert_eq!(output["proxy-groups"].as_sequence().unwrap().len(), 1);
         assert_eq!(
-            output["cor-application-rules"]["routes"][0]["target"],
-            output["cor-application-rules"]["routes"][1]["target"]
+            output["peko-application-rules"]["routes"][0]["target"],
+            output["peko-application-rules"]["routes"][1]["target"]
         );
     }
 
@@ -986,7 +986,7 @@ rules:
             .find(|p| p["type"].as_str() == Some("rematch"))
             .expect("rematch entry proxy must be synthesized");
         let entry_name = rematch["name"].as_str().unwrap().to_owned();
-        assert!(entry_name.starts_with("cor-sub-") && entry_name.ends_with("-entry"));
+        assert!(entry_name.starts_with("peko-sub-") && entry_name.ends_with("-entry"));
         assert_eq!(rematch["reject-missing"].as_bool(), Some(true));
         let prefix = entry_name.strip_suffix("-entry").unwrap();
 
@@ -1010,7 +1010,7 @@ rules:
             .find(|g| {
                 g["name"]
                     .as_str()
-                    .is_some_and(|n| n.starts_with("cor-application-"))
+                    .is_some_and(|n| n.starts_with("peko-application-"))
                     && g["proxies"][0].as_str() == Some("CrossLB")
             })
             .expect("LB group hidden selector must exist")["name"]
@@ -1030,7 +1030,7 @@ rules:
             .find(|g| {
                 g["name"]
                     .as_str()
-                    .is_some_and(|n| n.starts_with("cor-application-"))
+                    .is_some_and(|n| n.starts_with("peko-application-"))
                     && g["proxies"][0].as_str() == Some(cross_group_name.as_str())
             })
             .expect("Cross-sub group hidden selector must exist")["name"]

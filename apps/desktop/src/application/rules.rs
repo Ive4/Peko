@@ -189,7 +189,7 @@ pub struct State {
     pub document: Option<Arc<Document>>,
     pub draft: Arc<ProfileRules>,
     pub(super) saved: Arc<ProfileRules>,
-    pub(super) geo_source: clash_client_core::geodata::GeoSource,
+    pub(super) geo_source: peko_client_core::geodata::GeoSource,
     pub(super) rows: Vec<Row>,
     pub(super) warnings: Vec<String>,
     pub(super) selected: Option<String>,
@@ -257,7 +257,7 @@ impl State {
         self.rows = Vec::new();
         self.warnings = Vec::new();
     }
-    pub fn set_geo_source(&mut self, source: clash_client_core::geodata::GeoSource) {
+    pub fn set_geo_source(&mut self, source: peko_client_core::geodata::GeoSource) {
         if self.geo_source != source {
             self.geo_source = source;
             self.rebuild();

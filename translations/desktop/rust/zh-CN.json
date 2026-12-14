@@ -374,7 +374,7 @@
   "doctor_privileged_confirm_detail": "即将执行：{summary}\n\n此操作可能需要系统管理员权限（UAC / 授权提示）。{detail}",
   "doctor_privileged_confirm_accept": "授权并执行",
   "doctor_protected_blocked": "Claude 保护已锁定修改类修复，请先关闭保护或使用只读修复预览。",
-  "doctor_engine_unavailable": "后台引擎尚未就绪，无法执行环境体检。请尝试导出诊断报告或使用命令行 cor doctor。",
+  "doctor_engine_unavailable": "后台引擎尚未就绪，无法执行环境体检。请尝试导出诊断报告或使用命令行 peko-cli doctor。",
   "action_same_ip_merge_saved": "同 IP 协议合并设置已保存并应用",
   "action_same_ip_priority_saved": "同 IP 协议优先级已保存并应用",
   "action_auto_switch_policy_saved": "自动切换策略已保存并应用",
@@ -416,5 +416,6 @@
   "traffic_empty_no_data": "所选时间范围内暂无流量记录，浏览网页或使用代理后将自动记录。",
   "traffic_detail_title": "流量明细详情",
   "traffic_detail_breakdown_title": "关联 {dimension} 明细",
-  "traffic_connections_count": "{count} 次连接"
+  "traffic_connections_count": "{count} 次连接",
+  "action_log_level_saved": "日志级别已保存并应用"
 }

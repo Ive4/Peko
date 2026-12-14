@@ -87,7 +87,7 @@ Windows 安装完成页调用原生普通用户启动入口，优先使用当前
 macOS 卸载前关闭代理并退出客户端，再按需移除当前用户的网络助手：
 
 ```sh
-service_label="org.clashofrust.network.$(id -u)"
+service_label="org.peko.network.$(id -u)"
 sudo launchctl bootout "system/$service_label"
 sudo rm -rf "/Library/PrivilegedHelperTools/$service_label" "/Library/LaunchDaemons/$service_label.plist"
 ```

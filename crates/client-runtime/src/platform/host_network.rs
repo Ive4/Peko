@@ -1,5 +1,5 @@
 use crate::messages;
-use clash_client_core::config::Language;
+use peko_client_core::config::Language;
 use serde_json::{Value, json};
 
 #[cfg(target_os = "linux")]
@@ -1158,7 +1158,10 @@ mod context_tests {
             "tun_holders":{"state":"complete","interfaces":{"Meta":[]}}
         });
         let current = notice(&with_proxy_context(routes.clone(), Some(ProxyMode::Off))).unwrap();
-        assert!(current.contains("sudo cor status --all-users"), "{current}");
+        assert!(
+            current.contains("sudo peko-cli status --all-users"),
+            "{current}"
+        );
         let english = notice_in(
             &with_proxy_context(routes.clone(), Some(ProxyMode::Off)),
             Language::English,
@@ -1166,7 +1169,10 @@ mod context_tests {
         .unwrap();
         assert!(english.contains("external TUN"), "{english}");
         assert!(english.contains("Meta"), "{english}");
-        assert!(english.contains("sudo cor status --all-users"), "{english}");
+        assert!(
+            english.contains("sudo peko-cli status --all-users"),
+            "{english}"
+        );
         let mut all_users = routes;
         all_users["holder_scope"] = json!("all_users");
         all_users["tun_holders"]["scope"] = json!("all_users");
@@ -1180,6 +1186,6 @@ mod context_tests {
             all_users.contains("跨用户扫描未找到持有进程"),
             "{all_users}"
         );
-        assert!(!all_users.contains("sudo cor status"), "{all_users}");
+        assert!(!all_users.contains("sudo peko-cli status"), "{all_users}");
     }
 }

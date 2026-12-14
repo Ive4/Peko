@@ -199,7 +199,7 @@ pub(super) fn editor(state: &State, width: usize, height: usize) -> Vec<BodyLine
         vec![
             (
                 format!(
-                    "cor {} · {}",
+                    "peko-cli {} · {}",
                     form.spec.path,
                     form.spec.localized_description(state.language)
                 ),
@@ -313,7 +313,7 @@ pub(super) fn connection_rows(state: &State, width: usize) -> Vec<(String, Tone)
             .find(|connection| connection.id.as_ref() == id)
     }) else {
         let message = match language {
-            clash_client_core::config::Language::SimplifiedChinese => {
+            peko_client_core::config::Language::SimplifiedChinese => {
                 format!("连接 {id} 已关闭或当前快照中不存在；Esc 返回列表")
             }
             _ => {
@@ -327,7 +327,7 @@ pub(super) fn connection_rows(state: &State, width: usize) -> Vec<(String, Tone)
             .map(|line| (line, Tone::Warning))
             .collect();
     };
-    clash_client_core::connection::detail_values_in(connection, "", language)
+    peko_client_core::connection::detail_values_in(connection, "", language)
         .into_iter()
         .filter(|(_, value)| !value.trim().is_empty() && value != "—")
         .flat_map(|(label, value)| {

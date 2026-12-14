@@ -14,11 +14,11 @@ use crate::test_ui::{
     NetworkTools, ReportItem, ReportText, Theme, UiGeometry,
 };
 use anyhow::Result;
-use clash_mobile_runtime::core::{
+use peko_mobile_runtime::core::{
     claude_check::{self, BlockRow, Evidence, Group, Signal},
     config::{Language, LanguagePreference},
 };
-use clash_mobile_runtime::{NativeHost, Session};
+use peko_mobile_runtime::{NativeHost, Session};
 use serde_json::{Value, json};
 use slint::{
     ComponentHandle, LogicalPosition, Model,

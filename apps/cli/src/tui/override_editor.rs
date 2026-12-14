@@ -5,11 +5,11 @@ use super::{
 };
 use crate::{args::Args, backend};
 use anyhow::Result;
-use clash_client_core::config::{
+use peko_client_core::config::{
     Language,
     overrides::{Change, Document, EDIT_LIMIT, revision},
 };
-use clash_client_runtime::control::{Command, Meta};
+use peko_client_runtime::control::{Command, Meta};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 use unicode_width::UnicodeWidthChar;

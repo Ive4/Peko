@@ -2,12 +2,12 @@ import { Want } from '@kit.AbilityKit';
 import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { util } from '@kit.ArkTS';
 import { vpnExtension } from '@kit.NetworkKit';
-import native from 'libcor_harmony.so';
+import native from 'libpeko_harmony.so';
 import { ScopeCandidate } from './ApplicationScope';
 import { RulesVersion } from './RuleSettings';
 
-const BUNDLE = 'org.clashofrust.harmonyos';
-const EXTENSION = 'ClashVpnExtension';
+const BUNDLE = 'org.peko.harmonyos';
+const EXTENSION = 'PekoVpnExtension';
 const GENERATION = 'connectionGeneration';
 const GENERATION_FORMAT = /^[a-f0-9]{32}$/;
 const ABILITY_NOT_FOUND = 16000001;

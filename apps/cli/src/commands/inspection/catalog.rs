@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, ensure};
-use clash_client_core::{
+use peko_client_core::{
     api::{Proxies, Proxy, Text},
     config::{self, Settings, Store},
 };

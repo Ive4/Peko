@@ -142,19 +142,19 @@ fn collect_occupied_names(config: &Mapping, occupied: &mut BTreeSet<String>) {
     }
 }
 
-/// Strip the `cor-sub-<8hex>-` namespace prefix added when synthesizing a secondary profile.
+/// Strip the `peko-sub-<8hex>-` namespace prefix added when synthesizing a secondary profile.
 pub fn strip_secondary_prefix<'a>(policy: &'a str, source_id: &str) -> &'a str {
     if source_id.is_empty() {
         return policy;
     }
     let hash = crate::file_hash::hex(Sha256::digest(source_id.as_bytes()));
-    let prefix = format!("cor-sub-{}-", &hash[..8]);
+    let prefix = format!("peko-sub-{}-", &hash[..8]);
     policy.strip_prefix(&prefix).unwrap_or(policy)
 }
 
 fn allocate_prefix(profile_id: &str, occupied: &mut BTreeSet<String>) -> String {
     let hash = crate::file_hash::hex(Sha256::digest(profile_id.as_bytes()));
-    let base = format!("cor-sub-{}", &hash[..8]);
+    let base = format!("peko-sub-{}", &hash[..8]);
     let mut candidate = base.clone();
     let mut index = 1usize;
     while occupied
@@ -595,7 +595,7 @@ mod tests {
     #[test]
     fn strip_secondary_prefix_removes_matching_hash_prefix_only() {
         let hash = crate::file_hash::hex(Sha256::digest(b"sub-sec-1"));
-        let prefixed = format!("cor-sub-{}-HK-01", &hash[..8]);
+        let prefixed = format!("peko-sub-{}-HK-01", &hash[..8]);
         assert_eq!(strip_secondary_prefix(&prefixed, "sub-sec-1"), "HK-01");
         assert_eq!(strip_secondary_prefix(&prefixed, "other-sub"), prefixed);
         assert_eq!(strip_secondary_prefix("HK-01", ""), "HK-01");

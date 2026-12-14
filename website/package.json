@@ -1,5 +1,5 @@
 {
-  "name": "clash-of-rust-website-checks",
+  "name": "peko-website-checks",
   "private": true,
   "scripts": {
     "test:browser": "node browser_check.cjs"

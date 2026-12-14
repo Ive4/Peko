@@ -43,8 +43,8 @@ pub fn profiles(args: &Args) -> Result<Value> {
 mod linux {
     use super::*;
     use anyhow::{Context, bail, ensure};
-    use clash_client_core::config::{Language, Profile};
-    use clash_client_runtime::platform;
+    use peko_client_core::config::{Language, Profile};
+    use peko_client_runtime::platform;
     use serde_json::json;
     use std::{
         collections::BTreeSet,
@@ -166,7 +166,8 @@ mod linux {
         ) || (!explicit_user
             && matches!(
                 key,
-                "CLASH_OF_RUST_DATA_DIR"
+                "PEKO_DATA_DIR"
+                    | "CLASH_OF_RUST_DATA_DIR"
                     | "DISPLAY"
                     | "WAYLAND_DISPLAY"
                     | "XAUTHORITY"
@@ -191,8 +192,8 @@ mod linux {
             root || !args.flag("all-users"),
             "{}",
             args.language().text(
-                "只有 root 可以使用 --all-users；跨用户 TUN 检查请运行 sudo cor status --all-users",
-                "Only root can use --all-users; to inspect TUN across users, run sudo cor status --all-users"
+                "只有 root 可以使用 --all-users；跨用户 TUN 检查请运行 sudo peko-cli status --all-users",
+                "Only root can use --all-users; to inspect TUN across users, run sudo peko-cli status --all-users"
             )
         );
         ensure!(
@@ -373,7 +374,15 @@ mod linux {
             if !seen.insert(account.uid) {
                 continue;
             }
-            let root = account.home.join(".local/share/clashofrust");
+            let peko_root = account.home.join(".local/share/peko");
+            let legacy_root = account.home.join(".local/share/peko");
+            let root = if peko_root.join("profiles.json").exists()
+                || !legacy_root.join("profiles.json").exists()
+            {
+                peko_root
+            } else {
+                legacy_root
+            };
             let profiles_path = root.join("profiles.json");
             let Some(index) = read_index(&profiles_path, account.uid, language)? else {
                 continue;
@@ -421,7 +430,7 @@ mod linux {
         fn delegation_only_forwards_known_environment_and_never_admin_credentials() {
             for explicit in [false, true] {
                 for key in [
-                    "COR_MATRIX_ADMIN_TOKEN",
+                    "PEKO_MATRIX_ADMIN_TOKEN",
                     "GH_TOKEN",
                     "AWS_SECRET_ACCESS_KEY",
                     "LD_PRELOAD",
@@ -434,7 +443,12 @@ mod linux {
                 assert!(forward_environment("LANG", explicit));
                 assert!(forward_environment("TERM", explicit));
             }
-            for key in ["HTTPS_PROXY", "SSL_CERT_FILE", "CLASH_OF_RUST_DATA_DIR"] {
+            for key in [
+                "HTTPS_PROXY",
+                "SSL_CERT_FILE",
+                "PEKO_DATA_DIR",
+                "CLASH_OF_RUST_DATA_DIR",
+            ] {
                 assert!(forward_environment(key, false));
                 assert!(!forward_environment(key, true));
             }
@@ -475,13 +489,13 @@ mod linux {
             for (language, all_users, user, missing) in [
                 (
                     "en",
-                    "Only root can use --all-users; to inspect TUN across users, run sudo cor status --all-users",
+                    "Only root can use --all-users; to inspect TUN across users, run sudo peko-cli status --all-users",
                     "Only root can use --user; other users can only manage their own subscriptions",
                     "The specified system user was not found",
                 ),
                 (
                     "zh-CN",
-                    "只有 root 可以使用 --all-users；跨用户 TUN 检查请运行 sudo cor status --all-users",
+                    "只有 root 可以使用 --all-users；跨用户 TUN 检查请运行 sudo peko-cli status --all-users",
                     "只有 root 可以使用 --user；普通用户只能管理自己的订阅",
                     "找不到指定的系统用户",
                 ),
@@ -524,7 +538,7 @@ mod linux {
         #[test]
         fn cross_user_profile_list_preserves_raw_export_names_and_filters() {
             let home = tempfile::tempdir().unwrap();
-            let data = home.path().join(".local/share/clashofrust");
+            let data = home.path().join(".local/share/peko");
             std::fs::create_dir_all(&data).unwrap();
             let profiles = json!([
                 {"id":"builtin","name":"默认直连","source":"default.yaml","updated":0,"builtin":true},
@@ -618,7 +632,7 @@ mod linux {
         #[test]
         fn cross_user_index_errors_use_the_cli_language_and_preserve_paths() {
             let home = tempfile::tempdir().unwrap();
-            let data = home.path().join(".local/share/clashofrust");
+            let data = home.path().join(".local/share/peko");
             std::fs::create_dir_all(&data).unwrap();
             let uid = data.metadata().unwrap().uid();
             let profiles = data.join("profiles.json");

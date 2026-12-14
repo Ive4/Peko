@@ -140,7 +140,7 @@ def cleanup_gui(process, controller_port, label, primary_error=None):
 
 def verify_cli_path(app, env, home, process):
     profile = home/'.zprofile'
-    marker = '# >>> Peko peko-cli >>>'
+    marker = '# >>> Peko CLI >>>'
     link = home/'.local/share/peko/bin/peko-cli'
     deadline = time.monotonic()+10
     while time.monotonic() < deadline:

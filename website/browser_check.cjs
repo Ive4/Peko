@@ -422,7 +422,7 @@ async function checkBenchmarkDetails(origin) {
         const page = await context.newPage();
         page.setDefaultTimeout(15000);
         for (const route of ["/", "/en/"]) {
-          await page.goto(origin + route, { waitUntil: "load" });
+          await page.goto(origin + basePath + route, { waitUntil: "load" });
           await settleImages(page);
           const details = page.locator(".benchmark-details");
           const summary = details.locator("summary");
@@ -581,7 +581,7 @@ async function checkThemes(origin) {
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
-    await page.goto(origin + "/releases", { waitUntil: "load" });
+    await page.goto(origin + basePath + "/releases", { waitUntil: "load" });
     for (const expected of ["light", "dark", "auto"]) {
       await page.locator("[data-theme-toggle]").click();
       assert.equal(await page.locator("html").getAttribute("data-theme-mode"), expected);

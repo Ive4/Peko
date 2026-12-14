@@ -6648,6 +6648,7 @@ runpy.run_path(str(script), run_name='__main__')
                             b'Host: 198.51.100.1:18081\r\n\r\n'
                         )
                         self.assertTrue(headers()[0].startswith(b'HTTP/1.1 200 '))
+                    expected = b'peko-android-network-ok'
                     for attempt in range(2):
                         client.sendall(
                             b'HEAD /diagnostic-probe?token=ci-only-url-secret HTTP/1.1\r\n'
@@ -6655,12 +6656,12 @@ runpy.run_path(str(script), run_name='__main__')
                         )
                         response = headers()
                         self.assertTrue(response[0].startswith(b'HTTP/1.1 200 '), response[0])
-                        self.assertIn(b'Content-Length: 22\r\n', response)
+                        self.assertIn(f'Content-Length: {len(expected)}\r\n'.encode(), response)
                     client.sendall(
                         b'GET /probe HTTP/1.1\r\nHost: test\r\nConnection: close\r\n\r\n'
                     )
                     self.assertTrue(headers()[0].startswith(b'HTTP/1.1 200 '))
-                    self.assertEqual(reader.read(), b'peko-android-network-ok')
+                    self.assertEqual(reader.read(), expected)
                 finally:
                     reader.close()
                     client.close()

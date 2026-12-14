@@ -566,7 +566,7 @@ enum Message {
     BrowserExtensionStatus,
     BrowserExtensionInstall,
     BrowserExtensionUninstall,
-    BrowserExtensionOpenDir,
+    BrowserExtensionOpenRepo,
     BrowserExtensionDone(Box<browser_extension::Reply>),
 }
 
@@ -4265,7 +4265,7 @@ impl App {
             Message::BrowserExtensionStatus => return self.refresh_browser_extension_status(),
             Message::BrowserExtensionInstall => return self.install_browser_extension(),
             Message::BrowserExtensionUninstall => return self.uninstall_browser_extension(),
-            Message::BrowserExtensionOpenDir => return self.open_browser_extension_dir(),
+            Message::BrowserExtensionOpenRepo => return self.open_browser_extension_repo(),
             Message::BrowserExtensionDone(reply) => {
                 return self.finish_browser_extension(*reply);
             }

@@ -139,7 +139,7 @@ fn allowed_during_protection(intent: Intent, value: &str) -> bool {
             | Intent::SameIpMergeEditor
             | Intent::SameIpMergePreviewRefresh
             | Intent::BrowserExtensionStatus
-            | Intent::BrowserExtensionOpenDir
+            | Intent::BrowserExtensionOpenRepo
     ) || (intent == Intent::ClaudeProtection && value == "false")
 }
 
@@ -909,7 +909,7 @@ impl App {
             Intent::BrowserExtensionStatus => Message::BrowserExtensionStatus,
             Intent::BrowserExtensionInstall => Message::BrowserExtensionInstall,
             Intent::BrowserExtensionUninstall => Message::BrowserExtensionUninstall,
-            Intent::BrowserExtensionOpenDir => Message::BrowserExtensionOpenDir,
+            Intent::BrowserExtensionOpenRepo => Message::BrowserExtensionOpenRepo,
             Intent::Copy => Message::Copy(a.into()),
             Intent::Quit => return self.request_exit(),
             Intent::FocusSearch => Message::Key(runtime::keyboard::Event::KeyPressed {

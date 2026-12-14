@@ -2749,11 +2749,11 @@ msgstr "Chrome / Edge extension"
 msgid "正在注册本地桥接并打开浏览器扩展页…"
 msgstr "Registering native bridge and opening browser extensions page…"
 
-msgid "本地桥接已就绪 · 在浏览器内查看网站代理状态并动态调整单站点规则"
-msgstr "Native bridge ready · Inspect site proxy routes and adjust per-site rules in your browser"
+msgid "本地桥接已就绪 · 扩展独立维护于 GitHub 仓库"
+msgstr "Native bridge ready · Extension maintained separately on GitHub"
 
-msgid "一键配置本地桥接并在浏览器打开扩展安装页，实时查看与调整单站点代理"
-msgstr "Configure native messaging and open the browser extensions page in one click"
+msgid "配置本地桥接并在浏览器打开扩展安装页，配合独立扩展仓库使用"
+msgstr "Configure native messaging and open the browser extensions page for the companion repository"
 
 msgid "打开扩展安装页"
 msgstr "Open extensions page"
@@ -2764,23 +2764,23 @@ msgstr "Install browser extension"
 msgid "卸载桥接"
 msgstr "Uninstall bridge"
 
-msgid "1. 在浏览器扩展页右上角开启「开发者模式」"
-msgstr "1. Turn on \"Developer mode\" at the top right of the extensions page"
+msgid "1. 从下方 GitHub 仓库或 Releases 下载并解压扩展程序"
+msgstr "1. Download and extract the extension from the GitHub repository or Releases below"
 
-msgid "2. 点击左上角「加载已解压的扩展程序」"
-msgstr "2. Click \"Load unpacked\" at the top left"
+msgid "2. 在浏览器扩展页右上角开启「开发者模式」"
+msgstr "2. Turn on \"Developer mode\" at the top right of the extensions page"
 
-msgid "3. 在文件夹选择框中选择下方插件目录（路径已自动复制，可直接粘贴）："
-msgstr "3. Choose the extension folder below in the picker (path copied automatically):"
+msgid "3. 点击左上角「加载已解压的扩展程序」，选择解压后的插件目录"
+msgstr "3. Click \"Load unpacked\" at the top left and select the extracted extension folder"
 
-msgid "插件目录位置"
-msgstr "Extension folder"
+msgid "独立扩展仓库"
+msgstr "Extension repository"
 
-msgid "复制目录路径"
-msgstr "Copy folder path"
+msgid "复制仓库地址"
+msgstr "Copy repository URL"
 
-msgid "打开插件目录"
-msgstr "Open folder"
+msgid "打开仓库"
+msgstr "Open repository"
 
 msgid "应用分流调整"
 msgstr "App Routing Adjustment"

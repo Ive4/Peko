@@ -417,8 +417,8 @@ export component SettingsPage inherits PageSurface {
                                 FormRow {
                                     title: @tr("Chrome / Edge 扩展");
                                     hint: UiData.browser-ext-busy ? @tr("正在注册本地桥接并打开浏览器扩展页…")
-                                        : UiData.browser-ext-installed ? @tr("本地桥接已就绪 · 在浏览器内查看网站代理状态并动态调整单站点规则")
-                                        : @tr("一键配置本地桥接并在浏览器打开扩展安装页，实时查看与调整单站点代理");
+                                        : UiData.browser-ext-installed ? @tr("本地桥接已就绪 · 扩展独立维护于 GitHub 仓库")
+                                        : @tr("配置本地桥接并在浏览器打开扩展安装页，配合独立扩展仓库使用");
                                     stack: root.compact-rows;
                                     ActionButton {
                                         geometry-key: "settings-browser-ext-install";
@@ -451,24 +451,24 @@ export component SettingsPage inherits PageSurface {
                                         font-size: Theme.detail-size;
                                     }
                                     Paragraph {
-                                        text: @tr("1. 在浏览器扩展页右上角开启「开发者模式」");
+                                        text: @tr("1. 从下方 GitHub 仓库或 Releases 下载并解压扩展程序");
                                         color: Theme.secondary;
                                         font-size: Theme.detail-size;
                                     }
                                     Paragraph {
-                                        text: @tr("2. 点击左上角「加载已解压的扩展程序」");
+                                        text: @tr("2. 在浏览器扩展页右上角开启「开发者模式」");
                                         color: Theme.secondary;
                                         font-size: Theme.detail-size;
                                     }
                                     Paragraph {
-                                        text: @tr("3. 在文件夹选择框中选择下方插件目录（路径已自动复制，可直接粘贴）：");
+                                        text: @tr("3. 点击左上角「加载已解压的扩展程序」，选择解压后的插件目录");
                                         color: Theme.secondary;
                                         font-size: Theme.detail-size;
                                     }
-                                    if UiData.browser-ext-dir != "": InsetResult {
-                                        Caption { text: @tr("插件目录位置"); }
+                                    if UiData.browser-ext-repo-url != "": InsetResult {
+                                        Caption { text: @tr("独立扩展仓库"); }
                                         Paragraph {
-                                            text: UiData.browser-ext-dir;
+                                            text: UiData.browser-ext-repo-url;
                                             color: Theme.ink;
                                             font-size: Theme.detail-size;
                                         }
@@ -476,19 +476,19 @@ export component SettingsPage inherits PageSurface {
                                             spacing: 8px;
                                             alignment: start;
                                             CopyButton {
-                                                geometry-key: "settings-browser-ext-copy-dir";
-                                                value: UiData.browser-ext-dir;
-                                                label: @tr("复制目录路径");
+                                                geometry-key: "settings-browser-ext-copy-repo";
+                                                value: UiData.browser-ext-repo-url;
+                                                label: @tr("复制仓库地址");
                                                 compact: true;
                                                 enabled: !UiData.exiting;
                                             }
                                             ActionButton {
-                                                geometry-key: "settings-browser-ext-open-dir";
-                                                text: @tr("打开插件目录");
+                                                geometry-key: "settings-browser-ext-open-repo";
+                                                text: @tr("打开仓库");
                                                 compact: true;
                                                 quiet: true;
                                                 enabled: !UiData.exiting;
-                                                clicked => { UiActions.dispatch(Intent.browser-extension-open-dir, "", ""); }
+                                                clicked => { UiActions.dispatch(Intent.browser-extension-open-repo, "", ""); }
                                             }
                                         }
                                     }

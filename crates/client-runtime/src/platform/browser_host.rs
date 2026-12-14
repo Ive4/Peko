@@ -1,4 +1,4 @@
-//! Native Messaging Host manifest and bundled Chromium extension management.
+//! Native Messaging Host manifest and Chromium extension bridge management.
 use crate::config::{Store, atomic_write};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
@@ -10,6 +10,7 @@ use std::{
 
 pub const NATIVE_HOST_NAME: &str = "org.peko.browser";
 pub const DEFAULT_EXTENSION_ID: &str = "jgonhmgkjekheeflnnfdkajkahhilfbl";
+pub const EXTENSION_REPO_URL: &str = "https://github.com/Ive4/Peko-Chrome-Plugin";
 
 const HOST_DESCRIPTION: &str = "Peko browser companion native messaging host";
 
@@ -48,7 +49,6 @@ pub struct OpenedBrowser {
 #[derive(Debug, Clone, Serialize)]
 pub struct SetupOutcome {
     pub install_report: InstallReport,
-    pub extension_dir: PathBuf,
     pub opened_browser: Option<OpenedBrowser>,
     pub browser_error: Option<String>,
 }
@@ -427,96 +427,6 @@ pub fn status(store: &Store) -> Result<HostStatus> {
 }
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-const BUNDLED_EXTENSION_FILES: [(&str, &[u8]); 13] = [
-    (
-        "manifest.json",
-        include_bytes!("../../../../apps/browser-extension/manifest.json"),
-    ),
-    (
-        "popup.html",
-        include_bytes!("../../../../apps/browser-extension/popup.html"),
-    ),
-    (
-        "background/service_worker.js",
-        include_bytes!("../../../../apps/browser-extension/background/service_worker.js"),
-    ),
-    (
-        "popup/popup.js",
-        include_bytes!("../../../../apps/browser-extension/popup/popup.js"),
-    ),
-    (
-        "shared/brand.js",
-        include_bytes!("../../../../apps/browser-extension/shared/brand.js"),
-    ),
-    (
-        "shared/domain.js",
-        include_bytes!("../../../../apps/browser-extension/shared/domain.js"),
-    ),
-    (
-        "shared/i18n.js",
-        include_bytes!("../../../../apps/browser-extension/shared/i18n.js"),
-    ),
-    (
-        "styles/tokens.css",
-        include_bytes!("../../../../apps/browser-extension/styles/tokens.css"),
-    ),
-    (
-        "styles/popup.css",
-        include_bytes!("../../../../apps/browser-extension/styles/popup.css"),
-    ),
-    (
-        "icons/icon-16.png",
-        include_bytes!("../../../../apps/browser-extension/icons/icon-16.png"),
-    ),
-    (
-        "icons/icon-32.png",
-        include_bytes!("../../../../apps/browser-extension/icons/icon-32.png"),
-    ),
-    (
-        "icons/icon-48.png",
-        include_bytes!("../../../../apps/browser-extension/icons/icon-48.png"),
-    ),
-    (
-        "icons/icon-128.png",
-        include_bytes!("../../../../apps/browser-extension/icons/icon-128.png"),
-    ),
-];
-
-pub fn extension_dir_path(store: &Store) -> PathBuf {
-    let raw = store.root.join("browser-extension");
-    #[cfg(windows)]
-    {
-        strip_windows_verbatim_prefix(&raw)
-    }
-    #[cfg(not(windows))]
-    {
-        raw
-    }
-}
-
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-pub fn ensure_extension_dir(store: &Store) -> Result<PathBuf> {
-    let dir = extension_dir_path(store);
-    std::fs::create_dir_all(&dir)
-        .with_context(|| format!("无法创建浏览器扩展目录：{}", dir.display()))?;
-    for (rel, bytes) in BUNDLED_EXTENSION_FILES {
-        let mut target = dir.clone();
-        for component in rel.split('/') {
-            target.push(component);
-        }
-        if std::fs::read(&target).ok().as_deref() != Some(bytes) {
-            atomic_write(&target, bytes)?;
-        }
-    }
-    Ok(dir)
-}
-
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-pub fn ensure_extension_dir(_store: &Store) -> Result<PathBuf> {
-    bail!("当前平台不支持浏览器扩展目录释放")
-}
-
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 fn resolve_cli_executable_from(current_exe: &Path, path_env: Option<&OsStr>) -> Option<PathBuf> {
     let cli_name = if cfg!(windows) {
         "peko-cli.exe"
@@ -813,7 +723,6 @@ pub fn open_extensions_page() -> Result<OpenedBrowser> {
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub fn prepare_and_open_extension(store: &Store) -> Result<SetupOutcome> {
-    let extension_dir = ensure_extension_dir(store)?;
     let cli_exe = resolve_cli_executable()?;
     let install_report = install(store, &cli_exe, &[])?;
     let (opened_browser, browser_error) = match open_extensions_page() {
@@ -822,7 +731,6 @@ pub fn prepare_and_open_extension(store: &Store) -> Result<SetupOutcome> {
     };
     Ok(SetupOutcome {
         install_report,
-        extension_dir,
         opened_browser,
         browser_error,
     })
@@ -831,18 +739,6 @@ pub fn prepare_and_open_extension(store: &Store) -> Result<SetupOutcome> {
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub fn prepare_and_open_extension(_store: &Store) -> Result<SetupOutcome> {
     bail!("当前平台不支持桌面端浏览器扩展配置")
-}
-
-#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-pub fn open_extension_dir(store: &Store) -> Result<PathBuf> {
-    let dir = ensure_extension_dir(store)?;
-    crate::platform::open_directory(&dir)?;
-    Ok(dir)
-}
-
-#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
-pub fn open_extension_dir(_store: &Store) -> Result<PathBuf> {
-    bail!("当前平台不支持打开浏览器扩展目录")
 }
 
 #[cfg(test)]
@@ -895,30 +791,6 @@ mod tests {
             strip_windows_verbatim_prefix(Path::new(r"\\?\UNC\server\share\peko-cli.exe")),
             PathBuf::from(r"\\server\share\peko-cli.exe")
         );
-    }
-
-    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
-    #[test]
-    fn materializes_embedded_extension_bundle_idempotently() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store {
-            root: dir.path().to_path_buf(),
-        };
-        let ext_dir = ensure_extension_dir(&store).unwrap();
-        assert!(ext_dir.is_dir());
-        for (rel, expected_bytes) in BUNDLED_EXTENSION_FILES {
-            let mut path = ext_dir.clone();
-            for component in rel.split('/') {
-                path.push(component);
-            }
-            assert!(path.is_file(), "missing materialized asset: {rel}");
-            assert_eq!(std::fs::read(&path).unwrap(), expected_bytes);
-        }
-        let manifest: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(ext_dir.join("manifest.json")).unwrap()).unwrap();
-        assert_eq!(manifest["manifest_version"], 3);
-        let second = ensure_extension_dir(&store).unwrap();
-        assert_eq!(second, ext_dir);
     }
 
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]

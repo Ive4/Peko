@@ -807,7 +807,7 @@ mod tests {
         data.set_browser_ext_busy(true);
         data.set_browser_ext_installed(true);
         data.set_browser_ext_guide_open(true);
-        data.set_browser_ext_dir(r"C:\Fixture\peko\browser-extension".into());
+        data.set_browser_ext_repo_url("https://github.com/Ive4/Peko-Chrome-Plugin".into());
         data.set_browser_ext_feedback("Opened Google Chrome".into());
         data.set_browser_ext_error(false);
         let packet = HostPacket::Frame {
@@ -823,8 +823,8 @@ mod tests {
         assert!(decoded.browser_ext_installed);
         assert!(decoded.browser_ext_guide_open);
         assert_eq!(
-            decoded.browser_ext_dir,
-            r"C:\Fixture\peko\browser-extension"
+            decoded.browser_ext_repo_url,
+            "https://github.com/Ive4/Peko-Chrome-Plugin"
         );
         assert_eq!(decoded.browser_ext_feedback, "Opened Google Chrome");
         assert!(!decoded.browser_ext_error);
@@ -833,7 +833,7 @@ mod tests {
             Intent::BrowserExtensionStatus,
             Intent::BrowserExtensionInstall,
             Intent::BrowserExtensionUninstall,
-            Intent::BrowserExtensionOpenDir,
+            Intent::BrowserExtensionOpenRepo,
         ] {
             let encoded = encode(&UiEvent::Intent {
                 revision: 10,

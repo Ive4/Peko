@@ -87,9 +87,6 @@ pub mod clipboard {
     pub fn read() -> Task<Option<String>> {
         call(|host| host.read_clipboard())
     }
-    pub fn write(text: String) -> Task<bool> {
-        call(move |host| host.write_clipboard(text).is_ok())
-    }
 }
 pub mod system {
     use super::*;

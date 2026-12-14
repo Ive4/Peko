@@ -2,23 +2,35 @@ use super::*;
 use peko::platform::browser_host;
 use std::time::Duration;
 
-#[derive(Default)]
 pub(super) struct State {
     pub loaded: bool,
     pub busy: bool,
     pub installed: bool,
     pub guide_open: bool,
-    pub extension_dir: String,
+    pub repo_url: String,
     pub feedback: String,
     pub feedback_error: bool,
 }
 
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            loaded: false,
+            busy: false,
+            installed: false,
+            guide_open: false,
+            repo_url: browser_host::EXTENSION_REPO_URL.to_owned(),
+            feedback: String::new(),
+            feedback_error: false,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(super) enum Reply {
-    Status(Result<(browser_host::HostStatus, String), String>),
+    Status(Result<browser_host::HostStatus, String>),
     Prepared(Result<browser_host::SetupOutcome, String>),
     Uninstalled(Result<browser_host::UninstallReport, String>),
-    OpenedDir(Result<String, String>),
 }
 
 #[cfg(test)]
@@ -51,11 +63,7 @@ impl App {
             async move {
                 let store = resolve_store(engine).await?;
                 tokio::task::spawn_blocking(move || {
-                    let status = browser_host::status(&store).map_err(|e| format!("{e:#}"))?;
-                    let dir = browser_host::extension_dir_path(&store)
-                        .to_string_lossy()
-                        .into_owned();
-                    Ok((status, dir))
+                    browser_host::status(&store).map_err(|e| format!("{e:#}"))
                 })
                 .await
                 .map_err(|error| error.to_string())?
@@ -115,35 +123,36 @@ impl App {
         )
     }
 
-    pub(super) fn open_browser_extension_dir(&mut self) -> Task<Message> {
+    pub(super) fn open_browser_extension_repo(&mut self) -> Task<Message> {
         if self.exiting {
             return Task::none();
         }
-        let engine = self.engine.clone();
+        let failure = self.presentation_language.text(
+            "无法打开扩展仓库页面",
+            "Could not open the extension repository",
+        );
+        let url = browser_host::EXTENSION_REPO_URL.to_owned();
         Task::perform(
             async move {
-                let store = resolve_store(engine).await?;
-                tokio::task::spawn_blocking(move || {
-                    browser_host::open_extension_dir(&store)
-                        .map(|path| path.to_string_lossy().into_owned())
-                        .map_err(|e| format!("{e:#}"))
-                })
-                .await
-                .map_err(|error| error.to_string())?
+                match tokio::task::spawn_blocking(move || platform::open_url(&url)).await {
+                    Ok(result) => result.map_err(|error| error.to_string()),
+                    Err(error) => Err(error.to_string()),
+                }
             },
-            |result| Message::BrowserExtensionDone(Box::new(Reply::OpenedDir(result))),
+            move |result| Message::ExternalPageOpened(failure, result),
         )
     }
 
     pub(super) fn finish_browser_extension(&mut self, reply: Reply) -> Task<Message> {
         match reply {
             Reply::Status(result) => {
-                if let Ok((status, dir)) = result {
+                if let Ok(status) = result {
                     self.browser_extension.loaded = true;
                     self.browser_extension.installed =
                         status.manifest_exists && !status.registered_targets.is_empty();
-                    if self.browser_extension.extension_dir.is_empty() {
-                        self.browser_extension.extension_dir = dir;
+                    if self.browser_extension.repo_url.is_empty() {
+                        self.browser_extension.repo_url =
+                            browser_host::EXTENSION_REPO_URL.to_owned();
                     }
                 }
             }
@@ -151,20 +160,20 @@ impl App {
                 self.browser_extension.busy = false;
                 match result {
                     Ok(outcome) => {
-                        let dir = outcome.extension_dir.to_string_lossy().into_owned();
                         self.browser_extension.loaded = true;
                         self.browser_extension.installed = true;
                         self.browser_extension.guide_open = true;
-                        self.browser_extension.extension_dir = dir.clone();
+                        self.browser_extension.repo_url =
+                            browser_host::EXTENSION_REPO_URL.to_owned();
                         self.browser_extension.feedback_error = false;
                         let message = if let Some(opened) = outcome.opened_browser {
                             match self.presentation_language {
                                 Language::SimplifiedChinese => format!(
-                                    "已在 {} 打开扩展管理页（{}），插件目录已复制到剪贴板；请在浏览器中开启「开发者模式」→「加载已解压的扩展程序」并选择下方目录。",
+                                    "已在 {} 打开扩展管理页（{}），本地桥接已就绪；若尚未安装扩展，请先从下方仓库下载并加载。",
                                     opened.browser_name, opened.extensions_url
                                 ),
                                 Language::English => format!(
-                                    "Opened {} ({}) and copied the extension folder path. Enable \"Developer mode\" → \"Load unpacked\" and select the folder below.",
+                                    "Opened {} ({}) with native bridge ready. If the extension is not installed yet, download and load it from the repository below.",
                                     opened.browser_name, opened.extensions_url
                                 ),
                             }
@@ -172,7 +181,7 @@ impl App {
                             let reason = outcome.browser_error.as_deref().unwrap_or("");
                             match self.presentation_language {
                                 Language::SimplifiedChinese => format!(
-                                    "本地桥接已注册且插件目录已复制到剪贴板；请手动打开 chrome://extensions/ 并加载下方目录{}",
+                                    "本地桥接已就绪；请手动打开 chrome://extensions/ 并加载从下方仓库下载的扩展{}",
                                     if reason.is_empty() {
                                         String::new()
                                     } else {
@@ -180,7 +189,7 @@ impl App {
                                     }
                                 ),
                                 Language::English => format!(
-                                    "Native bridge registered and extension folder path copied; open chrome://extensions/ manually and load the folder below{}",
+                                    "Native bridge ready; open chrome://extensions/ manually and load the extension downloaded from the repository below{}",
                                     if reason.is_empty() {
                                         String::new()
                                     } else {
@@ -191,7 +200,6 @@ impl App {
                         };
                         self.browser_extension.feedback = message.clone();
                         self.show_notice(message, false);
-                        return desktop_runtime::clipboard::write(dir).discard();
                     }
                     Err(error) => {
                         self.browser_extension.feedback_error = true;
@@ -224,14 +232,6 @@ impl App {
                     }
                 }
             }
-            Reply::OpenedDir(result) => match result {
-                Ok(dir) => {
-                    self.browser_extension.extension_dir = dir;
-                }
-                Err(error) => {
-                    self.show_notice(error, true);
-                }
-            },
         }
         Task::none()
     }

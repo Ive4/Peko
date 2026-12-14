@@ -4,7 +4,7 @@
 
 ## 使用与排障
 
-- [安装与升级](../README.md#安装与使用) · [CLI 与 TUI](cli.md) · [订阅、源码与全局覆写](subscriptions.md) · [导入插件规范](import-plugins.md) · [浏览器扩展](../apps/browser-extension/README.md)
+- [安装与升级](../README.md#安装与使用) · [CLI 与 TUI](cli.md) · [订阅、源码与全局覆写](subscriptions.md) · [导入插件规范](import-plugins.md) · [浏览器扩展](https://github.com/Ive4/Peko-Chrome-Plugin)
 - [Android 使用与兼容范围](../apps/android/README.md) · [应用分流](android-application-routing.md) · [Linux 用户与授权](cli/linux-users.md)
 - [网络工具箱](network-tools.md) · [Claude 保护](claude-protection.md) · [A÷ 地区检测](claude-region-detection.md)
 - [导出诊断与反馈问题](cli/runtime.md#故障反馈与诊断报告) · [错误分级](error-feedback.md) · [诊断字段和错误码](diagnostics.md)

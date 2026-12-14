@@ -73,7 +73,7 @@ export enum Intent {
     traffic-add-filter, traffic-remove-filter, traffic-clear-filters, traffic-open-detail,
     traffic-detail-rule-target, traffic-detail-rule-save, traffic-detail-route-app,
     traffic-clear-request,
-    browser-extension-status, browser-extension-install, browser-extension-uninstall, browser-extension-open-dir,
+    browser-extension-status, browser-extension-install, browser-extension-uninstall, browser-extension-open-repo,
 }
 export struct Choice { id: string, label: string }
 export struct ConnectionRecordItem { id: string, host: string, detail: string, outcome: string, rule: string, policy: string, outbound: string }
@@ -628,7 +628,7 @@ export global UiData {
     in-out property <bool> browser-ext-busy;
     in-out property <bool> browser-ext-installed;
     in-out property <bool> browser-ext-guide-open;
-    in-out property <string> browser-ext-dir;
+    in-out property <string> browser-ext-repo-url;
     in-out property <string> browser-ext-feedback;
     in-out property <bool> browser-ext-error;
 }

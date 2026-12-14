@@ -798,9 +798,9 @@ impl App {
             self.browser_extension.guide_open
         );
         text!(
-            get_browser_ext_dir,
-            set_browser_ext_dir,
-            &self.browser_extension.extension_dir
+            get_browser_ext_repo_url,
+            set_browser_ext_repo_url,
+            &self.browser_extension.repo_url
         );
         text!(
             get_browser_ext_feedback,

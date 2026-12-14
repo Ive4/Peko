@@ -729,6 +729,109 @@ pub(super) fn write(out: &mut dyn Write, args: &Args, value: &Value) -> Result<(
             }
             Ok(())
         }
+        "browser install" => {
+            field_in(
+                out,
+                language.text("浏览器 Native Host", "Browser Native Host"),
+                &text_in(value, "host_name", language),
+                language,
+            )?;
+            field_in(
+                out,
+                language.text("清单路径", "Manifest path"),
+                &text_in(value, "manifest_path", language),
+                language,
+            )?;
+            field_in(
+                out,
+                language.text("可执行文件", "Executable"),
+                &text_in(value, "executable", language),
+                language,
+            )?;
+            if let Some(ids) = value["extension_ids"].as_array() {
+                let joined = ids
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                field_in(
+                    out,
+                    language.text("已允许扩展 ID", "Allowed extension IDs"),
+                    &joined,
+                    language,
+                )?;
+            }
+            if let Some(targets) = value["registered_targets"].as_array() {
+                for target in targets.iter().filter_map(Value::as_str) {
+                    field_in(
+                        out,
+                        language.text("已注册位置", "Registered target"),
+                        target,
+                        language,
+                    )?;
+                }
+            }
+            Ok(())
+        }
+        "browser uninstall" => {
+            field_in(
+                out,
+                language.text("浏览器 Native Host", "Browser Native Host"),
+                &text_in(value, "host_name", language),
+                language,
+            )?;
+            let count = value["removed_targets"].as_array().map_or(0, Vec::len)
+                + value["removed_manifests"].as_array().map_or(0, Vec::len);
+            message(
+                out,
+                if count > 0 {
+                    language.text("已清理浏览器 Native Messaging 注册", "Removed browser Native Messaging registration")
+                } else {
+                    language.text("未发现已注册的浏览器 Native Host", "No browser Native Host registration found")
+                },
+            )
+        }
+        "browser status" => {
+            field_in(
+                out,
+                language.text("浏览器 Native Host", "Browser Native Host"),
+                &text_in(value, "host_name", language),
+                language,
+            )?;
+            field_in(
+                out,
+                language.text("默认扩展 ID", "Default extension ID"),
+                &text_in(value, "default_extension_id", language),
+                language,
+            )?;
+            field_in(
+                out,
+                language.text("清单状态", "Manifest"),
+                if value["manifest_exists"] == true {
+                    language.text("已生成", "Installed")
+                } else {
+                    language.text("未安装", "Not installed")
+                },
+                language,
+            )?;
+            field_in(
+                out,
+                language.text("清单路径", "Manifest path"),
+                &text_in(value, "manifest_path", language),
+                language,
+            )?;
+            if let Some(targets) = value["registered_targets"].as_array() {
+                for target in targets.iter().filter_map(Value::as_str) {
+                    field_in(
+                        out,
+                        language.text("已注册浏览器", "Registered browser"),
+                        target,
+                        language,
+                    )?;
+                }
+            }
+            Ok(())
+        }
         // Logs and shell strings retain their exact content; other reports get
         // readable labels and indentation rather than raw JSON key/value rows.
         _ => tree(out, value, 0, false, language, None),

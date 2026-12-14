@@ -65,6 +65,20 @@ pub(crate) fn fixture(store: Store) -> Engine {
     }
 }
 
+pub(crate) fn fixture_with_validator(store: Store) -> Engine {
+    let mut engine = fixture(store);
+    engine.test_desktop = Some(DesktopController {
+        qualified: true,
+        running: None,
+        #[cfg(target_os = "linux")]
+        start: None,
+        system_proxy: Default::default(),
+        validate: |_| Ok(()),
+        validate_hook: None,
+    });
+    engine
+}
+
 pub(crate) fn own_diagnostics_fixture_process(engine: &mut Engine, test: &str) {
     let mut command = tokio::process::Command::new(std::env::current_exe().unwrap());
     #[cfg(windows)]

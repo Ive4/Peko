@@ -2739,3 +2739,45 @@ msgstr "Retry check"
 msgid "日志级别"
 msgstr "Log level"
 
+msgid "浏览器扩展"
+msgstr "Browser extension"
+
+msgid "Chrome / Edge 扩展"
+msgstr "Chrome / Edge extension"
+
+msgid "正在注册本地桥接并打开浏览器扩展页…"
+msgstr "Registering native bridge and opening browser extensions page…"
+
+msgid "本地桥接已就绪 · 在浏览器内查看网站代理状态并动态调整单站点规则"
+msgstr "Native bridge ready · Inspect site proxy routes and adjust per-site rules in your browser"
+
+msgid "一键配置本地桥接并在浏览器打开扩展安装页，实时查看与调整单站点代理"
+msgstr "Configure native messaging and open the browser extensions page in one click"
+
+msgid "打开扩展安装页"
+msgstr "Open extensions page"
+
+msgid "安装浏览器扩展"
+msgstr "Install browser extension"
+
+msgid "卸载桥接"
+msgstr "Uninstall bridge"
+
+msgid "1. 在浏览器扩展页右上角开启「开发者模式」"
+msgstr "1. Turn on \"Developer mode\" at the top right of the extensions page"
+
+msgid "2. 点击左上角「加载已解压的扩展程序」"
+msgstr "2. Click \"Load unpacked\" at the top left"
+
+msgid "3. 在文件夹选择框中选择下方插件目录（路径已自动复制，可直接粘贴）："
+msgstr "3. Choose the extension folder below in the picker (path copied automatically):"
+
+msgid "插件目录位置"
+msgstr "Extension folder"
+
+msgid "复制目录路径"
+msgstr "Copy folder path"
+
+msgid "打开插件目录"
+msgstr "Open folder"
+

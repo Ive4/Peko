@@ -803,6 +803,57 @@ mod tests {
             assert_eq!(decoded_intent, intent);
             assert_eq!(a, "only");
         }
+
+        data.set_browser_ext_busy(true);
+        data.set_browser_ext_installed(true);
+        data.set_browser_ext_guide_open(true);
+        data.set_browser_ext_dir(r"C:\Fixture\peko\browser-extension".into());
+        data.set_browser_ext_feedback("Opened Google Chrome".into());
+        data.set_browser_ext_error(false);
+        let packet = HostPacket::Frame {
+            data: data.snapshot(),
+            view_ready: true,
+            accepted: 10,
+        };
+        let HostPacket::Frame { data: decoded, .. } = decode(&encode(&packet).unwrap()).unwrap()
+        else {
+            panic!("wrong packet")
+        };
+        assert!(decoded.browser_ext_busy);
+        assert!(decoded.browser_ext_installed);
+        assert!(decoded.browser_ext_guide_open);
+        assert_eq!(
+            decoded.browser_ext_dir,
+            r"C:\Fixture\peko\browser-extension"
+        );
+        assert_eq!(decoded.browser_ext_feedback, "Opened Google Chrome");
+        assert!(!decoded.browser_ext_error);
+
+        for intent in [
+            Intent::BrowserExtensionStatus,
+            Intent::BrowserExtensionInstall,
+            Intent::BrowserExtensionUninstall,
+            Intent::BrowserExtensionOpenDir,
+        ] {
+            let encoded = encode(&UiEvent::Intent {
+                revision: 10,
+                intent,
+                a: String::new(),
+                b: String::new(),
+                view: ViewState::default(),
+            })
+            .unwrap();
+            let UiEvent::Intent {
+                revision,
+                intent: decoded_intent,
+                ..
+            } = decode(&encoded).unwrap()
+            else {
+                panic!("wrong packet")
+            };
+            assert_eq!(revision, 10);
+            assert_eq!(decoded_intent, intent);
+        }
     }
     #[test]
     fn binary_codec_rejects_truncation_trailing_data_and_forged_allocations() {

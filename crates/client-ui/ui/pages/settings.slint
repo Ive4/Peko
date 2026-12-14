@@ -4,7 +4,8 @@ import { UiData, UiActions, Intent } from "../state.slint";
 import { ControlAccess } from "../components/control-access.slint";
 import { GeometryTarget, UiGeometry } from "../components/geometry.slint";
 import { PageScroll, Label, Caption, Paragraph, SettingsSection, ListPanel, FormRow, ActionButton, Badge, Divider, Field, Select, Toggle } from "../components/controls.slint";
-import { AccentSwatches } from "../components/sections.slint";
+import { AccentSwatches, InsetResult } from "../components/sections.slint";
+import { CopyButton } from "../components/desktop-copy.slint";
 import { ThemeChoices } from "../components/theme-manager.slint";
 import { FakeIpPage } from "fake-ip.slint";
 import { SameIpMergePage } from "same-ip-merge.slint";
@@ -407,6 +408,90 @@ export component SettingsPage inherits PageSurface {
                                     checked: UiData.tray-speed;
                                     enabled: !UiData.working;
                                     toggled(value) => { UiActions.dispatch(Intent.tray-speed, value ? "true" : "false", ""); }
+                                }
+                            }
+                        }
+                        SettingsSection {
+                            title: @tr("浏览器扩展");
+                            ListPanel {
+                                FormRow {
+                                    title: @tr("Chrome / Edge 扩展");
+                                    hint: UiData.browser-ext-busy ? @tr("正在注册本地桥接并打开浏览器扩展页…")
+                                        : UiData.browser-ext-installed ? @tr("本地桥接已就绪 · 在浏览器内查看网站代理状态并动态调整单站点规则")
+                                        : @tr("一键配置本地桥接并在浏览器打开扩展安装页，实时查看与调整单站点代理");
+                                    stack: root.compact-rows;
+                                    ActionButton {
+                                        geometry-key: "settings-browser-ext-install";
+                                        text: UiData.browser-ext-installed ? @tr("打开扩展安装页") : @tr("安装浏览器扩展");
+                                        compact: true;
+                                        primary: true;
+                                        busy: UiData.browser-ext-busy;
+                                        enabled: !UiData.exiting && !UiData.browser-ext-busy && !UiData.protected && !UiData.protection-pending;
+                                        clicked => { UiActions.dispatch(Intent.browser-extension-install, "", ""); }
+                                    }
+                                    if UiData.browser-ext-installed: ActionButton {
+                                        geometry-key: "settings-browser-ext-uninstall";
+                                        text: @tr("卸载桥接");
+                                        compact: true;
+                                        quiet: true;
+                                        enabled: !UiData.exiting && !UiData.browser-ext-busy && !UiData.protected && !UiData.protection-pending;
+                                        clicked => { UiActions.dispatch(Intent.browser-extension-uninstall, "", ""); }
+                                    }
+                                }
+                                if UiData.browser-ext-guide-open || UiData.browser-ext-installed || UiData.browser-ext-feedback != "": Divider { }
+                                if UiData.browser-ext-guide-open || UiData.browser-ext-installed || UiData.browser-ext-feedback != "": VerticalLayout {
+                                    padding-left: Theme.card-padding;
+                                    padding-right: Theme.card-padding;
+                                    padding-top: 12px;
+                                    padding-bottom: 14px;
+                                    spacing: 8px;
+                                    if UiData.browser-ext-feedback != "": Paragraph {
+                                        text: UiData.browser-ext-feedback;
+                                        color: UiData.browser-ext-error ? Theme.danger : Theme.success;
+                                        font-size: Theme.detail-size;
+                                    }
+                                    Paragraph {
+                                        text: @tr("1. 在浏览器扩展页右上角开启「开发者模式」");
+                                        color: Theme.secondary;
+                                        font-size: Theme.detail-size;
+                                    }
+                                    Paragraph {
+                                        text: @tr("2. 点击左上角「加载已解压的扩展程序」");
+                                        color: Theme.secondary;
+                                        font-size: Theme.detail-size;
+                                    }
+                                    Paragraph {
+                                        text: @tr("3. 在文件夹选择框中选择下方插件目录（路径已自动复制，可直接粘贴）：");
+                                        color: Theme.secondary;
+                                        font-size: Theme.detail-size;
+                                    }
+                                    if UiData.browser-ext-dir != "": InsetResult {
+                                        Caption { text: @tr("插件目录位置"); }
+                                        Paragraph {
+                                            text: UiData.browser-ext-dir;
+                                            color: Theme.ink;
+                                            font-size: Theme.detail-size;
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            alignment: start;
+                                            CopyButton {
+                                                geometry-key: "settings-browser-ext-copy-dir";
+                                                value: UiData.browser-ext-dir;
+                                                label: @tr("复制目录路径");
+                                                compact: true;
+                                                enabled: !UiData.exiting;
+                                            }
+                                            ActionButton {
+                                                geometry-key: "settings-browser-ext-open-dir";
+                                                text: @tr("打开插件目录");
+                                                compact: true;
+                                                quiet: true;
+                                                enabled: !UiData.exiting;
+                                                clicked => { UiActions.dispatch(Intent.browser-extension-open-dir, "", ""); }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

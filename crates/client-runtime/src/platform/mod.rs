@@ -5,6 +5,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+pub mod browser_host;
 pub mod host_network;
 pub mod memory;
 pub(crate) mod network;

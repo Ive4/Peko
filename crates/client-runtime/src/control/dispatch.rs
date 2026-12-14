@@ -251,8 +251,9 @@ async fn execute_inner(
             | Command::TrafficLedgerClear
             | Command::GeoUpdate
             | Command::GeoUpdateSource { .. }
-            | Command::FakeIpFilterPresetSet { .. } => {
-                return dispatch_unlocked_queries(shared, operation, disconnected).await;
+            | Command::FakeIpFilterPresetSet { .. }
+            | Command::BrowserInspect { .. } => {
+                return dispatch_unlocked_queries(shared, operation, owner, disconnected).await;
             }
             Command::UpdateInstall
             | Command::UpdatePrepareTerminal
@@ -280,6 +281,7 @@ async fn execute_inner(
 fn dispatch_unlocked_queries<'a>(
     shared: &'a Arc<Mutex<Engine>>,
     operation: Command,
+    owner: Owner,
     disconnected: Option<watch::Receiver<bool>>,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Payload>> + Send + 'a>> {
     Box::pin(async move {
@@ -439,6 +441,13 @@ fn dispatch_unlocked_queries<'a>(
                     "db_size_bytes": db_size_bytes,
                 }))
             }
+            Command::BrowserInspect {
+                host,
+                url,
+                sub_hosts,
+            } => json_payload(
+                Box::pin(super::browser::inspect(shared, owner, host, url, sub_hosts)).await?,
+            ),
             _ => unreachable!("unexpected command in dispatch_unlocked_queries"),
         }
     })
@@ -634,6 +643,9 @@ async fn dispatch_locked_inner(
             | Command::ApplicationCapture { .. }
             | Command::Protect { .. }
             | Command::Delay { .. }
+            | Command::BrowserSiteRuleSet { .. }
+            | Command::BrowserSiteRuleRemove { .. }
+            | Command::BrowserSiteRuleToggle { .. }
     );
     let mut engine = shared.lock().await;
     engine.reap_application_capture();
@@ -1002,8 +1014,58 @@ async fn dispatch_locked_inner(
         Command::UpdateInstall => unreachable!("handled before locking the owner"),
         Command::UpdatePrepareTerminal => unreachable!("handled before locking the owner"),
         Command::UpdateSelected { .. } => unreachable!("handled before locking the owner"),
-        Command::TrafficLedgerQuery { .. } | Command::TrafficLedgerClear => {
+        Command::TrafficLedgerQuery { .. }
+        | Command::TrafficLedgerClear
+        | Command::BrowserInspect { .. } => {
             unreachable!("handled before locking the owner")
+        }
+        Command::BrowserSiteRuleSet {
+            match_type,
+            payload,
+            policy,
+            close_connections,
+        } => {
+            drop(engine);
+            return json_payload(
+                Box::pin(super::browser::set_site_rule(
+                    shared,
+                    match_type,
+                    payload,
+                    policy,
+                    close_connections,
+                ))
+                .await?,
+            );
+        }
+        Command::BrowserSiteRuleRemove {
+            rule_id,
+            close_connections,
+        } => {
+            drop(engine);
+            return json_payload(
+                Box::pin(super::browser::remove_site_rule(
+                    shared,
+                    rule_id,
+                    close_connections,
+                ))
+                .await?,
+            );
+        }
+        Command::BrowserSiteRuleToggle {
+            rule_id,
+            enabled,
+            close_connections,
+        } => {
+            drop(engine);
+            return json_payload(
+                Box::pin(super::browser::toggle_site_rule(
+                    shared,
+                    rule_id,
+                    enabled,
+                    close_connections,
+                ))
+                .await?,
+            );
         }
         Command::UpdateCommitTerminal { directory } => {
             #[cfg(target_os = "linux")]

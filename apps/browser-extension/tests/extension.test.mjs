@@ -1,0 +1,121 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  DEFAULT_EXTENSION_ID,
+  NATIVE_HOST_NAME,
+  buildInstallCommand,
+  classifyNativeError,
+  extractHostFromUrl,
+  formatBytes,
+  formatDelay,
+  isInspectableUrl,
+} from '../shared/domain.js';
+import { resolveLanguage, t } from '../shared/i18n.js';
+import { icon, renderPekoMascot, renderPekoWordmark } from '../shared/brand.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const EXT_ROOT = path.resolve(__dirname, '..');
+const REPO_ROOT = path.resolve(EXT_ROOT, '..', '..');
+
+function deriveChromeExtensionId(spkiBase64) {
+  const der = Buffer.from(spkiBase64, 'base64');
+  const hash = crypto.createHash('sha256').update(der).digest();
+  let id = '';
+  for (let i = 0; i < 16; i += 1) {
+    id += String.fromCharCode(97 + ((hash[i] >> 4) & 0xf));
+    id += String.fromCharCode(97 + (hash[i] & 0xf));
+  }
+  return id;
+}
+
+test('manifest.json stays MV3, omits proxy permission, and pins extension ID matching Rust host', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(EXT_ROOT, 'manifest.json'), 'utf8'));
+  assert.equal(manifest.manifest_version, 3);
+  assert.ok(Array.isArray(manifest.permissions));
+  assert.ok(!manifest.permissions.includes('proxy'), 'extension must never declare chrome.proxy');
+  assert.deepEqual(manifest.permissions.slice().sort(), [
+    'nativeMessaging',
+    'storage',
+    'tabs',
+    'webRequest',
+  ]);
+  assert.ok(typeof manifest.key === 'string' && manifest.key.length > 100);
+
+  const derivedId = deriveChromeExtensionId(manifest.key);
+  assert.equal(derivedId, DEFAULT_EXTENSION_ID);
+
+  const rustHost = fs.readFileSync(
+    path.join(REPO_ROOT, 'crates/client-runtime/src/platform/browser_host.rs'),
+    'utf8'
+  );
+  assert.ok(
+    rustHost.includes(`DEFAULT_EXTENSION_ID: &str = "${derivedId}"`),
+    `Rust DEFAULT_EXTENSION_ID must match derived ID ${derivedId}`
+  );
+  assert.ok(rustHost.includes(`NATIVE_HOST_NAME: &str = "${NATIVE_HOST_NAME}"`));
+
+  for (const size of ['16', '32', '48', '128']) {
+    const iconPath = path.join(EXT_ROOT, manifest.icons[size]);
+    assert.ok(fs.existsSync(iconPath), `missing icon ${iconPath}`);
+  }
+});
+
+test('domain helpers extract hosts safely and classify native errors', () => {
+  assert.equal(isInspectableUrl('https://docs.github.com/en'), true);
+  assert.equal(isInspectableUrl('http://127.0.0.1:8080/'), true);
+  assert.equal(isInspectableUrl('chrome://extensions'), false);
+  assert.equal(isInspectableUrl('about:blank'), false);
+
+  assert.equal(extractHostFromUrl('https://Docs.GitHub.COM.:443/a'), 'docs.github.com');
+  assert.equal(extractHostFromUrl('http://[2001:db8::1]:8443/path'), '2001:db8::1');
+  assert.equal(extractHostFromUrl('chrome://settings'), null);
+
+  assert.equal(formatBytes(512), '512 B');
+  assert.equal(formatBytes(2048), '2.0 KiB');
+  assert.equal(formatDelay(42.6), '43 ms');
+  assert.equal(formatDelay(0), null);
+
+  assert.equal(buildInstallCommand(DEFAULT_EXTENSION_ID), 'peko-cli browser install');
+  assert.equal(
+    buildInstallCommand('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+    'peko-cli browser install --extension-id aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+  );
+
+  assert.equal(
+    classifyNativeError('Specified native messaging host not found.'),
+    'host_not_found'
+  );
+  assert.equal(classifyNativeError('Peko 后台未运行'), 'peko_not_running');
+  assert.equal(classifyNativeError('请先关闭 Claude 保护'), 'protected');
+});
+
+test('i18n resolves language preference and interpolates variables cleanly', () => {
+  assert.equal(resolveLanguage('en', 'zh-CN', 'zh-CN'), 'en');
+  assert.equal(resolveLanguage('sync', 'zh-CN', 'en-US'), 'zh-CN');
+  assert.equal(resolveLanguage('sync', 'system', 'zh-TW'), 'zh-CN');
+  assert.equal(resolveLanguage('sync', 'system', 'en-US'), 'en');
+
+  assert.equal(
+    t('zh-CN', 'toastRuleAppliedClosed', { target: 'github.com', policy: 'Proxy', closed: 2 }),
+    '已为 github.com 设为 Proxy · 断开 2 条旧连接'
+  );
+  assert.equal(
+    t('en', 'toastRuleAppliedClosed', { target: 'github.com', policy: 'Proxy', closed: 2 }),
+    'Set github.com → Proxy · closed 2'
+  );
+});
+
+test('brand SVGs render all 6 mascot states, wordmark, and icons', () => {
+  for (const status of ['idle', 'starting', 'proxy', 'tun', 'guard', 'error']) {
+    const svg = renderPekoMascot(status, 1);
+    assert.ok(svg.includes('<svg') && svg.includes(`peko-mascot-${status}`));
+  }
+  const wordmark = renderPekoWordmark();
+  assert.ok(wordmark.includes('<svg') && wordmark.includes('var(--accent)'));
+  assert.ok(icon('refresh').includes('<svg'));
+});

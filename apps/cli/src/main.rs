@@ -1,6 +1,7 @@
 mod agent_guide;
 mod args;
 mod backend;
+mod browser_host;
 mod commands;
 mod diagnostics;
 mod host_network;
@@ -58,6 +59,14 @@ fn main() {
     }
     #[cfg(windows)]
     if peko_client_runtime::platform::autostart_helper_main() {
+        return;
+    }
+    let raw_args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if browser_host::is_chrome_native_launch(&raw_args) {
+        if let Err(error) = browser_host::serve_stdio(None) {
+            eprintln!("peko-cli browser host error: {error:#}");
+            std::process::exit(1);
+        }
         return;
     }
     let mut input: Vec<String> = std::env::args().skip(1).collect();

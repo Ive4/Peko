@@ -1,4 +1,5 @@
 mod backup;
+mod browser;
 pub(crate) mod doctor;
 mod documents;
 pub(crate) mod inspection;
@@ -51,6 +52,7 @@ pub async fn execute(args: &Args) -> Result<()> {
             json!(peko_client_core::support::gui_guide_url(args.language())),
         ),
         "agent guide" => crate::agent_guide::print(args),
+        path if path.starts_with("browser ") => browser::execute(args).await,
         path if path.starts_with("backup ") => backup::execute(args).await,
         path if path.starts_with("plugin ") => plugins::execute(args).await,
         path if path.starts_with("pac ") => pac(args).await,

@@ -735,5 +735,10 @@
   "output_label_auto_switch_policy": "Auto-switch policy",
   "tui_setting_title_auto_switch_policy": "Auto-switch policy",
   "output_label_log_level": "Log level",
-  "tui_setting_title_log_level": "Log level"
+  "tui_setting_title_log_level": "Log level",
+  "help_describe_browser_install": "Register the Peko Native Messaging host manifest for Chrome and Chromium browsers.",
+  "help_describe_browser_uninstall": "Remove the Peko Native Messaging host registration.",
+  "help_describe_browser_status": "Show the Peko browser Native Messaging host registration status.",
+  "help_describe_browser_host": "Run the Peko browser Native Messaging stdio host.",
+  "help_option_extension_id": "Allow an additional 32-character unpacked Chrome extension ID (or comma-separated IDs)."
 }

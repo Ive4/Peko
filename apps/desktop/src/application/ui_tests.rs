@@ -11622,3 +11622,99 @@ fn home_hero_cards_are_symmetric_and_present_node_and_subscription_telemetry() {
     assert_eq!(data.get_home_node_route().as_str(), "");
     window.hide().unwrap();
 }
+
+#[test]
+fn settings_browser_extension_section_presents_guide_and_dispatches_intents() {
+    use peko::platform::browser_host::{
+        DEFAULT_EXTENSION_ID, InstallReport, NATIVE_HOST_NAME, OpenedBrowser, SetupOutcome,
+    };
+
+    ui_testing::initialize(950, 700);
+    let mut app = fixture(Page::Settings);
+    app.presentation_language = Language::SimplifiedChinese;
+    let window = AppWindow::new().unwrap();
+    let data = window.global::<UiData>();
+    let mut models = ViewModels::default();
+    models.attach(&data);
+    let events = pointer_events(&window);
+    track_targets(&window);
+
+    app.present_slint(&data, &mut models);
+    data.set_ready(true);
+    window.show().unwrap();
+    motion_frame(&window, 0);
+
+    data.set_scroll_settings(-180.0);
+    motion_frame(&window, 0);
+    click_target(&window, "settings-browser-ext-install");
+    {
+        let recorded = events.borrow();
+        assert_eq!(
+            recorded.last(),
+            Some(&(Intent::BrowserExtensionInstall, "".into(), "".into()))
+        );
+    }
+
+    let ext_dir = std::path::PathBuf::from(r"C:\Users\Test\AppData\Roaming\Peko\browser-extension");
+    let _ = app.update(Message::BrowserExtensionDone(Box::new(
+        browser_extension::Reply::prepared_fixture(SetupOutcome {
+            install_report: InstallReport {
+                host_name: NATIVE_HOST_NAME,
+                executable: r"C:\Program Files\Peko\peko-cli.exe".into(),
+                manifest_path: r"C:\Users\Test\AppData\Roaming\Peko\browser\org.peko.browser.json"
+                    .into(),
+                extension_ids: vec![DEFAULT_EXTENSION_ID.into()],
+                registered_targets: vec![
+                    r"HKCU\Software\Google\Chrome\NativeMessagingHosts\org.peko.browser".into(),
+                ],
+            },
+            extension_dir: ext_dir.clone(),
+            opened_browser: Some(OpenedBrowser {
+                browser_name: "Google Chrome",
+                extensions_url: "chrome://extensions/",
+            }),
+            browser_error: None,
+        }),
+    )));
+    app.present_slint(&data, &mut models);
+    assert!(data.get_browser_ext_installed());
+    assert!(data.get_browser_ext_guide_open());
+    assert!(!data.get_browser_ext_busy());
+    assert!(!data.get_browser_ext_error());
+    assert_eq!(
+        data.get_browser_ext_dir().as_str(),
+        ext_dir.to_string_lossy().as_ref()
+    );
+    assert!(data.get_browser_ext_feedback().contains("Google Chrome"));
+    assert!(
+        data.get_browser_ext_feedback()
+            .contains("chrome://extensions/")
+    );
+
+    motion_frame(&window, 0);
+    data.set_scroll_settings(-320.0);
+    motion_frame(&window, 0);
+    events.borrow_mut().clear();
+    click_target(&window, "settings-browser-ext-copy-dir");
+    click_target(&window, "settings-browser-ext-open-dir");
+    click_target(&window, "settings-browser-ext-uninstall");
+    let recorded = events.borrow();
+    assert_eq!(recorded.len(), 3, "{recorded:?}");
+    assert_eq!(
+        recorded[0],
+        (
+            Intent::Copy,
+            ext_dir.to_string_lossy().as_ref().into(),
+            "".into()
+        )
+    );
+    assert_eq!(
+        recorded[1],
+        (Intent::BrowserExtensionOpenDir, "".into(), "".into())
+    );
+    assert_eq!(
+        recorded[2],
+        (Intent::BrowserExtensionUninstall, "".into(), "".into())
+    );
+    window.hide().unwrap();
+}

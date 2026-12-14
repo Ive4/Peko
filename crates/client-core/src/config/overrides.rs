@@ -94,6 +94,14 @@ pub struct GlobalOverride {
 }
 
 impl GlobalOverride {
+    pub fn prepend_rules(&self) -> &[String] {
+        &self.prepend_rules
+    }
+
+    pub fn append_rules(&self) -> &[String] {
+        &self.append_rules
+    }
+
     pub fn applied(store: &Store, enabled: bool, builtin: bool) -> Result<Option<Self>> {
         if !enabled || builtin {
             return Ok(None);

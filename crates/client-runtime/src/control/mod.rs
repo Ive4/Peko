@@ -1,6 +1,7 @@
 //! Authenticated, local-only commands shared by GUI and CLI owners.
 #[cfg(windows)]
 mod background;
+pub mod browser;
 mod dispatch;
 #[cfg(windows)]
 pub use background::helper_main as background_helper_main;
@@ -518,6 +519,36 @@ pub enum Command {
         query: peko_client_core::api::TrafficLedgerQuery,
     },
     TrafficLedgerClear,
+    BrowserInspect {
+        #[serde(default)]
+        host: Option<String>,
+        #[serde(default)]
+        url: Option<String>,
+        #[serde(default)]
+        sub_hosts: Vec<String>,
+    },
+    BrowserSiteRuleSet {
+        match_type: peko_client_core::site_routing::SiteMatchType,
+        payload: String,
+        policy: String,
+        #[serde(default = "default_true")]
+        close_connections: bool,
+    },
+    BrowserSiteRuleRemove {
+        rule_id: String,
+        #[serde(default = "default_true")]
+        close_connections: bool,
+    },
+    BrowserSiteRuleToggle {
+        rule_id: String,
+        enabled: bool,
+        #[serde(default = "default_true")]
+        close_connections: bool,
+    },
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// Use the owner directly in the desktop process, or its authenticated control socket
@@ -723,7 +754,8 @@ impl Command {
             | Self::Protect { enabled: false }
             | Self::DoctorRun { .. }
             | Self::DoctorFix { .. }
-            | Self::TrafficLedgerQuery { .. } => Ok(()),
+            | Self::TrafficLedgerQuery { .. }
+            | Self::BrowserInspect { .. } => Ok(()),
             Self::Stop
             | Self::Restart
             | Self::RecoverNetwork
@@ -785,7 +817,10 @@ impl Command {
             | Self::UpdatePrepareTerminal
             | Self::UpdateSelected { .. }
             | Self::UpdateCommitTerminal { .. }
-            | Self::TrafficLedgerClear => settings.require_mutable(),
+            | Self::TrafficLedgerClear
+            | Self::BrowserSiteRuleSet { .. }
+            | Self::BrowserSiteRuleRemove { .. }
+            | Self::BrowserSiteRuleToggle { .. } => settings.require_mutable(),
         }
     }
 }

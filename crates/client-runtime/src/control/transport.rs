@@ -155,6 +155,7 @@ impl Remote {
                 | Command::RequestDiagnosticsSetForView { .. }
                 | Command::TrafficLedgerQuery { .. }
                 | Command::TrafficLedgerClear
+                | Command::BrowserInspect { .. }
                 | Command::Close { .. }
                 | Command::Select { .. }
                 | Command::Mode { .. }

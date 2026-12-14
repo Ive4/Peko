@@ -1,5 +1,6 @@
 //! Application state and effects, independent of a GUI framework.
 mod backup;
+mod browser_extension;
 mod commands;
 mod connection_lookup;
 mod desktop_application_capture;
@@ -553,6 +554,11 @@ enum Message {
     TrafficDetailLoaded(u64, Result<traffic::DetailBreakdown, String>),
     TrafficClearRequest,
     TrafficCleared(Result<(), String>),
+    BrowserExtensionStatus,
+    BrowserExtensionInstall,
+    BrowserExtensionUninstall,
+    BrowserExtensionOpenDir,
+    BrowserExtensionDone(Box<browser_extension::Reply>),
 }
 
 enum NetworkResult {
@@ -662,6 +668,7 @@ struct App {
     queued_actions: VecDeque<Action>,
     probing: bool,
     pac_settings: pac_settings::State,
+    browser_extension: browser_extension::State,
     network_tool: i32,
     network_codes: Vec<&'static str>,
     visible: bool,
@@ -1024,6 +1031,7 @@ impl App {
             queued_actions: VecDeque::new(),
             probing: false,
             pac_settings: Default::default(),
+            browser_extension: Default::default(),
             network_tool: 0,
             network_codes: Vec::new(),
             visible: !background_start() || (tray.is_none() && tray_startup.is_none()),
@@ -2305,7 +2313,18 @@ impl App {
                         self.open_application_rules_page(),
                     ]);
                 }
-                if (page == Page::Tests && self.pac_settings.open) || page == Page::Settings {
+                if page == Page::Settings {
+                    let mut tasks = vec![
+                        close_extension,
+                        refresh,
+                        self.pac_request(peko::control::Command::PacStatus),
+                    ];
+                    if !self.browser_extension.loaded && !self.browser_extension.busy {
+                        tasks.push(self.refresh_browser_extension_status());
+                    }
+                    return Task::batch(tasks);
+                }
+                if page == Page::Tests && self.pac_settings.open {
                     return Task::batch([
                         close_extension,
                         refresh,
@@ -4234,6 +4253,13 @@ impl App {
                 return task;
             }
             Message::PacSettingsDone(reply) => self.pac_settings.accept(*reply),
+            Message::BrowserExtensionStatus => return self.refresh_browser_extension_status(),
+            Message::BrowserExtensionInstall => return self.install_browser_extension(),
+            Message::BrowserExtensionUninstall => return self.uninstall_browser_extension(),
+            Message::BrowserExtensionOpenDir => return self.open_browser_extension_dir(),
+            Message::BrowserExtensionDone(reply) => {
+                return self.finish_browser_extension(*reply);
+            }
             Message::BackupDone(reply) => self.finish_backup(reply),
             Message::ProbeDone(generation, result) => {
                 if generation != self.network_test_generation || self.page != Page::Tests {

@@ -2277,7 +2277,7 @@ impl Engine {
         Ok(())
     }
 
-    fn default_route(&self) -> Result<String> {
+    pub(crate) fn default_route(&self) -> Result<String> {
         if let Some(root) = self.node_root.lock().expect("header route lock").clone() {
             return Ok(root);
         }
@@ -4150,7 +4150,7 @@ impl Engine {
         crate::proxy::select_selection(self, selection).await
     }
 
-    fn owned_system_proxy(&self) -> Result<ProxyMode> {
+    pub(crate) fn owned_system_proxy(&self) -> Result<ProxyMode> {
         #[cfg(test)]
         if let Some(fixture) = &self.test_desktop {
             return Ok(fixture.system_proxy.lock().unwrap().mode);

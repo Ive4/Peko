@@ -975,11 +975,43 @@ pub static COMMANDS: &[Spec] = &[
         1,
         ""
     ),
+    command!(
+        "browser install",
+        help_describe_browser_install,
+        "browser install [--extension-id ID]",
+        0,
+        0,
+        "extension-id"
+    ),
+    command!(
+        "browser uninstall",
+        help_describe_browser_uninstall,
+        "browser uninstall",
+        0,
+        0,
+        ""
+    ),
+    command!(
+        "browser status",
+        help_describe_browser_status,
+        "browser status",
+        0,
+        0,
+        ""
+    ),
+    command!(
+        "browser host",
+        help_describe_browser_host,
+        "browser host",
+        0,
+        0,
+        ""
+    ),
 ];
 
 const GLOBAL: &str =
     "help version json jsonl timeout data-dir resources user yes show-secrets quiet no-color lang";
-pub(crate) const VALUES: &str = "timeout data-dir resources user lang filter name source age-key-file output sort limit offset group profile position interval level shell url host category fix-id count interval-ms seconds max-bytes max-hops type method view revision state format behavior target scope input fields-json clear-secret event preset proxy direct reject";
+pub(crate) const VALUES: &str = "timeout data-dir resources user lang filter name source age-key-file output sort limit offset group profile position interval level shell url host category fix-id count interval-ms seconds max-bytes max-hops type method view revision state format behavior target scope input fields-json clear-secret event preset proxy direct reject extension-id";
 
 #[derive(Debug)]
 pub struct Usage(pub String);
@@ -1358,6 +1390,18 @@ fn validate(args: &Args) -> Result<()> {
                 enum_value(preset, &["none", "dustinwin", "dustinwin-lite"])?;
             }
         }
+        "browser install" => {
+            if let Some(raw) = args.get("extension-id") {
+                for token in raw.split(',') {
+                    let trimmed = token.trim();
+                    if !trimmed.is_empty() {
+                        peko_client_runtime::platform::browser_host::validate_extension_id(
+                            trimmed,
+                        )?;
+                    }
+                }
+            }
+        }
         _ => {}
     }
     if let Some(sort) = args.get("sort") {
@@ -1727,6 +1771,7 @@ fn option_help(key: &str, command: &str, language: Language) -> String {
         "dry-run" => messages::help_option_dry_run(language),
         "allow-privileged" => messages::help_option_allow_privileged(language),
         "open" => messages::help_option_open(language),
+        "extension-id" => messages::help_option_extension_id(language),
         _ => messages::help_option_generic(language),
     };
     format!(

@@ -51,6 +51,8 @@ mod region_check;
 #[path = "rules/mod.rs"]
 pub mod rule_manager;
 pub mod runtime;
+#[path = "rules/site.rs"]
+pub mod site_routing;
 pub mod subscription;
 pub mod support;
 pub mod update;

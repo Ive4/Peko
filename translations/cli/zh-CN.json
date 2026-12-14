@@ -735,5 +735,10 @@
   "output_label_auto_switch_policy": "自动切换策略",
   "tui_setting_title_auto_switch_policy": "自动切换策略",
   "output_label_log_level": "日志级别",
-  "tui_setting_title_log_level": "日志级别"
+  "tui_setting_title_log_level": "日志级别",
+  "help_describe_browser_install": "为 Chrome 及 Chromium 浏览器注册 Peko Native Messaging 本地宿主",
+  "help_describe_browser_uninstall": "移除 Peko 浏览器的 Native Messaging 本地宿主注册",
+  "help_describe_browser_status": "查看 Peko 浏览器 Native Messaging 本地宿主注册状态",
+  "help_describe_browser_host": "以标准输入输出模式运行 Peko 浏览器 Native Messaging 宿主",
+  "help_option_extension_id": "额外允许一个或多个 32 位未打包 Chrome 扩展 ID（可用逗号分隔）"
 }

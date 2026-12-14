@@ -782,6 +782,36 @@ impl App {
             set_backup_webdav_url,
             &self.backup_webdav_url_input
         );
+        set!(
+            get_browser_ext_busy,
+            set_browser_ext_busy,
+            self.browser_extension.busy
+        );
+        set!(
+            get_browser_ext_installed,
+            set_browser_ext_installed,
+            self.browser_extension.installed
+        );
+        set!(
+            get_browser_ext_guide_open,
+            set_browser_ext_guide_open,
+            self.browser_extension.guide_open
+        );
+        text!(
+            get_browser_ext_dir,
+            set_browser_ext_dir,
+            &self.browser_extension.extension_dir
+        );
+        text!(
+            get_browser_ext_feedback,
+            set_browser_ext_feedback,
+            &self.browser_extension.feedback
+        );
+        set!(
+            get_browser_ext_error,
+            set_browser_ext_error,
+            self.browser_extension.feedback_error
+        );
         set!(get_running, set_running, self.snapshot.running);
         set!(get_core_starting, set_core_starting, self.core_starting());
         set!(

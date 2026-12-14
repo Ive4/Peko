@@ -784,6 +784,9 @@ pub fn helper_main() -> Result<i32> {
         Some("--windows-service-uninstall") if args.len() == 1 => scm::uninstall()?,
         Some("--windows-cli-path-add") if args.len() == 1 => cli_path::set(true)?,
         Some("--windows-cli-path-remove") if args.len() == 1 => cli_path::set(false)?,
+        Some("--windows-stop-cli") if args.len() == 2 => {
+            stop_cli_processes_in_dir(Path::new(&args[1]))?;
+        }
         Some("--windows-service-stop") if args.len() == 1 => {
             ensure!(security::administrator()?, "停止服务需要管理员权限");
             scm::stop()?;
@@ -828,6 +831,95 @@ pub fn helper_main() -> Result<i32> {
     Ok(0)
 }
 
+fn normalize_win_path_str(raw: &str) -> String {
+    let without_verbatim = raw.strip_prefix(r"\\?\").unwrap_or(raw);
+    without_verbatim.replace('/', "\\").to_ascii_lowercase()
+}
+
+fn cli_target_paths(dir: &Path) -> [String; 2] {
+    let base = normalize_win_path_str(&dir.to_string_lossy());
+    let base = base.trim_end_matches('\\');
+    [format!("{base}\\peko-cli.exe"), format!("{base}\\cor.exe")]
+}
+
+fn stop_cli_processes_in_dir(dir: &Path) -> Result<()> {
+    use windows_sys::Win32::System::{
+        Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+            TH32CS_SNAPPROCESS,
+        },
+        Threading::{
+            EVENT_MODIFY_STATE, OpenEventW, OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+            SetEvent, TerminateProcess,
+        },
+    };
+
+    if let Ok(event) = security::Handle::new(unsafe {
+        OpenEventW(
+            EVENT_MODIFY_STATE,
+            0,
+            security::wide("Local\\Peko.BrowserHost.Exit").as_ptr(),
+        )
+    }) {
+        unsafe {
+            SetEvent(event.raw());
+        }
+    }
+    let targets = cli_target_paths(dir);
+    let self_pid = std::process::id();
+
+    let collect_pids = || -> Result<Vec<u32>> {
+        let snapshot =
+            security::Handle::new(unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) })?;
+        // SAFETY: `PROCESSENTRY32W` contains plain scalar/char fields; zeroing then
+        // setting `dwSize` matches the required Win32 snapshot iteration contract.
+        let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
+        entry.dwSize = std::mem::size_of_val(&entry) as u32;
+        let mut pids = Vec::new();
+        let mut ready = unsafe { Process32FirstW(snapshot.raw(), &mut entry) } != 0;
+        while ready {
+            let pid = entry.th32ProcessID;
+            if pid != 0
+                && pid != self_pid
+                && let Ok(proc_handle) = security::process(pid)
+                && let Ok(image_path) = security::image(&proc_handle)
+            {
+                let norm = normalize_win_path_str(&image_path.to_string_lossy());
+                if targets.iter().any(|target| target == &norm) {
+                    pids.push(pid);
+                }
+            }
+            ready = unsafe { Process32NextW(snapshot.raw(), &mut entry) } != 0;
+        }
+        Ok(pids)
+    };
+
+    let pids = collect_pids()?;
+    if pids.is_empty() {
+        return Ok(());
+    }
+    // Give any browser-host child woken by `signal_browser_host_exit` a brief window to exit cleanly.
+    std::thread::sleep(Duration::from_millis(150));
+
+    for pid in pids {
+        // SAFETY: `OpenProcess` with terminate+wait rights returns a handle we wrap immediately
+        // in `security::Handle` if still open; failures mean the process already exited.
+        let Ok(proc_handle) = security::Handle::new(unsafe {
+            OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, 0, pid)
+        }) else {
+            continue;
+        };
+        if unsafe { WaitForSingleObject(proc_handle.raw(), 0) } == 0 {
+            continue;
+        }
+        unsafe {
+            TerminateProcess(proc_handle.raw(), 0);
+            WaitForSingleObject(proc_handle.raw(), 3000);
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -855,5 +947,25 @@ mod tests {
                 .unwrap()
                 .contains("stop_when_idle")
         );
+    }
+
+    #[test]
+    fn cli_process_path_matching_targets_only_specified_install_dir() {
+        let targets = cli_target_paths(Path::new(r"C:\Program Files\Peko\"));
+        assert_eq!(
+            targets,
+            [
+                r"c:\program files\peko\peko-cli.exe".to_owned(),
+                r"c:\program files\peko\cor.exe".to_owned(),
+            ]
+        );
+        assert!(
+            targets
+                .iter()
+                .any(|t| t == &normalize_win_path_str(r"\\?\C:\Program Files\Peko\peko-cli.exe"))
+        );
+        assert!(!targets.iter().any(
+            |t| t == &normalize_win_path_str(r"D:\Projects\Clash-of-Rust\target\peko-cli.exe")
+        ));
     }
 }

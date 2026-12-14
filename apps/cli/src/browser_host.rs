@@ -128,12 +128,40 @@ pub async fn serve_stdio_async(data_dir: Option<PathBuf>) -> Result<()> {
     };
     let store = Store { root };
 
+    #[cfg(windows)]
+    let mut exit_signal_rx = {
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        if let Some(event) = peko_client_runtime::platform::open_browser_host_exit_event() {
+            std::thread::Builder::new()
+                .name("browser-host-exit".into())
+                .spawn(move || {
+                    if peko_client_runtime::platform::wait_browser_host_exit_event(&event) {
+                        let _ = tx.send(());
+                    }
+                })
+                .ok();
+        }
+        Some(rx)
+    };
+
     loop {
-        let frame = tokio::task::spawn_blocking(|| {
+        let read_fut = tokio::task::spawn_blocking(|| {
             let mut stdin = std::io::stdin().lock();
             read_native_message(&mut stdin)
-        })
-        .await??;
+        });
+        #[cfg(windows)]
+        let frame = {
+            if let Some(rx) = exit_signal_rx.as_mut() {
+                tokio::select! {
+                    res = read_fut => res??,
+                    _ = rx => break,
+                }
+            } else {
+                read_fut.await??
+            }
+        };
+        #[cfg(not(windows))]
+        let frame = read_fut.await??;
 
         let Some(bytes) = frame else {
             break;

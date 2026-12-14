@@ -69,21 +69,26 @@ impl ProfileRules {
     }
 
     pub(crate) fn validate_custom_rules(&self) -> Result<()> {
-        if self.custom.len() > CUSTOM_RULE_LIMIT {
-            bail!("自定义规则不能超过 {CUSTOM_RULE_LIMIT} 条");
-        }
-        let mut ids = BTreeSet::new();
-        for rule in &self.custom {
-            uuid::Uuid::parse_str(&rule.id).context("自定义规则 ID 无效")?;
-            if !ids.insert(&rule.id) {
-                bail!("自定义规则 ID 重复");
-            }
-            // Disabled rules still need valid syntax; the core validates enabled
-            // rules and referenced policies/providers before committing a draft.
-            parts(&rule.rule)?;
-        }
-        Ok(())
+        validate_custom_rule_list(&self.custom)
     }
+}
+
+/// Validate a slice of `CustomRule` entries (limit, unique UUIDs, rule syntax).
+pub fn validate_custom_rule_list(rules: &[CustomRule]) -> Result<()> {
+    if rules.len() > CUSTOM_RULE_LIMIT {
+        bail!("自定义规则不能超过 {CUSTOM_RULE_LIMIT} 条");
+    }
+    let mut ids = BTreeSet::new();
+    for rule in rules {
+        uuid::Uuid::parse_str(&rule.id).context("自定义规则 ID 无效")?;
+        if !ids.insert(&rule.id) {
+            bail!("自定义规则 ID 重复");
+        }
+        // Disabled rules still need valid syntax; the core validates enabled
+        // rules and referenced policies/providers before committing a draft.
+        parts(&rule.rule)?;
+    }
+    Ok(())
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CustomRule {
@@ -599,6 +604,64 @@ pub fn apply_for(
                 .collect(),
         ),
     );
+    Ok(())
+}
+
+/// Prepend highest-priority browser extension site rules at index `0` of `rules:`.
+/// Rules whose target policy or rule-set is absent in this compiled profile are skipped
+/// so switching subscriptions or using the built-in direct profile stays valid.
+pub fn apply_browser_site_rules(map: &mut Mapping, rules: &[CustomRule]) -> Result<()> {
+    validate_custom_rule_list(rules)?;
+    if !rules.iter().any(|r| r.enabled) {
+        return Ok(());
+    }
+    let targets: BTreeSet<String> = ["proxies", "proxy-groups"]
+        .into_iter()
+        .filter_map(|key| map.get(key).and_then(Value::as_sequence))
+        .flatten()
+        .filter_map(|entry| entry.get("name").and_then(Value::as_str))
+        .chain([
+            "DIRECT",
+            "REJECT",
+            "REJECT-DROP",
+            "COMPATIBLE",
+            "PASS",
+            "PASS-RULE",
+            "GLOBAL",
+        ])
+        .map(str::to_owned)
+        .collect();
+    let mut prepended = Vec::new();
+    for rule in rules.iter().filter(|rule| rule.enabled) {
+        let parsed = parts(&rule.rule)?;
+        let policy_ok = if parsed.kind == "SUB-RULE" {
+            map.get("sub-rules")
+                .and_then(|value| value.get(parsed.policy))
+                .is_some()
+        } else {
+            targets.contains(parsed.policy)
+        };
+        let provider_ok = if parsed.kind == "RULE-SET" {
+            map.get("rule-providers")
+                .and_then(Value::as_mapping)
+                .is_some_and(|providers| providers.contains_key(Value::from(parsed.payload)))
+        } else {
+            true
+        };
+        if policy_ok && provider_ok {
+            prepended.push(Value::from(rule.rule.as_str()));
+        }
+    }
+    if prepended.is_empty() {
+        return Ok(());
+    }
+    let existing = match map.remove("rules") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Sequence(existing)) => existing,
+        _ => bail!("订阅 rules 必须是规则列表"),
+    };
+    prepended.extend(existing);
+    map.insert(Value::from("rules"), Value::Sequence(prepended));
     Ok(())
 }
 

@@ -197,12 +197,14 @@ fn theme_mode_tag(mode: Option<ThemeMode>, dark: bool) -> &'static str {
     }
 }
 
-fn format_custom_rule(position: usize, row: &Row) -> Option<BrowserCustomRule> {
-    if row.source != Source::Custom {
-        return None;
-    }
-    let id = row.id.strip_prefix("c:")?.to_owned();
-    let (kind, payload, policy) = match rule_manager::parts(&row.raw) {
+fn format_custom_rule_parts(
+    id: String,
+    rule: String,
+    enabled: bool,
+    duplicate: bool,
+    position: usize,
+) -> BrowserCustomRule {
+    let (kind, payload, policy) = match rule_manager::parts(&rule) {
         Ok(parts) => (
             parts.kind.to_owned(),
             parts.payload.to_owned(),
@@ -210,16 +212,38 @@ fn format_custom_rule(position: usize, row: &Row) -> Option<BrowserCustomRule> {
         ),
         Err(_) => (String::new(), String::new(), String::new()),
     };
-    Some(BrowserCustomRule {
+    BrowserCustomRule {
         id,
-        rule: row.raw.as_ref().to_owned(),
+        rule,
         kind,
         payload,
         policy,
-        enabled: row.enabled,
-        duplicate: row.duplicate,
+        enabled,
+        duplicate,
         position,
-    })
+    }
+}
+
+fn format_custom_rule(position: usize, row: &Row) -> Option<BrowserCustomRule> {
+    if row.source != Source::Custom {
+        return None;
+    }
+    let id = row.id.strip_prefix("c:")?.to_owned();
+    Some(format_custom_rule_parts(
+        id,
+        row.raw.as_ref().to_owned(),
+        row.enabled,
+        row.duplicate,
+        position,
+    ))
+}
+
+fn browser_rule_policy_supported(rule: &str, policies: &[String]) -> bool {
+    let Ok(parts) = rule_manager::parts(rule) else {
+        return false;
+    };
+    policies.iter().any(|p| p == parts.policy)
+        || matches!(parts.policy, "COMPATIBLE" | "PASS-RULE" | "GLOBAL")
 }
 
 fn normalize_chains(raw_chains: &[peko_client_core::api::Text]) -> Vec<String> {
@@ -519,11 +543,33 @@ pub(super) async fn inspect(
         }
     };
 
-    let custom_rules: Vec<BrowserCustomRule> = rows
+    let active_browser_rules: Vec<rule_manager::CustomRule> = settings
+        .browser_site_rules
+        .iter()
+        .filter(|rule| rule.enabled && browser_rule_policy_supported(&rule.rule, &policies))
+        .cloned()
+        .collect();
+
+    let mut custom_rules: Vec<BrowserCustomRule> = settings
+        .browser_site_rules
         .iter()
         .enumerate()
-        .filter_map(|(idx, row)| format_custom_rule(idx + 1, row))
+        .map(|(idx, rule)| {
+            format_custom_rule_parts(
+                rule.id.clone(),
+                rule.rule.clone(),
+                rule.enabled && browser_rule_policy_supported(&rule.rule, &policies),
+                false,
+                idx + 1,
+            )
+        })
         .collect();
+    let browser_offset = custom_rules.len();
+    custom_rules.extend(
+        rows.iter()
+            .enumerate()
+            .filter_map(|(idx, row)| format_custom_rule(browser_offset + idx + 1, row)),
+    );
 
     let peko = BrowserPekoStatus {
         version: crate::VERSION.to_owned(),
@@ -619,6 +665,7 @@ pub(super) async fn inspect(
 
         let evaluation = site_routing::evaluate_site_rules(
             &mode,
+            &active_browser_rules,
             &rows,
             &global_prepend,
             &global_append,
@@ -820,6 +867,7 @@ pub(super) async fn inspect(
             } else {
                 let eval = site_routing::evaluate_site_rules(
                     &mode,
+                    &active_browser_rules,
                     &rows,
                     &global_prepend,
                     &global_append,
@@ -890,28 +938,27 @@ pub(super) async fn set_site_rule(
     let (outcome, profile_id, api, running) = {
         let mut engine = shared.lock().await;
         engine.settings.require_mutable()?;
-        let profile_id = engine
-            .settings
-            .active_profile
-            .clone()
-            .context("尚未选择活跃订阅配置")?;
-        let document = engine.rule_document(&profile_id)?;
+        let profile_id = engine.settings.active_profile.clone();
+        let valid_policies = if let Some(id) = profile_id.as_deref() {
+            engine.rule_document(id)?.policies
+        } else {
+            default_policies()
+        };
         ensure!(
-            document.policies.iter().any(|p| p == policy.trim()),
+            valid_policies.iter().any(|p| p == policy.trim()),
             "当前订阅中不存在策略“{}”",
             policy.trim()
         );
-        let mut draft =
-            (*ProfileRules::for_profile(&engine.settings, &profile_id, document.builtin)).clone();
-        let outcome = site_routing::upsert_site_custom_rule(
-            &document,
-            &mut draft,
-            raw,
-            engine.settings.geo_source,
-        )?;
-        engine.save_profile_rules(&profile_id, draft).await?;
+        let mut browser_rules = engine.settings.browser_site_rules.clone();
+        let outcome = site_routing::upsert_browser_site_rule(&mut browser_rules, raw)?;
+        engine.save_browser_site_rules(browser_rules).await?;
         engine.invalidate_views();
-        (outcome, profile_id, engine.api.clone(), engine.running())
+        (
+            outcome,
+            profile_id.unwrap_or_default(),
+            engine.api.clone(),
+            engine.running(),
+        )
     };
 
     let closed_connections = if close_connections && running {
@@ -937,27 +984,39 @@ pub(super) async fn remove_site_rule(
     let (removed_rule, profile_id, api, running) = {
         let mut engine = shared.lock().await;
         engine.settings.require_mutable()?;
-        let profile_id = engine
-            .settings
-            .active_profile
-            .clone()
-            .context("尚未选择活跃订阅配置")?;
-        let document = engine.rule_document(&profile_id)?;
-        let mut draft =
-            (*ProfileRules::for_profile(&engine.settings, &profile_id, document.builtin)).clone();
-        let stripped = rule_id.strip_prefix("c:").unwrap_or(&rule_id);
-        let index = draft
-            .custom
-            .iter()
-            .position(|item| item.id == stripped)
-            .context("未找到对应的自定义网站规则")?;
-        let removed = draft.custom.remove(index);
-        let order_key = format!("c:{}", removed.id);
-        draft.order.retain(|id| id != &order_key);
-        draft.validate()?;
-        engine.save_profile_rules(&profile_id, draft).await?;
+        let profile_id = engine.settings.active_profile.clone();
+        let mut browser_rules = engine.settings.browser_site_rules.clone();
+        let removed = if let Some(removed) =
+            site_routing::remove_browser_site_rule(&mut browser_rules, &rule_id)
+        {
+            engine.save_browser_site_rules(browser_rules).await?;
+            removed
+        } else {
+            let active_id = profile_id.clone().context("尚未选择活跃订阅配置")?;
+            let document = engine.rule_document(&active_id)?;
+            let mut draft =
+                (*ProfileRules::for_profile(&engine.settings, &active_id, document.builtin))
+                    .clone();
+            let stripped = rule_id.strip_prefix("c:").unwrap_or(&rule_id);
+            let index = draft
+                .custom
+                .iter()
+                .position(|item| item.id == stripped)
+                .context("未找到对应的自定义网站规则")?;
+            let removed = draft.custom.remove(index);
+            let order_key = format!("c:{}", removed.id);
+            draft.order.retain(|id| id != &order_key);
+            draft.validate()?;
+            engine.save_profile_rules(&active_id, draft).await?;
+            removed
+        };
         engine.invalidate_views();
-        (removed, profile_id, engine.api.clone(), engine.running())
+        (
+            removed,
+            profile_id.unwrap_or_default(),
+            engine.api.clone(),
+            engine.running(),
+        )
     };
 
     let closed_connections = if close_connections && running {
@@ -984,31 +1043,52 @@ pub(super) async fn toggle_site_rule(
     let (toggled_rule, profile_id, api, running) = {
         let mut engine = shared.lock().await;
         engine.settings.require_mutable()?;
-        let profile_id = engine
-            .settings
-            .active_profile
-            .clone()
-            .context("尚未选择活跃订阅配置")?;
-        let document = engine.rule_document(&profile_id)?;
-        let mut draft =
-            (*ProfileRules::for_profile(&engine.settings, &profile_id, document.builtin)).clone();
+        let profile_id = engine.settings.active_profile.clone();
         let stripped = rule_id.strip_prefix("c:").unwrap_or(&rule_id);
-        let index = draft
-            .custom
+        let toggled = if let Some(index) = engine
+            .settings
+            .browser_site_rules
             .iter()
             .position(|item| item.id == stripped)
-            .context("未找到对应的自定义网站规则")?;
-        if enabled {
-            let (rows, _) = document.rows_for(&draft, engine.settings.geo_source);
-            let row_id = format!("c:{stripped}");
-            rule_manager::ensure_unique_enabled(&rows, &draft.custom[index].rule, Some(&row_id))?;
-        }
-        draft.custom[index].enabled = enabled;
-        let snapshot = draft.custom[index].clone();
-        draft.validate()?;
-        engine.save_profile_rules(&profile_id, draft).await?;
+        {
+            let mut browser_rules = engine.settings.browser_site_rules.clone();
+            browser_rules[index].enabled = enabled;
+            let snapshot = browser_rules[index].clone();
+            engine.save_browser_site_rules(browser_rules).await?;
+            snapshot
+        } else {
+            let active_id = profile_id.clone().context("尚未选择活跃订阅配置")?;
+            let document = engine.rule_document(&active_id)?;
+            let mut draft =
+                (*ProfileRules::for_profile(&engine.settings, &active_id, document.builtin))
+                    .clone();
+            let index = draft
+                .custom
+                .iter()
+                .position(|item| item.id == stripped)
+                .context("未找到对应的自定义网站规则")?;
+            if enabled {
+                let (rows, _) = document.rows_for(&draft, engine.settings.geo_source);
+                let row_id = format!("c:{stripped}");
+                rule_manager::ensure_unique_enabled(
+                    &rows,
+                    &draft.custom[index].rule,
+                    Some(&row_id),
+                )?;
+            }
+            draft.custom[index].enabled = enabled;
+            let snapshot = draft.custom[index].clone();
+            draft.validate()?;
+            engine.save_profile_rules(&active_id, draft).await?;
+            snapshot
+        };
         engine.invalidate_views();
-        (snapshot, profile_id, engine.api.clone(), engine.running())
+        (
+            toggled,
+            profile_id.unwrap_or_default(),
+            engine.api.clone(),
+            engine.running(),
+        )
     };
 
     let closed_connections = if close_connections && running {
@@ -1221,5 +1301,56 @@ mod tests {
         )
         .await;
         assert!(remove_res.is_err());
+    }
+
+    #[tokio::test]
+    async fn browser_site_rules_override_global_prepend_and_persist_in_portable_backup() {
+        let (_dir, shared, _profile_id) = test_engine_with_profile();
+        {
+            let engine = shared.lock().await;
+            std::fs::write(
+                engine.store.root.join("merge.yaml"),
+                "prepend-rules:\n  - DOMAIN-SUFFIX,github.com,Proxy\n",
+            )
+            .unwrap();
+        }
+        {
+            let mut engine = shared.lock().await;
+            engine.settings.global_override_enabled = true;
+        }
+
+        let created = set_site_rule(
+            &shared,
+            SiteMatchType::DomainSuffix,
+            "github.com".into(),
+            "DIRECT".into(),
+            true,
+        )
+        .await
+        .unwrap();
+        assert_eq!(created.rule, "DOMAIN-SUFFIX,github.com,DIRECT");
+
+        let reply = inspect(
+            &shared,
+            Owner::Daemon,
+            Some("gist.github.com".into()),
+            None,
+            vec![],
+        )
+        .await
+        .unwrap();
+        let site = reply.site.unwrap();
+        assert_eq!(site.effective_policy, "DIRECT");
+        assert_eq!(site.verdict, RouteVerdict::Direct);
+
+        let engine = shared.lock().await;
+        assert_eq!(engine.settings.browser_site_rules.len(), 1);
+        let snapshot = peko_client_core::config::backup::PortableSnapshot::from_store(
+            &engine.store,
+            &engine.settings,
+        )
+        .unwrap();
+        let portable_rules = snapshot.settings.unwrap().browser_site_rules;
+        assert_eq!(portable_rules, engine.settings.browser_site_rules);
     }
 }

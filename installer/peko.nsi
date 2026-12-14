@@ -576,6 +576,30 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+!macro StopCliProcessesFor TARGET_DIR LABEL_PREFIX
+  System::Call 'kernel32::OpenEventW(i 2, i 0, w "Local\Peko.BrowserHost.Exit") p.r0'
+  ${If} $0 != 0
+    System::Call 'kernel32::SetEvent(p r0)'
+    System::Call 'kernel32::CloseHandle(p r0)'
+    Sleep 150
+  ${EndIf}
+  IfFileExists "${TARGET_DIR}\peko-tun-launcher.exe" 0 ${LABEL_PREFIX}fallback
+    nsExec::ExecToLog '"${TARGET_DIR}\peko-tun-launcher.exe" --windows-stop-cli "${TARGET_DIR}"'
+    Pop $0
+    ${If} $0 == 0
+      Goto ${LABEL_PREFIX}done
+    ${EndIf}
+  ${LABEL_PREFIX}fallback:
+    IfFileExists "${TARGET_DIR}\peko-cli.exe" ${LABEL_PREFIX}run_fallback 0
+    IfFileExists "${TARGET_DIR}\cor.exe" ${LABEL_PREFIX}run_fallback ${LABEL_PREFIX}done
+    ${LABEL_PREFIX}run_fallback:
+      System::Call 'kernel32::SetEnvironmentVariableW(w "PEKO_STOP_DIR", w "${TARGET_DIR}")'
+      nsExec::ExecToLog 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$d = ([string]$$env:PEKO_STOP_DIR).TrimEnd([char]92); if ($$d) { Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -eq ($$d + [char]92 + $\'peko-cli.exe$\') -or $$_.ExecutablePath -eq ($$d + [char]92 + $\'cor.exe$\') } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue } }"'
+      Pop $0
+      System::Call 'kernel32::SetEnvironmentVariableW(w "PEKO_STOP_DIR", p 0)'
+  ${LABEL_PREFIX}done:
+!macroend
+
 Function ShutdownTargetDir
   ${If} $TargetDir == ""
     Return
@@ -592,6 +616,7 @@ Function ShutdownTargetDir
   no_cli_shutdown:
   !insertmacro SignalShutdownFor "${APP_MUTEX}" "${APP_EXIT_EVENT}" "shutdown_peko_"
   !insertmacro SignalShutdownFor "${LEGACY_APP_MUTEX}" "${LEGACY_APP_EXIT_EVENT}" "shutdown_legacy_"
+  !insertmacro StopCliProcessesFor "$TargetDir" "shutdown_cli_"
   Return
   shutdown_failed:
     IfSilent shutdown_silent shutdown_prompt
@@ -1059,6 +1084,7 @@ Section "Uninstall"
       Abort
     ${EndIf}
   ${EndIf}
+  !insertmacro StopCliProcessesFor "$INSTDIR" "un_stop_cli_"
   ClearErrors
   Delete "$INSTDIR\peko.exe"
   IfErrors uninstall_locked

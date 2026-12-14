@@ -339,6 +339,7 @@ fn resolve_policy_chain(policy: &str, proxies: Option<&api::Proxies>) -> (Vec<St
 /// Evaluate how Peko's active configuration routes `host` when no live connection is present.
 pub fn evaluate_site_rules(
     mode: &str,
+    browser_rules: &[CustomRule],
     rows: &[Row],
     global_prepend: &[String],
     global_append: &[String],
@@ -382,8 +383,12 @@ pub fn evaluate_site_rules(
         })
         .unwrap_or(enabled_rows.len());
 
-    let mut effective_rules: Vec<(Option<&str>, &str)> =
-        Vec::with_capacity(global_prepend.len() + enabled_rows.len() + global_append.len());
+    let mut effective_rules: Vec<(Option<&str>, &str)> = Vec::with_capacity(
+        browser_rules.len() + global_prepend.len() + enabled_rows.len() + global_append.len(),
+    );
+    for rule in browser_rules.iter().filter(|rule| rule.enabled) {
+        effective_rules.push((Some(rule.id.as_str()), rule.rule.as_str()));
+    }
     for raw in global_prepend {
         effective_rules.push((None, raw.as_str()));
     }
@@ -636,6 +641,55 @@ pub fn upsert_site_custom_rule(
     })
 }
 
+/// Insert or update a global highest-priority browser site rule at index `0`.
+pub fn upsert_browser_site_rule(rules: &mut Vec<CustomRule>, raw: String) -> Result<UpsertOutcome> {
+    rule_manager::parts(&raw)?;
+    let target_key = rule_target_key(&raw);
+
+    let existing_index = target_key.as_ref().and_then(|key| {
+        rules
+            .iter()
+            .position(|item| rule_target_key(&item.rule).as_ref() == Some(key))
+    });
+
+    if let Some(index) = existing_index {
+        let mut item = rules.remove(index);
+        item.rule = raw.clone();
+        item.enabled = true;
+        let id = item.id.clone();
+        rules.insert(0, item);
+        rule_manager::validate_custom_rule_list(rules)?;
+        return Ok(UpsertOutcome {
+            id,
+            rule: raw,
+            updated: true,
+        });
+    }
+
+    let id = Uuid::new_v4().to_string();
+    rules.insert(
+        0,
+        CustomRule {
+            id: id.clone(),
+            rule: raw.clone(),
+            enabled: true,
+        },
+    );
+    rule_manager::validate_custom_rule_list(rules)?;
+    Ok(UpsertOutcome {
+        id,
+        rule: raw,
+        updated: false,
+    })
+}
+
+/// Remove a browser site rule by ID (accepting optional `"c:"` prefix).
+pub fn remove_browser_site_rule(rules: &mut Vec<CustomRule>, rule_id: &str) -> Option<CustomRule> {
+    let stripped = rule_id.strip_prefix("c:").unwrap_or(rule_id);
+    let index = rules.iter().position(|item| item.id == stripped)?;
+    Some(rules.remove(index))
+}
+
 /// Check if an IPv4/IPv6 literal matches another host (exact IP comparison fallback).
 pub fn hosts_match_ip_or_domain(a: &str, b: &str) -> bool {
     match (a.parse::<Ipv4Addr>(), b.parse::<Ipv4Addr>()) {
@@ -705,8 +759,15 @@ mod tests {
         let (rows, _) = doc.rows(&draft);
 
         // GEOSITE precedes DOMAIN-SUFFIX, so evaluation marks Approximate and cites intervening GEOSITE.
-        let approx =
-            evaluate_site_rules("rule", &rows, &[], &[], "gist.github.com", Some(&proxies));
+        let approx = evaluate_site_rules(
+            "rule",
+            &[],
+            &rows,
+            &[],
+            &[],
+            "gist.github.com",
+            Some(&proxies),
+        );
         assert_eq!(approx.verdict, RouteVerdict::Proxy);
         assert_eq!(approx.policy, "Proxy");
         assert_eq!(approx.outbound, "NodeA");
@@ -719,7 +780,15 @@ mod tests {
         let outcome = upsert_site_custom_rule(&doc, &mut draft, raw, GeoSource::MetaCubeX).unwrap();
         assert!(!outcome.updated);
         let (rows, _) = doc.rows(&draft);
-        let exact = evaluate_site_rules("rule", &rows, &[], &[], "gist.github.com", Some(&proxies));
+        let exact = evaluate_site_rules(
+            "rule",
+            &[],
+            &rows,
+            &[],
+            &[],
+            "gist.github.com",
+            Some(&proxies),
+        );
         assert_eq!(exact.verdict, RouteVerdict::Direct);
         assert_eq!(exact.certainty, RuleCertainty::Exact);
         assert_eq!(
@@ -728,9 +797,11 @@ mod tests {
         );
         assert!(exact.intervening_opaque.is_empty());
 
-        // Global prepend overrides subscription rules; direct/global modes bypass rule list.
+        // Global prepend overrides subscription rules; browser rules override global prepend;
+        // direct/global modes bypass rule list.
         let prepended = evaluate_site_rules(
             "rule",
+            &[],
             &rows,
             &["DOMAIN,api.example.com,REJECT".into()],
             &[],
@@ -740,8 +811,34 @@ mod tests {
         assert_eq!(prepended.verdict, RouteVerdict::Reject);
         assert_eq!(prepended.certainty, RuleCertainty::Exact);
 
-        let global =
-            evaluate_site_rules("global", &rows, &[], &[], "api.example.com", Some(&proxies));
+        let mut browser_rules = Vec::new();
+        let browser_outcome =
+            upsert_browser_site_rule(&mut browser_rules, "DOMAIN,api.example.com,DIRECT".into())
+                .unwrap();
+        let browser_override = evaluate_site_rules(
+            "rule",
+            &browser_rules,
+            &rows,
+            &["DOMAIN,api.example.com,REJECT".into()],
+            &[],
+            "api.example.com",
+            Some(&proxies),
+        );
+        assert_eq!(browser_override.verdict, RouteVerdict::Direct);
+        assert_eq!(
+            browser_override.matched_custom_id.as_deref(),
+            Some(browser_outcome.id.as_str())
+        );
+
+        let global = evaluate_site_rules(
+            "global",
+            &browser_rules,
+            &rows,
+            &[],
+            &[],
+            "api.example.com",
+            Some(&proxies),
+        );
         assert_eq!(global.verdict, RouteVerdict::Proxy);
         assert_eq!(global.policy, "GLOBAL");
         assert_eq!(global.outbound, "NodeA");

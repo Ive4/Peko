@@ -35,7 +35,7 @@
   "tray_rule": "Rule mode",
   "tray_show": "Show window",
   "tray_start_vpn": "Start VPN",
-  "tray_stop_vpn": "Stop VPN",
+  "tray_stop_vpn": "Stop",
   "tray_speed_off": "Tray speed display is off",
   "tray_startup_ended": "The tray initialization thread exited",
   "tray_system_proxy": "System proxy",

@@ -484,6 +484,40 @@ pub fn exit_requested() -> bool {
 pub fn show_requested() -> bool {
     requested(&SHOW_EVENT)
 }
+
+pub const BROWSER_HOST_EXIT_EVENT: &str = "Local\\Peko.BrowserHost.Exit";
+
+pub fn open_browser_host_exit_event() -> Option<std::os::windows::io::OwnedHandle> {
+    use std::os::windows::io::{FromRawHandle, RawHandle};
+    let handle = unsafe {
+        CreateEventW(
+            std::ptr::null_mut(),
+            1,
+            0,
+            wide(BROWSER_HOST_EXIT_EVENT).as_ptr(),
+        )
+    };
+    if handle.is_null() {
+        return None;
+    }
+    // SAFETY: `CreateEventW` returned a valid non-null event handle owned by this process.
+    Some(unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(handle as RawHandle) })
+}
+
+pub fn wait_browser_host_exit_event(handle: &std::os::windows::io::OwnedHandle) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    unsafe { WaitForSingleObject(handle.as_raw_handle() as Handle, u32::MAX) == 0 }
+}
+
+pub fn signal_browser_host_exit() {
+    let event = unsafe { OpenEventW(2, 0, wide(BROWSER_HOST_EXIT_EVENT).as_ptr()) };
+    if !event.is_null() {
+        unsafe {
+            SetEvent(event);
+            CloseHandle(event);
+        }
+    }
+}
 pub fn signal_show() {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         AllowSetForegroundWindow, FindWindowW, GetWindowThreadProcessId, SW_RESTORE,

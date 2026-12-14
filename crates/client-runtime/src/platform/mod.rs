@@ -92,6 +92,14 @@ use macos as native;
 #[cfg(windows)]
 use windows as native;
 
+#[cfg(windows)]
+pub use windows::{open_browser_host_exit_event, wait_browser_host_exit_event};
+
+pub fn signal_browser_host_exit() {
+    #[cfg(windows)]
+    windows::signal_browser_host_exit();
+}
+
 #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 mod native {
     use super::*;

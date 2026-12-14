@@ -599,6 +599,8 @@ pub struct Settings {
     pub traffic_stats_record_hosts: bool,
     #[serde(default = "default_true")]
     pub traffic_stats_record_apps: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub browser_site_rules: Vec<crate::rule_manager::CustomRule>,
 }
 
 impl Default for Settings {
@@ -671,6 +673,7 @@ impl Default for Settings {
             traffic_stats_enabled: false,
             traffic_stats_record_hosts: true,
             traffic_stats_record_apps: true,
+            browser_site_rules: Vec::new(),
         }
     }
 }
@@ -971,6 +974,7 @@ impl Settings {
         if self.secret.is_empty() {
             bail!("控制接口密钥不能为空");
         }
+        crate::rule_manager::validate_custom_rule_list(&self.browser_site_rules)?;
         for (id, rules) in &self.rule_profiles {
             uuid::Uuid::parse_str(id).context("规则所属的订阅 ID 无效")?;
             rules.validate()?;
@@ -1480,6 +1484,9 @@ pub fn runtime_config_with_extensions(
             settings.merge_same_ip_match_domains,
             &settings.merge_same_ip_protocol_priority,
         )?;
+    }
+    if !settings.browser_site_rules.is_empty() {
+        crate::rule_manager::apply_browser_site_rules(&mut map, &settings.browser_site_rules)?;
     }
     // Preserve the rule admission default used before Meow 0.30.0-f3.
     let strict = map.entry(Value::from("strict")).or_insert(Value::Null);
@@ -3740,6 +3747,90 @@ mod bounded_profile_tests {
         assert_eq!(
             persisted.get("sub-123").map(String::as_str),
             Some("Main Sub")
+        );
+    }
+
+    #[test]
+    fn browser_site_rules_beat_global_override_prepend_and_skip_missing_policies() {
+        let raw = "proxies:\n  - name: NodeA\n    type: http\n    server: 127.0.0.1\n    port: 8080\nproxy-groups:\n  - name: Proxy\n    type: select\n    proxies: [NodeA]\nrules:\n  - DOMAIN,sub.example,Proxy\n  - MATCH,Proxy\n";
+        let global_override = overrides::GlobalOverride::parse(
+            "prepend-rules:\n  - DOMAIN-SUFFIX,github.com,Proxy\n",
+        )
+        .unwrap();
+        let mut settings = Settings::default();
+        settings.browser_site_rules = vec![
+            crate::rule_manager::CustomRule {
+                id: uuid::Uuid::new_v4().to_string(),
+                rule: "DOMAIN-SUFFIX,github.com,DIRECT".into(),
+                enabled: true,
+            },
+            crate::rule_manager::CustomRule {
+                id: uuid::Uuid::new_v4().to_string(),
+                rule: "DOMAIN-SUFFIX,only-sub.example,Proxy".into(),
+                enabled: true,
+            },
+            crate::rule_manager::CustomRule {
+                id: uuid::Uuid::new_v4().to_string(),
+                rule: "DOMAIN-SUFFIX,disabled.example,REJECT".into(),
+                enabled: false,
+            },
+        ];
+
+        let compiled: Value = yaml_serde::from_str(
+            &runtime_config_with_extensions(
+                raw,
+                &settings,
+                None,
+                false,
+                Some(&global_override),
+                None,
+                None,
+                None,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let rules: Vec<&str> = compiled["rules"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(
+            rules,
+            vec![
+                "DOMAIN-SUFFIX,github.com,DIRECT",
+                "DOMAIN-SUFFIX,only-sub.example,Proxy",
+                "DOMAIN-SUFFIX,github.com,Proxy",
+                "DOMAIN,sub.example,Proxy",
+                "MATCH,Proxy",
+            ]
+        );
+
+        let direct_only_raw = "proxies: []\nrules:\n  - MATCH,DIRECT\n";
+        let builtin_compiled: Value = yaml_serde::from_str(
+            &runtime_config_with_extensions(
+                direct_only_raw,
+                &settings,
+                None,
+                true,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let builtin_rules: Vec<&str> = builtin_compiled["rules"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(
+            builtin_rules,
+            vec!["DOMAIN-SUFFIX,github.com,DIRECT", "MATCH,DIRECT"]
         );
     }
 }

@@ -185,6 +185,12 @@ pub struct PortableSettings {
     pub traffic_stats_record_hosts: bool,
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub traffic_stats_record_apps: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "deserialize_bounded_vec::<_, _, CUSTOM_RULE_LIMIT>"
+    )]
+    pub browser_site_rules: Vec<CustomRule>,
 }
 
 impl PortableSnapshot {
@@ -274,6 +280,7 @@ impl From<&Settings> for PortableSettings {
             traffic_stats_enabled: settings.traffic_stats_enabled,
             traffic_stats_record_hosts: settings.traffic_stats_record_hosts,
             traffic_stats_record_apps: settings.traffic_stats_record_apps,
+            browser_site_rules: settings.browser_site_rules.clone(),
         }
     }
 }
@@ -321,6 +328,9 @@ impl PortableSettings {
         settings.traffic_stats_enabled = self.traffic_stats_enabled;
         settings.traffic_stats_record_hosts = self.traffic_stats_record_hosts;
         settings.traffic_stats_record_apps = self.traffic_stats_record_apps;
+        settings
+            .browser_site_rules
+            .clone_from(&self.browser_site_rules);
     }
 
     fn validate(&self) -> Result<()> {
@@ -1164,6 +1174,47 @@ mod tests {
         };
         portable.apply_to(&mut target);
         assert_eq!(target.appearance_style, Style::Christmas);
+    }
+
+    #[test]
+    fn backup_round_trips_browser_site_rules_and_marks_profile_affected() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().into()).unwrap();
+        let settings = Settings {
+            browser_site_rules: vec![CustomRule {
+                id: Uuid::from_u128(99).to_string(),
+                rule: "DOMAIN-SUFFIX,github.com,DIRECT".into(),
+                enabled: true,
+            }],
+            ..Settings::default()
+        };
+        let snapshot = PortableSnapshot::from_store(&store, &settings).unwrap();
+        let mut archive = Cursor::new(Vec::new());
+        write_zip(&mut archive, &snapshot).unwrap();
+        let decoded = read_zip(&mut archive).unwrap();
+        let plan = RestorePlan::new(
+            decoded,
+            RestoreScope::PortableSettingsAndProfiles,
+            &Settings::default(),
+            &[],
+            1,
+        )
+        .unwrap();
+        let profile = crate::config::Profile {
+            id: FIRST_ID.into(),
+            name: "Fixture".into(),
+            source: "https://example.invalid".into(),
+            updated: 1,
+            usage: None,
+            builtin: false,
+            age_secret_key: None,
+        };
+        assert_eq!(
+            plan.settings.browser_site_rules,
+            settings.browser_site_rules
+        );
+        assert!(plan.affects_profile(&Settings::default(), &profile));
+        assert!(!plan.affects_profile(&settings, &profile));
     }
 
     fn manifest(source: &[u8]) -> serde_json::Value {

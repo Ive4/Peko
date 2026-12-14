@@ -2491,8 +2491,9 @@ msgstr "Start VPN to resume proxying"
 msgid "开启 VPN"
 msgstr "Start VPN"
 
-msgid "关闭 VPN"
-msgstr "Stop VPN"
+msgctxt "power"
+msgid "关闭"
+msgstr "Stop"
 
 msgid "内核已关闭"
 msgstr "VPN stopped"

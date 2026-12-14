@@ -212,6 +212,7 @@ impl RestorePlan {
             || self.settings.traffic_stats_enabled != current.traffic_stats_enabled
             || self.settings.traffic_stats_record_hosts != current.traffic_stats_record_hosts
             || self.settings.traffic_stats_record_apps != current.traffic_stats_record_apps
+            || self.settings.browser_site_rules != current.browser_site_rules
     }
 
     pub fn has_changes(&self, current: &Settings) -> bool {

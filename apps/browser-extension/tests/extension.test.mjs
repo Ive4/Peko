@@ -16,7 +16,7 @@ import {
   isInspectableUrl,
 } from '../shared/domain.js';
 import { resolveLanguage, t } from '../shared/i18n.js';
-import { icon, renderPekoMascot, renderPekoWordmark } from '../shared/brand.js';
+import { drawToolbarIcon, icon } from '../shared/brand.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXT_ROOT = path.resolve(__dirname, '..');
@@ -94,28 +94,51 @@ test('domain helpers extract hosts safely and classify native errors', () => {
   assert.equal(classifyNativeError('请先关闭 Claude 保护'), 'protected');
 });
 
-test('i18n resolves language preference and interpolates variables cleanly', () => {
+test('i18n resolves language preference and formats concise site prompts', () => {
   assert.equal(resolveLanguage('en', 'zh-CN', 'zh-CN'), 'en');
   assert.equal(resolveLanguage('sync', 'zh-CN', 'en-US'), 'zh-CN');
   assert.equal(resolveLanguage('sync', 'system', 'zh-TW'), 'zh-CN');
   assert.equal(resolveLanguage('sync', 'system', 'en-US'), 'en');
 
   assert.equal(
-    t('zh-CN', 'toastRuleAppliedClosed', { target: 'github.com', policy: 'Proxy', closed: 2 }),
-    '已为 github.com 设为 Proxy · 断开 2 条旧连接'
+    t('zh-CN', 'toastSwitched', { target: 'github.com', policy: '代理' }),
+    'github.com 已切换为代理'
   );
   assert.equal(
-    t('en', 'toastRuleAppliedClosed', { target: 'github.com', policy: 'Proxy', closed: 2 }),
-    'Set github.com → Proxy · closed 2'
+    t('en', 'toastSwitched', { target: 'github.com', policy: 'Proxy' }),
+    'github.com → Proxy'
   );
+  assert.equal(t('zh-CN', 'failTitle'), '无法访问此网站');
 });
 
-test('brand SVGs render all 6 mascot states, wordmark, and icons', () => {
-  for (const status of ['idle', 'starting', 'proxy', 'tun', 'guard', 'error']) {
-    const svg = renderPekoMascot(status, 1);
-    assert.ok(svg.includes('<svg') && svg.includes(`peko-mascot-${status}`));
+test('toolbar icon renderer draws all status states and popup keeps minimal icon set', () => {
+  const ops = [];
+  const mockCtx = {
+    clearRect: (...args) => ops.push(['clearRect', args]),
+    save: () => ops.push(['save']),
+    restore: () => ops.push(['restore']),
+    scale: (...args) => ops.push(['scale', args]),
+    beginPath: () => ops.push(['beginPath']),
+    moveTo: () => {},
+    lineTo: () => {},
+    quadraticCurveTo: () => {},
+    arc: () => {},
+    roundRect: () => {},
+    closePath: () => {},
+    fill: () => ops.push(['fill']),
+    stroke: () => ops.push(['stroke']),
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    lineJoin: '',
+    lineCap: '',
+  };
+  for (const status of ['offline', 'stopped', 'guard', 'proxy', 'direct', 'reject', 'failed', 'unknown']) {
+    ops.length = 0;
+    drawToolbarIcon(mockCtx, 32, status);
+    assert.ok(ops.some((op) => op[0] === 'fill'));
+    assert.ok(ops.some((op) => op[0] === 'stroke'));
   }
-  const wordmark = renderPekoWordmark();
-  assert.ok(wordmark.includes('<svg') && wordmark.includes('var(--accent)'));
-  assert.ok(icon('refresh').includes('<svg'));
+  assert.ok(icon('alert').includes('<svg'));
+  assert.ok(icon('globe').includes('<svg'));
 });

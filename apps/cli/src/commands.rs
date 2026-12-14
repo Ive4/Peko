@@ -120,6 +120,7 @@ pub async fn execute(args: &Args) -> Result<()> {
                     )?;
                 }
             }
+            peko_client_runtime::platform::signal_browser_host_exit();
             let routes = crate::host_network::with_proxy_context(
                 crate::host_network::observe(args).await,
                 Some(ProxyMode::Off),

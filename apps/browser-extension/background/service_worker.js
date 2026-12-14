@@ -1,3 +1,4 @@
+import { drawToolbarIcon } from '../shared/brand.js';
 import {
   NATIVE_HOST_NAME,
   classifyNativeError,
@@ -6,6 +7,7 @@ import {
 } from '../shared/domain.js';
 
 const MAX_HOSTS_PER_TAB = 100;
+const NATIVE_IDLE_DISCONNECT_MS = 2500;
 const DEFAULT_PREFS = {
   autoReloadOnRuleChange: true,
   themeOverride: 'sync', // 'sync' | 'light' | 'dark'
@@ -14,12 +16,39 @@ const DEFAULT_PREFS = {
 
 /** @type {Map<number, Map<string, { count: number, failed: boolean, lastSeen: number }>>} */
 const tabHosts = new Map();
+/** @type {Map<number, { host: string, error: string, timestamp: number }>} */
+const tabMainErrors = new Map();
 
 let nativePort = null;
 let nextRequestId = 1;
 /** @type {Map<number, { resolve: Function, reject: Function, timer: any }>} */
 const pendingRequests = new Map();
 let badgeUpdateTimer = null;
+let idleDisconnectTimer = null;
+
+function clearIdleDisconnect() {
+  if (idleDisconnectTimer !== null) {
+    clearTimeout(idleDisconnectTimer);
+    idleDisconnectTimer = null;
+  }
+}
+
+function scheduleIdleDisconnect() {
+  clearIdleDisconnect();
+  if (!nativePort || pendingRequests.size > 0) return;
+  idleDisconnectTimer = setTimeout(() => {
+    idleDisconnectTimer = null;
+    if (nativePort && pendingRequests.size === 0) {
+      const port = nativePort;
+      nativePort = null;
+      try {
+        port.disconnect();
+      } catch {
+        // Ignore errors if browser already closed the port.
+      }
+    }
+  }, NATIVE_IDLE_DISCONNECT_MS);
+}
 
 function ensurePort() {
   if (nativePort) return nativePort;
@@ -37,8 +66,10 @@ function ensurePort() {
       err.code = message.code || classifyNativeError(err.message);
       entry.reject(err);
     }
+    scheduleIdleDisconnect();
   });
   port.onDisconnect.addListener(() => {
+    clearIdleDisconnect();
     const lastError = chrome.runtime.lastError?.message || 'Native messaging host disconnected';
     const code = classifyNativeError(lastError);
     nativePort = null;
@@ -56,6 +87,7 @@ function ensurePort() {
 
 function callNative(action, payload = {}, timeoutMs = 8000) {
   return new Promise((resolve, reject) => {
+    clearIdleDisconnect();
     let port;
     try {
       port = ensurePort();
@@ -72,6 +104,7 @@ function callNative(action, payload = {}, timeoutMs = 8000) {
       const err = new Error(`Request "${action}" timed out`);
       err.code = 'timeout';
       reject(err);
+      scheduleIdleDisconnect();
     }, timeoutMs);
 
     pendingRequests.set(id, { resolve, reject, timer });
@@ -139,6 +172,7 @@ if (chrome.webRequest) {
       if (details.tabId < 0) return;
       if (details.type === 'main_frame') {
         tabHosts.set(details.tabId, new Map());
+        tabMainErrors.delete(details.tabId);
         recordTabHost(details.tabId, details.url, false);
       } else {
         recordTabHost(details.tabId, details.url, false);
@@ -152,6 +186,17 @@ if (chrome.webRequest) {
       if (details.tabId < 0) return;
       if (details.error === 'net::ERR_ABORTED') return;
       recordTabHost(details.tabId, details.url, true);
+      if (details.type === 'main_frame') {
+        const host = extractHostFromUrl(details.url);
+        if (host) {
+          tabMainErrors.set(details.tabId, {
+            host,
+            error: details.error || 'net::ERR_FAILED',
+            timestamp: Date.now(),
+          });
+          scheduleBadgeRefresh(50);
+        }
+      }
     },
     { urls: ['<all_urls>'] }
   );
@@ -159,6 +204,7 @@ if (chrome.webRequest) {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   tabHosts.delete(tabId);
+  tabMainErrors.delete(tabId);
 });
 
 async function getActiveTab() {
@@ -166,11 +212,28 @@ async function getActiveTab() {
   return tab || null;
 }
 
-async function setBadge(tabId, text, color, title) {
+function buildActionImageData(status) {
+  if (typeof OffscreenCanvas === 'undefined') return null;
+  const imageData = {};
+  for (const size of [16, 32]) {
+    const canvas = new OffscreenCanvas(size, size);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    drawToolbarIcon(ctx, size, status);
+    imageData[size] = ctx.getImageData(0, 0, size, size);
+  }
+  return imageData;
+}
+
+async function setActionIndicator(tabId, status, badgeText, badgeColor, title) {
   try {
-    await chrome.action.setBadgeText({ tabId, text });
-    if (color) {
-      await chrome.action.setBadgeBackgroundColor({ tabId, color });
+    const imageData = buildActionImageData(status);
+    if (imageData && chrome.action.setIcon) {
+      await chrome.action.setIcon({ tabId, imageData });
+    }
+    await chrome.action.setBadgeText({ tabId, text: badgeText });
+    if (badgeColor) {
+      await chrome.action.setBadgeBackgroundColor({ tabId, color: badgeColor });
     }
     if (chrome.action.setBadgeTextColor) {
       await chrome.action.setBadgeTextColor({ tabId, color: '#ffffff' });
@@ -179,7 +242,7 @@ async function setBadge(tabId, text, color, title) {
       await chrome.action.setTitle({ tabId, title });
     }
   } catch {
-    // Tab may have closed while updating badge.
+    // Tab may have closed while updating toolbar state.
   }
 }
 
@@ -198,58 +261,79 @@ async function refreshActiveTabBadge() {
     });
 
     if (!data?.connected) {
-      await setBadge(tabId, '!', '#6e6e73', 'Peko Companion — Peko not running');
+      await setActionIndicator(tabId, 'offline', '!', '#6e6e73', 'Peko 未运行');
       return;
     }
     const peko = data.peko;
     if (!peko?.running) {
-      await setBadge(tabId, '!', '#6e6e73', 'Peko Companion — Core stopped');
+      await setActionIndicator(tabId, 'stopped', '!', '#6e6e73', 'Peko 核心已停止');
+      return;
+    }
+    if (peko.protected) {
+      await setActionIndicator(tabId, 'guard', 'G', '#0066cc', 'Peko · Claude 保护中');
       return;
     }
     if (!data.site) {
-      await setBadge(tabId, '', '#6e6e73', `Peko Companion — ${peko.mode.toUpperCase()}`);
+      const sel = peko.proxy_selection || {};
+      const takeover = sel.tun ? 'TUN' : sel.system_proxy ? '系统代理' : sel.pac ? 'PAC' : '本地端口';
+      await setActionIndicator(tabId, 'proxy', '', '#0066cc', `Peko · ${takeover}`);
       return;
     }
 
     const site = data.site;
     const outbound = site.effective_outbound || site.effective_policy || '';
-    const ruleSummary = site.effective_rule
-      ? ` (${site.effective_rule}${site.effective_rule_payload ? `, ${site.effective_rule_payload}` : ''})`
-      : '';
-    if (site.verdict === 'direct') {
-      await setBadge(tabId, 'D', '#167940', `Peko · Direct${ruleSummary}`);
-    } else if (site.verdict === 'reject') {
-      await setBadge(tabId, '×', '#c82626', `Peko · Reject${ruleSummary}`);
-    } else if (site.verdict === 'proxy') {
-      await setBadge(
+    const mainError = tabMainErrors.get(tabId);
+    const failedHosts = getTabFailedHosts(tabId);
+    const mainFailed = Boolean(
+      (mainError && mainError.host === site.host) || failedHosts.includes(site.host)
+    );
+
+    if (mainFailed) {
+      await setActionIndicator(
         tabId,
+        'failed',
+        '!',
+        '#d97706',
+        `${site.host} 无法访问 · 点击切换代理或直连`
+      );
+      return;
+    }
+
+    if (site.verdict === 'direct') {
+      await setActionIndicator(tabId, 'direct', 'D', '#167940', `${site.host} · 直连`);
+    } else if (site.verdict === 'reject') {
+      await setActionIndicator(tabId, 'reject', '×', '#c82626', `${site.host} · 已拦截`);
+    } else if (site.verdict === 'proxy') {
+      await setActionIndicator(
+        tabId,
+        'proxy',
         'P',
         '#0066cc',
-        `Peko · ${outbound || 'Proxy'}${ruleSummary}`
+        `${site.host} · 代理${outbound ? ` (${outbound})` : ''}`
       );
     } else {
-      await setBadge(tabId, '?', '#9e4f06', `Peko · ${site.host}`);
+      await setActionIndicator(tabId, 'unknown', '?', '#9e4f06', `${site.host}`);
     }
   } catch (error) {
     if (error?.code === 'host_not_found') {
-      await setBadge(tabId, '!', '#6e6e73', 'Peko Companion — Setup required');
+      await setActionIndicator(tabId, 'offline', '!', '#6e6e73', 'Peko 尚未注册本地桥接');
     } else {
-      await setBadge(tabId, '!', '#6e6e73', 'Peko Companion — Disconnected');
+      await setActionIndicator(tabId, 'offline', '!', '#6e6e73', 'Peko 未连接');
     }
   }
 }
 
-function scheduleBadgeRefresh(delayMs = 220) {
+function scheduleBadgeRefresh(delayMs = 200) {
   clearTimeout(badgeUpdateTimer);
   badgeUpdateTimer = setTimeout(() => {
     refreshActiveTabBadge();
   }, delayMs);
 }
 
-chrome.tabs.onActivated.addListener(() => scheduleBadgeRefresh(100));
+chrome.tabs.onActivated.addListener(() => scheduleBadgeRefresh(80));
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (tab?.active && (changeInfo.url || changeInfo.status === 'complete')) {
-    scheduleBadgeRefresh(200);
+    scheduleBadgeRefresh(180);
   }
 });
 
@@ -279,6 +363,7 @@ async function handleInspectForActiveTab() {
   const host = inspectable ? extractHostFromUrl(url) : null;
   const subHosts = tab?.id && host ? getTabSubHosts(tab.id, host) : [];
   const failedHosts = tab?.id ? getTabFailedHosts(tab.id) : [];
+  const mainError = tab?.id ? tabMainErrors.get(tab.id) || null : null;
 
   const data = await callNative('inspect', {
     url: inspectable ? url : null,
@@ -298,6 +383,7 @@ async function handleInspectForActiveTab() {
           inspectable,
           host,
           failedHosts,
+          mainError,
         }
       : null,
     inspect: data,
@@ -326,26 +412,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         scheduleBadgeRefresh(80);
         return res;
       }
-      case 'toggle_site_rule': {
-        const res = await callNative('toggle_site_rule', message.payload);
-        scheduleBadgeRefresh(80);
-        return res;
-      }
-      case 'set_mode': {
-        const res = await callNative('set_mode', message.payload);
-        scheduleBadgeRefresh(80);
-        return res;
-      }
-      case 'select_node': {
-        const res = await callNative('select_node', message.payload);
-        scheduleBadgeRefresh(80);
-        return res;
-      }
       case 'close_connections': {
         return await callNative('close_connections', message.payload);
-      }
-      case 'test_group_delay': {
-        return await callNative('test_group_delay', message.payload, 30000);
       }
       case 'start_core': {
         const res = await callNative('start_core', {}, 30000);
@@ -355,6 +423,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       case 'reload_active_tab': {
         const tab = await getActiveTab();
         if (tab?.id && isInspectableUrl(tab.url)) {
+          tabMainErrors.delete(tab.id);
           await chrome.tabs.reload(tab.id);
         }
         return { reloaded: true };

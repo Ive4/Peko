@@ -1998,6 +1998,32 @@ impl Engine {
         Ok(())
     }
 
+    pub async fn save_browser_site_rules(
+        &mut self,
+        browser_site_rules: Vec<crate::rule_manager::CustomRule>,
+    ) -> Result<()> {
+        self.settings.require_mutable()?;
+        let mut settings = self.settings.clone();
+        settings.browser_site_rules = browser_site_rules;
+        settings.validate()?;
+        if let Some(id) = settings.active_profile.as_deref() {
+            let raw = read_profile(&self.store.profile_path(id)?)?;
+            let payload = self.profile_payload(&raw, &settings, id)?;
+            drop(raw);
+            let mut transaction = crate::profile_transaction::Transaction::new(&self.store.root)?;
+            transaction.stage(
+                &self.store.root.join("settings.json"),
+                &serde_json::to_vec_pretty(&settings)?,
+            )?;
+            self.commit_profile(transaction, &payload, Some(id)).await?;
+        } else {
+            self.store.save_settings(&settings)?;
+        }
+        self.settings = settings;
+        append(&self.logs, "[客户端] 浏览器站点规则已保存并应用");
+        Ok(())
+    }
+
     pub async fn save_settings(&mut self, mut settings: Settings) -> Result<()> {
         settings
             .desktop_application_rules
@@ -2014,6 +2040,9 @@ impl Engine {
         settings
             .load_balance_groups
             .clone_from(&self.settings.load_balance_groups);
+        settings
+            .browser_site_rules
+            .clone_from(&self.settings.browser_site_rules);
         if self.remote.is_some() {
             self.remote_mutate(ControlCommand::Settings {
                 settings: settings.clone(),

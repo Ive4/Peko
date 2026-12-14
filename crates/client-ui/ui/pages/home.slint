@@ -692,7 +692,7 @@ export component HomePage inherits PageSurface {
     property <string> power-label: UiData.core-starting ? @tr("内核启动中")
         : UiData.core-reloading ? @tr("内核重新加载中")
         : UiData.retry-core ? @tr("重试启动")
-        : UiData.running ? @tr("关闭 VPN")
+        : UiData.running ? @tr("power" => "关闭")
         : @tr("开启 VPN");
     property <bool> power-enabled: (UiData.ready || UiData.retry-core) && !UiData.working && !UiData.core-reloading && (UiData.retry-core || (!UiData.core-starting && !UiData.protected && !UiData.protection-pending)) && root.modal-free;
     property <bool> split-hero: root.width >= 660px && Theme.text-scale <= 1.25;

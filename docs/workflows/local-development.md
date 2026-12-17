@@ -6,6 +6,15 @@
 
 本地构建使用持久安装的 Rust 工具链。验证范围及同提交 CI 要求见[按改动选择验证](../development.md#按改动选择验证)。
 
+- **本地开发工具链（Ohm）**：在 Apple Silicon macOS（`aarch64-apple-darwin`）和 x86_64 Linux（`x86_64-unknown-linux-gnu`）上，日常本地 `check` / `test` / `clippy` / `fmt` 推荐使用实验性 Rust 工具链 [Ohm](https://github.com/astral-experiments/ohm) 以加快编译并降低磁盘占用：
+
+  ```sh
+  curl --proto '=https' --tlsv1.2 -LsSf https://labs.astral.sh/ohm/install.sh | sh
+  rustup default ohm
+  ```
+
+  也可以保留官方工具链为默认，按需通过 `cargo +ohm <子命令>` 或 `RUSTUP_TOOLCHAIN=ohm` 调用；需要临时关闭 Ohm 的实验性默认优化时传入 `-Zohm-defaults=no`。在多 worktree 场景下，可将 `CARGO_BUILD_BUILD_DIR` 指向独立的共享目录（与各端/各 worktree 的 `CARGO_TARGET_DIR` 如 `target/desktop`、`target/mobile` 分开，清理单个工作区时不删除共享构建目录），并定期执行 `cargo +ohm gc` 回收闲置产物。Ohm 仅用于本地开发，CI、正式发布、Windows GNU、Linux ARM64 及移动端交叉编译仍使用 [build-versions.json](../../.github/build-versions.json) 固定的官方 Rust 工具链。
+
 - 首次构建、切换 Rust 版本或目标架构、连续多轮测试前后，检查产物体积和剩余空间。从 `cargo metadata --no-deps --format-version 1` 读取实际的 `target_directory`，兼顾 `CARGO_TARGET_DIR` 等设置。用 `du -sh`、`du -h --max-depth=2` 和 `df -h` 定位增长，并在任务收尾复查。
 - 优先用 `cargo check -p <包名> --locked` 验证类型与依赖，按需要运行该包的测试或编译实际二进制。复用当前活跃配置的增量产物，避免无故重复构建多个架构或 profile。
 - 构建产物持续增长或开始挤占后续构建空间时，停止追加构建，先确认哪些历史 profile、测试产物或独立 `CARGO_TARGET_DIR` 已经用完。确认没有并行任务使用它们并保留所需的验收产物，再按范围处理。可先用 `cargo clean --profile <名称> --dry-run` 核对范围。整目录清理和共享缓存维护遵循[占用锁协议](../development.md#仓库占用锁)。
@@ -44,6 +53,23 @@ python scripts/windows_gnu.py run -- cargo build --target-dir target/desktop -p 
 ```
 
 GNU 脚本也可运行以下打包步骤中的 Cargo 命令。编译机需能在 `PATH` 找到 CMake 和 Ninja。Meow 的 bindgen 从本机 LLVM 查找 `libclang.dll`，也可用 `LIBCLANG_PATH` 指向 Clang 安装的 `bin` 目录，解析由工具链选定的 MinGW 头文件。
+
+### macOS
+
+macOS（Apple Silicon `arm64` / Intel `x64`）可直接运行仓库提供的 Shell 一键快捷脚本完成固定工具链检查、内核与 Geo 资源准备、Release 编译（隔离到 `target/desktop`）及 `.app` / `.dmg` 打包（需要 Xcode Command Line Tools、`cmake` 与 Python 3.11+）：
+
+```sh
+./scripts/build-mac.sh
+# 常用参数：
+#   --dry-run                         仅预览计划执行的步骤与产物目录，不改磁盘
+#   --arch arm64|x64                  目标架构（默认跟随当前 Mac 宿主架构，Apple Silicon 为 arm64）
+#   --toolchain ohm                   仅在本地开发阶段改用 Ohm 工具链编译客户端（内核仍用固定 Rust）
+#   --skip-resources                  跳过 Meow 内核与 Geo 资源准备（复用已有 bundle/macos-<arch>）
+#   --skip-installer                  仅编译 target/desktop/release 二进制，不生成 DMG
+#   --proxy http://127.0.0.1:7897     下载 Geo 资源时使用的代理
+#   --meow-source-dir ~/Projects/meow-rs  从本地 Meow-rs 仓库读取固定提交
+#   --signing-identity "-"            指定 codesign 签名身份（默认 ad-hoc '-'）
+```
 
 在仓库根目录执行以下命令。`resolve` 只冻结当前提交的锁文件、Android 声明与已确认工具基线，不查询或应用升级，也不修改源码依赖文件；这些文件须与当前提交一致。依赖升级与工具更新按[依赖维护](../development.md#依赖维护)执行，不能用旧快照覆盖当前声明。
 

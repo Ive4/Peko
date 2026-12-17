@@ -20,8 +20,10 @@ from unittest.mock import patch
 from urllib.parse import unquote, urlsplit
 import zipfile
 
+import build_inputs
 import build_support as build
 import linux_guest_environment as guest
+import macos_package
 import windows_gnu
 import workflow_artifacts as artifacts
 
@@ -244,6 +246,104 @@ class WindowsGnuPackageTests(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit):
                 windows_gnu.main()
+
+
+class MacosPackageTests(unittest.TestCase):
+    def test_native_arm64_full_package_plan_uses_isolated_desktop_target(self):
+        steps, binaries = macos_package.local_package_plan('arm64', native='arm64')
+        self.assertEqual(binaries, build.ROOT/'target/desktop/release')
+        self.assertEqual(len(steps), 5)
+        self.assertTrue(steps[0][1].endswith('build_inputs.py'))
+        self.assertEqual(steps[0][2:], ['resolve'])
+        self.assertTrue(steps[1][1].endswith('prepare-resources.py'))
+        self.assertEqual(steps[1][2:], ['--system', 'macos', '--arch', 'arm64'])
+        self.assertEqual(
+            steps[2],
+            [
+                'cargo', 'build', '--target-dir', str(build.ROOT/'target/desktop'),
+                '-p', 'peko', '-p', 'peko-desktop-ui', '-p', 'peko-cli', '-p', 'peko-tun-launcher',
+                '--release', '--locked', '--bins',
+            ],
+        )
+        self.assertIn('macos_package._export_and_extract', steps[3][4])
+        self.assertTrue(steps[4][1].endswith('build-installer.py'))
+        self.assertIn('--system', steps[4])
+        self.assertIn('macos', steps[4])
+        self.assertIn('--arch', steps[4])
+        self.assertIn('arm64', steps[4])
+        self.assertIn('--prebuilt', steps[4])
+
+    def test_proxy_is_forwarded_to_resolve_and_resources_and_skip_flags_omit_steps(self):
+        steps_proxy, _ = macos_package.local_package_plan(
+            'arm64', native='arm64', proxy='http://127.0.0.1:7897')
+        self.assertEqual(steps_proxy[0][-2:], ['--proxy', 'http://127.0.0.1:7897'])
+        self.assertEqual(steps_proxy[1][-2:], ['--proxy', 'http://127.0.0.1:7897'])
+
+        steps_no_res, binaries = macos_package.local_package_plan(
+            'arm64', native='arm64', skip_resources=True, proxy='http://127.0.0.1:7897')
+        self.assertEqual(binaries, build.ROOT/'target/desktop/release')
+        self.assertEqual(len(steps_no_res), 4)
+        self.assertFalse(any('prepare-resources.py' in part for step in steps_no_res for part in step))
+        self.assertEqual(steps_no_res[0][-2:], ['--proxy', 'http://127.0.0.1:7897'])
+
+        steps_no_inst, binaries = macos_package.local_package_plan(
+            'arm64', native='arm64', skip_installer=True)
+        self.assertEqual(binaries, build.ROOT/'target/desktop/release')
+        self.assertEqual(len(steps_no_inst), 2)
+        self.assertTrue(steps_no_inst[0][1].endswith('prepare-resources.py'))
+        self.assertEqual(steps_no_inst[1][0], 'cargo')
+        self.assertFalse(any('build_inputs.py' in part for step in steps_no_inst for part in step))
+        self.assertFalse(any('build-installer.py' in part for step in steps_no_inst for part in step))
+        self.assertFalse(any('_export_and_extract' in part for step in steps_no_inst for part in step))
+
+        steps_cargo_only, _ = macos_package.local_package_plan(
+            'arm64', native='arm64', skip_resources=True, skip_installer=True)
+        self.assertEqual(len(steps_cargo_only), 1)
+        self.assertEqual(steps_cargo_only[0][0], 'cargo')
+
+    def test_cross_arch_requires_skip_installer_and_uses_target_triple_dir(self):
+        with self.assertRaisesRegex(ValueError, 'native build'):
+            macos_package.local_package_plan('x64', native='arm64')
+        steps, binaries = macos_package.local_package_plan(
+            'x64', native='arm64', skip_installer=True)
+        self.assertEqual(
+            binaries,
+            build.ROOT/'target/desktop/x86_64-apple-darwin/release',
+        )
+        self.assertEqual(len(steps), 2)
+        self.assertEqual(steps[0][-2:], ['--arch', 'x64'])
+
+    def test_package_dry_run_exits_zero_without_setting_up_toolchain(self):
+        with patch.object(macos_package, 'host_system', return_value='macos'), \
+                patch.object(macos_package, 'host_arch', return_value='arm64'), \
+                patch.object(macos_package, 'macos_build_environment') as setup_env, \
+                patch.object(sys, 'argv', ['macos_package.py', 'package', '--dry-run']), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            code = macos_package.main()
+        self.assertEqual(code, 0)
+        setup_env.assert_not_called()
+        text = output.getvalue()
+        self.assertIn('Target architecture: arm64', text)
+        self.assertIn('prepare-resources.py', text)
+        self.assertIn('build-installer.py', text)
+
+    def test_build_inputs_resolve_forwards_proxy_only_when_provided(self):
+        release = {'tag_name': 'latest', 'published_at': '2026-12-01T00:00:00Z', 'assets': []}
+        with patch.object(build_inputs, 'latest_geo_release', return_value=release) as latest, \
+                patch.object(build_inputs, 'freeze_geo', return_value={'resources/GeoIP.dat': 'ok'}) as freeze:
+            selected, resources = build_inputs.resolve_latest_geo(Path('/unused'), 'http://127.0.0.1:7897')
+        self.assertEqual(selected, release)
+        self.assertEqual(resources, {'resources/GeoIP.dat': 'ok'})
+        latest.assert_called_once_with('http://127.0.0.1:7897')
+        freeze.assert_called_once_with(Path('/unused'), {'geo': release}, 'http://127.0.0.1:7897')
+
+        with patch.object(build_inputs, 'latest_geo_release', return_value=release) as latest, \
+                patch.object(build_inputs, 'freeze_geo', return_value={'resources/GeoIP.dat': 'ok'}) as freeze:
+            selected, resources = build_inputs.resolve_latest_geo(Path('/unused'))
+        self.assertEqual(selected, release)
+        self.assertEqual(resources, {'resources/GeoIP.dat': 'ok'})
+        latest.assert_called_once_with()
+        freeze.assert_called_once_with(Path('/unused'), {'geo': release})
 
 
 class ArtifactTests(unittest.TestCase):

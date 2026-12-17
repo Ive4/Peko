@@ -1,18 +1,22 @@
-"""Native .app/DMG assembly from verified CI binaries; no Rust recompilation."""
+"""Native .app/DMG assembly and local macOS package orchestration."""
+import argparse
 import os
 from pathlib import Path
 import plistlib
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
-from build_support import ROOT, package_filename, run, sha256, validate_binary_arch, write_json
+from build_support import (ROOT, host_arch, host_system, package_filename, package_version,
+                           run, sha256, validate_binary_arch, write_json)
 
 APP_NAME = 'Peko.app'
 BUNDLE_ID = 'org.peko.desktop'
 UI_APP = Path('Contents/Helpers/Peko UI.app')
 UI_BUNDLE_ID = BUNDLE_ID+'.renderer'
+MACOS_TARGETS = {'x64': 'x86_64-apple-darwin', 'arm64': 'aarch64-apple-darwin'}
 
 
 def disk_image(arguments, timeout=120):
@@ -152,3 +156,207 @@ def build_dmg(payload, version, arch):
         run(['/usr/bin/xcrun', 'stapler', 'staple', artifact])
         run(['/usr/bin/xcrun', 'stapler', 'validate', artifact])
     return artifact
+
+
+def macos_build_environment(
+    arch,
+    *,
+    native=None,
+    toolchain='',
+    meow_source_dir='',
+    signing_identity='',
+    env=None,
+) -> dict[str, str]:
+    """Configure environment variables and validate the selected macOS Rust toolchain."""
+    if host_system() != 'macos' or arch not in MACOS_TARGETS:
+        raise ValueError('macOS build setup requires macOS and a supported target architecture')
+    native = host_arch() if native is None else native
+    environment = dict(os.environ if env is None else env)
+    homebrew_bin = Path('/opt/homebrew/bin')
+    path_entries = [entry for entry in environment.get('PATH', '').split(os.pathsep) if entry]
+    if homebrew_bin.is_dir() and str(homebrew_bin) not in path_entries:
+        path_entries.append(str(homebrew_bin))
+    environment['PATH'] = os.pathsep.join(path_entries)
+
+    import build_inputs
+    selected_toolchain = toolchain or f"{build_inputs.tool_versions()['rust']}-{MACOS_TARGETS[native]}"
+    rustup = shutil.which('rustup', path=environment.get('PATH'))
+    if not rustup:
+        raise FileNotFoundError('rustup is required to locate ' + selected_toolchain)
+    subprocess.run(
+        [rustup, 'which', '--toolchain', selected_toolchain, 'rustc'],
+        env=environment, check=True, stdout=subprocess.DEVNULL, timeout=30,
+    )
+    environment['RUSTUP_TOOLCHAIN'] = selected_toolchain
+    environment['MACOSX_DEPLOYMENT_TARGET'] = '14.0'
+    environment['PYTHONUTF8'] = '1'
+    if arch != native:
+        environment['CARGO_BUILD_TARGET'] = MACOS_TARGETS[arch]
+    if meow_source_dir:
+        environment['MEOW_SOURCE_DIR'] = str(Path(meow_source_dir).resolve(strict=True))
+    if signing_identity:
+        environment['MACOS_SIGNING_IDENTITY'] = signing_identity
+    return environment
+
+
+def local_package_plan(
+    arch,
+    *,
+    native=None,
+    proxy='',
+    skip_resources=False,
+    skip_installer=False,
+    meow_source_dir='',
+    target_dir=None,
+    stage_dir=None,
+):
+    """Build the ordered step list and output binary directory for macOS packaging."""
+    if arch not in MACOS_TARGETS:
+        raise ValueError(f'Unsupported macOS architecture: {arch}')
+    native = host_arch() if native is None else native
+    if not skip_installer and arch != native:
+        raise ValueError('macOS installer packaging requires a native build on the selected architecture')
+    del meow_source_dir  # Passed via MEOW_SOURCE_DIR during execution.
+    resolved_target_dir = Path(target_dir) if target_dir else ROOT/'target/desktop'
+    binaries_dir = (resolved_target_dir/'release'
+                    if arch == native
+                    else resolved_target_dir/MACOS_TARGETS[arch]/'release')
+    steps = []
+    if not skip_installer:
+        resolve_command = [sys.executable, str(ROOT/'scripts/build_inputs.py'), 'resolve']
+        if proxy:
+            resolve_command.extend(['--proxy', proxy])
+        steps.append(resolve_command)
+    if not skip_resources:
+        resource_command = [
+            sys.executable, str(ROOT/'scripts/prepare-resources.py'),
+            '--system', 'macos', '--arch', arch,
+        ]
+        if proxy:
+            resource_command.extend(['--proxy', proxy])
+        steps.append(resource_command)
+    steps.append([
+        'cargo', 'build', '--target-dir', str(resolved_target_dir),
+        '-p', 'peko', '-p', 'peko-desktop-ui', '-p', 'peko-cli', '-p', 'peko-tun-launcher',
+        '--release', '--locked', '--bins',
+    ])
+    if not skip_installer:
+        stage = Path(stage_dir) if stage_dir else Path('<stage>')
+        export_dir = stage/'export'
+        build_dir = stage/'build'
+        steps.append([
+            sys.executable, '-X', 'utf8', '-c',
+            'import sys; sys.path.insert(0, sys.argv[1]); import macos_package; '
+            'macos_package._export_and_extract(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6])',
+            str(ROOT/'scripts'), arch, str(resolved_target_dir), str(binaries_dir), str(export_dir), str(build_dir),
+        ])
+        steps.append([
+            sys.executable, str(ROOT/'scripts/build-installer.py'),
+            '--system', 'macos', '--arch', arch, '--prebuilt', str(build_dir),
+        ])
+    return steps, binaries_dir
+
+
+def _export_and_extract(arch, target_dir, binaries_dir, export_dir, build_dir):
+    from build_support import cargo_messages
+    from workflow_artifacts import export_build, extract_build, test_binaries
+
+    cargo = shutil.which('cargo') or 'cargo'
+    messages = cargo_messages([
+        cargo, 'test', '--target-dir', str(target_dir),
+        '-p', 'peko', '--test', 'core_integration',
+        '--release', '--locked', '--no-run', '--message-format=json',
+    ])
+    tests = test_binaries(messages)
+    archive = export_build('macos', arch, tests, Path(export_dir), binaries=Path(binaries_dir))
+    extract_build(archive, Path(build_dir))
+
+
+def package_macos(args):
+    if host_system() != 'macos':
+        raise ValueError('macOS local packaging requires a macOS host')
+    native = host_arch()
+    arch = args.arch or native
+    steps, binaries_dir = local_package_plan(
+        arch,
+        native=native,
+        proxy=args.proxy,
+        skip_resources=args.skip_resources,
+        skip_installer=args.skip_installer,
+        meow_source_dir=args.meow_source_dir,
+    )
+    if args.dry_run:
+        import build_inputs
+        selected_toolchain = (
+            args.toolchain
+            or f"{build_inputs.tool_versions()['rust']}-{MACOS_TARGETS[native]}"
+        )
+        print(f'Target architecture: {arch} (native: {native})', flush=True)
+        print(f'Rust toolchain: {selected_toolchain}', flush=True)
+        print(f'Release binaries directory: {binaries_dir}', flush=True)
+        for index, step in enumerate(steps, start=1):
+            print(f'[{index}/{len(steps)}] {shlex.join(step)}', flush=True)
+        return 0
+
+    environment = macos_build_environment(
+        arch,
+        native=native,
+        toolchain=args.toolchain,
+        meow_source_dir=args.meow_source_dir,
+        signing_identity=args.signing_identity,
+    )
+
+    def run_step(step):
+        executable = step[0]
+        if executable == 'cargo':
+            resolved = shutil.which('cargo', path=environment['PATH'])
+            if not resolved:
+                raise FileNotFoundError('cargo')
+            executable = resolved
+        subprocess.run([executable, *step[1:]], cwd=ROOT, env=environment, check=True)
+
+    if args.skip_installer:
+        for step in steps:
+            run_step(step)
+        print('macOS binaries ready:', binaries_dir, flush=True)
+        return 0
+
+    dist_dir = ROOT/'dist'
+    dist_dir.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='.mac-stage-', dir=dist_dir) as temporary:
+        staged_steps, binaries_dir = local_package_plan(
+            arch,
+            native=native,
+            proxy=args.proxy,
+            skip_resources=args.skip_resources,
+            skip_installer=False,
+            meow_source_dir=args.meow_source_dir,
+            stage_dir=temporary,
+        )
+        for step in staged_steps:
+            run_step(step)
+    version = package_version()
+    artifact = dist_dir/package_filename(version, f'macos-{arch}.dmg')
+    checksum = artifact.with_name(artifact.name+'.sha256')
+    print('macOS DMG ready:', artifact, flush=True)
+    print('macOS DMG checksum:', checksum, flush=True)
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('operation', choices=('package',))
+    parser.add_argument('--arch', choices=tuple(MACOS_TARGETS))
+    parser.add_argument('--proxy', default='')
+    parser.add_argument('--skip-resources', action='store_true')
+    parser.add_argument('--skip-installer', action='store_true')
+    parser.add_argument('--meow-source-dir', default='')
+    parser.add_argument('--toolchain', default='')
+    parser.add_argument('--signing-identity', default='')
+    parser.add_argument('--dry-run', action='store_true')
+    args = parser.parse_args()
+    return package_macos(args)
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

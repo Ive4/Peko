@@ -1,9 +1,11 @@
 """Build the pinned Meow core and prepare verified Geo assets for desktops."""
 import argparse
+import os
+from pathlib import Path
 import shutil
 import time
 from build_support import host_system, ROOT, bundle_directory, copy_static, download_asset, host_arch, sha256, write_json
-from build_inputs import resource_release
+from build_inputs import SNAPSHOT, resource_release
 from meow_build import stage_desktop_core
 
 
@@ -20,9 +22,14 @@ def prepare(system, arch, proxy=''):
         entry = next((a for a in release['assets'] if a['name'] == remote), None)
         if entry is None:
             raise ValueError('Geo release missing '+remote)
-        # Reuse a verified database already prepared for a different platform.
+        # Reuse a verified database already prepared for a different platform or resolved snapshot.
         if not (resources/local).is_file():
-            candidates = [ROOT/'bundle/resources'/local, *list((ROOT/'bundle').glob(f'*/resources/{local}'))]
+            snapshot_dir = Path(os.environ.get('BUILD_INPUTS_DIR', SNAPSHOT))
+            candidates = [
+                snapshot_dir/'resources'/local,
+                ROOT/'bundle/resources'/local,
+                *list((ROOT/'bundle').glob(f'*/resources/{local}')),
+            ]
             for cached in candidates:
                 if cached.is_file() and sha256(cached) == entry.get('digest','')[7:].lower():
                     shutil.copy2(cached, resources/local)

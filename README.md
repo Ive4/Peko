@@ -120,7 +120,7 @@ RSS 完整计入共享页，PSS 按比例分摊。这些是 Linux 短时测量�
 
 ### 本地编译
 
-准备 Rust 1.100.1、Python 3.11+ 和原生工具链。Windows 按[GNU 工具链说明](docs/workflows/local-development.md#windows-gnu)准备并执行构建。macOS 使用 Xcode Command Line Tools。Linux 需要 C/C++、pkg-config 及 GLib、Fontconfig/FreeType、XKB、Wayland/X11 开发库。macOS 和 Linux 在仓库根目录运行以下命令。
+准备 Rust 1.100.1、Python 3.11+ 和原生工具链（Apple Silicon macOS 与 x86_64 Linux 的本地开发推荐使用 [Ohm](https://github.com/astral-experiments/ohm) 加速构建，详见[本地 Rust 构建与磁盘管理](docs/workflows/local-development.md#本地-rust-构建与磁盘管理)）。Windows 按[GNU 工具链说明](docs/workflows/local-development.md#windows-gnu)准备并执行构建。macOS 使用 Xcode Command Line Tools。Linux 需要 C/C++、pkg-config 及 GLib、Fontconfig/FreeType、XKB、Wayland/X11 开发库。macOS 和 Linux 在仓库根目录运行以下命令。
 
 ```sh
 python3 scripts/prepare-resources.py

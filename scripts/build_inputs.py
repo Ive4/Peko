@@ -162,11 +162,12 @@ def latest_geo_release(proxy=''):
     return result
 
 
-def resolve_latest_geo(directory):
+def resolve_latest_geo(directory, proxy=''):
     for delay in (1, 2, 4, 8, None):
         try:
-            release = latest_geo_release()
-            resources = freeze_geo(directory, {'geo': release})
+            release = latest_geo_release(proxy) if proxy else latest_geo_release()
+            resources = (freeze_geo(directory, {'geo': release}, proxy)
+                         if proxy else freeze_geo(directory, {'geo': release}))
             return release, resources
         except urllib.error.HTTPError as error:
             if error.code != 404 or delay is None:
@@ -175,12 +176,15 @@ def resolve_latest_geo(directory):
             time.sleep(delay)
 
 
-def freeze_geo(directory, upstream):
+def freeze_geo(directory, upstream, proxy=''):
     files = {}
     for name, asset in geo_assets(upstream).items():
         relative = 'resources/' + GEO[name]
         path = directory / relative
-        download_asset(asset, path)
+        if proxy:
+            download_asset(asset, path, proxy)
+        else:
+            download_asset(asset, path)
         if path.is_symlink() or path.stat().st_size != asset['size'] or sha256(path) != asset['digest'][7:]:
             raise ValueError('Dependency snapshot Geo checksum or size mismatch: ' + name)
         files[relative] = asset['digest'][7:]
@@ -294,7 +298,7 @@ def semantic_version(value):
     return (*map(int, match.group(1, 2, 3)), pre is None, identifiers)
 
 
-def resolve(directory):
+def resolve(directory, proxy=''):
     import tomllib
 
     directory.mkdir(parents=True, exist_ok=True)
@@ -318,7 +322,8 @@ def resolve(directory):
                     if p['name'].startswith('meow-') or p['name'] == 'flclash-core'}
     if core_sources != {expected}:
         raise ValueError('Android core lockfile differs from the approved Meow source')
-    upstream['geo'], resources = resolve_latest_geo(directory)
+    upstream['geo'], resources = (resolve_latest_geo(directory, proxy)
+                                  if proxy else resolve_latest_geo(directory))
     value = {'schema': 1, 'commit': current_commit(), 'baseline': baseline, 'constraints': constraints(), 'files': files,
              'resolved_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
              'upstream': upstream, 'resources': resources, 'warnings': [],
@@ -450,7 +455,10 @@ def main():
     parser.add_argument('operation', choices=('resolve', 'refresh', 'apply', 'packaging', 'audit', 'versions', 'check-tools', 'prepare-gradle'))
     parser.add_argument('--directory', type=Path, default=Path(os.environ.get('BUILD_INPUTS_DIR', SNAPSHOT)))
     parser.add_argument('--tools', nargs='+', choices=('java', 'gradle'), default=('java',))
+    parser.add_argument('--proxy', default='')
     args = parser.parse_args()
+    if args.proxy and args.operation != 'resolve':
+        parser.error('--proxy is only valid with the resolve operation')
     if args.operation == 'audit':
         from dependency_audit import audit
         audit(args.directory)
@@ -460,8 +468,10 @@ def main():
         check_tools(args.tools)
     elif args.operation == 'prepare-gradle':
         prepare_gradle(args.directory)
+    elif args.operation == 'resolve':
+        resolve(args.directory, args.proxy)
     else:
-        {'resolve': resolve, 'refresh': refresh, 'apply': apply, 'packaging': packaging}[args.operation](args.directory)
+        {'refresh': refresh, 'apply': apply, 'packaging': packaging}[args.operation](args.directory)
 
 
 if __name__ == '__main__':

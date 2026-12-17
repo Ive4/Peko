@@ -49,6 +49,17 @@ pub fn download_routes(ports: Option<DownloadPorts>, system: Option<String>) -> 
     selected
 }
 
+fn normalized_proxy_key(proxy: &str) -> String {
+    let trimmed = proxy.trim();
+    if let Ok(mut parsed) = reqwest::Url::parse(trimmed) {
+        if parsed.path() == "/" && parsed.query().is_none() && parsed.fragment().is_none() {
+            parsed.set_path("");
+        }
+        return parsed.to_string().trim_end_matches('/').to_owned();
+    }
+    trimmed.trim_end_matches('/').to_ascii_lowercase()
+}
+
 pub fn routes(port: Option<u16>, system: Option<String>) -> Vec<Route> {
     let mut routes = Vec::new();
     for (label, proxy) in [
@@ -58,15 +69,19 @@ pub fn routes(port: Option<u16>, system: Option<String>) -> Vec<Route> {
         ),
         ("系统代理", system),
     ] {
-        if let Some(proxy) = proxy
-            && !routes
-                .iter()
-                .any(|route: &Route| route.proxy.as_ref() == Some(&proxy))
-        {
-            routes.push(Route {
-                label,
-                proxy: Some(proxy),
-            });
+        if let Some(proxy) = proxy {
+            let key = normalized_proxy_key(&proxy);
+            if !routes.iter().any(|route: &Route| {
+                route
+                    .proxy
+                    .as_deref()
+                    .is_some_and(|existing| normalized_proxy_key(existing) == key)
+            }) {
+                routes.push(Route {
+                    label,
+                    proxy: Some(proxy),
+                });
+            }
         }
     }
     routes.push(Route {
@@ -130,6 +145,16 @@ mod tests {
         assert_eq!(selected.len(), 2);
         assert_eq!(selected[0].proxy.as_deref(), Some("http://127.0.0.1:7897"));
         assert!(selected[1].proxy.is_none());
+    }
+
+    #[test]
+    fn owned_system_proxy_deduplicates_trailing_slash_and_case_variants() {
+        for variant in ["http://127.0.0.1:7897/", "HTTP://127.0.0.1:7897/"] {
+            let selected = routes(Some(7897), Some(variant.into()));
+            assert_eq!(selected.len(), 2, "variant={variant}");
+            assert_eq!(selected[0].proxy.as_deref(), Some("http://127.0.0.1:7897"));
+            assert!(selected[1].proxy.is_none());
+        }
     }
 
     #[test]

@@ -11556,6 +11556,100 @@ fn same_ip_merge_respects_claude_protection_lock_while_allowing_viewer() {
 }
 
 #[test]
+fn same_ip_merge_editor_preserves_navigation_task_and_unsaved_guard() {
+    use futures_util::StreamExt;
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+
+    for start_page in [Page::Proxies, Page::Profiles] {
+        let mut app = fixture(start_page);
+        app.browser_extension.loaded = false;
+        app.plugins.loaded = true;
+        let task = app.ui_intent(Intent::SameIpMergeEditor, "true", "");
+        assert_eq!(app.page, Page::Settings);
+        assert!(app.same_ip_merge_editor);
+        assert!(!app.fake_ip_editor);
+        let messages: Vec<Message> = runtime.block_on(task.0.collect());
+        assert_eq!(messages.len(), 1);
+        assert!(matches!(messages[0], Message::BrowserExtensionDone(_)));
+    }
+
+    let mut app = fixture(Page::Home);
+    app.snapshot.tun = true;
+    app.snapshot.mode = "rule".into();
+    let _ = app.ui_intent(Intent::Navigate, "10", "");
+    let doc = desktop_applied_rules_document("r1");
+    let _ = app.update(Message::ApplicationRulesLoaded(1, Ok(Some(doc.clone()))));
+    let _ = app.ui_intent(
+        Intent::ApplicationRulesMissing,
+        &doc.rules[0].image_path,
+        "false",
+    );
+    let _ = app.ui_intent(Intent::SameIpMergeEditor, "true", "");
+    assert_eq!(app.page, Page::ApplicationProxy);
+    assert!(!app.same_ip_merge_editor);
+    assert!(app.confirmation.is_some());
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn same_ip_merge_editor_cross_page_refresh_completes_and_clears_busy() {
+    use futures_util::StreamExt;
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+
+    for start_page in [Page::Proxies, Page::Profiles] {
+        let directory = tempfile::tempdir().unwrap();
+        let engine = inactive_engine(directory.path());
+        let mut app = fixture(start_page);
+        app.settings = engine.settings.clone();
+        app.snapshot.running = false;
+        app.engine = Some(Arc::new(Mutex::new(engine)));
+        app.browser_extension.loaded = true;
+        app.plugins.loaded = true;
+
+        let task = app.ui_intent(Intent::SameIpMergeEditor, "true", "");
+        assert_eq!(app.page, Page::Settings);
+        assert!(app.same_ip_merge_editor);
+        assert!(app.busy);
+        assert!(!app.working);
+        assert!(app.pac_settings.busy);
+        assert!(app.same_ip_preview_busy);
+
+        let messages: Vec<Message> = runtime.block_on(task.0.collect());
+        assert!(
+            messages
+                .iter()
+                .any(|message| matches!(message, Message::Finished(_)))
+        );
+        assert!(
+            messages
+                .iter()
+                .any(|message| matches!(message, Message::PacSettingsDone(_)))
+        );
+        assert!(
+            messages
+                .iter()
+                .any(|message| matches!(message, Message::SameIpMergePreviewLoaded(..)))
+        );
+
+        for message in messages {
+            let _ = app.update(message);
+        }
+        assert!(!app.busy);
+        assert!(!app.working);
+        assert!(!app.pac_settings.busy);
+        assert!(!app.same_ip_preview_busy);
+    }
+}
+
+#[test]
 fn vpn_master_switch_decouples_from_proxy_toggles_and_preserves_saved_state() {
     use peko_desktop_shell::tray;
 

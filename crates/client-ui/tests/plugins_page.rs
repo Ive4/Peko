@@ -286,6 +286,42 @@ fn plugins_page_renders_across_sizes_scales_and_dispatches_intents() {
             "peko.chrome-extension".to_owned()
         )
     );
+    drop(events);
+
+    // Enabling Claude protection locks mutations while keeping category filtering responsive.
+    adapter.set_size(slint::PhysicalSize::new(950, 900));
+    window.global::<UiData>().set_protected(true);
+    advance(&clock, Duration::from_millis(100));
+    targets.borrow_mut().clear();
+    geometry.set_revision(geometry.get_revision().wrapping_add(1));
+    frame(&adapter, 950, 900);
+
+    let locked_recorded = targets.borrow().clone();
+    let count_before_locked = dispatched.borrow().len();
+    click(&adapter, &locked_recorded["plugins-install-submit"]);
+    click(
+        &adapter,
+        &locked_recorded["plugin-update:peko.chrome-extension"],
+    );
+    assert!(
+        locked_recorded
+            .get("plugin-remove:peko.chrome-extension")
+            .is_some_and(|bounds| bounds[1] + bounds[3] <= 900.0)
+    );
+    click(
+        &adapter,
+        &locked_recorded["plugin-remove:peko.chrome-extension"],
+    );
+    assert_eq!(dispatched.borrow().len(), count_before_locked);
+
+    click(&adapter, &locked_recorded["plugins-filter:all"]);
+    let events = dispatched.borrow();
+    assert_eq!(events.len(), count_before_locked + 1);
+    assert_eq!(
+        events[count_before_locked],
+        (Intent::PluginFilter, "all".to_owned(), String::new())
+    );
+    drop(events);
 
     window.hide().unwrap();
 }

@@ -543,6 +543,13 @@ fn session_idle_limit(args: &[String]) -> Result<Duration> {
     }
     bail!("TUN 会话参数无效")
 }
+fn build_user_core_command(executable: &str, extra_args: &[String]) -> Command {
+    let mut command = Command::new(executable);
+    command
+        .args(extra_args)
+        .args(["--no-external-plugins", "--managed-desktop"]);
+    command
+}
 pub fn launcher_main() -> Result<i32> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -564,8 +571,7 @@ pub fn launcher_main() -> Result<i32> {
             }
             let parent = unsafe { libc::getppid() };
             use std::os::unix::process::CommandExt;
-            let mut command = Command::new(&args[1]);
-            command.args(&args[2..]).arg("--no-external-plugins");
+            let mut command = build_user_core_command(&args[1], &args[2..]);
             unsafe {
                 command.pre_exec(|| {
                     libc::signal(libc::SIGTERM, libc::SIG_DFL);
@@ -705,5 +711,33 @@ mod tests {
         )
         .unwrap();
         assert!(!socket.exists());
+    }
+
+    #[test]
+    fn user_core_command_passes_managed_desktop_and_no_external_plugins() {
+        let command = build_user_core_command(
+            "/usr/local/bin/meow",
+            &[
+                "-d".into(),
+                "/tmp/runtime".into(),
+                "-f".into(),
+                "/tmp/config.yaml".into(),
+            ],
+        );
+        let args: Vec<_> = command
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            args,
+            vec![
+                "-d",
+                "/tmp/runtime",
+                "-f",
+                "/tmp/config.yaml",
+                "--no-external-plugins",
+                "--managed-desktop",
+            ]
+        );
     }
 }

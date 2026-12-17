@@ -87,6 +87,7 @@ JSON 每行使用 `{"schema":1,"command":"命令","data":...}` 外层。`--json`
 | 内核、后台、代理、环境变量、连接和日志 | [运行与代理](cli/runtime.md) |
 | 订阅增删更新、节点测速、规则编辑与排序 | [订阅、节点与规则](cli/profiles-and-rules.md) |
 | 配置、环境体检、DNS/IP/A÷检测、Geo、客户端更新和自启 | [配置、检测与维护](cli/maintenance.md) · [环境体检](cli/runtime.md#环境体检peko-cli-doctor) |
+| 插件管理（Git 快照安装、更新、版本切换与移除） | [插件管理](plugins.md#常用-cli-命令) |
 
 ### 运行与代理
 

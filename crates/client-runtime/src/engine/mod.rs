@@ -64,7 +64,9 @@ use tokio::{
 };
 
 pub use crate::proxy::{ProxyMode, ProxySelection};
-use peko_client_core::runtime::logging::{LOG_FRAME_LIMIT, LogFrames, append, read_core_logs};
+use peko_client_core::runtime::logging::{
+    LOG_FRAME_LIMIT, LogFrames, append, read_core_logs, read_core_logs_observing,
+};
 pub use peko_client_core::runtime::logging::{LOG_LIMIT, LogBuffer};
 
 static SOURCE_SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
@@ -192,6 +194,28 @@ fn startup_config_ready(config: &Value, mixed_port: u16) -> bool {
         && config["tun"]["enable"].as_bool() == Some(false)
         && (config["tun"]["auto-route"].as_bool() == Some(true)
             || config["tun"]["auto-route"].as_str() == Some("global"))
+}
+
+fn is_known_launcher_error(line: &str) -> bool {
+    [
+        "无法安全打开安装目录 ",
+        "无法安全打开安装文件 ",
+        "无法安全打开安装路径 ",
+        "无法安全打开安装文件:",
+        "安装路径 ",
+        "安装文件必须由 root 所有",
+        "安装文件类型或硬链接数量无效",
+        "内核启动器不能以 root 运行",
+        "请使用 DEB 安装的内核启动器",
+        "旧内核权限尚未迁移，请重新授权 TUN",
+        "无法读取启动器网络权限",
+        "无法设置可继承的网络权限",
+        "无法清理 ambient 权限",
+        "无法继承 TUN 网络权限",
+        "无法启动已安装的 Meow 内核",
+    ]
+    .iter()
+    .any(|prefix| line.starts_with(prefix))
 }
 
 #[cfg(target_os = "macos")]
@@ -401,6 +425,24 @@ enum ProfileCommitMode<'a> {
     Extension(Option<&'a profile_extensions::PreparedProfileExtension>),
 }
 
+fn preserve_live_config(raw: &str, managed: bool, mode: &str, tun_enable: bool) -> Result<String> {
+    let mut value = rule_sets::parse_payload(raw, managed)?;
+    value["mode"] = yaml_serde::Value::from(mode.to_owned());
+    value["tun"]["enable"] = yaml_serde::Value::from(tun_enable);
+    rule_sets::emit_payload(&value, managed)
+}
+
+struct PreparedLiveValidation {
+    api: Api,
+    managed: bool,
+}
+
+struct PrevalidatedLive {
+    mode: String,
+    tun_enable: bool,
+    next: String,
+}
+
 pub(crate) struct PreparedImportValidation {
     id: String,
     payload: ProfilePayload,
@@ -410,6 +452,7 @@ pub(crate) struct PreparedImportValidation {
     settings: Settings,
     view_revision: u64,
     ingress: RuleIngress,
+    live: Option<PreparedLiveValidation>,
 }
 
 pub(crate) struct PrevalidatedImport {
@@ -419,20 +462,49 @@ pub(crate) struct PrevalidatedImport {
     settings: Settings,
     view_revision: u64,
     ingress: RuleIngress,
+    live: Option<PrevalidatedLive>,
 }
 
 impl PreparedImportValidation {
     pub(crate) async fn validate(self) -> Result<PrevalidatedImport> {
-        self.validation
-            .validate_candidate(&self.payload.ordinary, &self.runtime, self.private)
+        let live = if let Some(live) = self.live {
+            let current: ConfigStatus = live.api.get("configs").await?;
+            let next = preserve_live_config(
+                self.payload.selected(&current.mode, current.tun.enable),
+                live.managed,
+                &current.mode,
+                current.tun.enable,
+            )?;
+            self.validation
+                .validate_candidate(&next, &self.runtime, self.private)
+                .await?;
+            if !current.tun.enable || !current.mode.eq_ignore_ascii_case("rule") {
+                desktop_application::validate_staged_application_rules_with(
+                    &self.payload,
+                    &self.validation,
+                    &self.runtime,
+                    self.private,
+                )
+                .await?;
+            }
+            Some(PrevalidatedLive {
+                mode: current.mode,
+                tun_enable: current.tun.enable,
+                next,
+            })
+        } else {
+            self.validation
+                .validate_candidate(&self.payload.ordinary, &self.runtime, self.private)
+                .await?;
+            desktop_application::validate_staged_application_rules_with(
+                &self.payload,
+                &self.validation,
+                &self.runtime,
+                self.private,
+            )
             .await?;
-        desktop_application::validate_staged_application_rules_with(
-            &self.payload,
-            &self.validation,
-            &self.runtime,
-            self.private,
-        )
-        .await?;
+            None
+        };
         Ok(PrevalidatedImport {
             id: self.id,
             payload: self.payload,
@@ -440,6 +512,7 @@ impl PreparedImportValidation {
             settings: self.settings,
             view_revision: self.view_revision,
             ingress: self.ingress,
+            live,
         })
     }
 }
@@ -449,6 +522,24 @@ impl PrevalidatedImport {
         self.private == private
             && self.payload.ordinary == payload.ordinary
             && self.payload.rule_tun == payload.rule_tun
+    }
+
+    fn matches_ordinary(&self, payload: &ProfilePayload, private: bool) -> bool {
+        self.live.is_none() && self.matches(payload, private)
+    }
+
+    fn matches_live(
+        &self,
+        payload: &ProfilePayload,
+        private: bool,
+        mode: &str,
+        tun_enable: bool,
+        next: &str,
+    ) -> bool {
+        self.matches(payload, private)
+            && self.live.as_ref().is_some_and(|live| {
+                live.mode == mode && live.tun_enable == tun_enable && live.next == next
+            })
     }
 
     fn reusable_payload(
@@ -763,11 +854,10 @@ impl Engine {
         #[cfg(not(target_os = "macos"))]
         let mut command = Command::new(executable);
         if command.as_std().get_program() == core.as_os_str() {
-            command.arg("--no-external-plugins");
+            command.args(["--no-external-plugins", "--managed-desktop"]);
             #[cfg(target_os = "linux")]
             // SAFETY: geteuid reads the current process credentials without pointers.
             if unsafe { libc::geteuid() } == 0 {
-                command.arg("--managed-desktop");
                 let resolvectl = std::path::Path::new("/usr/bin/resolvectl");
                 if resolvectl.is_file() {
                     command.arg("--tun-resolvectl").arg(resolvectl);
@@ -903,7 +993,7 @@ impl Engine {
             .context("无法启动内核校验程序")?;
         let stdout = child.stdout.take().context("无法读取校验输出")?;
         let stderr = child.stderr.take().context("无法读取校验错误输出")?;
-        const VALIDATION_TIMEOUT: Duration = Duration::from_secs(15);
+        const VALIDATION_TIMEOUT: Duration = Duration::from_secs(45);
         match tokio::time::timeout(VALIDATION_TIMEOUT, async {
             tokio::try_join!(child.wait(), capture_output(stdout), capture_output(stderr))
         })
@@ -1342,10 +1432,33 @@ impl Engine {
             self.readers
                 .push(tokio::spawn(read_core_logs(stdout, logs)));
         }
+        let startup_exit_detail: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
         if let Some(stderr) = child.stderr.take() {
             let logs = self.logs.clone();
-            self.readers
-                .push(tokio::spawn(read_core_logs(stderr, logs)));
+            let mut capture = Some((startup_exit_detail.clone(), 8usize));
+            self.readers.push(tokio::spawn(read_core_logs_observing(
+                stderr,
+                logs,
+                move |line| {
+                    let Some((slot, remaining)) = capture.as_mut() else {
+                        return false;
+                    };
+                    let trimmed = line.trim();
+                    if is_known_launcher_error(trimmed) {
+                        if let Ok(mut guard) = slot.lock() {
+                            *guard = Some(trimmed.to_owned());
+                        }
+                        capture = None;
+                        return false;
+                    }
+                    *remaining = remaining.saturating_sub(1);
+                    if *remaining == 0 {
+                        capture = None;
+                        return false;
+                    }
+                    true
+                },
+            )));
         }
         self.child = Some(child);
         self.reset_request_diagnostics();
@@ -1367,6 +1480,13 @@ impl Engine {
                     {
                         reader.abort();
                     }
+                }
+                if let Some(detail) = startup_exit_detail
+                    .lock()
+                    .ok()
+                    .and_then(|mut guard| guard.take())
+                {
+                    bail!("内核启动后退出（{status}）：{detail}");
                 }
                 bail!("内核启动后退出：{status}，请查看日志");
             }
@@ -2871,9 +2991,22 @@ impl Engine {
             .map(str::to_owned)
             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let active = existing.is_some_and(|id| self.settings.active_profile.as_deref() == Some(id));
-        if self.settings.profile_extensions.contains_key(&id) || (active && self.running()) {
+        if self.settings.profile_extensions.contains_key(&id) {
             return Ok(None);
         }
+        let live = if active && self.running() {
+            let catalog = crate::config::rule_sets::Catalog::load(&self.store.root)?;
+            if self.private_missing(&catalog, &id) {
+                return Ok(None);
+            }
+            let effective = self.effective_catalog(&catalog);
+            Some(PreparedLiveValidation {
+                api: self.api.clone(),
+                managed: !effective.view(&id).bindings.is_empty(),
+            })
+        } else {
+            None
+        };
         let ingress = self.desktop_rule_ingress();
         let payload = self.profile_payload_for_ingress(raw, &self.settings, &id, ingress)?;
         Ok(Some(PreparedImportValidation {
@@ -2885,6 +3018,7 @@ impl Engine {
             settings: self.settings.clone(),
             view_revision: self.view_revision,
             ingress,
+            live,
         }))
     }
 
@@ -3110,42 +3244,49 @@ impl Engine {
         let live = if running {
             let path = self.store.runtime().join("config.yaml");
             let current: ConfigStatus = self.api.get("configs").await?;
-            let preserved = |raw: &str, managed: bool| -> Result<String> {
-                let mut value = rule_sets::parse_payload(raw, managed)?;
-                value["mode"] = yaml_serde::Value::from(current.mode.clone());
-                value["tun"]["enable"] = yaml_serde::Value::from(current.tun.enable);
-                rule_sets::emit_payload(&value, managed)
-            };
-            let previous = preserved(
+            let previous = preserve_live_config(
                 &read_runtime_config(&path)?,
                 !previous_catalog
                     .view(self.settings.active_profile.as_deref().unwrap_or_default())
                     .bindings
                     .is_empty(),
+                &current.mode,
+                current.tun.enable,
             )?;
-            let next = preserved(
+            let next = preserve_live_config(
                 payload.selected(&current.mode, current.tun.enable),
                 !next_catalog
                     .view(active.unwrap_or_default())
                     .bindings
                     .is_empty(),
+                &current.mode,
+                current.tun.enable,
             )?;
-            if backup {
-                self.validate_private_backup_payload(&next).await?;
-            } else if extension {
-                self.validate_profile_extension_payload(&next).await?;
-            } else {
-                self.validate_candidate(&next, &self.store.runtime(), private)
-                    .await?;
+            let prevalidated_live = !backup
+                && !extension
+                && prevalidated.is_some_and(|checked| {
+                    checked.matches_live(payload, private, &current.mode, current.tun.enable, &next)
+                });
+            if !prevalidated_live {
+                if backup {
+                    self.validate_private_backup_payload(&next).await?;
+                } else if extension {
+                    self.validate_profile_extension_payload(&next).await?;
+                } else {
+                    self.validate_candidate(&next, &self.store.runtime(), private)
+                        .await?;
+                }
             }
             transaction.stage(&path, next.as_bytes())?;
-            if !current.tun.enable || !current.mode.eq_ignore_ascii_case("rule") {
+            if !prevalidated_live
+                && (!current.tun.enable || !current.mode.eq_ignore_ascii_case("rule"))
+            {
                 self.validate_staged_application_rules(payload, private)
                     .await?;
             }
             Some((previous, next, current))
         } else {
-            if !prevalidated.is_some_and(|checked| checked.matches(payload, private)) {
+            if !prevalidated.is_some_and(|checked| checked.matches_ordinary(payload, private)) {
                 if backup {
                     self.validate_private_backup_payload(&payload.ordinary)
                         .await?;
@@ -6080,6 +6221,45 @@ mod memory_tests {
         assert!(detail.ends_with("根因：无效代理类型"));
         assert_eq!(validation_error_detail(" \n\r\t"), "内核未返回错误详情");
     }
+
+    #[tokio::test]
+    async fn startup_log_observer_captures_known_launcher_errors_without_leaking_core_logs() {
+        use tokio::io::AsyncWriteExt;
+
+        let launcher_line = "无法安全打开安装文件 /opt/peko/resources/meow（当前权限 0111，属主 0:0）：Permission denied (os error 13)；请检查文件权限或重新安装 DEB";
+        assert!(is_known_launcher_error(launcher_line));
+        assert!(is_known_launcher_error(
+            "无法启动已安装的 Meow 内核: Permission denied (os error 13)"
+        ));
+        assert!(!is_known_launcher_error(
+            "level=error msg=\"proxy secret example\""
+        ));
+
+        let logs = Arc::new(Mutex::new(std::collections::VecDeque::new()));
+        let captured = Arc::new(Mutex::new(None::<String>));
+        let (reader, mut writer) = tokio::io::duplex(256);
+        let producer = tokio::spawn(async move {
+            writer
+                .write_all(format!("level=info msg=boot\n{launcher_line}\n").as_bytes())
+                .await
+                .unwrap();
+        });
+        let slot = captured.clone();
+        let mut remaining = 8usize;
+        read_core_logs_observing(reader, logs.clone(), move |line| {
+            let trimmed = line.trim();
+            if is_known_launcher_error(trimmed) {
+                *slot.lock().unwrap() = Some(trimmed.to_owned());
+                return false;
+            }
+            remaining = remaining.saturating_sub(1);
+            remaining > 0
+        })
+        .await;
+        producer.await.unwrap();
+        assert_eq!(captured.lock().unwrap().as_deref(), Some(launcher_line));
+        assert_eq!(logs.lock().unwrap().len(), 2);
+    }
 }
 
 #[cfg(test)]
@@ -6351,6 +6531,28 @@ mod validation_tests {
         fallback_settings.log_level = peko_client_core::config::LogLevel::Error;
         // Reaches commit_profile (GET /configs on closed mock port -> error), proving it bypassed PATCH.
         assert!(engine.save_settings(fallback_settings).await.is_err());
+    }
+
+    #[test]
+    fn desktop_core_command_passes_managed_desktop_without_privileges() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().join("data")).unwrap();
+        let resources = dir.path().join("resources");
+        std::fs::create_dir_all(&resources).unwrap();
+        std::fs::write(resources.join(assets::CORE_EXECUTABLE), []).unwrap();
+        let mut engine = test_support::fixture(store);
+        engine.resources = resources;
+        let command = engine.command().unwrap();
+        let args: Vec<_> = command
+            .as_std()
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            args.contains(&"--no-external-plugins".to_owned()),
+            "{args:?}"
+        );
+        assert!(args.contains(&"--managed-desktop".to_owned()), "{args:?}");
     }
 }
 

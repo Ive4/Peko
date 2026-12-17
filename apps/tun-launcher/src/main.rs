@@ -33,7 +33,7 @@ fn launch() -> anyhow::Result<()> {
         "内核启动器只接受当前运行目录的配置"
     );
     let resources = installed_resources()?;
-    let core = open_at(&resources, CORE_NAME, false)?;
+    let core = open_at(&resources, CORE_NAME, CORE, false)?;
     let status = std::fs::read_to_string("/proc/self/status")?;
     let permitted = status
         .lines()

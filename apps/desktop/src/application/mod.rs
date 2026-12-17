@@ -576,7 +576,7 @@ enum Message {
     PluginChecked(Result<Vec<peko_client_core::plugins::PluginCheckReport>, String>),
     PluginUpdated(Result<Vec<peko_client_core::plugins::PluginUpdateReport>, String>),
     PluginSwitched(Result<peko_client_core::plugins::ManagedPluginView, String>),
-    PluginActionDone(Result<String, String>),
+    PluginActionDone(bool, Result<String, String>),
 }
 
 enum NetworkResult {
@@ -3165,14 +3165,20 @@ impl App {
             }
             Message::SameIpMergeEditor(open) => {
                 if open {
-                    if self.page != Page::Settings {
-                        let _ = self.update(Message::Navigate(Page::Settings));
-                    }
+                    let navigate = if self.page != Page::Settings {
+                        let task = self.update(Message::Navigate(Page::Settings));
+                        if self.page != Page::Settings {
+                            return task;
+                        }
+                        task
+                    } else {
+                        Task::none()
+                    };
                     self.fake_ip_editor = false;
                     self.same_ip_merge_editor = true;
                     self.same_ip_priority_draft =
                         self.settings.merge_same_ip_protocol_priority.clone();
-                    return self.refresh_same_ip_preview();
+                    return Task::batch([navigate, self.refresh_same_ip_preview()]);
                 } else {
                     self.close_same_ip_merge_editor();
                 }
@@ -4340,7 +4346,9 @@ impl App {
             Message::PluginChecked(result) => return self.finish_plugin_checked(result),
             Message::PluginUpdated(result) => return self.finish_plugin_updated(result),
             Message::PluginSwitched(result) => return self.finish_plugin_switched(result),
-            Message::PluginActionDone(result) => return self.finish_plugin_action(result),
+            Message::PluginActionDone(mutated, result) => {
+                return self.finish_plugin_action(mutated, result);
+            }
             Message::BackupDone(reply) => self.finish_backup(reply),
             Message::ProbeDone(generation, result) => {
                 if generation != self.network_test_generation || self.page != Page::Tests {

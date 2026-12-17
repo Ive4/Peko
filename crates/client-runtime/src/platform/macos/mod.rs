@@ -105,14 +105,18 @@ pub fn configured_proxy(scheme: &str) -> Result<Option<String>> {
         else {
             continue;
         };
-        let mut url = reqwest::Url::parse(&format!("{protocol}://localhost"))?;
-        url.set_host(Some(host))
-            .map_err(|_| anyhow::anyhow!("系统代理主机无效"))?;
-        url.set_port(Some(port as u16))
-            .map_err(|_| anyhow::anyhow!("系统代理端口无效"))?;
-        return Ok(Some(url.into()));
+        return Ok(Some(format_proxy_url(protocol, host, port as u16)?));
     }
     Ok(None)
+}
+
+fn format_proxy_url(protocol: &str, host: &str, port: u16) -> Result<String> {
+    let mut url = reqwest::Url::parse(&format!("{protocol}://localhost"))?;
+    url.set_host(Some(host))
+        .map_err(|_| anyhow::anyhow!("系统代理主机无效"))?;
+    url.set_port(Some(port))
+        .map_err(|_| anyhow::anyhow!("系统代理端口无效"))?;
+    Ok(url.as_str().trim_end_matches('/').to_owned())
 }
 const LABEL: &str = "org.peko.desktop";
 fn agent_path() -> Result<PathBuf> {
@@ -198,5 +202,17 @@ mod tests {
         assert_eq!(value["ExceptionsList"], json!(["*.local"]));
         let native = cf::plist(&value).unwrap();
         assert_eq!(cf::json(native.0).unwrap(), value);
+    }
+
+    #[test]
+    fn format_proxy_url_omits_trailing_slash() {
+        assert_eq!(
+            format_proxy_url("http", "127.0.0.1", 7890).unwrap(),
+            "http://127.0.0.1:7890"
+        );
+        assert_eq!(
+            format_proxy_url("socks5h", "[::1]", 7890).unwrap(),
+            "socks5h://[::1]:7890"
+        );
     }
 }

@@ -422,9 +422,9 @@ pub async fn download_snapshot_route(
         .apply(
             crate::network::client_builder()
                 .https_only(true)
-                .connect_timeout(std::time::Duration::from_secs(5))
-                .read_timeout(std::time::Duration::from_secs(15))
-                .timeout(std::time::Duration::from_secs(30)),
+                .connect_timeout(std::time::Duration::from_secs(15))
+                .read_timeout(std::time::Duration::from_secs(30))
+                .timeout(std::time::Duration::from_secs(45)),
         )?
         .build()?;
     let mut response = client

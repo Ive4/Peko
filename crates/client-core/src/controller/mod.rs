@@ -49,7 +49,8 @@ const PROBE_REQUEST_TIMEOUT: Duration = if cfg!(test) {
 const CONTROLLER_PROBE_TIMEOUT: Duration = PROBE_REQUEST_TIMEOUT;
 const CONTROLLER_READ_FIRST_TIMEOUT: Duration = Duration::from_millis(3500);
 const CONTROLLER_READ_RETRY_TIMEOUT: Duration = Duration::from_millis(1500);
-const CONTROLLER_RELOAD_TIMEOUT: Duration = Duration::from_secs(15);
+const CONTROLLER_RELOAD_TIMEOUT: Duration = Duration::from_secs(45);
+const CONTROLLER_PROVIDER_REFRESH_TIMEOUT: Duration = Duration::from_secs(30);
 const CONTROLLER_TUN_START_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Debug)]
@@ -1158,25 +1159,31 @@ impl Api {
         self.get("version").await
     }
 
-    pub async fn refresh_proxy_provider(&self, name: &str) -> Result<()> {
-        Self::checked(
-            self.request(Method::PUT, self.url(&["providers", "proxies", name])?)
-                .send()
-                .await?,
-        )
+    async fn put_proxy_provider(&self, name: &str, payload: Option<&str>) -> Result<()> {
+        let started = Instant::now();
+        let request = self
+            .request(Method::PUT, self.url(&["providers", "proxies", name])?)
+            .timeout(CONTROLLER_PROVIDER_REFRESH_TIMEOUT);
+        let request = match payload {
+            Some(payload) => request.json(&serde_json::json!({ "payload": payload })),
+            None => request,
+        };
+        Self::checked(request.send().await.with_context(|| {
+            format!(
+                "PUT /providers/proxies/{name} elapsed={}ms",
+                started.elapsed().as_millis()
+            )
+        })?)
         .await?;
         Ok(())
     }
 
+    pub async fn refresh_proxy_provider(&self, name: &str) -> Result<()> {
+        self.put_proxy_provider(name, None).await
+    }
+
     pub async fn refresh_proxy_provider_payload(&self, name: &str, payload: &str) -> Result<()> {
-        Self::checked(
-            self.request(Method::PUT, self.url(&["providers", "proxies", name])?)
-                .json(&serde_json::json!({ "payload": payload }))
-                .send()
-                .await?,
-        )
-        .await?;
-        Ok(())
+        self.put_proxy_provider(name, Some(payload)).await
     }
 
     pub async fn group_health(&self, group: &str) -> Result<Option<GroupHealthSnapshot>> {
@@ -3178,7 +3185,8 @@ rules: ['MATCH,group']\n";
             CONTROLLER_READ_FIRST_TIMEOUT + CONTROLLER_READ_RETRY_TIMEOUT,
             Duration::from_secs(5)
         );
-        assert_eq!(CONTROLLER_RELOAD_TIMEOUT, Duration::from_secs(15));
+        assert_eq!(CONTROLLER_RELOAD_TIMEOUT, Duration::from_secs(45));
+        assert_eq!(CONTROLLER_PROVIDER_REFRESH_TIMEOUT, Duration::from_secs(30));
         assert_eq!(CONTROLLER_TUN_START_TIMEOUT, Duration::from_secs(60));
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -3225,14 +3233,52 @@ rules: ['MATCH,group']\n";
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = tokio::spawn(async move {
-            for _ in 0..2 {
+            let mut handlers = Vec::with_capacity(4);
+            for _ in 0..4 {
                 let (mut socket, _) = listener.accept().await.unwrap();
-                let mut buf = [0u8; 4096];
-                let _ = socket.read(&mut buf).await.unwrap();
-                tokio::time::sleep(Duration::from_millis(5200)).await;
-                let _ = socket
-                    .write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n")
-                    .await;
+                handlers.push(tokio::spawn(async move {
+                    let mut req = Vec::new();
+                    loop {
+                        let mut buf = [0u8; 4096];
+                        let n = socket.read(&mut buf).await.unwrap();
+                        if n == 0 {
+                            break;
+                        }
+                        req.extend_from_slice(&buf[..n]);
+                        if let Some(headers_end) =
+                            req.windows(4).position(|window| window == b"\r\n\r\n")
+                        {
+                            let headers_end = headers_end + 4;
+                            let headers = String::from_utf8_lossy(&req[..headers_end]);
+                            let content_len = headers
+                                .lines()
+                                .find_map(|line| {
+                                    let (name, value) = line.split_once(':')?;
+                                    name.eq_ignore_ascii_case("content-length")
+                                        .then(|| value.trim().parse::<usize>().ok())
+                                        .flatten()
+                                })
+                                .unwrap_or(0);
+                            while req.len() < headers_end + content_len {
+                                let m = socket.read(&mut buf).await.unwrap();
+                                if m == 0 {
+                                    break;
+                                }
+                                req.extend_from_slice(&buf[..m]);
+                            }
+                            break;
+                        }
+                    }
+                    tokio::time::sleep(Duration::from_millis(5200)).await;
+                    let _ = socket
+                        .write_all(
+                            b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                        )
+                        .await;
+                }));
+            }
+            for handler in handlers {
+                handler.await.unwrap();
             }
         });
         let api = Api::new(&Settings {
@@ -3242,9 +3288,14 @@ rules: ['MATCH,group']\n";
         })
         .unwrap();
 
-        // Both ordinary reload (15s) and TUN cold-start reload (60s) outlive the 5s default client timeout.
-        api.reload_for_tun("mode: rule\n", true).await.unwrap();
-        api.reload("mode: rule\n").await.unwrap();
+        // Ordinary reload (45s), TUN cold-start reload (60s), and provider refresh (30s) all outlive the 5s default client timeout.
+        tokio::try_join!(
+            api.reload_for_tun("mode: rule\n", true),
+            api.reload("mode: rule\n"),
+            api.refresh_proxy_provider("sub"),
+            api.refresh_proxy_provider_payload("sub", "proxies: []\n"),
+        )
+        .unwrap();
         server.await.unwrap();
     }
 

@@ -13,6 +13,9 @@ pub use info::{SummaryPart, summary, summary_parts, updated_timestamp};
 
 const LIMIT: usize = 10 * 1024 * 1024;
 const HEDGE_DELAY: Duration = Duration::from_millis(1500);
+const ROUTE_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+const ROUTE_READ_TIMEOUT: Duration = Duration::from_secs(30);
+const ROUTE_TOTAL_TIMEOUT: Duration = Duration::from_secs(45);
 pub const UNNAMED_NAME: &str = "未命名订阅";
 
 #[derive(Clone, Debug)]
@@ -223,14 +226,14 @@ async fn download_route(
             crate::network::client_builder()
                 .https_only(https_only)
                 .referer(!https_only)
-                .connect_timeout(Duration::from_secs(5))
-                .read_timeout(Duration::from_secs(15))
-                .timeout(Duration::from_secs(30)),
+                .connect_timeout(ROUTE_CONNECT_TIMEOUT)
+                .read_timeout(ROUTE_READ_TIMEOUT)
+                .timeout(ROUTE_TOTAL_TIMEOUT),
         )?
         .build()
         .context("无法创建订阅下载连接")?;
     tokio::time::timeout(
-        Duration::from_secs(30),
+        ROUTE_TOTAL_TIMEOUT,
         download_agent(&client, url, retry_slow, age_key),
     )
     .await
@@ -794,11 +797,19 @@ mod tests {
             ),
         )
         .await
-        .expect("hedged fallback must complete long before the 15s/30s route timeout")
+        .expect("hedged fallback must complete long before the 45s route timeout")
         .unwrap();
         assert_eq!(downloaded.raw, "proxies: []\n");
         assert!(started.elapsed() < Duration::from_secs(2));
         hanging_task.abort();
         origin_task.await.unwrap();
+    }
+
+    #[test]
+    fn route_timeout_budget_allows_slow_proxy_handshakes_with_fast_hedge() {
+        assert_eq!(HEDGE_DELAY, Duration::from_millis(1500));
+        assert_eq!(ROUTE_CONNECT_TIMEOUT, Duration::from_secs(15));
+        assert_eq!(ROUTE_READ_TIMEOUT, Duration::from_secs(30));
+        assert_eq!(ROUTE_TOTAL_TIMEOUT, Duration::from_secs(45));
     }
 }

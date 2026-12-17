@@ -65,11 +65,13 @@ pub(super) async fn execute(args: &Args) -> Result<()> {
         }
         "plugin install" => {
             let store = backend::store(args)?;
+            store.load_settings()?.require_mutable()?;
             let source = &args.positional[0];
             let explicit_kind = parse_kind_filter(args.get("kind"));
             let requested_ref = args.get("ref").map(ToOwned::to_owned);
-            let inline_ref = source
-                .split_once('@')
+            let inline_ref = (!source.contains("://") && !Path::new(source).exists())
+                .then(|| source.split_once('@'))
+                .flatten()
                 .map(|(_, right)| right.trim())
                 .filter(|r| !r.is_empty());
             let track =
@@ -91,6 +93,7 @@ pub(super) async fn execute(args: &Args) -> Result<()> {
         }
         "plugin check" => {
             let store = backend::store(args)?;
+            store.load_settings()?.require_mutable()?;
             let routes = cli_plugin_routes();
             if let Some(id) = args.positional.first() {
                 let report = check_plugin_update(&store, id, &routes).await?;
@@ -102,6 +105,7 @@ pub(super) async fn execute(args: &Args) -> Result<()> {
         }
         "plugin update" => {
             let store = backend::store(args)?;
+            store.load_settings()?.require_mutable()?;
             let routes = cli_plugin_routes();
             let force = args.flag("force");
             let enable = args.flag("enable");
@@ -116,12 +120,14 @@ pub(super) async fn execute(args: &Args) -> Result<()> {
         }
         "plugin refs" => {
             let store = backend::store(args)?;
+            store.load_settings()?.require_mutable()?;
             let refs =
                 list_plugin_remote_refs(&store, &args.positional[0], &cli_plugin_routes()).await?;
             output::emit(args, serde_json::to_value(refs)?)
         }
         "plugin switch" => {
             let store = backend::store(args)?;
+            store.load_settings()?.require_mutable()?;
             let routes = cli_plugin_routes();
             let id = &args.positional[0];
             let enable = args.flag("enable");
@@ -144,16 +150,19 @@ pub(super) async fn execute(args: &Args) -> Result<()> {
         }
         "plugin approve" | "plugin enable" => {
             let store = backend::store(args)?;
+            store.load_settings()?.require_mutable()?;
             let enabled = store.set_import_plugin_enabled(&args.positional[0], true)?;
             output::emit(args, serde_json::to_value(enabled.summary())?)
         }
         "plugin disable" => {
             let store = backend::store(args)?;
+            store.load_settings()?.require_mutable()?;
             let disabled = store.set_import_plugin_enabled(&args.positional[0], false)?;
             output::emit(args, serde_json::to_value(disabled.summary())?)
         }
         "plugin remove" => {
             let store = backend::store(args)?;
+            store.load_settings()?.require_mutable()?;
             let id = &args.positional[0];
             store.remove_managed_plugin(id)?;
             output::emit(args, json!({ "removed": id }))
@@ -437,5 +446,98 @@ mod tests {
         .unwrap();
         execute(&remove_args).await.unwrap();
         assert!(store.list_managed_plugins().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn cli_plugin_install_preserves_at_sign_in_local_directory_path() {
+        let temp = tempfile::tempdir().unwrap();
+        let data_dir = temp.path().join("data");
+        let ext_src = temp.path().join("@scope").join("my-ext");
+        fs::create_dir_all(ext_src.join(".git")).unwrap();
+        fs::write(ext_src.join(".git/HEAD"), b"ref: refs/heads/main\n").unwrap();
+        fs::write(
+            ext_src.join("manifest.json"),
+            br#"{"manifest_version":3,"name":"Scoped Ext","version":"0.1.0"}"#,
+        )
+        .unwrap();
+
+        let install_args = parse([
+            "plugin".to_owned(),
+            "install".to_owned(),
+            ext_src.to_string_lossy().into_owned(),
+            "--id".to_owned(),
+            "test.scoped-ext".to_owned(),
+            "--data-dir".to_owned(),
+            data_dir.to_string_lossy().into_owned(),
+            "--json".to_owned(),
+        ])
+        .unwrap();
+        execute(&install_args).await.unwrap();
+
+        let store = Store::at(data_dir).unwrap();
+        let list = store.list_managed_plugins().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].id, "test.scoped-ext");
+        assert!(list[0].git.is_none());
+        let installed_path = std::path::PathBuf::from(list[0].install_path.as_ref().unwrap());
+        assert!(!installed_path.join(".git").exists());
+    }
+
+    #[tokio::test]
+    async fn cli_plugin_mutations_respect_claude_protection_while_list_stays_readable() {
+        use peko_client_core::claude_check::protection::{Previous, Protection};
+        use peko_client_runtime::engine::ProxyMode;
+        use std::sync::Arc;
+
+        let temp = tempfile::tempdir().unwrap();
+        let data_dir = temp.path().join("data");
+        let store = Store::at(data_dir.clone()).unwrap();
+        let profile = uuid::Uuid::new_v4().to_string();
+        let mut settings = store.load_settings().unwrap();
+        settings.active_profile = Some(profile.clone());
+        settings.claude_protection = Some(Arc::new(Protection::new(
+            profile,
+            "node".into(),
+            Previous {
+                mode: "rule".into(),
+                proxy_mode: ProxyMode::Off,
+                selectors: Vec::new(),
+            },
+        )));
+        store.save_settings(&settings).unwrap();
+
+        let data_str = data_dir.to_string_lossy().into_owned();
+        let list_args = parse([
+            "plugin".to_owned(),
+            "list".to_owned(),
+            "--data-dir".to_owned(),
+            data_str.clone(),
+            "--json".to_owned(),
+        ])
+        .unwrap();
+        execute(&list_args).await.unwrap();
+
+        for argv in [
+            vec!["plugin", "install", "chrome"],
+            vec!["plugin", "check", "peko.chrome-extension"],
+            vec!["plugin", "update", "--all"],
+            vec!["plugin", "refs", "peko.chrome-extension"],
+            vec!["plugin", "switch", "peko.chrome-extension", "main"],
+            vec!["plugin", "enable", "peko.chrome-extension"],
+            vec!["plugin", "disable", "peko.chrome-extension"],
+            vec!["plugin", "remove", "peko.chrome-extension"],
+        ] {
+            let mut full: Vec<String> = argv.into_iter().map(str::to_owned).collect();
+            full.push("--data-dir".to_owned());
+            full.push(data_str.clone());
+            full.push("--json".to_owned());
+            let parsed = parse(full).unwrap();
+            let err = execute(&parsed).await.unwrap_err();
+            assert!(
+                err.to_string().contains("Claude 保护"),
+                "expected protection refusal for {}, got {err}",
+                parsed.path
+            );
+        }
     }
 }

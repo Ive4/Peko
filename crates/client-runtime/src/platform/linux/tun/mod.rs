@@ -13,8 +13,9 @@ use std::{
 mod terminal_agent;
 mod trusted;
 use std::os::unix::fs::MetadataExt;
-use trusted::{CORE, CORE_NAME, LAUNCHER, NETWORK_CAPABILITIES, installed_resources, open_at};
-const EXECUTABLE: &str = "/opt/peko/peko";
+use trusted::{
+    CORE, CORE_NAME, EXECUTABLE, LAUNCHER, NETWORK_CAPABILITIES, installed_resources, open_at,
+};
 const HELPER_ARGUMENT: &str = "--authorize-tun";
 
 fn status_number(status: &str, key: &str, radix: u32) -> Result<u64> {
@@ -109,9 +110,13 @@ fn grant_installed_core() -> Result<()> {
         "请使用 DEB 安装的授权助手"
     );
     let resources = installed_resources()?;
-    let mut core = open_at(&resources, CORE_NAME, false)?;
-    let manifest: serde_json::Value =
-        serde_json::from_reader(open_at(&resources, c"core.json", false)?)?;
+    let mut core = open_at(&resources, CORE_NAME, CORE, false)?;
+    let manifest: serde_json::Value = serde_json::from_reader(open_at(
+        &resources,
+        c"core.json",
+        "/opt/peko/resources/core.json",
+        false,
+    )?)?;
     ensure!(manifest["engine"] == "meow", "内核清单需要声明 Meow");
     let expected = manifest["exe_sha256"]
         .as_str()
@@ -133,7 +138,7 @@ fn grant_installed_core() -> Result<()> {
         .read(true)
         .custom_flags(libc::O_NOFOLLOW)
         .open(LAUNCHER)?;
-    trusted::trusted_metadata(&launcher.metadata()?, false)?;
+    trusted::trusted_metadata(&launcher.metadata()?, LAUNCHER, false)?;
     // File capabilities on the core would clear ambient capabilities at exec.
     // Migrate the old grant to the fixed launcher before starting a new core.
     if unsafe { libc::fremovexattr(core.as_raw_fd(), c"security.capability".as_ptr()) } != 0 {
@@ -214,7 +219,7 @@ fn installed_authorized() -> Result<bool> {
         .read(true)
         .custom_flags(libc::O_NOFOLLOW)
         .open(LAUNCHER)?;
-    trusted::trusted_metadata(&launcher.metadata()?, false)?;
+    trusted::trusted_metadata(&launcher.metadata()?, LAUNCHER, false)?;
     let mut attribute = [0u8; 20];
     let size = unsafe {
         libc::fgetxattr(
@@ -401,9 +406,59 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o666)).unwrap();
         let parent = File::open(tmp.path()).unwrap();
-        assert!(open_at(&parent, c"core", false).is_err());
+        assert!(open_at(&parent, c"core", &path.display().to_string(), false).is_err());
         std::os::unix::fs::symlink(&path, tmp.path().join("link")).unwrap();
-        assert!(open_at(&parent, c"link", false).is_err());
+        assert!(
+            open_at(
+                &parent,
+                c"link",
+                &tmp.path().join("link").display().to_string(),
+                false
+            )
+            .is_err()
+        );
         assert_eq!(std::fs::read(path).unwrap(), b"untrusted");
+    }
+
+    #[test]
+    fn open_at_uses_opath_for_execute_only_directories_and_reports_unreadable_file_details() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let parent = File::open(tmp.path()).unwrap();
+
+        let dir = tmp.path().join("exec-only");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o111)).unwrap();
+        let dir_display = dir.display().to_string();
+        let dir_result = open_at(&parent, c"exec-only", &dir_display, true);
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // SAFETY: geteuid takes no pointers and only queries the calling process's effective UID.
+        if unsafe { libc::geteuid() } != 0 {
+            let message = dir_result.unwrap_err().to_string();
+            assert!(
+                message.contains("必须由 root 所有") && message.contains(&dir_display),
+                "execute-only directory should pass O_PATH openat and reach metadata validation: {message}"
+            );
+        } else {
+            assert!(dir_result.is_ok());
+        }
+
+        let file = tmp.path().join("meow");
+        std::fs::write(&file, b"core").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o111)).unwrap();
+        let file_display = file.display().to_string();
+        let file_result = open_at(&parent, c"meow", &file_display, false);
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        // SAFETY: geteuid takes no pointers and only queries the calling process's effective UID.
+        if unsafe { libc::geteuid() } != 0 {
+            let message = file_result.unwrap_err().to_string();
+            assert!(
+                message.contains(&file_display)
+                    && message.contains("0111")
+                    && message.contains("Permission denied"),
+                "{message}"
+            );
+        }
     }
 }

@@ -663,7 +663,7 @@ dependencies = [
  "regex",
  "rustc-hash 2.1.3",
  "shlex 2.0.1",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -2085,7 +2085,7 @@ dependencies = [
 [[package]]
 name = "flclash-core"
 version = "0.1.0"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=0e3d88b1326b844ba3a8a5e2dde559609f7f4116#0e3d88b1326b844ba3a8a5e2dde559609f7f4116"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2126,7 +2126,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "shadowsocks",
- "socket2 0.5.10",
+ "socket2",
  "subtle",
  "sysinfo 0.32.1",
  "time",
@@ -2147,7 +2147,7 @@ dependencies = [
 [[package]]
 name = "flclash-profile-codec"
 version = "0.1.0"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=0e3d88b1326b844ba3a8a5e2dde559609f7f4116#0e3d88b1326b844ba3a8a5e2dde559609f7f4116"
 dependencies = [
  "aes-gcm 0.10.3",
  "age",
@@ -3001,7 +3001,7 @@ dependencies = [
  "libc",
  "percent-encoding",
  "pin-project-lite",
- "socket2 0.6.5",
+ "socket2",
  "tokio",
  "tower-service",
  "tracing",
@@ -4214,8 +4214,8 @@ dependencies = [
 
 [[package]]
 name = "meow-anytls"
-version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
+version = "0.32.0"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=0e3d88b1326b844ba3a8a5e2dde559609f7f4116#0e3d88b1326b844ba3a8a5e2dde559609f7f4116"
 dependencies = [
  "bytes",
  "libc",
@@ -4224,7 +4224,7 @@ dependencies = [
  "rand 0.9.5",
  "serde",
  "sha2 0.10.9",
- "socket2 0.6.5",
+ "socket2",
  "thiserror 2.0.21",
  "tokio",
  "tokio-util",
@@ -4233,8 +4233,8 @@ dependencies = [
 
 [[package]]
 name = "meow-api"
-version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
+version = "0.32.0"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=0e3d88b1326b844ba3a8a5e2dde559609f7f4116#0e3d88b1326b844ba3a8a5e2dde559609f7f4116"
 dependencies = [
  "anyhow",
  "axum",
@@ -4256,7 +4256,7 @@ dependencies = [
  "serde",
  "serde_json",
  "smol_str 0.3.7",
- "socket2 0.6.5",
+ "socket2",
  "subtle",
  "sysinfo 0.32.1",
  "time",
@@ -4272,8 +4272,8 @@ dependencies = [
 
 [[package]]
 name = "meow-common"
-version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
+version = "0.32.0"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=0e3d88b1326b844ba3a8a5e2dde559609f7f4116#0e3d88b1326b844ba3a8a5e2dde559609f7f4116"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4287,7 +4287,7 @@ dependencies = [
  "serde",
  "serde_json",
  "smol_str 0.3.7",
- "socket2 0.6.5",
+ "socket2",
  "subtle",
  "thiserror 2.0.21",
  "time",
@@ -4298,8 +4298,8 @@ dependencies = [
 
 [[package]]
 name = "meow-config"
-version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
+version = "0.32.0"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=0e3d88b1326b844ba3a8a5e2dde559609f7f4116#0e3d88b1326b844ba3a8a5e2dde559609f7f4116"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4335,8 +4335,8 @@ dependencies = [
 
 [[package]]
 name = "meow-dns"
-version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
+version = "0.32.0"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=0e3d88b1326b844ba3a8a5e2dde559609f7f4116#0e3d88b1326b844ba3a8a5e2dde559609f7f4116"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4370,8 +4370,8 @@ dependencies = [
 
 [[package]]
 name = "meow-listener"
-version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
+version = "0.32.0"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=0e3d88b1326b844ba3a8a5e2dde559609f7f4116#0e3d88b1326b844ba3a8a5e2dde559609f7f4116"
 dependencies = [
  "base64 0.22.1",
  "boring",
@@ -4394,7 +4394,7 @@ dependencies = [
  "shadowsocks",
  "smallvec",
  "smol_str 0.3.7",
- "socket2 0.6.5",
+ "socket2",
  "tokio",
  "tokio-util",
  "tracing",
@@ -4405,8 +4405,8 @@ dependencies = [
 
 [[package]]
 name = "meow-lwip"
-version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
+version = "0.32.0"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=0e3d88b1326b844ba3a8a5e2dde559609f7f4116#0e3d88b1326b844ba3a8a5e2dde559609f7f4116"
 dependencies = [
  "bindgen 0.72.1",
  "bytes",
@@ -4420,8 +4420,8 @@ dependencies = [
 
 [[package]]
 name = "meow-proxy"
-version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
+version = "0.32.0"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=0e3d88b1326b844ba3a8a5e2dde559609f7f4116#0e3d88b1326b844ba3a8a5e2dde559609f7f4116"
 dependencies = [
  "aes 0.8.4",
  "argon2",
@@ -4468,8 +4468,8 @@ dependencies = [
 
 [[package]]
 name = "meow-rules"
-version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
+version = "0.32.0"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=0e3d88b1326b844ba3a8a5e2dde559609f7f4116#0e3d88b1326b844ba3a8a5e2dde559609f7f4116"
 dependencies = [
  "ipnet",
  "maxminddb",
@@ -4484,8 +4484,8 @@ dependencies = [
 
 [[package]]
 name = "meow-transport"
-version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
+version = "0.32.0"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=0e3d88b1326b844ba3a8a5e2dde559609f7f4116#0e3d88b1326b844ba3a8a5e2dde559609f7f4116"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm 0.10.3",
@@ -4516,7 +4516,7 @@ dependencies = [
  "salsa20 0.11.0",
  "sha1",
  "sha2 0.10.9",
- "socket2 0.6.5",
+ "socket2",
  "subtle",
  "thiserror 2.0.21",
  "tokio",
@@ -4532,13 +4532,13 @@ dependencies = [
 
 [[package]]
 name = "meow-trie"
-version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
+version = "0.32.0"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=0e3d88b1326b844ba3a8a5e2dde559609f7f4116#0e3d88b1326b844ba3a8a5e2dde559609f7f4116"
 
 [[package]]
 name = "meow-tunnel"
-version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
+version = "0.32.0"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=0e3d88b1326b844ba3a8a5e2dde559609f7f4116#0e3d88b1326b844ba3a8a5e2dde559609f7f4116"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4555,7 +4555,7 @@ dependencies = [
  "serde",
  "smallvec",
  "smol_str 0.3.7",
- "socket2 0.6.5",
+ "socket2",
  "time",
  "tokio",
  "tokio-util",
@@ -4565,8 +4565,8 @@ dependencies = [
 
 [[package]]
 name = "meow-wgstack"
-version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
+version = "0.32.0"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=0e3d88b1326b844ba3a8a5e2dde559609f7f4116#0e3d88b1326b844ba3a8a5e2dde559609f7f4116"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4575,7 +4575,7 @@ dependencies = [
  "meow-common",
  "rand 0.9.5",
  "smoltcp",
- "socket2 0.6.5",
+ "socket2",
  "tokio",
  "tracing",
  "windows-sys 0.60.2",
@@ -4583,8 +4583,8 @@ dependencies = [
 
 [[package]]
 name = "meow-wireguard"
-version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
+version = "0.32.0"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=0e3d88b1326b844ba3a8a5e2dde559609f7f4116#0e3d88b1326b844ba3a8a5e2dde559609f7f4116"
 dependencies = [
  "aead 0.5.2",
  "base64 0.22.1",
@@ -6223,7 +6223,7 @@ dependencies = [
  "quinn-udp",
  "rustc-hash 2.1.3",
  "rustls",
- "socket2 0.6.5",
+ "socket2",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -6262,7 +6262,7 @@ dependencies = [
  "cfg_aliases",
  "libc",
  "once_cell",
- "socket2 0.6.5",
+ "socket2",
  "tracing",
  "windows-sys 0.61.2",
 ]
@@ -7037,9 +7037,9 @@ dependencies = [
 
 [[package]]
 name = "serde"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -7064,18 +7064,18 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -7210,7 +7210,7 @@ dependencies = [
  "serde_json",
  "serde_urlencoded",
  "shadowsocks-crypto",
- "socket2 0.6.5",
+ "socket2",
  "spin 0.10.1",
  "thiserror 2.0.21",
  "tokio",
@@ -7559,16 +7559,6 @@ name = "snap"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "199905e6153d6405f9728fe44daace35f8f837bbf830bb6e85fbd5828709a886"
-
-[[package]]
-name = "socket2"
-version = "0.5.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e22376abed350d73dd1cd119b57ffccad95b4e585a7cda43e286245ce23c0678"
-dependencies = [
- "libc",
- "windows-sys 0.52.0",
-]
 
 [[package]]
 name = "socket2"
@@ -8065,7 +8055,7 @@ dependencies = [
  "parking_lot",
  "pin-project-lite",
  "signal-hook-registry",
- "socket2 0.6.5",
+ "socket2",
  "tokio-macros",
  "windows-sys 0.61.2",
 ]
@@ -8127,7 +8117,7 @@ dependencies = [
  "log",
  "once_cell",
  "pin-project",
- "socket2 0.6.5",
+ "socket2",
  "tokio",
  "windows-sys 0.60.2",
 ]
@@ -9178,7 +9168,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.48.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -10086,7 +10076,7 @@ dependencies = [
  "rustix 1.1.6",
  "serde",
  "serde_repr",
- "socket2 0.6.5",
+ "socket2",
  "tokio",
  "uds_windows",
  "uuid",

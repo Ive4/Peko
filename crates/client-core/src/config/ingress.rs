@@ -5,6 +5,7 @@ use std::path::{Component, Path, PathBuf};
 
 const FORBIDDEN: &[&str] = &[
     "external-ui",
+    "external-ui-name",
     "external-ui-url",
     "external-controller-tls",
     "external-controller-unix",
@@ -249,6 +250,27 @@ mod tests {
             ))
             .unwrap();
             assert!(provider_paths(&mut config, root.path()).is_err());
+        }
+    }
+
+    #[test]
+    fn subscription_and_privileged_ingress_strip_external_ui_fields() {
+        let raw = "external-controller: 127.0.0.1:9090\n\
+                   secret: test-controller-secret\n\
+                   external-ui: ui\n\
+                   external-ui-name: metacubexd\n\
+                   external-ui-url: https://example.invalid/ui.zip\n";
+
+        let mut sub_map: Mapping = yaml_serde::from_str(raw).unwrap();
+        subscription(&mut sub_map);
+        for key in ["external-ui", "external-ui-name", "external-ui-url"] {
+            assert!(!sub_map.contains_key(Value::from(key)), "{key}");
+        }
+
+        let mut priv_map: Mapping = yaml_serde::from_str(raw).unwrap();
+        privileged(&mut priv_map).unwrap();
+        for key in ["external-ui", "external-ui-name", "external-ui-url"] {
+            assert!(!priv_map.contains_key(Value::from(key)), "{key}");
         }
     }
 }

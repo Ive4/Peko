@@ -6,8 +6,8 @@ use peko_client_core::{
     plugins::{
         InstallPluginOptions, ManagedPluginView, PEKO_CHROME_PLUGIN_ID, PluginCheckReport,
         PluginKind, PluginUpdateReport, VersionTrack, check_all_plugin_updates,
-        check_plugin_update, install_plugin_from_source, list_plugin_remote_refs,
-        managed_plugin_dir, short_sha, switch_plugin_ref, update_all_plugins, update_plugin,
+        check_plugin_update, install_plugin_from_source, managed_plugin_dir, short_sha,
+        switch_plugin_ref, update_all_plugins, update_plugin,
     },
 };
 use peko_desktop_protocol::{ManagedPluginItem, Text as SharedString, UiData};
@@ -346,7 +346,7 @@ impl App {
                         .await
                         .map_err(|err| err.to_string())?
                     },
-                    Message::PluginActionDone,
+                    move |result| Message::PluginActionDone(false, result),
                 );
             }
             "open-dir" => {
@@ -371,12 +371,24 @@ impl App {
                         .await
                         .map_err(|err| err.to_string())?
                     },
-                    Message::PluginActionDone,
+                    move |result| Message::PluginActionDone(false, result),
                 );
             }
             "open-repo" => {
                 let url = value.trim().to_owned();
                 if url.is_empty() {
+                    return Task::none();
+                }
+                if !url.starts_with("https://") {
+                    let msg = self
+                        .presentation_language
+                        .text(
+                            "仅允许打开 HTTPS 插件仓库地址",
+                            "Only HTTPS plugin repository URLs can be opened",
+                        )
+                        .to_owned();
+                    self.plugins.error = msg.clone();
+                    self.show_notice(msg, true);
                     return Task::none();
                 }
                 let failure = self
@@ -395,6 +407,9 @@ impl App {
             "bridge-install" => return self.install_browser_extension(),
             "bridge-uninstall" => return self.uninstall_browser_extension(),
             "use" => {
+                if protected {
+                    return Task::none();
+                }
                 let can_use = self.plugins.items.iter().any(|item| {
                     item.id == value
                         && item.installed
@@ -522,6 +537,10 @@ impl App {
                 if plugin_id.is_empty() {
                     return Task::none();
                 }
+                self.plugins.busy = true;
+                self.plugins.busy_plugin_id = Some(plugin_id.clone());
+                self.plugins.error.clear();
+                self.plugins.status.clear();
                 let next_enabled = self
                     .plugins
                     .items
@@ -561,7 +580,7 @@ impl App {
                         .await
                         .map_err(|err| err.to_string())?
                     },
-                    Message::PluginActionDone,
+                    move |result| Message::PluginActionDone(true, result),
                 );
             }
             "remove" => {
@@ -572,6 +591,10 @@ impl App {
                 if plugin_id.is_empty() {
                     return Task::none();
                 }
+                self.plugins.busy = true;
+                self.plugins.busy_plugin_id = Some(plugin_id.clone());
+                self.plugins.error.clear();
+                self.plugins.status.clear();
                 let removed_name = self
                     .plugins
                     .items
@@ -598,7 +621,7 @@ impl App {
                         .await
                         .map_err(|err| err.to_string())?
                     },
-                    Message::PluginActionDone,
+                    move |result| Message::PluginActionDone(true, result),
                 );
             }
             _ => {}
@@ -637,7 +660,6 @@ impl App {
         Task::perform(
             async move {
                 let store = resolve_store(engine).await?;
-                let _ = list_plugin_remote_refs(&store, &plugin_id, &routes).await;
                 switch_plugin_ref(&store, &plugin_id, track, true, &routes)
                     .await
                     .map_err(|err| format!("{err:#}"))
@@ -833,13 +855,25 @@ impl App {
         }
     }
 
-    pub(super) fn finish_plugin_action(&mut self, result: Result<String, String>) -> Task<Message> {
+    pub(super) fn finish_plugin_action(
+        &mut self,
+        mutated: bool,
+        result: Result<String, String>,
+    ) -> Task<Message> {
+        if mutated {
+            self.plugins.busy = false;
+            self.plugins.busy_plugin_id = None;
+        }
         match result {
             Ok(msg) => {
                 self.plugins.error.clear();
                 self.plugins.status = msg.clone();
                 self.show_notice(msg, false);
-                self.reload_managed_plugins()
+                if mutated {
+                    self.reload_managed_plugins()
+                } else {
+                    Task::none()
+                }
             }
             Err(err) => {
                 self.plugins.error = err.clone();
@@ -1120,5 +1154,81 @@ mod tests {
         assert!(app.import_open);
         assert_eq!(app.import_mode, import_plugins::ImportMode::Plugin);
         assert_eq!(app.import_plugin_form.selected_plugin_id, "ive4.nextin");
+    }
+
+    #[test]
+    fn plugins_protection_gating_busy_guards_and_open_repo_validation() {
+        let (_root, mut app) = test_app_with_managed_plugins();
+        let store = app.plugin_store().unwrap();
+        app.page = Page::Plugins;
+        app.plugins.loaded = true;
+        app.plugins.items = store
+            .list_managed_plugins_with_catalog(Language::SimplifiedChinese)
+            .unwrap();
+
+        // Reject non-HTTPS repository URLs before spawning any external browser open task.
+        let _ = app.intent(Intent::PluginAction, "open-repo", "http://example.com/repo");
+        assert!(app.plugins.error.contains("HTTPS"));
+        app.plugins.error.clear();
+        let _ = app.intent(Intent::PluginAction, "open-repo", "file:///tmp/repo");
+        assert!(app.plugins.error.contains("HTTPS"));
+        app.plugins.error.clear();
+
+        // Mutating actions track busy state and ignore non-mutating open completion.
+        let _ = app.intent(Intent::PluginAction, "toggle", "ive4.nextin");
+        assert!(app.plugins.busy);
+        assert_eq!(app.plugins.busy_plugin_id.as_deref(), Some("ive4.nextin"));
+        let _ = app.update(Message::PluginActionDone(
+            false,
+            Ok("已打开插件目录".into()),
+        ));
+        assert!(app.plugins.busy);
+        assert_eq!(app.plugins.busy_plugin_id.as_deref(), Some("ive4.nextin"));
+        let _ = app.update(Message::PluginActionDone(true, Ok("已禁用插件".into())));
+        assert!(!app.plugins.busy);
+        assert_eq!(app.plugins.busy_plugin_id, None);
+
+        // Enable Claude protection: filtering stays allowed while mutations/use/switch are blocked.
+        app.settings.claude_protection =
+            Some(Arc::new(peko_client_core::protection::Protection::new(
+                "fixture".into(),
+                "node".into(),
+                peko_client_core::protection::Previous {
+                    mode: "rule".into(),
+                    proxy_mode: ProxyMode::Off,
+                    selectors: Vec::new(),
+                },
+            )));
+
+        let _ = app.intent(Intent::PluginFilter, "import_plugin", "");
+        assert_eq!(app.plugins.filter, "import_plugin");
+
+        for (action, val) in [
+            ("use", "ive4.nextin"),
+            ("toggle", "ive4.nextin"),
+            ("remove", "ive4.nextin"),
+            ("install", "chrome"),
+            ("check-all", ""),
+            ("update-all", ""),
+        ] {
+            let _ = app.intent(Intent::PluginAction, action, val);
+            assert_eq!(
+                app.page,
+                Page::Plugins,
+                "action {action} bypassed protection"
+            );
+            assert!(!app.plugins.busy, "action {action} mutated busy state");
+            assert!(
+                !app.plugins.checking,
+                "action {action} mutated checking state"
+            );
+        }
+
+        let _ = app.intent(
+            Intent::PluginSwitchRef,
+            PEKO_CHROME_PLUGIN_ID,
+            "branch:main",
+        );
+        assert!(!app.plugins.busy);
     }
 }

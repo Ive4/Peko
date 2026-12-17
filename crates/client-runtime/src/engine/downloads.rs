@@ -1647,4 +1647,173 @@ function resolve(ctx) {
             "new subscription import must reuse its pre-generated ID and prevalidated payload instead of validating twice"
         );
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn active_running_subscription_update_validates_outside_engine_lock() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    break;
+                };
+                tokio::spawn(async move {
+                    let mut req = Vec::new();
+                    loop {
+                        let mut buf = [0u8; 4096];
+                        let n = sock.read(&mut buf).await.unwrap_or(0);
+                        if n == 0 {
+                            break;
+                        }
+                        req.extend_from_slice(&buf[..n]);
+                        if let Some(headers_end) =
+                            req.windows(4).position(|window| window == b"\r\n\r\n")
+                        {
+                            let headers_end = headers_end + 4;
+                            let headers = String::from_utf8_lossy(&req[..headers_end]);
+                            let content_len = headers
+                                .lines()
+                                .find_map(|line| {
+                                    let (name, value) = line.split_once(':')?;
+                                    name.eq_ignore_ascii_case("content-length")
+                                        .then(|| value.trim().parse::<usize>().ok())
+                                        .flatten()
+                                })
+                                .unwrap_or(0);
+                            while req.len() < headers_end + content_len {
+                                let m = sock.read(&mut buf).await.unwrap_or(0);
+                                if m == 0 {
+                                    break;
+                                }
+                                req.extend_from_slice(&buf[..m]);
+                            }
+                            break;
+                        }
+                    }
+                    let head = String::from_utf8_lossy(&req);
+                    let first_line = head.lines().next().unwrap_or("");
+                    let (status, body) = if first_line.starts_with("GET /configs ") {
+                        ("200 OK", r#"{"mode":"rule","tun":{"enable":false}}"#)
+                    } else if first_line.starts_with("GET /version ") {
+                        ("200 OK", r#"{"version":"fixture"}"#)
+                    } else if first_line.starts_with("GET /proxies ") {
+                        ("200 OK", r#"{"proxies":{}}"#)
+                    } else {
+                        ("204 No Content", "")
+                    };
+                    let resp = format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().join("data")).unwrap();
+        std::fs::create_dir_all(store.root.join("profiles")).unwrap();
+        std::fs::create_dir_all(store.runtime()).unwrap();
+        let initial_yaml = "proxies:\n  - {name: old-node, type: socks5, server: 1.1.1.1, port: 1080}\nproxy-groups:\n  - {name: Proxy, type: select, proxies: [old-node]}\nrules:\n  - MATCH,Proxy\n";
+        let updated_yaml = "proxies:\n  - {name: new-node, type: socks5, server: 1.1.1.1, port: 1081}\nproxy-groups:\n  - {name: Proxy, type: select, proxies: [new-node]}\nrules:\n  - MATCH,Proxy\n";
+        let profile = Profile {
+            id: uuid::Uuid::new_v4().to_string(),
+            name: "Active Sub".into(),
+            source: "https://example.invalid/sub.yaml".into(),
+            updated: 1,
+            usage: None,
+            builtin: false,
+            age_secret_key: None,
+        };
+        let profile_path = store.profile_path(&profile.id).unwrap();
+        atomic_write(&profile_path, initial_yaml.as_bytes()).unwrap();
+        atomic_write(
+            &store.runtime().join("config.yaml"),
+            initial_yaml.as_bytes(),
+        )
+        .unwrap();
+
+        let (entered_tx, entered_rx) = std::sync::mpsc::sync_channel::<()>(1);
+        let (release_tx, release_rx) = std::sync::mpsc::sync_channel::<()>(1);
+        let gate = Arc::new(std::sync::Mutex::new((entered_tx, release_rx)));
+        let validation_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count_hook = Arc::clone(&validation_count);
+
+        let mut engine = test_support::fixture_with_validator(store.clone());
+        engine.settings.controller_port = port;
+        engine.settings.active_profile = Some(profile.id.clone());
+        engine.api = Api::new(&engine.settings).unwrap();
+        engine.profiles.push(profile.clone());
+        store.save_settings(&engine.settings).unwrap();
+        engine.test_desktop = Some(crate::engine::test_support::DesktopController {
+            qualified: true,
+            running: Some(true),
+            #[cfg(target_os = "linux")]
+            start: None,
+            system_proxy: Default::default(),
+            validate: |_| Ok(()),
+            validate_hook: Some(Arc::new(move |_| {
+                count_hook.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let (entered_tx, release_rx) = &*gate.lock().unwrap();
+                let _ = entered_tx.send(());
+                let _ = release_rx.recv();
+                Ok(())
+            })),
+        });
+        let shared = Arc::new(tokio::sync::Mutex::new(engine));
+        let shared_for_task = Arc::clone(&shared);
+        let existing_id = profile.id.clone();
+        let mut task = tokio::spawn(async move {
+            Engine::import_remote_with(
+                &shared_for_task,
+                SubscriptionImport {
+                    name: "Active Sub".into(),
+                    source: "https://example.invalid/sub.yaml".into(),
+                    existing: Some(existing_id),
+                    expect_current: true,
+                    age_key: None,
+                },
+                None,
+                move |_, _, _| async move {
+                    Ok(DownloadedSubscription {
+                        raw: updated_yaml.into(),
+                        usage: None,
+                        name: None,
+                    })
+                },
+            )
+            .await
+        });
+
+        let wait_entered = tokio::task::spawn_blocking(move || entered_rx.recv());
+        tokio::pin!(wait_entered);
+        tokio::select! {
+            res = &mut wait_entered => {
+                res.unwrap().unwrap();
+            }
+            outcome = &mut task => {
+                panic!("active subscription update finished before validation gate: {outcome:?}");
+            }
+        }
+        assert!(
+            shared.try_lock().is_ok(),
+            "shared Engine mutex must stay unlocked while active profile validation runs"
+        );
+        release_tx.send(()).unwrap();
+        let result = task.await.unwrap().unwrap();
+        assert_eq!(result, None);
+        assert_eq!(
+            validation_count.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "active running subscription update must reuse its prevalidated live config instead of re-validating inside the lock"
+        );
+        assert!(
+            std::fs::read_to_string(store.runtime().join("config.yaml"))
+                .unwrap()
+                .contains("new-node")
+        );
+        server.abort();
+    }
 }

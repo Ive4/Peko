@@ -220,7 +220,7 @@ component PluginCard inherits ContentPanel {
             compact: true;
             primary: true;
             text: @tr("导入订阅");
-            enabled: !root.card-busy;
+            enabled: !root.card-busy && !root.network-locked;
             clicked => { UiActions.dispatch(Intent.plugin-action, "use", root.item.id); }
         }
         if root.item.installed && root.item.kind == "import_plugin": ActionButton {
@@ -229,7 +229,7 @@ component PluginCard inherits ContentPanel {
             primary: !root.item.active;
             quiet: root.item.active;
             text: root.item.active ? @tr("禁用") : @tr("启用");
-            enabled: !root.card-busy;
+            enabled: !root.card-busy && !root.network-locked;
             clicked => { UiActions.dispatch(Intent.plugin-action, "toggle", root.item.id); }
         }
         if root.item.installed && root.item.kind == "browser_extension": ActionButton {
@@ -279,7 +279,7 @@ component PluginCard inherits ContentPanel {
             quiet: true;
             danger: true;
             text: @tr("卸载");
-            enabled: !root.card-busy;
+            enabled: !root.card-busy && !root.network-locked;
             clicked => { UiActions.dispatch(Intent.plugin-action, "remove", root.item.id); }
         }
     }
@@ -303,7 +303,7 @@ component PluginCard inherits ContentPanel {
                 compact: true;
                 primary: true;
                 text: @tr("导入订阅");
-                enabled: !root.card-busy;
+                enabled: !root.card-busy && !root.network-locked;
                 clicked => { UiActions.dispatch(Intent.plugin-action, "use", root.item.id); }
             }
             if root.item.installed && root.item.kind == "import_plugin": ActionButton {
@@ -312,7 +312,7 @@ component PluginCard inherits ContentPanel {
                 primary: !root.item.active;
                 quiet: root.item.active;
                 text: root.item.active ? @tr("禁用") : @tr("启用");
-                enabled: !root.card-busy;
+                enabled: !root.card-busy && !root.network-locked;
                 clicked => { UiActions.dispatch(Intent.plugin-action, "toggle", root.item.id); }
             }
             if root.item.installed && root.item.kind == "browser_extension": ActionButton {
@@ -357,7 +357,7 @@ component PluginCard inherits ContentPanel {
                 quiet: true;
                 danger: true;
                 text: @tr("卸载");
-                enabled: !root.card-busy;
+                enabled: !root.card-busy && !root.network-locked;
                 clicked => { UiActions.dispatch(Intent.plugin-action, "remove", root.item.id); }
             }
         }

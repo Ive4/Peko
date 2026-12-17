@@ -644,6 +644,7 @@ struct App {
     picking_file: bool,
     backup_scope: RestoreScope,
     backup_busy: bool,
+    backup_action: &'static str,
     backup_receipt: Option<backup::RemoteReceipt>,
     application_rules: application_rules_view::State,
     proxy_sub_filter: String,
@@ -666,7 +667,9 @@ struct App {
     network_watch: network_watch::Watch,
     busy: bool,
     working: bool,
+    working_action: String,
     subscription_busy: bool,
+    subscription_updating_id: Option<String>,
     core_activity: CoreActivity,
     core_stopped_by_user: bool,
     subscription_reloads_core: bool,
@@ -946,6 +949,7 @@ impl App {
             picking_file: false,
             backup_scope: RestoreScope::ProfilesOnly,
             backup_busy: false,
+            backup_action: "",
             backup_receipt: None,
             application_rules: application_rules_view::State::default(),
             proxy_sub_filter: String::new(),
@@ -1029,7 +1033,9 @@ impl App {
             network_watch: network_watch::Watch::default(),
             busy: false,
             working: false,
+            working_action: String::new(),
             subscription_busy: false,
+            subscription_updating_id: None,
             core_activity: CoreActivity::Idle,
             core_stopped_by_user: false,
             subscription_reloads_core: false,
@@ -1270,6 +1276,10 @@ impl App {
         };
         let language = self.presentation_language;
         self.subscription_busy = true;
+        self.subscription_updating_id = match &action {
+            Action::UpdateProfile(id) => Some(id.clone()),
+            _ => None,
+        };
         let active = self.settings.active_profile.as_deref();
         self.subscription_reloads_core = self.snapshot.running
             && match &action {
@@ -1556,6 +1566,32 @@ impl App {
         }
         self.busy = true;
         self.working = !matches!(action, Action::Refresh);
+        self.working_action = match &action {
+            Action::Activate(id) => format!("activate:{id}"),
+            Action::EditProfile(..) => "edit-profile".into(),
+            Action::DeleteProfile(_) => "delete-profile".into(),
+            Action::SaveRules(..) => "save-rules".into(),
+            Action::RestoreBackup { .. } => "restore-backup".into(),
+            Action::SavePorts(_) => "save-ports".into(),
+            Action::SameIpProtocolPriority(_) => "same-ip-priority".into(),
+            Action::FakeIpAdd(_)
+            | Action::FakeIpRemove(_)
+            | Action::FakeIpRestoreDefaults
+            | Action::FakeIpFilterPreset(_) => "fake-ip".into(),
+            Action::RuleLibrary(command) => match command.as_ref() {
+                peko::control::Command::RuleSetList => "rule-set-list".into(),
+                peko::control::Command::RuleSetRefreshAll => "rule-set-refresh-all".into(),
+                peko::control::Command::RuleSetRefresh { .. } => "rule-set-refresh".into(),
+                peko::control::Command::RuleSetPreview { .. } => "rule-set-preview".into(),
+                peko::control::Command::RuleSetImportPresets { .. } => "rule-set-preset".into(),
+                peko::control::Command::RuleSetApplyScheme { .. } => "rule-set-scheme".into(),
+                peko::control::Command::RuleSetImport { .. } => "rule-set-import".into(),
+                peko::control::Command::RuleSetBindings { .. } => "rule-set-bind".into(),
+                peko::control::Command::RuleSetRemove { .. } => "rule-set-remove".into(),
+                _ => String::new(),
+            },
+            _ => String::new(),
+        };
         self.core_activity = if matches!(action, Action::Start) {
             CoreActivity::Starting
         } else if self.action_reloads_core(&action) {
@@ -1972,6 +2008,7 @@ impl App {
                 self.network_watch.transition(false);
                 self.busy = false;
                 self.working = false;
+                self.working_action.clear();
                 self.core_activity = CoreActivity::Idle;
                 self.geo_updating = false;
                 if self.exiting {
@@ -3418,8 +3455,14 @@ impl App {
             Message::ShowWindow(Some(id)) => {
                 self.tray_close_requested = None;
                 self.visible = true;
-                let refresh = self.dispatch(Action::Refresh);
-                return Task::batch([desktop_runtime::window::show(id), refresh]);
+                let mut tasks = vec![
+                    desktop_runtime::window::show(id),
+                    self.dispatch(Action::Refresh),
+                ];
+                if self.page == Page::ApplicationProxy && self.application_rules.editor.is_none() {
+                    tasks.push(self.open_application_rules_page());
+                }
+                return Task::batch(tasks);
             }
             Message::ShowWindow(None) => {
                 self.tray_close_requested = None;
@@ -3593,6 +3636,7 @@ impl App {
                     conflict,
                 } = *reply;
                 self.subscription_busy = false;
+                self.subscription_updating_id = None;
                 self.subscription_reloads_core = false;
                 if conflict.is_some() {
                     self.subscription_conflict = conflict;
@@ -3793,6 +3837,7 @@ impl App {
                 }
                 self.busy = false;
                 self.working = false;
+                self.working_action.clear();
                 self.core_activity = CoreActivity::Idle;
                 self.autostart = reply.autostart;
                 if let Some(doc) = reply.rule_document
@@ -4302,18 +4347,21 @@ impl App {
             }
             Message::Window((_, desktop_runtime::window::Event::Focused)) => {
                 self.visible = true;
+                let mut tasks = vec![self.dispatch(Action::Refresh)];
+                if self.page == Page::ApplicationProxy && self.application_rules.editor.is_none() {
+                    tasks.push(self.open_application_rules_page());
+                }
                 #[cfg(target_os = "macos")]
-                return Task::batch([self.dispatch(Action::Refresh), self.prepare_notifications()]);
-                #[cfg(not(target_os = "macos"))]
-                return self.dispatch(Action::Refresh);
+                tasks.push(self.prepare_notifications());
+                return Task::batch(tasks);
             }
             Message::Window((id, desktop_runtime::window::Event::CloseRequested)) => {
-                if self.application_rules.editor.is_some() {
-                    return self.leave_application_rules(application_rules_view::Leave::Window(id));
-                }
                 if self.application_capture.editor.is_some() {
                     return self
                         .leave_application_capture(application_capture_view::Leave::Window(id));
+                }
+                if self.application_rules.editor.is_some() {
+                    return self.leave_application_rules(application_rules_view::Leave::Window(id));
                 }
                 let can_reopen = self.tray.is_some();
                 #[cfg(target_os = "macos")]
@@ -4697,7 +4745,7 @@ impl App {
             size: self.window_state.size(),
             visible: true,
         });
-        Task::batch([
+        let mut tasks = vec![
             open.map(|id| {
                 #[cfg(target_os = "linux")]
                 {
@@ -4710,7 +4758,11 @@ impl App {
                 }
             }),
             self.dispatch(Action::Refresh),
-        ])
+        ];
+        if self.page == Page::ApplicationProxy && self.application_rules.editor.is_none() {
+            tasks.push(self.open_application_rules_page());
+        }
+        Task::batch(tasks)
     }
 
     fn schedule_window_state(&mut self, id: desktop_runtime::window::Id) -> Task<Message> {
@@ -6219,11 +6271,19 @@ mod dev2_tests {
 
         let _ = app.update(Message::ImportProfile);
         assert!(app.subscription_busy);
+        assert!(app.subscription_updating_id.is_none());
         assert!(!app.busy, "subscription import must not set global busy");
         assert!(
             !app.working,
             "subscription import must not set global working"
         );
+        let data = peko_desktop_protocol::UiData::default();
+        let mut models = peko_desktop_protocol::models::ViewModels::default();
+        models.attach(&data);
+        app.present(&data, &mut models);
+        assert!(data.get_subscription_busy());
+        assert_eq!(data.get_subscription_updating_id(), "");
+        assert!(!data.get_modal_can_accept());
 
         let profile = Profile {
             age_secret_key: None,
@@ -6248,9 +6308,13 @@ mod dev2_tests {
             conflict: None,
         })));
         assert!(!app.subscription_busy);
+        assert!(app.subscription_updating_id.is_none());
         assert!(!app.import_open);
         assert_eq!(app.profiles.len(), 1);
         assert_eq!(app.profiles[0].id, profile.id);
+        app.present(&data, &mut models);
+        assert!(!data.get_subscription_busy());
+        assert_eq!(data.get_subscription_updating_id(), "");
     }
 
     #[test]

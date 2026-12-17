@@ -7,6 +7,7 @@ import { ApplicationRulesEditor } from "application-rules.slint";
 import { ApplicationCaptureEditor } from "application-capture.slint";
 import { PageScroll, Label, Caption, Paragraph, Heading, Panel, ContentPanel, ActionButton, Badge, Field, Select, SettingRow, Divider } from "../components/controls.slint";
 import { CopyButton } from "../components/desktop-copy.slint";
+import { TargetSelect } from "../components/desktop-target-select.slint";
 import { YamlDocument } from "../components/yaml-document.slint";
 import { ProfileExtensionEditor } from "profile-extension-editor.slint";
 import { LoadBalanceEditor } from "load-balance-editor.slint";
@@ -191,6 +192,16 @@ export component AppDialog inherits Rectangle {
     changed import-age-key-reset => { self.import-age-key = ""; }
     changed edit-age-key-reset => { self.edit-age-key = ""; }
     property <bool> drawer: root.kind == 10 || root.kind == 15 || root.kind == 24;
+    property <bool> modal-busy: root.kind == 3 ? UiData.subscription-busy
+        : root.kind == 2 ? (UiData.subscription-busy || UiData.working-action == "edit-profile")
+        : root.kind == 23 ? UiData.subscription-busy
+        : root.kind == 11 ? UiData.working-action == "restore-backup"
+        : root.kind == 17 ? UiData.profile-extension-busy
+        : root.kind == 18 ? UiData.application-rules-busy
+        : root.kind == 19 ? UiData.application-capture-busy
+        : root.kind == 20 ? UiData.lb-busy
+        : root.kind == 1 ? UiData.working-action == "delete-profile"
+        : false;
     property <bool> rule-writable: root.opened && UiData.rule-types.length > 0
         && !UiData.working && !UiData.protected && !UiData.protection-pending && !UiData.exiting;
     changed source-kind => {
@@ -229,13 +240,14 @@ export component AppDialog inherits Rectangle {
         modal-focus := FocusScope { enabled: root.opened && !root.drawer; }
         dialog := Panel {
             if root.kind == 15: GeometryTarget { key: "rule-details-panel"; bounds: [dialog.absolute-position.x, dialog.absolute-position.y, dialog.width, dialog.height]; }
+            if root.kind == 24: GeometryTarget { key: "traffic-detail-drawer"; bounds: [dialog.absolute-position.x, dialog.absolute-position.y, dialog.width, dialog.height]; }
             border-radius: root.drawer ? 0px : 20px;
             border-top-left-radius: root.drawer ? 0px : 20px;
             drop-shadow-blur: 36px; drop-shadow-offset-y: 10px;
             drop-shadow-color: Theme.dark ? #00000090 : #00000022;
             x: root.drawer ? parent.width - self.width + (1 - presence.progress) * 32px : (parent.width - self.width) / 2;
             y: root.drawer ? 0px : (parent.height - self.height) / 2 + (1 - presence.progress) * 8px;
-            width: min(parent.width - 48px, root.drawer ? max(360px * Theme.text-scale, root.action-width * (root.kind == 10 ? 3 : 2) + Theme.dialog-padding * 2 + Theme.content-gap * 2) : root.kind == 11 || root.kind == 13 || root.kind == 17 || root.kind == 18 || root.kind == 19 || root.kind == 20 || root.kind == 21 || root.kind == 22 ? 740px : 600px);
+            width: min(parent.width - 48px, root.kind == 24 ? max(720px * Theme.text-scale, parent.width * 0.62) : root.drawer ? max(360px * Theme.text-scale, root.action-width * (root.kind == 10 ? 3 : 2) + Theme.dialog-padding * 2 + Theme.content-gap * 2) : root.kind == 11 || root.kind == 13 || root.kind == 17 || root.kind == 18 || root.kind == 19 || root.kind == 20 || root.kind == 21 || root.kind == 22 ? 740px : 600px);
             height: root.drawer ? parent.height : min(parent.height - 48px, content.preferred-height);
             content := VerticalLayout {
                 padding: Theme.dialog-padding; spacing: Theme.dialog-gap;
@@ -299,22 +311,22 @@ export component AppDialog inherits Rectangle {
                                     }
                                 }
                                 Caption { text: @tr("名称"); }
-                                Field { modal-control: true; accepted => { if UiData.modal-can-accept && !UiData.working && !UiData.exiting { UiActions.dispatch(Intent.confirm, "", ""); } } focus-id: "profile-edit-name"; text <=> UiData.edit-name; edited(value) => { UiActions.dispatch(Intent.edit-name, value, ""); } }
+                                Field { modal-control: true; enabled: !UiData.working && !UiData.subscription-busy; accepted => { if UiData.modal-can-accept && !UiData.working && !UiData.subscription-busy && !UiData.exiting { UiActions.dispatch(Intent.confirm, "", ""); } } focus-id: "profile-edit-name"; text <=> UiData.edit-name; edited(value) => { UiActions.dispatch(Intent.edit-name, value, ""); } }
                             }
                             if !UiData.edit-is-plugin: VerticalLayout {
                                 spacing: Theme.content-gap;
                                 Caption { text: @tr("名称"); }
-                                Field { modal-control: true; accepted => { if UiData.modal-can-accept && !UiData.working && !UiData.exiting { UiActions.dispatch(Intent.confirm, "", ""); } } focus-id: "profile-edit-name"; text <=> UiData.edit-name; edited(value) => { UiActions.dispatch(Intent.edit-name, value, ""); } }
+                                Field { modal-control: true; enabled: !UiData.working && !UiData.subscription-busy; accepted => { if UiData.modal-can-accept && !UiData.working && !UiData.subscription-busy && !UiData.exiting { UiActions.dispatch(Intent.confirm, "", ""); } } focus-id: "profile-edit-name"; text <=> UiData.edit-name; edited(value) => { UiActions.dispatch(Intent.edit-name, value, ""); } }
                                 Caption { text: @tr("订阅地址或本地文件"); }
-                                Field { modal-control: true; accepted => { if UiData.modal-can-accept && !UiData.working && !UiData.exiting { UiActions.dispatch(Intent.confirm, "", ""); } } focus-id: "profile-edit-source"; text <=> UiData.edit-source; edited(value) => { UiActions.dispatch(Intent.edit-source, value, ""); } }
+                                Field { modal-control: true; enabled: !UiData.working && !UiData.subscription-busy; accepted => { if UiData.modal-can-accept && !UiData.working && !UiData.subscription-busy && !UiData.exiting { UiActions.dispatch(Intent.confirm, "", ""); } } focus-id: "profile-edit-source"; text <=> UiData.edit-source; edited(value) => { UiActions.dispatch(Intent.edit-source, value, ""); } }
                                 Caption { text: @tr("age 私钥（远程订阅可选）"); }
                                 HorizontalLayout { spacing: Theme.content-gap; cross-axis-alignment: center;
-                                    Field { modal-control: true; secret: true; enabled: !UiData.clear-age-key && !UiData.working;
+                                    Field { modal-control: true; secret: true; enabled: !UiData.clear-age-key && !UiData.working && !UiData.subscription-busy;
                                         focus-id: "profile-edit-age-key"; placeholder: UiData.clear-age-key ? "" : @tr("留空保留现有私钥");
                                         text <=> root.edit-age-key;
                                         edited(value) => { UiActions.dispatch(Intent.edit-age-key, value, "" + root.edit-age-key-reset); }
                                     }
-                                    ActionButton { modal-control: true; enabled: !UiData.working;
+                                    ActionButton { modal-control: true; enabled: !UiData.working && !UiData.subscription-busy;
                                         text: @tr("移除已保存的 age 私钥"); selected: UiData.clear-age-key;
                                         clicked => {
                                             UiData.clear-age-key = !UiData.clear-age-key;
@@ -322,7 +334,7 @@ export component AppDialog inherits Rectangle {
                                         }
                                     }
                                 }
-                                ActionButton { modal-control: true; text: @tr("选择文件"); clicked => { UiActions.dispatch(Intent.pick-file, "true", ""); } }
+                                ActionButton { modal-control: true; enabled: !UiData.working && !UiData.subscription-busy; text: @tr("选择文件"); clicked => { UiActions.dispatch(Intent.pick-file, "true", ""); } }
                             }
                         }
                         if root.kind == 3: VerticalLayout {
@@ -330,22 +342,22 @@ export component AppDialog inherits Rectangle {
                             horizontal-stretch: 1;
                             spacing: Theme.content-gap;
                             HorizontalLayout { cross-axis-alignment: center; spacing: Theme.content-gap;
-                                ActionButton { geometry-key: "import-mode-standard"; modal-control: true; text: @tr("链接 / 文件"); selected: UiData.import-mode != "plugin"; enabled: !UiData.working && !UiData.exiting; clicked => { UiActions.dispatch(Intent.import-mode, "standard", ""); } }
-                                ActionButton { geometry-key: "import-mode-plugin"; modal-control: true; text: @tr("使用插件"); selected: UiData.import-mode == "plugin"; enabled: !UiData.working && !UiData.exiting; clicked => { UiActions.dispatch(Intent.import-mode, "plugin", ""); } }
+                                ActionButton { geometry-key: "import-mode-standard"; modal-control: true; text: @tr("链接 / 文件"); selected: UiData.import-mode != "plugin"; enabled: !UiData.working && !UiData.subscription-busy && !UiData.exiting; clicked => { UiActions.dispatch(Intent.import-mode, "standard", ""); } }
+                                ActionButton { geometry-key: "import-mode-plugin"; modal-control: true; text: @tr("使用插件"); selected: UiData.import-mode == "plugin"; enabled: !UiData.working && !UiData.subscription-busy && !UiData.exiting; clicked => { UiActions.dispatch(Intent.import-mode, "plugin", ""); } }
                                 Rectangle { horizontal-stretch: 1; }
                             }
                             if UiData.import-mode != "plugin": VerticalLayout {
                                 spacing: Theme.content-gap;
                                 Caption { text: @tr("名称"); }
-                                Field { modal-control: true; accepted => { if UiData.modal-can-accept && !UiData.working && !UiData.exiting { UiActions.dispatch(Intent.confirm, "", ""); } } focus-id: "profile-edit-name"; placeholder: @tr("可选，留空自动识别"); text <=> UiData.profile-name; edited(value) => { UiActions.dispatch(Intent.profile-name, value, ""); } }
+                                Field { modal-control: true; enabled: !UiData.working && !UiData.subscription-busy; accepted => { if UiData.modal-can-accept && !UiData.working && !UiData.subscription-busy && !UiData.exiting { UiActions.dispatch(Intent.confirm, "", ""); } } focus-id: "profile-edit-name"; placeholder: @tr("可选，留空自动识别"); text <=> UiData.profile-name; edited(value) => { UiActions.dispatch(Intent.profile-name, value, ""); } }
                                 HorizontalLayout { spacing: Theme.content-gap; cross-axis-alignment: center;
                                     Caption { text: @tr("地址"); horizontal-stretch: 1; }
-                                    ActionButton { modal-control: true; compact: true; quiet: true; text: @tr("选择文件"); clicked => { UiActions.dispatch(Intent.pick-file, "false", ""); } }
+                                    ActionButton { modal-control: true; compact: true; quiet: true; enabled: !UiData.working && !UiData.subscription-busy; text: @tr("选择文件"); clicked => { UiActions.dispatch(Intent.pick-file, "false", ""); } }
                                 }
-                                Field { modal-control: true; accepted => { if UiData.modal-can-accept && !UiData.working && !UiData.exiting { UiActions.dispatch(Intent.confirm, "", ""); } } focus-id: "profile-edit-source"; placeholder: @tr("订阅链接或本地文件路径"); text <=> UiData.profile-source; edited(value) => { UiActions.dispatch(Intent.profile-source, value, ""); } }
+                                Field { modal-control: true; enabled: !UiData.working && !UiData.subscription-busy; accepted => { if UiData.modal-can-accept && !UiData.working && !UiData.subscription-busy && !UiData.exiting { UiActions.dispatch(Intent.confirm, "", ""); } } focus-id: "profile-edit-source"; placeholder: @tr("订阅链接或本地文件路径"); text <=> UiData.profile-source; edited(value) => { UiActions.dispatch(Intent.profile-source, value, ""); } }
                                 Caption { text: @tr("密码"); }
-                                Field { modal-control: true; secret: true; enabled: !UiData.working;
-                                    accepted => { if UiData.modal-can-accept && !UiData.working && !UiData.exiting { UiActions.dispatch(Intent.confirm, "", ""); } }
+                                Field { modal-control: true; secret: true; enabled: !UiData.working && !UiData.subscription-busy;
+                                    accepted => { if UiData.modal-can-accept && !UiData.working && !UiData.subscription-busy && !UiData.exiting { UiActions.dispatch(Intent.confirm, "", ""); } }
                                     focus-id: "profile-age-key"; placeholder: @tr("可选，填写 age 私钥（AGE-SECRET-KEY-…）"); text <=> root.import-age-key;
                                     edited(value) => { UiActions.dispatch(Intent.profile-age-key, value, "" + root.import-age-key-reset); }
                                 }
@@ -385,7 +397,7 @@ export component AppDialog inherits Rectangle {
                                     Select {
                                         geometry-key: "import-plugin-select";
                                         modal-control: true;
-                                        enabled: !UiData.working && !UiData.exiting;
+                                        enabled: !UiData.working && !UiData.subscription-busy && !UiData.exiting;
                                         options: UiData.import-plugin-options;
                                         value: UiData.import-plugin-selected-label;
                                         selected(index, _label) => {
@@ -399,7 +411,7 @@ export component AppDialog inherits Rectangle {
                                         wrap: word-wrap;
                                     }
                                     Caption { text: @tr("名称"); }
-                                    Field { modal-control: true; accepted => { if UiData.modal-can-accept && !UiData.working && !UiData.exiting { UiActions.dispatch(Intent.confirm, "", ""); } } focus-id: "profile-edit-name"; placeholder: @tr("可选，留空自动识别"); text <=> UiData.profile-name; edited(value) => { UiActions.dispatch(Intent.profile-name, value, ""); } }
+                                    Field { modal-control: true; enabled: !UiData.working && !UiData.subscription-busy; accepted => { if UiData.modal-can-accept && !UiData.working && !UiData.subscription-busy && !UiData.exiting { UiActions.dispatch(Intent.confirm, "", ""); } } focus-id: "profile-edit-name"; placeholder: @tr("可选，留空自动识别"); text <=> UiData.profile-name; edited(value) => { UiActions.dispatch(Intent.profile-name, value, ""); } }
                                 }
                             }
                         }
@@ -407,7 +419,7 @@ export component AppDialog inherits Rectangle {
                             width: body.width - Theme.content-gap;
                             horizontal-stretch: 1;
                             edit-mode: root.kind == 2;
-                            enabled: !UiData.working && !UiData.exiting;
+                            enabled: !UiData.working && !UiData.subscription-busy && !UiData.exiting;
                         }
                         if root.kind == 4: VerticalLayout {
                             spacing: Theme.page-gap;
@@ -629,7 +641,7 @@ export component AppDialog inherits Rectangle {
                                         text: UiData.traffic-detail-rule-scope;
                                         tone: 4;
                                         compact: true;
-                                        width-limit: 120px;
+                                        width-limit: 240px;
                                     }
                                     ActionButton {
                                         geometry-key: "traffic-detail-route-app";
@@ -654,14 +666,18 @@ export component AppDialog inherits Rectangle {
                                 HorizontalLayout {
                                     spacing: 8px;
                                     cross-axis-alignment: center;
-                                    Select {
+                                    TargetSelect {
                                         geometry-key: "traffic-detail-rule-target";
                                         popup-context: UiData.traffic-detail-rule-context;
                                         modal-control: true;
                                         compact: true;
+                                        align-popup-end: true;
                                         horizontal-stretch: 1;
-                                        enabled: UiData.traffic-detail-rule-writable && UiData.traffic-detail-rule-targets.length > 0;
+                                        minimum-popup-width: min(620px * Theme.text-scale, max(360px, dialog.width - Theme.dialog-padding * 2));
+                                        enabled: UiData.traffic-detail-rule-writable && (UiData.traffic-detail-rule-target-groups.length > 0 || UiData.traffic-detail-rule-targets.length > 0);
                                         selected-index: UiData.traffic-detail-rule-selected-index;
+                                        selected-category-index: UiData.traffic-detail-rule-selected-category;
+                                        groups: UiData.traffic-detail-rule-target-groups;
                                         options: UiData.traffic-detail-rule-targets;
                                         value: UiData.traffic-detail-rule-target-label;
                                         selected(index, _label) => {
@@ -732,6 +748,17 @@ export component AppDialog inherits Rectangle {
                         modal-control: true; label: copy-measure.text; value: UiData.modal-copy;
                         enabled: root.kind != 10 || UiData.connection-details.length > 0;
                     }
+                    if root.modal-busy: HorizontalLayout {
+                        spacing: 6px;
+                        cross-axis-alignment: center;
+                        BusySpinner { size: 15px; fill: Theme.accent; }
+                        Caption {
+                            text: root.kind == 3 ? @tr("正在导入订阅，请稍候…")
+                                : root.kind == 2 ? @tr("正在保存订阅，请稍候…")
+                                : @tr("正在处理…");
+                            color: Theme.secondary;
+                        }
+                    }
                     Rectangle { horizontal-stretch: 1; }
                     if root.kind == 10 && !UiData.connection-detail-recorded: ActionButton {
                         geometry-key: "dialog-close-connection"; width: root.action-width;
@@ -750,14 +777,16 @@ export component AppDialog inherits Rectangle {
                         geometry-key: "subscription-conflict-prefer-updated";
                         modal-control: true;
                         text: @tr("覆盖（以更新为主）");
-                        enabled: UiData.modal-can-accept && !UiData.working && !UiData.exiting;
+                        busy: UiData.subscription-busy;
+                        enabled: UiData.modal-can-accept && !UiData.working && !UiData.subscription-busy && !UiData.exiting;
                         clicked => { UiActions.dispatch(Intent.subscription-conflict-resolve, "prefer-updated", ""); }
                     }
                     if root.kind == 2 && UiData.edit-is-plugin && !UiData.edit-plugin-missing: ActionButton {
                         geometry-key: "profile-plugin-secondary";
                         modal-control: true;
                         text: UiData.edit-plugin-reauth-mode ? @tr("仅保存") : @tr("保存并刷新");
-                        enabled: UiData.modal-can-accept && !UiData.working && !UiData.exiting;
+                        busy: UiData.subscription-busy;
+                        enabled: UiData.modal-can-accept && !UiData.working && !UiData.subscription-busy && !UiData.exiting;
                         clicked => {
                             UiActions.dispatch(
                                 Intent.import-plugin-reauth,
@@ -769,7 +798,8 @@ export component AppDialog inherits Rectangle {
                     if (root.opened ? root.source-accept : root.last-accept) != "": ActionButton { modal-control: true;
                         geometry-key: root.kind == 14 ? "yaml-discard-confirm" : root.kind == 16 ? "yaml-stop-external-confirm" : root.kind == 18 ? "desktop-application-rules-save" : root.kind == 19 ? "desktop-application-capture-apply" : "button:" + self.text;
                         text: root.opened ? root.source-accept : root.last-accept; primary: !self.danger; danger: root.kind == 14 || UiData.modal-danger;
-                        enabled: root.kind == 14 ? YamlDocument.confirm-close : root.kind == 16 ? YamlDocument.confirm-stop-external : UiData.modal-can-accept && (root.kind == 12 || !UiData.working) && !UiData.exiting;
+                        busy: root.modal-busy;
+                        enabled: root.kind == 14 ? YamlDocument.confirm-close : root.kind == 16 ? YamlDocument.confirm-stop-external : UiData.modal-can-accept && (root.kind == 12 || (!UiData.working && !root.modal-busy)) && !UiData.exiting;
                         clicked => {
                             if root.kind == 14 { YamlDocument.discard-and-leave(); }
                             else if root.kind == 16 { YamlDocument.confirm-stop-external = false; YamlDocument.stop-external(); }

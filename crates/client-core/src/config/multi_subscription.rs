@@ -1,6 +1,7 @@
 use crate::application_rules::{Target, TargetKind, fingerprint};
 use crate::config::parse_profile;
 use anyhow::{Context, Result};
+use fancy_regex::Regex;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use yaml_serde::{Mapping, Value};
@@ -150,6 +151,160 @@ pub fn strip_secondary_prefix<'a>(policy: &'a str, source_id: &str) -> &'a str {
     let hash = crate::file_hash::hex(Sha256::digest(source_id.as_bytes()));
     let prefix = format!("peko-sub-{}-", &hash[..8]);
     policy.strip_prefix(&prefix).unwrap_or(policy)
+}
+
+/// Strip any internal `peko-sub-<8hex>(-<digits>)?-` namespace prefix when `source_id` is absent.
+pub fn strip_any_secondary_prefix(policy: &str) -> &str {
+    let Some(rest) = policy.strip_prefix("peko-sub-") else {
+        return policy;
+    };
+    let bytes = rest.as_bytes();
+    if bytes.len() <= 9 || !bytes[..8].iter().all(|b| b.is_ascii_hexdigit()) {
+        return policy;
+    }
+    let sep = 8usize;
+    if bytes.get(sep) != Some(&b'-') {
+        return policy;
+    }
+    let digit_start = sep + 1;
+    let mut cursor = digit_start;
+    while cursor < bytes.len() && bytes[cursor].is_ascii_digit() {
+        cursor += 1;
+    }
+    if cursor > digit_start && bytes.get(cursor) == Some(&b'-') {
+        return &rest[cursor + 1..];
+    }
+    &rest[sep + 1..]
+}
+
+fn flatten_merge_keys(map: &Mapping) -> Mapping {
+    let mut out = Mapping::new();
+    for (k, v) in map {
+        if !is_merge_key(k) {
+            out.insert(k.clone(), flatten_value_merges(v));
+        }
+    }
+    for (k, v) in map {
+        if !is_merge_key(k) {
+            continue;
+        }
+        if let Some(merged) = v.as_mapping() {
+            for (mk, mv) in flatten_merge_keys(merged) {
+                if !out.contains_key(&mk) {
+                    out.insert(mk, mv);
+                }
+            }
+        } else if let Some(seq) = v.as_sequence() {
+            for item in seq {
+                if let Some(merged) = item.as_mapping() {
+                    for (mk, mv) in flatten_merge_keys(merged) {
+                        if !out.contains_key(&mk) {
+                            out.insert(mk, mv);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn flatten_value_merges(val: &Value) -> Value {
+    match val {
+        Value::Mapping(map) => Value::Mapping(flatten_merge_keys(map)),
+        Value::Sequence(seq) => Value::Sequence(seq.iter().map(flatten_value_merges).collect()),
+        _ => val.clone(),
+    }
+}
+
+fn sanitize_component_name(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.') {
+            out.push(ch);
+        } else {
+            out.push('_');
+        }
+    }
+    let trimmed = out.trim_matches('.');
+    if trimmed.is_empty() {
+        "provider".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+fn isolate_provider_path(map: &mut Mapping, prefix: &str, name: &str) {
+    let provider_type = map.get(Value::from("type")).and_then(Value::as_str);
+    if provider_type.is_some_and(|t| t.eq_ignore_ascii_case("inline")) {
+        map.remove(Value::from("path"));
+        return;
+    }
+    let is_http = provider_type.is_some_and(|t| t.eq_ignore_ascii_case("http"))
+        || (provider_type.is_none() && map.contains_key(Value::from("url")));
+    if !is_http {
+        return;
+    }
+    let Some(raw_path) = map.get(Value::from("path")).and_then(Value::as_str) else {
+        return;
+    };
+    let parts: Vec<&str> = raw_path
+        .split(['/', '\\'])
+        .filter(|seg| {
+            !seg.is_empty()
+                && !matches!(*seg, "." | "..")
+                && !(seg.len() == 2
+                    && seg.as_bytes()[1] == b':'
+                    && seg.as_bytes()[0].is_ascii_alphabetic())
+        })
+        .collect();
+    let isolated = if parts.is_empty() {
+        format!("peko-sub/{prefix}/{}.yaml", sanitize_component_name(name))
+    } else {
+        format!("peko-sub/{prefix}/{}", parts.join("/"))
+    };
+    map.insert(Value::from("path"), Value::from(isolated));
+}
+
+fn parse_exclude_types(map: &Mapping) -> Vec<String> {
+    let normalize = |token: &str| match token.trim().to_ascii_lowercase().as_str() {
+        "ss" => "shadowsocks".to_owned(),
+        "ssr" => "shadowsocksr".to_owned(),
+        other => other.to_owned(),
+    };
+    let Some(val) = map.get(Value::from("exclude-type")) else {
+        return Vec::new();
+    };
+    if let Some(s) = val.as_str() {
+        return s
+            .split('|')
+            .map(normalize)
+            .filter(|s| !s.is_empty())
+            .collect();
+    }
+    if let Some(seq) = val.as_sequence() {
+        return seq
+            .iter()
+            .filter_map(Value::as_str)
+            .flat_map(|s| s.split('|'))
+            .map(normalize)
+            .filter(|s| !s.is_empty())
+            .collect();
+    }
+    Vec::new()
+}
+
+fn type_matches_excluded(proxy_type: &str, excluded: &[String]) -> bool {
+    if excluded.is_empty() {
+        return false;
+    }
+    let lowered = proxy_type.trim().to_ascii_lowercase();
+    let normalized = match lowered.as_str() {
+        "ss" => "shadowsocks",
+        "ssr" => "shadowsocksr",
+        other => other,
+    };
+    excluded.iter().any(|ex| ex == normalized)
 }
 
 fn allocate_prefix(profile_id: &str, occupied: &mut BTreeSet<String>) -> String {
@@ -369,6 +524,7 @@ pub fn synthesize(
         let prefix = allocate_prefix(sec.id, occupied);
 
         // 1. Proxies
+        let mut sec_leaf_proxies: Vec<(String, String)> = Vec::new();
         for item in effective_value(&sec_map, "proxies")
             .and_then(Value::as_sequence)
             .into_iter()
@@ -377,72 +533,36 @@ pub fn synthesize(
             let Some(orig_map) = item.as_mapping() else {
                 continue;
             };
-            let Some(name) = effective_value(orig_map, "name").and_then(Value::as_str) else {
+            let mut cloned = flatten_merge_keys(orig_map);
+            let Some(name) = cloned
+                .get(Value::from("name"))
+                .and_then(Value::as_str)
+                .map(ToOwned::to_owned)
+            else {
                 continue;
             };
-            let mut cloned = orig_map.clone();
-            let new_name = prefix_name(&prefix, name);
+            let proxy_type = cloned
+                .get(Value::from("type"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            if !proxy_type.eq_ignore_ascii_case("rematch") && selectable_name(&name) {
+                sec_leaf_proxies.push((name.clone(), proxy_type));
+            }
+            let new_name = prefix_name(&prefix, &name);
             occupied.insert(new_name.clone());
             cloned.insert(Value::from("name"), Value::from(new_name));
             cloned.insert(Value::from("source-id"), Value::from(sec.id));
+            if !sec.name.trim().is_empty() {
+                cloned.insert(Value::from("source-label"), Value::from(sec.name));
+            }
             rewrite_dialer_proxy(&mut cloned, &prefix);
             merged_proxies.push(Value::Mapping(cloned));
         }
+        sec_leaf_proxies.sort_by(|left, right| left.0.cmp(&right.0));
 
-        // 2. Proxy groups
-        for item in effective_value(&sec_map, "proxy-groups")
-            .and_then(Value::as_sequence)
-            .into_iter()
-            .flatten()
-        {
-            let Some(orig_map) = item.as_mapping() else {
-                continue;
-            };
-            let Some(name) = effective_value(orig_map, "name").and_then(Value::as_str) else {
-                continue;
-            };
-            let mut cloned = orig_map.clone();
-            let new_name = prefix_name(&prefix, name);
-            occupied.insert(new_name.clone());
-            cloned.insert(Value::from("name"), Value::from(new_name));
-
-            if let Some(members) = cloned
-                .get_mut(Value::from("proxies"))
-                .and_then(Value::as_sequence_mut)
-            {
-                for member in members.iter_mut() {
-                    if let Some(m) = member.as_str() {
-                        *member = Value::from(rewrite_target_name(&prefix, m));
-                    }
-                }
-            }
-            if let Some(providers) = cloned
-                .get_mut(Value::from("use"))
-                .and_then(Value::as_sequence_mut)
-            {
-                for provider in providers.iter_mut() {
-                    if let Some(p) = provider.as_str() {
-                        let trimmed = p.trim();
-                        if !trimmed.is_empty() {
-                            *provider = Value::from(prefix_name(&prefix, trimmed));
-                        }
-                    }
-                }
-            }
-            rewrite_dialer_proxy(&mut cloned, &prefix);
-
-            let group_type = effective_value(&cloned, "type")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            if matches!(group_type, "url-test" | "load-balance" | "fallback")
-                && effective_value(&cloned, "lazy").is_none()
-            {
-                cloned.insert(Value::from("lazy"), Value::from(true));
-            }
-            merged_groups.push(Value::Mapping(cloned));
-        }
-
-        // 3. Proxy providers
+        // 2. Proxy providers (collected before proxy-groups so include-all-providers can expand locally)
+        let mut sec_unscoped_providers: Vec<String> = Vec::new();
         if let Some(providers) =
             effective_value(&sec_map, "proxy-providers").and_then(Value::as_mapping)
         {
@@ -452,18 +572,220 @@ pub fn synthesize(
                 };
                 let new_name = prefix_name(&prefix, provider_name);
                 occupied.insert(new_name.clone());
-                let mut cloned_val = v.clone();
-                if let Some(provider_map) = cloned_val.as_mapping_mut() {
-                    rewrite_dialer_proxy(provider_map, &prefix);
+                let cloned_val = if let Some(orig_map) = v.as_mapping() {
+                    let mut provider_map = flatten_merge_keys(orig_map);
+                    if provider_map
+                        .get(Value::from("scoped"))
+                        .and_then(Value::as_bool)
+                        != Some(true)
+                    {
+                        sec_unscoped_providers.push(provider_name.to_owned());
+                    }
+                    provider_map.insert(Value::from("source-id"), Value::from(sec.id));
+                    if !sec.name.trim().is_empty() {
+                        provider_map.insert(Value::from("source-label"), Value::from(sec.name));
+                    }
+                    provider_map.insert(Value::from("scoped"), Value::from(true));
+                    rewrite_dialer_proxy(&mut provider_map, &prefix);
                     if let Some(override_map) = provider_map
                         .get_mut(Value::from("override"))
                         .and_then(Value::as_mapping_mut)
                     {
                         rewrite_dialer_proxy(override_map, &prefix);
                     }
-                }
+                    isolate_provider_path(&mut provider_map, &prefix, provider_name);
+                    Value::Mapping(provider_map)
+                } else {
+                    v.clone()
+                };
                 merged_proxy_providers.push((new_name, cloned_val));
             }
+        }
+        sec_unscoped_providers.sort();
+
+        // 3. Proxy groups (isolate include-all* within this secondary profile only)
+        for item in effective_value(&sec_map, "proxy-groups")
+            .and_then(Value::as_sequence)
+            .into_iter()
+            .flatten()
+        {
+            let Some(orig_map) = item.as_mapping() else {
+                continue;
+            };
+            let mut cloned = flatten_merge_keys(orig_map);
+            let Some(name) = cloned
+                .get(Value::from("name"))
+                .and_then(Value::as_str)
+                .map(ToOwned::to_owned)
+            else {
+                continue;
+            };
+            let new_name = prefix_name(&prefix, &name);
+            occupied.insert(new_name.clone());
+            cloned.insert(Value::from("name"), Value::from(new_name));
+
+            let group_type = cloned
+                .get(Value::from("type"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            let is_relay = group_type.eq_ignore_ascii_case("relay");
+            let include_all = cloned
+                .get(Value::from("include-all"))
+                .and_then(Value::as_bool)
+                == Some(true);
+            let include_all_proxies = cloned
+                .get(Value::from("include-all-proxies"))
+                .and_then(Value::as_bool)
+                == Some(true);
+            let include_all_providers = cloned
+                .get(Value::from("include-all-providers"))
+                .and_then(Value::as_bool)
+                == Some(true);
+            let expand_proxies = include_all_proxies || (!is_relay && include_all);
+            let expand_providers = include_all || include_all_providers;
+
+            let filter_re = if expand_proxies && !is_relay {
+                cloned
+                    .get(Value::from("filter"))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .and_then(|pat| Regex::new(pat).ok())
+            } else {
+                None
+            };
+            let exclude_re = if expand_proxies && !is_relay {
+                cloned
+                    .get(Value::from("exclude-filter"))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .and_then(|pat| Regex::new(pat).ok())
+            } else {
+                None
+            };
+            let exclude_types = if expand_proxies && !is_relay {
+                parse_exclude_types(&cloned)
+            } else {
+                Vec::new()
+            };
+
+            if expand_proxies {
+                let mut explicit_proxies: Vec<Value> = Vec::new();
+                let mut seen_proxies: BTreeSet<String> = BTreeSet::new();
+                if let Some(members) = cloned
+                    .get(Value::from("proxies"))
+                    .and_then(Value::as_sequence)
+                {
+                    for member in members {
+                        if let Some(m) = member.as_str() {
+                            if !is_relay
+                                && exclude_re
+                                    .as_ref()
+                                    .is_some_and(|re| re.is_match(m).unwrap_or(false))
+                            {
+                                continue;
+                            }
+                            let rewritten = rewrite_target_name(&prefix, m);
+                            seen_proxies.insert(rewritten.clone());
+                            explicit_proxies.push(Value::from(rewritten));
+                        } else {
+                            explicit_proxies.push(member.clone());
+                        }
+                    }
+                }
+                let mut expanded: Vec<Value> = Vec::new();
+                for (orig_name, proxy_type) in &sec_leaf_proxies {
+                    if !is_relay {
+                        if let Some(re) = filter_re.as_ref()
+                            && !re.is_match(orig_name).unwrap_or(false)
+                        {
+                            continue;
+                        }
+                        if let Some(re) = exclude_re.as_ref()
+                            && re.is_match(orig_name).unwrap_or(false)
+                        {
+                            continue;
+                        }
+                        if type_matches_excluded(proxy_type, &exclude_types) {
+                            continue;
+                        }
+                    }
+                    let prefixed = prefix_name(&prefix, orig_name);
+                    if seen_proxies.insert(prefixed.clone()) {
+                        expanded.push(Value::from(prefixed));
+                    }
+                }
+                let mut final_proxies = if is_relay {
+                    let mut combined = expanded;
+                    combined.extend(explicit_proxies);
+                    combined
+                } else {
+                    explicit_proxies.extend(expanded);
+                    explicit_proxies
+                };
+                if !final_proxies.is_empty() || cloned.contains_key(Value::from("proxies")) {
+                    cloned.insert(
+                        Value::from("proxies"),
+                        Value::Sequence(std::mem::take(&mut final_proxies)),
+                    );
+                }
+                cloned.remove(Value::from("include-all-proxies"));
+            } else if let Some(members) = cloned
+                .get_mut(Value::from("proxies"))
+                .and_then(Value::as_sequence_mut)
+            {
+                for member in members.iter_mut() {
+                    if let Some(m) = member.as_str() {
+                        *member = Value::from(rewrite_target_name(&prefix, m));
+                    }
+                }
+            }
+
+            let mut final_use: Vec<Value> = Vec::new();
+            let mut seen_use: BTreeSet<String> = BTreeSet::new();
+            if let Some(providers) = cloned.get(Value::from("use")).and_then(Value::as_sequence) {
+                for provider in providers {
+                    if let Some(p) = provider.as_str() {
+                        let trimmed = p.trim();
+                        if !trimmed.is_empty() {
+                            let prefixed = prefix_name(&prefix, trimmed);
+                            if seen_use.insert(prefixed.clone()) {
+                                final_use.push(Value::from(prefixed));
+                            }
+                        }
+                    }
+                }
+            }
+            if expand_providers {
+                for orig_provider in &sec_unscoped_providers {
+                    let prefixed = prefix_name(&prefix, orig_provider);
+                    if seen_use.insert(prefixed.clone()) {
+                        final_use.push(Value::from(prefixed));
+                    }
+                }
+                cloned.remove(Value::from("include-all-providers"));
+            }
+            if !final_use.is_empty() || cloned.contains_key(Value::from("use")) {
+                cloned.insert(Value::from("use"), Value::Sequence(final_use.clone()));
+            }
+            if expand_proxies || expand_providers {
+                cloned.remove(Value::from("include-all"));
+            }
+            if expand_proxies && final_use.is_empty() {
+                cloned.remove(Value::from("filter"));
+                cloned.remove(Value::from("exclude-filter"));
+                cloned.remove(Value::from("exclude-type"));
+            }
+            rewrite_dialer_proxy(&mut cloned, &prefix);
+
+            if matches!(
+                group_type.as_str(),
+                "url-test" | "load-balance" | "fallback"
+            ) && cloned.get(Value::from("lazy")).is_none()
+            {
+                cloned.insert(Value::from("lazy"), Value::from(true));
+            }
+            merged_groups.push(Value::Mapping(cloned));
         }
 
         // 4. Rule providers
@@ -476,7 +798,14 @@ pub fn synthesize(
                 };
                 let new_name = prefix_name(&prefix, provider_name);
                 occupied.insert(new_name.clone());
-                merged_rule_providers.push((new_name, v.clone()));
+                let cloned_val = if let Some(orig_map) = v.as_mapping() {
+                    let mut provider_map = flatten_merge_keys(orig_map);
+                    isolate_provider_path(&mut provider_map, &prefix, provider_name);
+                    Value::Mapping(provider_map)
+                } else {
+                    v.clone()
+                };
+                merged_rule_providers.push((new_name, cloned_val));
             }
         }
 
@@ -550,6 +879,37 @@ pub fn synthesize(
         );
     }
 
+    if !synthesized.is_empty() && effective_value(config, "proxy-groups").is_some() {
+        for item in ensure_explicit_sequence(config, "proxy-groups")? {
+            let Some(group_map) = item.as_mapping_mut() else {
+                continue;
+            };
+            let is_relay = effective_value(group_map, "type")
+                .and_then(Value::as_str)
+                .is_some_and(|t| t.eq_ignore_ascii_case("relay"));
+            let include_all =
+                effective_value(group_map, "include-all").and_then(Value::as_bool) == Some(true);
+            let include_all_proxies = effective_value(group_map, "include-all-proxies")
+                .and_then(Value::as_bool)
+                == Some(true);
+            if include_all_proxies || (!is_relay && include_all) {
+                let existing = effective_value(group_map, "exclude-filter")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned);
+                let next_filter = match existing {
+                    None => "^peko-sub-".to_owned(),
+                    Some(ref cur) if cur == "^peko-sub-" || cur.contains("|^peko-sub-") => {
+                        continue;
+                    }
+                    Some(cur) => format!("(?:{cur})|^peko-sub-"),
+                };
+                group_map.insert(Value::from("exclude-filter"), Value::from(next_filter));
+            }
+        }
+    }
+
     if !merged_proxies.is_empty() {
         ensure_explicit_sequence(config, "proxies")?.extend(merged_proxies);
     }
@@ -589,8 +949,10 @@ pub fn synthesize(
 
 #[cfg(test)]
 mod tests {
-    use super::strip_secondary_prefix;
+    use super::{SecondaryProfile, strip_any_secondary_prefix, strip_secondary_prefix, synthesize};
+    use crate::config::parse_profile;
     use sha2::{Digest, Sha256};
+    use std::collections::BTreeSet;
 
     #[test]
     fn strip_secondary_prefix_removes_matching_hash_prefix_only() {
@@ -599,5 +961,151 @@ mod tests {
         assert_eq!(strip_secondary_prefix(&prefixed, "sub-sec-1"), "HK-01");
         assert_eq!(strip_secondary_prefix(&prefixed, "other-sub"), prefixed);
         assert_eq!(strip_secondary_prefix("HK-01", ""), "HK-01");
+
+        assert_eq!(strip_any_secondary_prefix(&prefixed), "HK-01");
+        let collision = format!("peko-sub-{}-2-Auto", &hash[..8]);
+        assert_eq!(strip_any_secondary_prefix(&collision), "Auto");
+        assert_eq!(strip_any_secondary_prefix("Proxy"), "Proxy");
+    }
+
+    #[test]
+    fn synthesize_isolates_include_all_merge_keys_and_providers() {
+        let primary_raw = r#"
+proxies:
+  - { name: "香港 Primary-01", type: ss, server: 198.51.100.1, port: 8388, cipher: aes-128-gcm, password: p }
+proxy-groups:
+  - { name: "PrimaryAll", type: select, include-all: true, filter: "^香港" }
+  - { name: "PrimaryExcl", type: url-test, include-all-proxies: true, exclude-filter: "Traffic" }
+rules:
+  - MATCH,PrimaryAll
+"#;
+        let secondary_raw = r#"
+x-base: &group_base
+  type: url-test
+  include-all: true
+  filter: "^香港"
+  url: https://cp.cloudflare.com/generate_204
+  interval: 300
+proxies:
+  - { name: "香港 Sec-01", type: vmess, server: 198.51.100.2, port: 443, uuid: 11111111-1111-1111-1111-111111111111, alterId: 0, cipher: auto }
+  - { name: "香港 Sec-SS", type: ss, server: 198.51.100.3, port: 8388, cipher: aes-128-gcm, password: p }
+  - { name: "美国 Sec-02", type: vmess, server: 198.51.100.4, port: 443, uuid: 11111111-1111-1111-1111-111111111111, alterId: 0, cipher: auto }
+proxy-providers:
+  SubPool:
+    type: http
+    url: https://example.com/pool.yaml
+    path: ./providers/pool.yaml
+  ScopedPool:
+    type: http
+    url: https://example.com/scoped.yaml
+    path: ../../etc/bad.yaml
+    scoped: true
+proxy-groups:
+  - name: "SecHK"
+    <<: *group_base
+  - name: "SecFilteredExcl"
+    type: select
+    include-all-proxies: true
+    filter: "^香港"
+    exclude-type: "ss"
+  - name: "SecProviders"
+    type: select
+    include-all-providers: true
+rules:
+  - MATCH,SecHK
+"#;
+        let mut config = parse_profile(primary_raw).unwrap();
+        let referenced = BTreeSet::from(["sec-1".to_owned()]);
+        let secs = [SecondaryProfile {
+            id: "sec-1",
+            name: "Airport Two",
+            raw: secondary_raw,
+        }];
+        let mut occupied = BTreeSet::new();
+        let res = synthesize(&mut config, &referenced, &secs, &mut occupied).unwrap();
+        let prefix = &res["sec-1"].prefix;
+
+        // Primary include-all groups exclude secondary peko-sub- entries.
+        let groups = config["proxy-groups"].as_sequence().unwrap();
+        let primary_all = groups
+            .iter()
+            .find(|g| g["name"].as_str() == Some("PrimaryAll"))
+            .unwrap();
+        assert_eq!(primary_all["exclude-filter"].as_str(), Some("^peko-sub-"));
+        let primary_excl = groups
+            .iter()
+            .find(|g| g["name"].as_str() == Some("PrimaryExcl"))
+            .unwrap();
+        assert_eq!(
+            primary_excl["exclude-filter"].as_str(),
+            Some("(?:Traffic)|^peko-sub-")
+        );
+
+        // Secondary YAML `<<` + include-all expands ONLY secondary's own matching proxies and injects provider.
+        let sec_hk_name = format!("{prefix}-SecHK");
+        let sec_hk = groups
+            .iter()
+            .find(|g| g["name"].as_str() == Some(sec_hk_name.as_str()))
+            .unwrap();
+        assert!(sec_hk.get("include-all").is_none());
+        let members: Vec<&str> = sec_hk["proxies"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        assert!(members.contains(&format!("{prefix}-香港 Sec-01").as_str()));
+        assert!(members.contains(&format!("{prefix}-香港 Sec-SS").as_str()));
+        assert!(!members.iter().any(|m| m.contains("Primary")));
+        assert!(!members.iter().any(|m| m.contains("美国")));
+        let use_list: Vec<&str> = sec_hk["use"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        assert_eq!(use_list, vec![format!("{prefix}-SubPool")]);
+
+        // exclude-type: ss removes shadowsocks leaf proxy from expansion.
+        let sec_filt_name = format!("{prefix}-SecFilteredExcl");
+        let sec_filt = groups
+            .iter()
+            .find(|g| g["name"].as_str() == Some(sec_filt_name.as_str()))
+            .unwrap();
+        let filt_members: Vec<&str> = sec_filt["proxies"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        assert_eq!(filt_members, vec![format!("{prefix}-香港 Sec-01")]);
+
+        // Secondary include-all-providers binds only non-scoped secondary providers and drops flag.
+        let sec_prov_group = groups
+            .iter()
+            .find(|g| g["name"].as_str() == Some(format!("{prefix}-SecProviders").as_str()))
+            .unwrap();
+        assert!(sec_prov_group.get("include-all-providers").is_none());
+        assert_eq!(
+            sec_prov_group["use"].as_sequence().unwrap()[0].as_str(),
+            Some(format!("{prefix}-SubPool").as_str())
+        );
+
+        // Secondary proxy-providers gain source-id, source-label, scoped: true, and isolated path.
+        let sub_pool = &config["proxy-providers"][format!("{prefix}-SubPool")];
+        assert_eq!(sub_pool["source-id"].as_str(), Some("sec-1"));
+        assert_eq!(sub_pool["source-label"].as_str(), Some("Airport Two"));
+        assert_eq!(sub_pool["scoped"].as_bool(), Some(true));
+        assert_eq!(
+            sub_pool["path"].as_str(),
+            Some(format!("peko-sub/{prefix}/providers/pool.yaml").as_str())
+        );
+        let scoped_pool = &config["proxy-providers"][format!("{prefix}-ScopedPool")];
+        assert_eq!(scoped_pool["source-id"].as_str(), Some("sec-1"));
+        assert_eq!(scoped_pool["scoped"].as_bool(), Some(true));
+        assert_eq!(
+            scoped_pool["path"].as_str(),
+            Some(format!("peko-sub/{prefix}/etc/bad.yaml").as_str())
+        );
     }
 }

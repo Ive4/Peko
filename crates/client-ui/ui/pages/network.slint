@@ -1,4 +1,4 @@
-import { PageSurface } from "../components/motion.slint";
+import { PageSurface, BusySpinner } from "../components/motion.slint";
 import { UiData, UiActions, Intent } from "../state.slint";
 import { Theme } from "../theme/palette.slint";
 import { PageScroll, ContentPanel, ActionButton, Field, Paragraph, Caption, Divider } from "../components/controls.slint";
@@ -42,7 +42,12 @@ export component NetworkPage inherits PageSurface {
                         clicked => { root.open-pac-settings(); }
                     }
                 }
-                if UiData.pac-busy: Paragraph { text: @tr("正在处理 PAC 请求…"); }
+                if UiData.pac-busy: HorizontalLayout {
+                    spacing: 6px;
+                    cross-axis-alignment: center;
+                    BusySpinner { size: 14px; fill: Theme.accent; }
+                    Paragraph { text: @tr("正在处理 PAC 请求…"); }
+                }
                 if UiData.pac-loaded: VerticalLayout {
                     spacing: 5px;
                     Paragraph { text: @tr("当前来源") + " · " + UiData.pac-source; }
@@ -54,7 +59,7 @@ export component NetworkPage inherits PageSurface {
                 HorizontalLayout {
                     spacing: Theme.content-gap; alignment: start;
                     ActionButton {
-                        text: @tr("读取 PAC 状态"); enabled: !UiData.pac-busy;
+                        text: @tr("读取 PAC 状态"); busy: UiData.pac-busy && (UiData.pac-action == "status" || UiData.pac-action == ""); enabled: !UiData.pac-busy;
                         clicked => { UiActions.dispatch(Intent.pac-status, "", ""); }
                     }
                 }
@@ -69,7 +74,7 @@ export component NetworkPage inherits PageSurface {
                         enabled: UiData.pac-loaded && !UiData.pac-busy;
                     }
                     ActionButton {
-                        text: @tr("预览"); primary: true; enabled: UiData.pac-loaded && !UiData.pac-busy && UiData.pac-target != "";
+                        text: @tr("预览"); primary: true; busy: UiData.pac-busy && UiData.pac-action == "preview"; enabled: UiData.pac-loaded && !UiData.pac-busy && UiData.pac-target != "";
                         clicked => { UiActions.dispatch(Intent.pac-preview, "", ""); }
                     }
                 }
@@ -91,6 +96,12 @@ export component NetworkPage inherits PageSurface {
                     }
                 }
                 parameters := NetworkToolOptions { tool: UiData.network-tool; enabled: !UiData.probing; }
+                if UiData.probing: HorizontalLayout {
+                    spacing: 6px;
+                    cross-axis-alignment: center;
+                    BusySpinner { size: 14px; fill: Theme.accent; }
+                    Caption { text: @tr("正在检测…"); color: Theme.secondary; }
+                }
                 VerticalLayout {
                     spacing: 0px;
                     for line in UiData.network-results: VerticalLayout {

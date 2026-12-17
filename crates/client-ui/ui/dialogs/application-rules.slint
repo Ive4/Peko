@@ -1,6 +1,7 @@
 import { Theme } from "../theme/palette.slint";
 import { UiData, UiActions, Intent } from "../state.slint";
 import { ActionButton, Caption, ContentPanel, Field, Label, Paragraph, Select, Toggle } from "../components/controls.slint";
+import { TargetSelect } from "../components/desktop-target-select.slint";
 
 export component ApplicationRulesEditor inherits VerticalLayout {
     spacing: Theme.page-gap;
@@ -18,6 +19,7 @@ export component ApplicationRulesEditor inherits VerticalLayout {
         ActionButton {
             geometry-key: "desktop-application-rules-refresh";
             modal-control: true; compact: true; quiet: true; text: @tr("刷新");
+            busy: UiData.application-rules-busy;
             enabled: !UiData.application-rules-busy && UiData.application-rules-profile != "";
             clicked => { UiActions.dispatch(Intent.application-rules-refresh, "", ""); }
         }
@@ -25,6 +27,10 @@ export component ApplicationRulesEditor inherits VerticalLayout {
     if UiData.application-rules-applied != "": Paragraph {
         text: @tr("已生效代次 {}", UiData.application-rules-applied);
         color: Theme.success; font-size: Theme.detail-size; wrap: char-wrap;
+    }
+    if UiData.application-rules-combined-hint != "": Paragraph {
+        text: UiData.application-rules-combined-hint;
+        color: Theme.warning; font-size: Theme.detail-size;
     }
     Paragraph {
         text: @tr("支持精确路径、目录内同名（适配版本子目录）或仅按进程名匹配。独立联网的辅助程序请分别添加。");
@@ -36,11 +42,16 @@ export component ApplicationRulesEditor inherits VerticalLayout {
             HorizontalLayout {
                 spacing: Theme.content-gap; cross-axis-alignment: center;
                 Caption { text: @tr("未指定应用的默认出口"); }
-                Select {
+                TargetSelect {
                     geometry-key: "desktop-application-rules-default-target";
                     popup-context: UiData.application-rules-target-context;
                     modal-control: true; horizontal-stretch: 1;
+                    align-popup-end: true;
+                    minimum-popup-width: 560px * Theme.text-scale;
                     enabled: UiData.application-rules-writable;
+                    selected-index: UiData.application-rules-default-target-index;
+                    selected-category-index: UiData.application-rules-default-target-category;
+                    groups: UiData.application-rules-target-groups;
                     options: UiData.application-rules-targets;
                     value: UiData.application-rules-default-target-label;
                     selected(target, value) => { UiActions.dispatch(Intent.application-rules-default-target, UiData.application-rules-target-context + ":" + target, ""); }
@@ -109,12 +120,18 @@ export component ApplicationRulesEditor inherits VerticalLayout {
             HorizontalLayout {
                 spacing: Theme.content-gap; cross-axis-alignment: center;
                 Caption { text: @tr("出口"); }
-                Select {
+                TargetSelect {
                     geometry-key: "desktop-application-rules-target:" + index;
                     popup-context: UiData.application-rules-target-context;
                     modal-control: true; horizontal-stretch: 1;
+                    align-popup-end: true;
+                    minimum-popup-width: 560px * Theme.text-scale;
                     enabled: UiData.application-rules-writable;
-                    options: UiData.application-rules-targets; value: rule.target-label;
+                    selected-index: rule.target-index;
+                    selected-category-index: rule.target-category;
+                    groups: UiData.application-rules-target-groups;
+                    options: UiData.application-rules-targets;
+                    value: rule.target-label;
                     selected(target, value) => { UiActions.dispatch(Intent.application-rules-target, rule.path, UiData.application-rules-target-context + ":" + target); }
                 }
                 ActionButton {

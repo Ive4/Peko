@@ -758,6 +758,7 @@ impl App {
             self.backup_available()
         );
         set!(get_backup_busy, set_backup_busy, self.backup_busy);
+        text!(get_backup_action, set_backup_action, self.backup_action);
         set!(
             get_backup_portable,
             set_backup_portable,
@@ -826,6 +827,17 @@ impl App {
         );
         self.present_protection(data);
         set!(get_working, set_working, self.working);
+        text!(get_working_action, set_working_action, &self.working_action);
+        set!(
+            get_subscription_busy,
+            set_subscription_busy,
+            self.subscription_busy
+        );
+        text!(
+            get_subscription_updating_id,
+            set_subscription_updating_id,
+            self.subscription_updating_id.as_deref().unwrap_or("")
+        );
         set!(get_geo_updating, set_geo_updating, self.geo_updating);
         set!(get_exiting, set_exiting, self.exiting);
         set!(get_dark, set_dark, self.dark);
@@ -1333,6 +1345,7 @@ impl App {
         set!(get_pac_open, set_pac_open, pac.open);
         set!(get_pac_loaded, set_pac_loaded, status.is_some());
         set!(get_pac_busy, set_pac_busy, pac.busy);
+        text!(get_pac_action, set_pac_action, pac.action);
         set!(
             get_pac_mutable,
             set_pac_mutable,
@@ -2595,12 +2608,13 @@ impl App {
         } else if let Some(editor) = &self.application_capture.editor {
             kind = 19;
             self.present_application_capture_dialog(data, editor);
-        } else if let Some(editor) = &self.application_rules.editor {
-            kind = if self.page != Page::ApplicationProxy {
-                18
-            } else {
-                0
-            };
+        } else if let Some(editor) = self
+            .application_rules
+            .editor
+            .as_ref()
+            .filter(|_| self.page != Page::ApplicationProxy)
+        {
+            kind = 18;
             self.present_application_rules_dialog(data, editor);
         } else if let Some(profile) = self
             .rule_state
@@ -2829,6 +2843,11 @@ impl App {
             data.set_modal_accept(messages::button_done(language).into());
         } else {
             kind = 0;
+        }
+        if kind == 0
+            && let Some(editor) = &self.application_rules.editor
+        {
+            self.present_application_rules_dialog(data, editor);
         }
         data.set_modal(kind);
     }

@@ -1407,3 +1407,90 @@ fn desktop_named_rule_groups_validate_consistency_and_uniqueness() {
     });
     assert!(validate(&[blank_name]).is_err());
 }
+
+#[test]
+fn process_name_matches_macos_app_bundle_executables_and_helpers() {
+    use super::macos_app_bundle_name;
+
+    assert_eq!(
+        macos_app_bundle_name("/Applications/IME.app/Contents/MacOS/Telegram"),
+        Some("IME")
+    );
+    assert_eq!(
+        macos_app_bundle_name(
+            "/Applications/IME.app/Contents/Frameworks/IME Helper (Renderer).app/Contents/MacOS/IME Helper (Renderer)"
+        ),
+        Some("IME")
+    );
+    assert_eq!(macos_app_bundle_name("/Applications/iMe.app"), Some("iMe"));
+    assert_eq!(macos_app_bundle_name("/Users/foo/Bar.app/sub/bin"), None);
+    assert_eq!(macos_app_bundle_name("IME"), None);
+
+    let ime_rule = Rule {
+        image_path: "IME".into(),
+        match_mode: MatchMode::ProcessName,
+        match_directory: None,
+        target: Target {
+            kind: TargetKind::Direct,
+            ..Default::default()
+        },
+        reject_missing: true,
+        group: None,
+    };
+    let follow_helper = Rule::exact(
+        "/Applications/iMe.app/Contents/MacOS/Telegram",
+        Target {
+            kind: TargetKind::Follow,
+            ..Default::default()
+        },
+        true,
+    );
+    validate(&[ime_rule.clone(), follow_helper.clone()]).unwrap();
+    let mut cfg_settings = Settings {
+        udp: true,
+        ..Default::default()
+    };
+    cfg_settings.desktop_application_rules.insert(
+        PROFILE.into(),
+        Arc::new(vec![ime_rule.clone(), follow_helper]),
+    );
+    let compiled = compile(SOURCE, &cfg_settings, true);
+    let emitted: Vec<&str> = compiled[RULES]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .map(|entry| entry.as_str().unwrap())
+        .collect();
+    assert!(emitted[0].contains("Telegram") && emitted[0].ends_with(",PASS"));
+
+    let payload = runtime_config(SOURCE, &settings(ime_rule.clone())).unwrap();
+    let tun = parse_profile(
+        &runtime_for_ingress(SOURCE, &payload, &settings(ime_rule), PROFILE, Ingress::Tun).unwrap(),
+    )
+    .unwrap();
+    let pattern = route(&tun)
+        .strip_prefix("AND,((IN-TYPE,TUN),(PROCESS-PATH-REGEX,")
+        .unwrap()
+        .strip_suffix(")),DIRECT")
+        .unwrap();
+    let re = regex::RegexBuilder::new(pattern)
+        .case_insensitive(true)
+        .build()
+        .unwrap();
+    for matched in [
+        "/Applications/IME.app/Contents/MacOS/IME",
+        "/Applications/IME.app/Contents/MacOS/Telegram",
+        "/Applications/iMe.app/Contents/Frameworks/IME Helper (Renderer).app/Contents/MacOS/IME Helper (Renderer)",
+        r"C:\Apps\IME\IME",
+        "IME",
+    ] {
+        assert!(re.is_match(matched), "expected match: {matched}");
+    }
+    for unmatched in [
+        "/Applications/OtherIME.app/Contents/MacOS/Telegram",
+        "/Applications/MyIME",
+        "/Applications/IME.app.bak/Contents/MacOS/Telegram",
+    ] {
+        assert!(!re.is_match(unmatched), "unexpected match: {unmatched}");
+    }
+}

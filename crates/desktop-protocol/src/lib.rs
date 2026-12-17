@@ -90,7 +90,7 @@ impl<T: Clone> List<T> {
 }
 include!(concat!(env!("OUT_DIR"), "/contract.rs"));
 
-pub const PROTOCOL: u32 = 57;
+pub const PROTOCOL: u32 = 58;
 pub const LIMIT: usize = 8 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Size {
@@ -384,8 +384,29 @@ mod tests {
             target_missing: false,
             passthrough: false,
             show_missing: true,
+            target_index: 3,
+            target_category: 1,
         };
         data.set_application_rules_rows(vec![application.clone()].into());
+        data.set_application_rules_target_groups(
+            vec![TargetCategoryItem {
+                key: "sub:sec1".into(),
+                label: "备用订阅".into(),
+                count: "1".into(),
+                items: vec![TargetOptionItem {
+                    index: 3,
+                    label: "超长节点名 HK-IPLC-01".into(),
+                    badge: "节点".into(),
+                    full_label: "备用订阅 · 节点 · 超长节点名 HK-IPLC-01".into(),
+                }]
+                .into(),
+            }]
+            .into(),
+        );
+        data.set_application_rules_default_target_index(0);
+        data.set_application_rules_default_target_category(0);
+        data.set_application_rules_combined_hint("combined".into());
+        data.set_traffic_detail_rule_selected_category(0);
         data.set_application_rules_match_modes(
             vec!["精确路径".into(), "目录内同名".into(), "仅按进程名".into()].into(),
         );
@@ -504,6 +525,11 @@ mod tests {
         data.set_import_mode("plugin".into());
         data.set_core_starting(true);
         data.set_core_reloading(true);
+        data.set_working_action("activate:sub-plugin".into());
+        data.set_subscription_busy(true);
+        data.set_subscription_updating_id("sub-plugin".into());
+        data.set_backup_action("upload".into());
+        data.set_pac_action("save".into());
         data.set_edit_is_plugin(true);
         data.set_notice_reauth_profile("sub-plugin".into());
         data.set_notice_update_actions(true);
@@ -582,6 +608,22 @@ mod tests {
         }
         assert!(decoded.application_rules_dirty);
         assert_eq!(decoded.application_rules_target_context, "37");
+        assert_eq!(decoded.application_rules_default_target_index, 0);
+        assert_eq!(decoded.application_rules_default_target_category, 0);
+        assert_eq!(decoded.application_rules_combined_hint, "combined");
+        assert_eq!(decoded.traffic_detail_rule_selected_category, 0);
+        assert_eq!(decoded.application_rules_target_groups.row_count(), 1);
+        assert_eq!(
+            decoded
+                .application_rules_target_groups
+                .row_data(0)
+                .unwrap()
+                .items
+                .row_data(0)
+                .unwrap()
+                .label,
+            "超长节点名 HK-IPLC-01"
+        );
         assert_eq!(
             decoded.application_rules_default_target_label,
             "订阅 · 备用"
@@ -668,6 +710,11 @@ mod tests {
         assert_eq!(decoded.import_mode, "plugin");
         assert!(decoded.core_starting);
         assert!(decoded.core_reloading);
+        assert_eq!(decoded.working_action, "activate:sub-plugin");
+        assert!(decoded.subscription_busy);
+        assert_eq!(decoded.subscription_updating_id, "sub-plugin");
+        assert_eq!(decoded.backup_action, "upload");
+        assert_eq!(decoded.pac_action, "save");
         assert!(decoded.edit_is_plugin);
         assert_eq!(decoded.notice_reauth_profile, "sub-plugin");
         assert!(decoded.notice_update_actions);

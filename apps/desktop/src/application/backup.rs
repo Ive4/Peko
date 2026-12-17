@@ -155,6 +155,13 @@ impl App {
         };
         let uploading = matches!(operation, Command::BackupRemoteUpload { .. });
         self.backup_busy = true;
+        self.backup_action = match &operation {
+            Command::BackupCreate { .. } => "export",
+            Command::BackupPreview { .. } => "preview",
+            Command::BackupRemoteUpload { .. } => "upload",
+            Command::BackupRemotePreview { .. } => "remote-preview",
+            _ => "",
+        };
         Task::perform(
             async move {
                 let response = desktop_backup_request(&engine, operation)
@@ -174,6 +181,7 @@ impl App {
 
     pub(super) fn finish_backup(&mut self, reply: Reply) {
         self.backup_busy = false;
+        self.backup_action = "";
         if self.exiting {
             return;
         }

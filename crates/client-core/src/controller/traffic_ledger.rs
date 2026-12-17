@@ -1,5 +1,5 @@
 use super::{Api, decode_json};
-use crate::config::multi_subscription::strip_secondary_prefix;
+use crate::config::multi_subscription::{strip_any_secondary_prefix, strip_secondary_prefix};
 use anyhow::Result;
 use chrono::{Duration, NaiveDate};
 use reqwest::Method;
@@ -281,6 +281,17 @@ pub fn display_policy_name<'a>(policy: &'a str, source: &str) -> &'a str {
     strip_secondary_prefix(policy, source)
 }
 
+/// Strip internal `peko-sub-<hash>(-<digits>)?-` prefixes from every hop of a group chain.
+pub fn display_group_name(raw: &str) -> String {
+    if !raw.contains("peko-sub-") {
+        return raw.to_owned();
+    }
+    raw.split(" → ")
+        .map(strip_any_secondary_prefix)
+        .collect::<Vec<_>>()
+        .join(" → ")
+}
+
 impl Api {
     pub async fn traffic_ledger(&self, query: &TrafficLedgerQuery) -> Result<TrafficLedgerReport> {
         let mut url = self.url(&["traffic", "ledger"])?;
@@ -427,5 +438,14 @@ mod tests {
         assert_eq!(parsed_v2.rows[0].group, "Proxy → Auto");
         assert_eq!(parsed_v2.db_size_bytes, 65536);
         assert_eq!(parsed_v2.others.unwrap().count, 2);
+    }
+
+    #[test]
+    fn display_group_name_strips_secondary_prefixes_from_chain() {
+        assert_eq!(
+            display_group_name("peko-sub-deadbeef-Proxy → peko-sub-deadbeef-1-Auto"),
+            "Proxy → Auto"
+        );
+        assert_eq!(display_group_name("Proxy → Auto"), "Proxy → Auto");
     }
 }

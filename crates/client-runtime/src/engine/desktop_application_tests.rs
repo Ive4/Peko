@@ -1038,6 +1038,72 @@ async fn desktop_application_rules_runtime_source_uses_the_saved_or_applied_cand
     assert!(live.applied && live.text.contains("local-application-rules:"));
 }
 
+#[tokio::test]
+async fn desktop_application_rules_save_does_not_reapply_profile_extension() {
+    use peko_client_core::config::profile_extensions::{
+        ExtensionMode, ProfileExtension, ScriptApproval,
+    };
+
+    let (_root, mut engine, id) = fixture();
+    let controller = attach(&mut engine, &id).await;
+    let draft = ProfileExtension {
+        mode: ExtensionMode::Script,
+        script: Some(ScriptApproval {
+            script_id: uuid::Uuid::new_v4(),
+            content_sha256: "a".repeat(64),
+        }),
+        ..Default::default()
+    };
+    let composed = "proxies: [{name: ExtLeaf, type: socks5, server: 192.0.2.1, port: 1080}]\nrules: ['MATCH,ExtLeaf']\n";
+    let applied = engine
+        .store
+        .persist_profile_extension(&id, RAW, draft, composed, std::collections::BTreeMap::new())
+        .unwrap();
+    engine
+        .settings
+        .profile_extensions
+        .insert(id.clone(), Arc::new(applied));
+    engine.store.save_settings(&engine.settings).unwrap();
+
+    let doc = engine
+        .desktop_application_rules_document(&id)
+        .await
+        .unwrap();
+    let rule = Rule {
+        image_path: "IME".into(),
+        match_mode: MatchMode::ProcessName,
+        match_directory: None,
+        target: Target {
+            kind: TargetKind::Direct,
+            ..Target::default()
+        },
+        reject_missing: true,
+        group: None,
+    };
+    engine
+        .save_desktop_application_rules(Change {
+            profile: id.clone(),
+            expected_source_digest: doc.source_digest,
+            expected_rules_revision: doc.rules_revision,
+            rules: vec![rule],
+            default_target: Default::default(),
+            default_reject_missing: true,
+        })
+        .await
+        .unwrap()
+        .unwrap();
+
+    let state = controller.lock().unwrap();
+    assert!(
+        state.yaml["proxies"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .any(|proxy| proxy["name"].as_str() == Some("ExtLeaf")),
+        "composed extension payload must be applied cleanly without snapshot mismatch"
+    );
+}
+
 #[cfg(windows)]
 #[tokio::test]
 async fn desktop_application_rules_protection_rejects_accepted_reload_without_tun() {

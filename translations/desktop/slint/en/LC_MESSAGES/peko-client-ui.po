@@ -2794,3 +2794,9 @@ msgstr "Apply"
 msgid "已保存并应用分流调整"
 msgstr "Routing adjustment saved and applied"
 
+msgid "正在导入订阅，请稍候…"
+msgstr "Importing subscription, please wait…"
+
+msgid "正在保存订阅，请稍候…"
+msgstr "Saving subscription, please wait…"
+

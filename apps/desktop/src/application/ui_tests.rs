@@ -152,7 +152,7 @@ fn desktop_application_rules_editor_refreshes_a_save_observed_before_a_newer_pol
         &baseline.rules[0].image_path,
         "false",
     );
-    let _ = app.ui_intent(Intent::Confirm, "", "");
+    let _ = app.ui_intent(Intent::ApplicationRulesSave, "", "");
     let generation = app.application_rules.generation;
     let mut second = desktop_applied_rules_document("r2");
     second.rules[0].reject_missing = false;
@@ -416,7 +416,7 @@ fn desktop_application_rules_editor_preserves_draft() {
         "直连"
     );
     act(Intent::ApplicationRulesSearch, "", "");
-    act(Intent::Confirm, "", "");
+    act(Intent::ApplicationRulesSave, "", "");
     reply(Message::ApplicationRulesSaved(
         generation,
         Err("fixture reload failed".into()),
@@ -431,7 +431,7 @@ fn desktop_application_rules_editor_preserves_draft() {
     ));
     present();
     assert!(data.get_modal_can_accept());
-    act(Intent::Confirm, "", "");
+    act(Intent::ApplicationRulesSave, "", "");
     reply(Message::ApplicationRulesSaved(
         generation,
         Err("应用规则已被另一客户端修改，请刷新后重试".into()),
@@ -447,7 +447,7 @@ fn desktop_application_rules_editor_preserves_draft() {
         Ok(Some(refreshed.clone())),
     ));
     present();
-    act(Intent::CancelConfirm, "", "");
+    act(Intent::Navigate, "9", "");
     assert_eq!(data.get_modal(), 1);
     act(Intent::CancelConfirm, "", "");
     assert_eq!(data.get_application_rules_rows().row_count(), 2);
@@ -456,7 +456,7 @@ fn desktop_application_rules_editor_preserves_draft() {
     present();
     assert_eq!(data.get_application_rules_rows().row_count(), 0);
     assert!(!data.get_modal_can_accept());
-    act(Intent::CancelConfirm, "", "");
+    act(Intent::Navigate, "9", "");
     assert_eq!(data.get_modal(), 0);
     act(Intent::ApplicationRulesOpen, "", "");
     reply(Message::ApplicationRulesLoaded(
@@ -494,7 +494,7 @@ fn desktop_application_rules_editor_keeps_a_null_save_ack_unconfirmed() {
         desktop_view::Picker::Application(generation),
         Ok(Some(path.into())),
     ));
-    let _ = app.ui_intent(Intent::Confirm, "", "");
+    let _ = app.ui_intent(Intent::ApplicationRulesSave, "", "");
     doc.rules.push(Rule::exact(path, Target::default(), true));
     doc.status = Status::Applied;
     doc.rules_revision = "r2".into();
@@ -563,7 +563,7 @@ fn desktop_application_rules_editor_explains_availability() {
         path,
         &format!("{}:1", data.get_application_rules_target_context()),
     );
-    let _ = app.ui_intent(Intent::Confirm, "", "");
+    let _ = app.ui_intent(Intent::ApplicationRulesSave, "", "");
     let generation = app.application_rules.generation;
     doc.rules[0].target = doc.targets[1].clone();
     doc.status = Status::Applied;
@@ -602,7 +602,7 @@ fn desktop_application_rules_editor_explains_availability() {
         path,
         &format!("{}:2", data.get_application_rules_target_context()),
     );
-    let _ = app.ui_intent(Intent::Confirm, "", "");
+    let _ = app.ui_intent(Intent::ApplicationRulesSave, "", "");
     let _ = app.update(Message::ApplicationRulesSaved(
         generation,
         Err("fixture change and rollback failed".into()),
@@ -621,7 +621,7 @@ fn desktop_application_rules_editor_explains_availability() {
     app.present_slint(&data, &mut models);
     assert!(data.get_modal_description().contains("has not confirmed"));
     assert!(data.get_modal_can_accept());
-    let _ = app.ui_intent(Intent::Confirm, "", "");
+    let _ = app.ui_intent(Intent::ApplicationRulesSave, "", "");
     let mut other_document = doc;
     other_document.source_digest = "source-2".into();
     let _ = app.update(Message::ApplicationRulesSaved(
@@ -844,7 +844,7 @@ fn desktop_application_rules_editor_edits_saves_and_reverts_default_target() {
         "",
     );
     let _ = app.ui_intent(Intent::ApplicationRulesDefaultMissing, "false", "");
-    let _ = app.ui_intent(Intent::Confirm, "", "");
+    let _ = app.ui_intent(Intent::ApplicationRulesSave, "", "");
     let generation = app.application_rules.generation;
     let mut saved_doc = doc.clone();
     saved_doc.status = Status::Applied;
@@ -10173,6 +10173,197 @@ fn connection_route_app_navigates_to_application_proxy_and_adds_process_rule() {
 }
 
 #[test]
+fn application_proxy_page_preserves_data_on_escape_delete_backspace_and_cancel_confirm() {
+    use peko::control::CaptureStatus;
+    use peko_client_core::application_scope::{Scope, ScopeMode};
+    use slint::platform::{Key, WindowEvent};
+
+    ui_testing::initialize(950, 700);
+    let window = AppWindow::new().unwrap();
+    let data = window.global::<UiData>();
+    let models = RefCell::new(ViewModels::default());
+    models.borrow().attach(&data);
+    let mut fixture = fixture(Page::Home);
+    fixture.snapshot.tun = true;
+    fixture.snapshot.mode = "rule".into();
+    let app = std::rc::Rc::new(RefCell::new(fixture));
+    let handler = app.clone();
+    window
+        .global::<UiActions>()
+        .on_dispatch(move |intent, a, b| {
+            let _ = handler.borrow_mut().ui_intent(intent, &a, &b);
+        });
+    let present = || app.borrow().present_slint(&data, &mut models.borrow_mut());
+    let dispatch_key = |key: Key| {
+        window
+            .window()
+            .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        window
+            .window()
+            .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+        present();
+    };
+
+    let _ = app.borrow_mut().ui_intent(Intent::Navigate, "10", "");
+    assert_eq!(app.borrow().page, Page::ApplicationProxy);
+    let doc = desktop_applied_rules_document("r1");
+    let _ = app
+        .borrow_mut()
+        .update(Message::ApplicationRulesLoaded(1, Ok(Some(doc))));
+    present();
+    track_targets(&window);
+    window.show().unwrap();
+    motion_frame(&window, 300);
+
+    assert_eq!(data.get_application_rules_rows().row_count(), 1);
+    assert!(!data.get_application_rules_profile_label().is_empty());
+
+    // Escape, Delete, Backspace, and stray CancelConfirm before focusing search keep page data intact.
+    dispatch_key(Key::Escape);
+    dispatch_key(Key::Delete);
+    dispatch_key(Key::Backspace);
+    let _ = app.borrow_mut().ui_intent(Intent::CancelConfirm, "", "");
+    present();
+    assert!(app.borrow().application_rules.editor.is_some());
+    assert_eq!(data.get_application_rules_rows().row_count(), 1);
+    assert!(!data.get_application_rules_profile_label().is_empty());
+    assert!(data.get_application_rules_query().is_empty());
+
+    // Focus the search field and repeat Delete, Backspace, Escape.
+    click_target(&window, "field:page-search");
+    motion_frame(&window, 100);
+    dispatch_key(Key::Delete);
+    dispatch_key(Key::Backspace);
+    dispatch_key(Key::Escape);
+    assert!(app.borrow().application_rules.editor.is_some());
+    assert_eq!(data.get_application_rules_rows().row_count(), 1);
+    assert!(!data.get_application_rules_profile_label().is_empty());
+    assert!(data.get_application_rules_query().is_empty());
+
+    // Focus via focus-id revision and check Delete/Backspace again.
+    data.set_focus_target("page-search".into());
+    data.set_focus_revision(data.get_focus_revision().wrapping_add(1));
+    motion_frame(&window, 100);
+    dispatch_key(Key::Delete);
+    dispatch_key(Key::Backspace);
+    assert!(app.borrow().application_rules.editor.is_some());
+    assert_eq!(data.get_application_rules_rows().row_count(), 1);
+
+    // Escape closes the running-processes picker without dropping page rules.
+    let _ = app
+        .borrow_mut()
+        .ui_intent(Intent::ApplicationRulesPickerToggle, "", "");
+    present();
+    assert!(data.get_application_rules_picker_open());
+    dispatch_key(Key::Escape);
+    assert!(!data.get_application_rules_picker_open());
+    assert!(app.borrow().application_rules.editor.is_some());
+    assert_eq!(data.get_application_rules_rows().row_count(), 1);
+
+    // Opening capture modal from Page::ApplicationProxy and pressing Escape closes only the modal.
+    let _ = app
+        .borrow_mut()
+        .ui_intent(Intent::ApplicationCaptureOpen, "", "");
+    let _ = app.borrow_mut().update(Message::ApplicationCaptureLoaded(
+        1,
+        Ok(Some(capture_state(
+            CaptureStatus::Stopped,
+            vec![ScopeMode::All, ScopeMode::Only, ScopeMode::Exclude],
+            None,
+            Scope {
+                mode: ScopeMode::All,
+                app_ids: Default::default(),
+            },
+            None,
+            1,
+            true,
+        ))),
+    ));
+    present();
+    assert_eq!(data.get_modal(), 19);
+    assert!(app.borrow().application_capture.editor.is_some());
+    dispatch_key(Key::Escape);
+    assert_eq!(data.get_modal(), 0);
+    assert!(app.borrow().application_capture.editor.is_none());
+    assert!(app.borrow().application_rules.editor.is_some());
+    assert_eq!(data.get_application_rules_rows().row_count(), 1);
+
+    // Control and function-key PUA characters in search queries are stripped.
+    let _ = app.borrow_mut().ui_intent(
+        Intent::ApplicationRulesSearch,
+        "\u{007f}\u{0008}\u{f728}",
+        "",
+    );
+    present();
+    assert!(data.get_application_rules_query().is_empty());
+    assert_eq!(data.get_application_rules_rows().row_count(), 1);
+    window.hide().unwrap();
+}
+
+#[test]
+fn application_proxy_page_reloads_rules_after_window_close_and_reopen() {
+    ui_testing::initialize(950, 700);
+    let window = AppWindow::new().unwrap();
+    let data = window.global::<UiData>();
+    let mut models = ViewModels::default();
+    models.attach(&data);
+    let mut app = fixture(Page::Home);
+    app.snapshot.tun = true;
+    app.snapshot.mode = "rule".into();
+    #[cfg(target_os = "macos")]
+    {
+        app.mac_reopen_ready = true;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        app.tray_startup = Some(tray::Startup::new(
+            Duration::from_millis(1),
+            app.presentation_language,
+        ));
+    }
+
+    let _ = app.ui_intent(Intent::Navigate, "10", "");
+    let doc = desktop_applied_rules_document("r1");
+    let _ = app.update(Message::ApplicationRulesLoaded(1, Ok(Some(doc.clone()))));
+    app.present_slint(&data, &mut models);
+    assert_eq!(data.get_application_rules_rows().row_count(), 1);
+
+    // Closing the window to Tray/Dock clears the editor without exiting.
+    let id = runtime::window::Id::unique();
+    let _ = app.update(Message::Window((
+        id,
+        runtime::window::Event::CloseRequested,
+    )));
+    assert!(!app.exiting);
+    assert!(app.application_rules.editor.is_none());
+
+    // Reopening via ShowWindow(Some(id)) recreates the editor and restores rows once loaded.
+    let _ = app.update(Message::ShowWindow(Some(id)));
+    assert!(app.application_rules.editor.is_some());
+    let _ = app.update(Message::ApplicationRulesLoaded(2, Ok(Some(doc.clone()))));
+    app.present_slint(&data, &mut models);
+    assert_eq!(data.get_application_rules_rows().row_count(), 1);
+
+    // Also verify ShowWindow(None) and Window Focused recovery when editor is absent.
+    let _ = app.finish_application_rules(application_rules_view::Leave::Close);
+    assert!(app.application_rules.editor.is_none());
+    let _ = app.update(Message::ShowWindow(None));
+    assert!(app.application_rules.editor.is_some());
+    let _ = app.update(Message::ApplicationRulesLoaded(3, Ok(Some(doc.clone()))));
+    app.present_slint(&data, &mut models);
+    assert_eq!(data.get_application_rules_rows().row_count(), 1);
+
+    let _ = app.finish_application_rules(application_rules_view::Leave::Close);
+    assert!(app.application_rules.editor.is_none());
+    let _ = app.update(Message::Window((id, runtime::window::Event::Focused)));
+    assert!(app.application_rules.editor.is_some());
+    let _ = app.update(Message::ApplicationRulesLoaded(4, Ok(Some(doc))));
+    app.present_slint(&data, &mut models);
+    assert_eq!(data.get_application_rules_rows().row_count(), 1);
+    window.hide().unwrap();
+}
+
+#[test]
 fn proxies_page_maps_synthesized_sub_prefix_and_filters_by_subscription() {
     use peko::api::{Proxies, Proxy};
     use sha2::{Digest, Sha256};
@@ -11708,5 +11899,97 @@ fn settings_browser_extension_section_presents_guide_and_dispatches_intents() {
         recorded[2],
         (Intent::BrowserExtensionUninstall, "".into(), "".into())
     );
+    window.hide().unwrap();
+}
+
+#[test]
+fn desktop_application_rules_target_select_switches_subscription_categories_for_long_names() {
+    use peko::control::DesktopApplicationRulesStatus as Status;
+    use peko_client_core::config::multi_subscription::SecondaryProfile;
+    use peko_client_core::desktop_application_rules::{MatchMode, Rule, targets_with_context};
+
+    ui_testing::initialize(950, 700);
+    let window = AppWindow::new().unwrap();
+    let data = window.global::<UiData>();
+    let mut models = ViewModels::default();
+    models.attach(&data);
+    let mut app = fixture(Page::Settings);
+    app.snapshot.tun = true;
+    app.snapshot.mode = "rule".into();
+
+    let sec_id = "sub-sec-long".to_owned();
+    let long_node_name = "Ultra-Long-Multi-Region-IPLC-Premium-Endpoint-01-Complete-Display";
+    app.profiles.push(peko::config::Profile {
+        age_secret_key: None,
+        id: sec_id.clone(),
+        name: "备用机场".into(),
+        source: "https://backup.example/sub".into(),
+        updated: 0,
+        usage: None,
+        builtin: false,
+    });
+    let sec_raw = format!(
+        "proxies:\n  - {{ name: \"{long_node_name}\", type: socks5, server: 198.51.100.9, port: 1080 }}\nrules:\n  - MATCH,{long_node_name}\n"
+    );
+    let mut doc = desktop_application_document(Status::Applied);
+    doc.targets = targets_with_context(
+        "proxies: []\nrules: ['MATCH,DIRECT']\n",
+        &[],
+        &[SecondaryProfile {
+            id: &sec_id,
+            name: "备用机场",
+            raw: &sec_raw,
+        }],
+    )
+    .unwrap();
+    let long_target_idx = doc
+        .targets
+        .iter()
+        .position(|t| t.profile_id == sec_id && t.name == long_node_name)
+        .unwrap();
+    doc.rules.push(Rule {
+        image_path: "IME".into(),
+        match_mode: MatchMode::ProcessName,
+        match_directory: None,
+        target: doc.targets[0].clone(),
+        reject_missing: true,
+        group: None,
+    });
+
+    let _ = app.ui_intent(Intent::ApplicationRulesOpen, "", "");
+    let _ = app.update(Message::ApplicationRulesLoaded(1, Ok(Some(doc))));
+    app.present_slint(&data, &mut models);
+
+    let actions = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let captured = actions.clone();
+    window
+        .global::<UiActions>()
+        .on_dispatch(move |intent, path, target| {
+            captured.borrow_mut().push((intent, path, target));
+        });
+    track_targets(&window);
+    window.show().unwrap();
+    motion_frame(&window, 300);
+
+    let select = "desktop-application-rules-target:0";
+    click_target(&window, select);
+    motion_frame(&window, 300);
+
+    let category_key = format!("category:{select}/sub:{sec_id}");
+    click_popup_target(&window, select, &category_key);
+    motion_frame(&window, 200);
+
+    let option_key = format!("option:{select}/{long_target_idx}");
+    click_popup_target(&window, select, &option_key);
+    let (intent, path, target) = actions.borrow_mut().pop().unwrap();
+    assert_eq!(intent, Intent::ApplicationRulesTarget);
+    assert_eq!(path, "IME");
+    let _ = app.ui_intent(intent, &path, &target);
+    app.present_slint(&data, &mut models);
+
+    let row = data.get_application_rules_rows().row_data(0).unwrap();
+    assert_eq!(row.target_index, long_target_idx as i32);
+    assert!(row.target_label.as_str().contains(long_node_name));
+    assert!(row.target_category > 0);
     window.hide().unwrap();
 }

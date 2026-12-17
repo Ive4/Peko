@@ -56,6 +56,7 @@ export component FakeIpPage inherits Rectangle {
             ActionButton {
                 text: @tr("添加");
                 primary: true;
+                busy: UiData.working-action == "fake-ip";
                 enabled: UiData.dns-override && !UiData.working;
                 clicked => { UiActions.dispatch(Intent.fake-ip-add, "", ""); }
             }

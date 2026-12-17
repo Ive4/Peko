@@ -13,7 +13,9 @@ export struct ImportPluginItem { id: string, name: string, version: string, desc
 export struct PluginFieldItem { key: string, label: string, kind: string, required: bool, placeholder: string, description: string, advanced: bool, visible: bool, initial-value: string, checked: bool, selected-value: string, selected-label: string, option-values: [string], option-labels: [string], has-saved-secret: bool, clear-secret: bool, reset-revision: int }
 export struct ConnectionItem { id: string, host: string, detail: string, rule: string, route: string, up: string, down: string, upload: string, download: string, process: string }
 export struct RuleItem { id: string, position: string, kind: string, value: string, policy: string, source: string, selected: bool, enabled: bool, raw: string }
-export struct ApplicationRuleItem { path: string, name: string, match-scope: string, match-mode: int, match-mode-label: string, match-directory: string, can-parent-dir: bool, can-reset-dir: bool, target-label: string, reject-missing: bool, group-id: string, group-name: string, target-missing: bool, passthrough: bool, show-missing: bool }
+export struct TargetOptionItem { index: int, label: string, badge: string, full-label: string }
+export struct TargetCategoryItem { key: string, label: string, count: string, items: [TargetOptionItem] }
+export struct ApplicationRuleItem { path: string, name: string, match-scope: string, match-mode: int, match-mode-label: string, match-directory: string, can-parent-dir: bool, can-reset-dir: bool, target-label: string, reject-missing: bool, group-id: string, group-name: string, target-missing: bool, passthrough: bool, show-missing: bool, target-index: int, target-category: int }
 export struct RunningProcessItem { name: string, path: string, suggested-dir: string, added: bool }
 export struct ApplicationCaptureItem { name: string, id: string }
 export struct LogItem { time: string, level: string, message: string, original: string, tone: int }

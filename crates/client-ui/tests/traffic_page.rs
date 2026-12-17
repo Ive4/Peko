@@ -333,6 +333,20 @@ fn traffic_page_renders_across_sizes_themes_and_scales_with_valid_geometry() {
     maybe_dump_ppm("drawer-light", 950, 700, &drawer_px);
     {
         let recorded = targets.borrow();
+        let drawer = recorded
+            .get("traffic-detail-drawer")
+            .expect("missing traffic-detail-drawer geometry at 950x700");
+        assert!(
+            drawer[2] >= 700.0,
+            "traffic detail drawer must be widened (>= 700px): {drawer:?}"
+        );
+        let selector = recorded
+            .get("traffic-detail-rule-target")
+            .expect("missing traffic-detail-rule-target geometry at 950x700");
+        assert!(
+            selector[2] >= 450.0,
+            "traffic detail rule selector must be widened (>= 450px): {selector:?}"
+        );
         for required in [
             "traffic-detail-route-app",
             "traffic-detail-rule-target",

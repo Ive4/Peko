@@ -169,6 +169,7 @@ export component RemoteBackupSettings inherits SettingsSection {
             ActionButton {
                 geometry-key: "backup-remote-upload";
                 text: @tr("上传"); compact: true; primary: true;
+                busy: UiData.backup-busy && UiData.backup-action == "upload";
                 enabled: root.can-submit;
                 clicked => { root.submit(false); }
             }
@@ -211,6 +212,7 @@ export component RemoteBackupSettings inherits SettingsSection {
             ActionButton {
                 geometry-key: "backup-remote-preview";
                 text: @tr("下载并预览"); compact: true;
+                busy: UiData.backup-busy && UiData.backup-action == "remote-preview";
                 enabled: root.can-submit && (root.webdav || root.restore-id != "");
                 clicked => { root.submit(true); }
             }

@@ -1,0 +1,385 @@
+import { Entrance } from "motion.slint";
+import { Theme } from "../theme/palette.slint";
+import { ControlAccess } from "control-access.slint";
+import { GeometryTarget, UiGeometry } from "geometry.slint";
+import { TargetCategoryItem, TargetOptionItem } from "../models.slint";
+import { PageScroll, Label, Caption, Badge, Chevron } from "controls.slint";
+
+export component TargetSelect inherits Rectangle {
+    in property <string> geometry-key: "target-select:" + root.value;
+    if UiGeometry.enabled && root.geometry-key != "": GeometryTarget {
+        key: root.geometry-key;
+        bounds: [root.absolute-position.x, root.absolute-position.y, root.width, root.height];
+    }
+    in property <bool> enabled: true;
+    in property <string> popup-context;
+    in property <bool> modal-control: false;
+    in property <bool> compact: false;
+    in property <bool> align-popup-end: true;
+    in property <int> selected-index: -1;
+    in property <int> selected-category-index: -1;
+    in property <[string]> options;
+    in property <[TargetCategoryItem]> groups;
+    in property <string> value;
+    in property <length> minimum-popup-width: 540px * Theme.text-scale;
+    in property <length> popup-max-height: 360px;
+    callback selected(int, string);
+
+    property <string> opened-context;
+    property <int> active-category-index: 0;
+    property <int> clamped-category: root.groups.length > 0 ? clamp(root.active-category-index, 0, root.groups.length - 1) : 0;
+    property <string> active-category-label: root.groups.length > 0 ? root.groups[root.clamped-category].label : "";
+    property <[TargetOptionItem]> active-items: root.groups.length > 0 ? root.groups[root.clamped-category].items : [];
+    property <bool> has-choices: root.groups.length > 0 || root.options.length > 0;
+    property <bool> error-active: ControlAccess.notice-blocked();
+    property <bool> interactive: root.enabled && root.has-choices && (!ControlAccess.modal-blocked() || root.modal-control) && !root.error-active;
+    property <bool> keyboard-focus: false;
+    property <bool> pressed: root.interactive && trigger-area.pressed;
+    property <length> popup-request-width: max(root.width, root.minimum-popup-width);
+    property <length> cat-pane-width: min(196px * Theme.text-scale, root.popup-request-width * 0.36);
+    property <length> right-pane-width: max(120px, root.popup-request-width - root.cat-pane-width - 1px);
+    property <length> popup-request-x: root.align-popup-end ? min(0px, root.width - root.popup-request-width) : 0px;
+    property <length> popup-request-y: root.height + 4px;
+    property <length> popup-request-height: root.groups.length > 0
+        ? root.popup-max-height
+        : min(320px, max(48px, root.options.length * (Theme.control-height + 4px) + 12px));
+
+    changed enabled => { if !root.enabled { popup.close(); } }
+    changed error-active => { if root.error-active { popup.close(); } }
+    changed popup-context => { if root.opened-context != root.popup-context { popup.close(); } }
+
+    accessible-role: button;
+    accessible-label: root.value;
+    forward-focus: trigger-focus;
+    height: root.compact ? max(28px, Theme.detail-size * 1.5 + 8px) : Theme.control-height;
+    min-width: root.compact ? 0px : 140px;
+    border-radius: 9px;
+    border-width: 1px;
+    border-color: root.interactive && root.keyboard-focus && trigger-focus.has-focus
+        ? Theme.ink
+        : root.pressed ? Theme.accent : Theme.line;
+    background: root.pressed
+        ? Theme.accent-wash
+        : root.interactive && trigger-area.has-hover
+            ? Theme.glass-card-hover
+            : Theme.glass-card;
+    opacity: root.enabled && root.has-choices ? 1 : 0.5;
+
+    trigger-label := Label {
+        x: 12px;
+        y: root.pressed ? 1px : 0px;
+        width: max(0px, parent.width - 38px);
+        height: parent.height;
+        text: root.value;
+        horizontal-alignment: left;
+        overflow: elide;
+        wrap: no-wrap;
+        color: Theme.ink;
+        font-size: root.compact ? Theme.detail-size : Theme.body-size;
+    }
+
+    Chevron {
+        x: parent.width - 24px;
+        y: (parent.height - self.height) / 2 + (root.pressed ? 1px : 0px);
+    }
+
+    trigger-focus := FocusScope {
+        enabled: root.interactive;
+        focus-gained(reason) => { root.keyboard-focus = reason == FocusReason.tab-navigation; }
+        key-pressed(event) => {
+            root.keyboard-focus = true;
+            if event.text == " " || event.text == "\n" {
+                root.opened-context = root.popup-context;
+                root.active-category-index = root.selected-category-index >= 0 && root.selected-category-index < root.groups.length
+                    ? root.selected-category-index
+                    : 0;
+                popup.show();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    trigger-area := TouchArea {
+        enabled: root.interactive;
+        mouse-cursor: root.interactive ? pointer : default;
+        clicked => {
+            root.keyboard-focus = false;
+            trigger-focus.focus();
+            root.opened-context = root.popup-context;
+            root.active-category-index = root.selected-category-index >= 0 && root.selected-category-index < root.groups.length
+                ? root.selected-category-index
+                : 0;
+            popup.show();
+        }
+    }
+
+    popup := PopupWindow {
+        close-policy: close-on-click-outside;
+        x: root.popup-request-x;
+        y: root.popup-request-y;
+        width: root.popup-request-width;
+        height: root.popup-request-height;
+
+        Rectangle {
+            entrance := Entrance { }
+            opacity: entrance.progress;
+            background: Theme.seasonal ? Theme.panel-fill : Theme.raised;
+            border-color: Theme.line;
+            border-width: 1px;
+            border-radius: 12px;
+            drop-shadow-blur: 22px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: Theme.dark ? #00000080 : #00000018;
+            clip: true;
+
+            if root.groups.length > 0: HorizontalLayout {
+                width: parent.width;
+                height: parent.height;
+                spacing: 0px;
+
+                // Level 1: Strategy / Subscription categories
+                Rectangle {
+                    width: root.cat-pane-width;
+                    horizontal-stretch: 0;
+                    height: parent.height;
+                    background: Theme.inset;
+
+                    PageScroll {
+                        content-key: "cats:" + root.geometry-key;
+                        VerticalLayout {
+                            alignment: start;
+                            padding: 6px;
+                            spacing: 3px;
+
+                            for group[ci] in root.groups: cat-card := Rectangle {
+                                property <bool> is-viewed: ci == root.clamped-category;
+                                property <bool> has-selected: ci == root.selected-category-index;
+                                GeometryTarget {
+                                    key: "category:" + root.geometry-key + "/" + group.key;
+                                    bounds: [cat-card.absolute-position.x, cat-card.absolute-position.y, cat-card.width, cat-card.height];
+                                }
+                                width: root.cat-pane-width - 12px;
+                                height: max(32px, cat-row.preferred-height + 10px);
+                                border-radius: 8px;
+                                background: cat-card.is-viewed
+                                    ? Theme.accent-wash
+                                    : cat-area.has-hover ? Theme.chrome-hover : transparent;
+                                border-width: 1px;
+                                border-color: cat-card.is-viewed ? Theme.accent.with-alpha(0.32) : transparent;
+
+                                cat-row := HorizontalLayout {
+                                    padding-left: 9px;
+                                    padding-right: 8px;
+                                    padding-top: 5px;
+                                    padding-bottom: 5px;
+                                    spacing: 6px;
+                                    cross-axis-alignment: center;
+
+                                    if cat-card.has-selected: Rectangle {
+                                        width: 6px;
+                                        height: 6px;
+                                        border-radius: 3px;
+                                        horizontal-stretch: 0;
+                                        background: Theme.accent;
+                                    }
+                                    Label {
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        text: group.label;
+                                        font-size: Theme.detail-size;
+                                        font-weight: cat-card.is-viewed || cat-card.has-selected ? 600 : 400;
+                                        color: cat-card.is-viewed || cat-card.has-selected ? Theme.accent : Theme.ink;
+                                        overflow: elide;
+                                        wrap: no-wrap;
+                                    }
+                                    Caption {
+                                        horizontal-stretch: 0;
+                                        text: group.count;
+                                        color: cat-card.is-viewed ? Theme.accent : Theme.muted;
+                                    }
+                                }
+
+                                cat-area := TouchArea {
+                                    enabled: root.enabled;
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.active-category-index = ci;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: 1px;
+                    horizontal-stretch: 0;
+                    height: parent.height;
+                    background: Theme.subtle-line;
+                }
+
+                // Level 2: Outbounds inside the active category (word-wrap so long names display in full)
+                VerticalLayout {
+                    width: root.right-pane-width;
+                    horizontal-stretch: 0;
+                    height: parent.height;
+                    spacing: 0px;
+
+                    Rectangle {
+                        height: 30px;
+                        vertical-stretch: 0;
+                        background: Theme.inset.with-alpha(0.45);
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            cross-axis-alignment: center;
+                            Caption {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                text: root.active-category-label;
+                                font-weight: 600;
+                                color: Theme.secondary;
+                                overflow: elide;
+                                wrap: no-wrap;
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 1px;
+                        vertical-stretch: 0;
+                        background: Theme.subtle-line;
+                    }
+
+                    PageScroll {
+                        vertical-stretch: 1;
+                        content-key: root.geometry-key + "/" + root.clamped-category;
+                        VerticalLayout {
+                            alignment: start;
+                            padding: 6px;
+                            spacing: 3px;
+
+                            for item in root.active-items: item-card := Rectangle {
+                                property <bool> is-selected: root.selected-index >= 0
+                                    ? item.index == root.selected-index
+                                    : item.full-label == root.value;
+                                GeometryTarget {
+                                    key: "option:" + root.geometry-key + "/" + item.index;
+                                    bounds: [item-card.absolute-position.x, item-card.absolute-position.y, item-card.width, item-card.height];
+                                }
+                                width: root.right-pane-width - 12px;
+                                height: max(Theme.control-height, item-row.preferred-height + 10px);
+                                border-radius: 8px;
+                                background: item-card.is-selected
+                                    ? Theme.accent-wash
+                                    : opt-area.has-hover ? Theme.chrome-hover : transparent;
+                                border-width: 1px;
+                                border-color: item-card.is-selected ? Theme.accent.with-alpha(0.35) : transparent;
+
+                                item-row := HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    padding-top: 5px;
+                                    padding-bottom: 5px;
+                                    spacing: 8px;
+                                    cross-axis-alignment: center;
+
+                                    Label {
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        text: item.label;
+                                        font-size: Theme.detail-size;
+                                        font-weight: item-card.is-selected ? 600 : 400;
+                                        color: item-card.is-selected ? Theme.accent : Theme.ink;
+                                        wrap: word-wrap;
+                                    }
+                                    if item.badge != "": Badge {
+                                        text: item.badge;
+                                        tone: item-card.is-selected ? 0 : 4;
+                                        compact: true;
+                                        width-limit: 96px;
+                                    }
+                                }
+
+                                opt-area := TouchArea {
+                                    enabled: root.enabled;
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        if root.opened-context == root.popup-context {
+                                            root.selected(item.index, item.full-label);
+                                        }
+                                        popup.close();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Fallback flat list when grouped items are absent
+            if root.groups.length == 0: PageScroll {
+                VerticalLayout {
+                    alignment: start;
+                    padding: 6px;
+                    spacing: 3px;
+
+                    for option[i] in root.options: flat-card := Rectangle {
+                        property <bool> is-selected: root.selected-index >= 0 ? i == root.selected-index : option == root.value;
+                        GeometryTarget {
+                            key: "option:" + root.geometry-key + "/" + i;
+                            bounds: [flat-card.absolute-position.x, flat-card.absolute-position.y, flat-card.width, flat-card.height];
+                        }
+                        width: root.popup-request-width - 12px;
+                        height: max(Theme.control-height, flat-row.preferred-height + 10px);
+                        border-radius: 8px;
+                        background: flat-card.is-selected
+                            ? Theme.accent-wash
+                            : flat-area.has-hover ? Theme.chrome-hover : transparent;
+                        border-width: 1px;
+                        border-color: flat-card.is-selected ? Theme.accent.with-alpha(0.35) : transparent;
+
+                        flat-row := HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            padding-top: 5px;
+                            padding-bottom: 5px;
+                            cross-axis-alignment: center;
+                            Label {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                text: option;
+                                font-size: Theme.detail-size;
+                                font-weight: flat-card.is-selected ? 600 : 400;
+                                color: flat-card.is-selected ? Theme.accent : Theme.ink;
+                                wrap: word-wrap;
+                            }
+                        }
+
+                        flat-area := TouchArea {
+                            enabled: root.enabled;
+                            mouse-cursor: pointer;
+                            clicked => {
+                                if root.opened-context == root.popup-context {
+                                    root.selected(i, option);
+                                }
+                                popup.close();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    GeometryTarget {
+        key: "popup:" + root.geometry-key;
+        bounds: [
+            root.absolute-position.x + root.popup-request-x,
+            root.absolute-position.y + root.popup-request-y,
+            root.popup-request-width,
+            root.popup-request-height,
+        ];
+    }
+}

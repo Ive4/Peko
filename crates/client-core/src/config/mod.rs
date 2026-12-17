@@ -1454,6 +1454,35 @@ pub fn runtime_config_with_extensions(
     load_balance: Option<LoadBalanceView<'_>>,
     profile_id: Option<&str>,
 ) -> Result<String> {
+    let managed = sets.as_ref().is_some_and(|view| !view.bindings.is_empty());
+    let map = runtime_config_mapping_with_extensions(
+        raw,
+        settings,
+        rules,
+        builtin,
+        global_override,
+        sets,
+        load_balance,
+        profile_id,
+    )?;
+    if managed {
+        rule_sets::serialize_managed_yaml(&map)
+    } else {
+        Ok(yaml_serde::to_string(&map)?)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn runtime_config_mapping_with_extensions(
+    raw: &str,
+    settings: &Settings,
+    rules: Option<&crate::rule_manager::ProfileRules>,
+    builtin: bool,
+    global_override: Option<&overrides::GlobalOverride>,
+    sets: Option<rule_sets::RuleSetView<'_>>,
+    load_balance: Option<LoadBalanceView<'_>>,
+    profile_id: Option<&str>,
+) -> Result<Mapping> {
     settings.validate()?;
     let sets = sets.filter(|view| !view.bindings.is_empty());
     let mut map = parse_profile_yaml(raw, sets.is_some())?;
@@ -1653,11 +1682,7 @@ pub fn runtime_config_with_extensions(
         &mut map,
         settings.udp || settings.claude_protection.is_some(),
     )?;
-    if sets.is_some() {
-        rule_sets::serialize_managed_yaml(&map)
-    } else {
-        Ok(yaml_serde::to_string(&map)?)
-    }
+    Ok(map)
 }
 
 /// Learn unknown HTTP/SNI/QUIC hostnames without rewriting established destinations.

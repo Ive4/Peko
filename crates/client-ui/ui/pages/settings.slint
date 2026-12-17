@@ -552,7 +552,7 @@ export component SettingsPage inherits PageSurface {
                                 if UiData.ports-dirty: Divider { }
                                 if UiData.ports-dirty: FormRow { title: @tr("端口已修改");
                                     stack: root.compact-rows;
-                                    ActionButton { text: @tr("保存并重启内核"); compact: true; primary: true; enabled: !UiData.working && !UiData.protected && !UiData.protection-pending; clicked => { UiActions.dispatch(Intent.save-ports, "", ""); } }
+                                    ActionButton { text: @tr("保存并重启内核"); compact: true; primary: true; busy: UiData.working-action == "save-ports"; enabled: !UiData.working && !UiData.protected && !UiData.protection-pending; clicked => { UiActions.dispatch(Intent.save-ports, "", ""); } }
                                 }
                             }
                         }
@@ -620,7 +620,7 @@ export component SettingsPage inherits PageSurface {
                                         geometry-key: "settings-pac-status";
                                         text: UiData.pac-loaded ? @tr("刷新状态") : @tr("读取状态");
                                         compact: true; quiet: true;
-                                        busy: UiData.pac-busy;
+                                        busy: UiData.pac-busy && (UiData.pac-action == "status" || UiData.pac-action == "");
                                         enabled: !UiData.pac-busy;
                                         clicked => { UiActions.dispatch(Intent.pac-status, "", ""); }
                                     }
@@ -628,6 +628,7 @@ export component SettingsPage inherits PageSurface {
                                         geometry-key: "settings-pac-refresh";
                                         text: @tr("立即更新");
                                         compact: true;
+                                        busy: UiData.pac-busy && UiData.pac-action == "refresh";
                                         enabled: UiData.pac-mutable && !UiData.pac-busy;
                                         clicked => { UiActions.dispatch(Intent.pac-refresh, "", ""); }
                                     }
@@ -738,6 +739,7 @@ export component SettingsPage inherits PageSurface {
                                         geometry-key: "settings-pac-save";
                                         text: @tr("保存 PAC 来源");
                                         compact: true; primary: true;
+                                        busy: UiData.pac-busy && UiData.pac-action == "save";
                                         enabled: UiData.pac-mutable && !UiData.pac-busy;
                                         clicked => { UiActions.dispatch(Intent.pac-save, "", ""); }
                                     }
@@ -804,7 +806,7 @@ export component SettingsPage inherits PageSurface {
                                 FormRow { title: @tr("安装包");
                                     stack: root.compact-rows;
                                     ActionButton { text: @tr("查看 Release"); compact: true; clicked => { UiActions.dispatch(Intent.open-release, "", ""); } }
-                                    if UiData.update-installable: ActionButton { text: @tr("下载安装"); compact: true; primary: true; enabled: !UiData.update-checking && !UiData.update-busy && !UiData.protected && !UiData.protection-pending; clicked => { UiActions.dispatch(Intent.install-update, "", ""); } }
+                                    if UiData.update-installable: ActionButton { text: @tr("下载安装"); compact: true; primary: true; busy: UiData.update-busy; enabled: !UiData.update-checking && !UiData.update-busy && !UiData.protected && !UiData.protection-pending; clicked => { UiActions.dispatch(Intent.install-update, "", ""); } }
                                 }
                                 Divider { }
                                 IntervalSettingRow {
@@ -983,7 +985,7 @@ export component SettingsPage inherits PageSurface {
                                     stack: root.compact-rows;
                                     ActionButton {
                                         geometry-key: "backup-export";
-                                        text: @tr("导出备份"); compact: true; enabled: UiData.backup-available;
+                                        text: @tr("导出备份"); compact: true; busy: UiData.backup-busy && UiData.backup-action == "export"; enabled: UiData.backup-available;
                                         clicked => { UiActions.dispatch(Intent.backup-export, "", ""); }
                                     }
                                 }
@@ -1000,7 +1002,7 @@ export component SettingsPage inherits PageSurface {
                                     stack: root.compact-rows;
                                     ActionButton {
                                         geometry-key: "backup-preview";
-                                        text: @tr("选择备份文件"); compact: true; enabled: UiData.backup-available;
+                                        text: @tr("选择备份文件"); compact: true; busy: UiData.backup-busy && UiData.backup-action == "preview"; enabled: UiData.backup-available;
                                         clicked => { UiActions.dispatch(Intent.backup-preview, "", ""); }
                                     }
                                 }

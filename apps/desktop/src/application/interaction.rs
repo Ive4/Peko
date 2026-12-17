@@ -156,7 +156,7 @@ impl App {
             && !self.accent_open
             && self.connection_detail.is_none()
             && self.log_detail.is_none()
-            && self.application_rules.editor.is_none()
+            && !self.application_rules_modal_open()
             && self.application_capture.editor.is_none()
             && self.claude.guide.is_none()
             && !(self.page == Page::Rules && self.rule_state.modal_open())
@@ -765,7 +765,7 @@ impl App {
                             && !self.import_open
                             && !self.accent_open
                             && self.connection_detail.is_none()
-                            && self.application_rules.editor.is_none()
+                            && !self.application_rules_modal_open()
                             && self.application_capture.editor.is_none()
                             && self.claude.guide.is_none()
                             && !(self.page == Page::Rules && self.rule_state.modal_open())
@@ -795,10 +795,14 @@ impl App {
                             self.close_profile_extension()
                         } else if self.profile_editor.is_some() {
                             self.desktop_message(&Message::CloseProfileEdit).unwrap()
-                        } else if self.application_rules.editor.is_some() {
-                            self.leave_application_rules(application_rules_view::Leave::Close)
                         } else if self.application_capture.editor.is_some() {
                             self.leave_application_capture(application_capture_view::Leave::Close)
+                        } else if self.application_rules_modal_open() {
+                            self.leave_application_rules(application_rules_view::Leave::Close)
+                        } else if self.page == Page::ApplicationProxy
+                            && self.close_application_rules_picker()
+                        {
+                            none()
                         } else if self.log_detail.is_some() {
                             self.log_detail = None;
                             none()

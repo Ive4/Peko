@@ -2,14 +2,24 @@
 use crate::{config::Language, messages};
 use anyhow::Result;
 use reqwest::ClientBuilder;
+use std::sync::OnceLock;
+
+fn bundled_root_certs() -> &'static [reqwest::Certificate] {
+    static CERTS: OnceLock<Vec<reqwest::Certificate>> = OnceLock::new();
+    CERTS.get_or_init(|| {
+        webpki_root_certs::TLS_SERVER_ROOT_CERTS
+            .iter()
+            .map(|cert| {
+                reqwest::Certificate::from_der(cert.as_ref())
+                    .expect("bundled root certificate is DER")
+            })
+            .collect()
+    })
+}
 
 /// Preserve the bundled public roots on every host, including Android without a Java verifier.
 pub fn client_builder() -> ClientBuilder {
-    reqwest::Client::builder().tls_certs_only(webpki_root_certs::TLS_SERVER_ROOT_CERTS.iter().map(
-        |cert| {
-            reqwest::Certificate::from_der(cert.as_ref()).expect("bundled root certificate is DER")
-        },
-    ))
+    reqwest::Client::builder().tls_certs_only(bundled_root_certs().iter().cloned())
 }
 
 #[derive(Clone)]

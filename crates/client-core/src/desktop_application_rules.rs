@@ -207,6 +207,40 @@ pub fn image_name(path: &str) -> &str {
     }
 }
 
+fn strip_app_suffix(segment: &str) -> Option<&str> {
+    if segment.len() > 4 && segment.as_bytes()[segment.len() - 4..].eq_ignore_ascii_case(b".app") {
+        // Safe: `.app` is 4 ASCII bytes at the end of a valid UTF-8 slice.
+        Some(&segment[..segment.len() - 4])
+    } else {
+        None
+    }
+}
+
+/// Extracts the outermost macOS `.app` bundle stem from an executable or app path.
+pub fn macos_app_bundle_name(path: &str) -> Option<&str> {
+    let mut parts = path
+        .split(['/', '\\'])
+        .filter(|segment| !segment.is_empty())
+        .peekable();
+    while let Some(segment) = parts.next() {
+        if let Some(stem) = strip_app_suffix(segment)
+            && parts
+                .peek()
+                .is_none_or(|next| next.eq_ignore_ascii_case("Contents"))
+        {
+            return Some(stem);
+        }
+    }
+    None
+}
+
+fn process_name_bundle(path: &str) -> Option<&str> {
+    macos_app_bundle_name(path).or_else(|| {
+        (!path.contains(['/', '\\']) && valid_image_name(path))
+            .then(|| strip_app_suffix(path).unwrap_or(path))
+    })
+}
+
 fn valid_image_name(name: &str) -> bool {
     !name.is_empty()
         && !name.chars().any(char::is_control)
@@ -886,7 +920,14 @@ fn compile_condition(rule: &Rule, kind: &str) -> String {
         }
         MatchMode::ProcessName => {
             let name = escape_regex_literal(image_name(&rule.image_path));
-            format!(r"(IN-TYPE,{kind}),(PROCESS-PATH-REGEX,(?i)\A(?:.*[/\\])?{name}\z)")
+            if let Some(bundle) = process_name_bundle(&rule.image_path) {
+                let bundle = escape_regex_literal(bundle);
+                format!(
+                    r"(IN-TYPE,{kind}),(PROCESS-PATH-REGEX,(?i)\A(?:(?:.*[/\\])?{name}|(?:.*/)?{bundle}\.app/Contents/.+)\z)"
+                )
+            } else {
+                format!(r"(IN-TYPE,{kind}),(PROCESS-PATH-REGEX,(?i)\A(?:.*[/\\])?{name}\z)")
+            }
         }
     }
 }
@@ -911,7 +952,21 @@ fn rule_overlaps_broader(narrow: &Rule, broad: &Rule) -> bool {
     match broad.match_mode {
         MatchMode::ExactPath => false,
         MatchMode::ProcessName => {
-            image_name(&narrow.image_path).eq_ignore_ascii_case(image_name(&broad.image_path))
+            let narrow_name = image_name(&narrow.image_path);
+            let broad_name = image_name(&broad.image_path);
+            if narrow_name.eq_ignore_ascii_case(broad_name) {
+                return true;
+            }
+            let Some(broad_bundle) = process_name_bundle(&broad.image_path) else {
+                return false;
+            };
+            macos_app_bundle_name(&narrow.image_path)
+                .is_some_and(|narrow_bundle| narrow_bundle.eq_ignore_ascii_case(broad_bundle))
+                || (narrow.match_mode == MatchMode::ProcessName
+                    && !narrow.image_path.contains(['/', '\\'])
+                    && strip_app_suffix(narrow_name)
+                        .unwrap_or(narrow_name)
+                        .eq_ignore_ascii_case(broad_bundle))
         }
         MatchMode::DirectoryImage => {
             let Some(broad_dir) = broad.match_directory.as_deref() else {

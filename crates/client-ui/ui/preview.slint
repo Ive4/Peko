@@ -367,8 +367,21 @@ export component Preview inherits AppWindow {
         UiData.application-rules-profile-ids = ["global", "main", "backup"];
         UiData.application-rules-profile-options = ["全局（所有订阅共用）", "我的订阅", "备用订阅"];
         UiData.application-rules-targets = ["跟随规则与默认出站", "DIRECT（直连）", "REJECT（拦截）", "策略组：Proxy", "策略组：AI 工具"];
+        UiData.application-rules-target-groups = [
+            {key: "builtin", label: "常用策略", count: "3", items: [
+                {index: 0, label: "跟随规则与默认出站", badge: "", full-label: "跟随规则与默认出站"},
+                {index: 1, label: "DIRECT（直连）", badge: "", full-label: "DIRECT（直连）"},
+                {index: 2, label: "REJECT（拦截）", badge: "", full-label: "REJECT（拦截）"},
+            ]},
+            {key: "current", label: "当前订阅 · 我的订阅", count: "2", items: [
+                {index: 3, label: "Proxy", badge: "策略组", full-label: "策略组：Proxy"},
+                {index: 4, label: "AI 工具", badge: "策略组", full-label: "策略组：AI 工具"},
+            ]},
+        ];
         UiData.application-rules-target-context = "preview";
         UiData.application-rules-default-target-label = "跟随规则与默认出站";
+        UiData.application-rules-default-target-index = 0;
+        UiData.application-rules-default-target-category = 0;
         UiData.application-rules-default-chain = "当前未匹配的应用将按路由规则与默认代理链路处理。";
         UiData.application-rules-match-modes = ["精确路径", "目录内同名", "仅进程名"];
         UiData.application-rules-group-options = ["无分组", "AI 工具", "游戏直连"];
@@ -384,9 +397,9 @@ export component Preview inherits AppWindow {
             {name: "Obsidian.exe", path: "C:\\Users\\Demo\\AppData\\Local\\Programs\\Obsidian\\Obsidian.exe", suggested-dir: "C:\\Users\\Demo\\AppData\\Local\\Programs\\Obsidian", added: false}
         ];
         UiData.application-rules-rows = [
-            {path: "C:\\Users\\Demo\\AppData\\Local\\Discord\\app-1.0.9163\\Discord.exe", name: "Discord.exe", match-scope: "C:\\Users\\Demo\\AppData\\Local\\Discord\\**\\Discord.exe", match-mode: 1, match-mode-label: "目录内同名", match-directory: "C:\\Users\\Demo\\AppData\\Local\\Discord", can-parent-dir: true, can-reset-dir: false, target-label: "策略组：Proxy", reject-missing: true, group-id: "g1", group-name: "AI 工具", target-missing: false, passthrough: false, show-missing: true},
-            {path: "C:\\Program Files\\Microsoft VS Code\\Code.exe", name: "Code.exe", match-scope: "C:\\Program Files\\Microsoft VS Code\\Code.exe", match-mode: 0, match-mode-label: "精确路径", match-directory: "", can-parent-dir: false, can-reset-dir: false, target-label: "策略组：AI 工具", reject-missing: false, group-id: "g1", group-name: "AI 工具", target-missing: false, passthrough: true, show-missing: true},
-            {path: "C:\\Games\\Launcher\\GameClient.exe", name: "GameClient.exe", match-scope: "仅按进程名：GameClient.exe", match-mode: 2, match-mode-label: "仅进程名", match-directory: "", can-parent-dir: false, can-reset-dir: false, target-label: "DIRECT（直连）", reject-missing: true, group-id: "", group-name: "", target-missing: false, passthrough: false, show-missing: false}
+            {path: "C:\\Users\\Demo\\AppData\\Local\\Discord\\app-1.0.9163\\Discord.exe", name: "Discord.exe", match-scope: "C:\\Users\\Demo\\AppData\\Local\\Discord\\**\\Discord.exe", match-mode: 1, match-mode-label: "目录内同名", match-directory: "C:\\Users\\Demo\\AppData\\Local\\Discord", can-parent-dir: true, can-reset-dir: false, target-label: "策略组：Proxy", reject-missing: true, group-id: "g1", group-name: "AI 工具", target-missing: false, passthrough: false, show-missing: true, target-index: 3, target-category: 1},
+            {path: "C:\\Program Files\\Microsoft VS Code\\Code.exe", name: "Code.exe", match-scope: "C:\\Program Files\\Microsoft VS Code\\Code.exe", match-mode: 0, match-mode-label: "精确路径", match-directory: "", can-parent-dir: false, can-reset-dir: false, target-label: "策略组：AI 工具", reject-missing: false, group-id: "g1", group-name: "AI 工具", target-missing: false, passthrough: true, show-missing: true, target-index: 4, target-category: 1},
+            {path: "C:\\Games\\Launcher\\GameClient.exe", name: "GameClient.exe", match-scope: "仅按进程名：GameClient.exe", match-mode: 2, match-mode-label: "仅进程名", match-directory: "", can-parent-dir: false, can-reset-dir: false, target-label: "DIRECT（直连）", reject-missing: true, group-id: "", group-name: "", target-missing: false, passthrough: false, show-missing: false, target-index: 1, target-category: 0}
         ];
         UiData.traffic-enabled = true;
         UiData.traffic-record-hosts = true;
@@ -443,7 +456,19 @@ export component Preview inherits AppWindow {
         UiData.traffic-detail-rule-current = "当前规则：仅按进程名 → 策略组: AI 分组";
         UiData.traffic-detail-rule-context = "1";
         UiData.traffic-detail-rule-targets = ["跟随订阅规则", "直连 (DIRECT)", "拦截 (REJECT)", "策略组: AI 分组", "策略组: Proxy"];
+        UiData.traffic-detail-rule-target-groups = [
+            {key: "builtin", label: "常用策略", count: "3", items: [
+                {index: 0, label: "跟随订阅规则", badge: "", full-label: "跟随订阅规则"},
+                {index: 1, label: "直连 (DIRECT)", badge: "", full-label: "直连 (DIRECT)"},
+                {index: 2, label: "拦截 (REJECT)", badge: "", full-label: "拦截 (REJECT)"},
+            ]},
+            {key: "current", label: "当前订阅 · 主力订阅", count: "2", items: [
+                {index: 3, label: "AI 分组", badge: "策略组", full-label: "策略组: AI 分组"},
+                {index: 4, label: "Proxy", badge: "策略组", full-label: "策略组: Proxy"},
+            ]},
+        ];
         UiData.traffic-detail-rule-selected-index = 3;
+        UiData.traffic-detail-rule-selected-category = 1;
         UiData.traffic-detail-rule-target-label = "策略组: AI 分组";
         UiData.traffic-detail-primary-title = "关联网站（Top 5）";
         UiData.traffic-detail-secondary-title = "关联订阅（Top 5）";

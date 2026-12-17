@@ -18,6 +18,7 @@ export component ApplicationCaptureEditor inherits VerticalLayout {
         ActionButton {
             geometry-key: "desktop-application-capture-refresh";
             modal-control: true; compact: true; quiet: true; text: @tr("刷新");
+            busy: UiData.application-capture-busy;
             enabled: !UiData.application-capture-busy;
             clicked => { UiActions.dispatch(Intent.application-capture-refresh, "", ""); }
         }

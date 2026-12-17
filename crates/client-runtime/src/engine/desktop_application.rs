@@ -369,7 +369,8 @@ impl Engine {
         {
             return Ok(false);
         }
-        let (_, raw) = self.rule_source(id)?;
+        ensure!(self.profiles.iter().any(|p| p.id == id), "订阅不存在");
+        let raw = super::read_profile(&self.store.profile_path(id)?)?;
         let payload = self.profile_payload(&raw, &self.settings, id)?;
         let path = self.store.runtime().join("config.yaml");
         let saved = read_runtime_config(&path)?;
@@ -610,9 +611,13 @@ impl Engine {
         } else {
             Some(id.clone())
         };
-        let raw = match base_profile_id.as_deref() {
-            Some(base_id) => self.rule_source(base_id)?.1,
-            None => "proxies: []\nrules: []\n".to_owned(),
+        let (raw_profile, source_raw) = match base_profile_id.as_deref() {
+            Some(base_id) => {
+                let (_, extended) = self.rule_source(base_id)?;
+                let raw_profile = super::read_profile(&self.store.profile_path(base_id)?)?;
+                (Some(raw_profile), extended)
+            }
+            None => (None, "proxies: []\nrules: []\n".to_owned()),
         };
         let old = self
             .settings
@@ -626,7 +631,7 @@ impl Engine {
             .cloned()
             .unwrap_or_default();
         ensure!(
-            change.expected_source_digest == digest(&raw),
+            change.expected_source_digest == digest(&source_raw),
             "订阅已刷新，请重新检查应用规则"
         );
         ensure!(
@@ -693,7 +698,8 @@ impl Engine {
             &serde_json::to_vec_pretty(&settings)?,
         )?;
         if let Some(compile_id) = base_profile_id.as_deref() {
-            let payload = self.profile_payload(&raw, &settings, compile_id)?;
+            let raw_profile = raw_profile.as_deref().unwrap_or("");
+            let payload = self.profile_payload(raw_profile, &settings, compile_id)?;
             let active = if is_global {
                 self.settings.active_profile.clone()
             } else {

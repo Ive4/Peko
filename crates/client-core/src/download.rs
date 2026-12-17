@@ -99,6 +99,51 @@ pub fn retry_same_route(error: &anyhow::Error, attempt: usize) -> bool {
     attempt == 0 && (retryable(error) || error.chain().any(|cause| cause.is::<SlowTransfer>()))
 }
 
+/// Retry once on the same route only for mid-stream transfer interruptions when
+/// another fallback route is available. Avoid sleeping and re-trying timeouts or
+/// refused connections when we can immediately fail over to the next route.
+pub fn retry_same_route_with_fallback(
+    error: &anyhow::Error,
+    attempt: usize,
+    has_fallback: bool,
+) -> bool {
+    if !has_fallback {
+        return retry_same_route(error, attempt);
+    }
+    if attempt != 0 {
+        return false;
+    }
+    error.chain().any(|cause| {
+        cause
+            .downcast_ref::<reqwest::Error>()
+            .is_some_and(|error| error.is_body())
+            || cause
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(midstream_io)
+    })
+}
+
+fn midstream_io(mut error: &std::io::Error) -> bool {
+    loop {
+        if matches!(
+            error.kind(),
+            std::io::ErrorKind::ConnectionReset
+                | std::io::ErrorKind::ConnectionAborted
+                | std::io::ErrorKind::BrokenPipe
+                | std::io::ErrorKind::UnexpectedEof
+        ) {
+            return true;
+        }
+        match error
+            .get_ref()
+            .and_then(|inner| inner.downcast_ref::<std::io::Error>())
+        {
+            Some(inner) => error = inner,
+            None => return false,
+        }
+    }
+}
+
 pub struct Watchdog {
     retry_slow: bool,
     window_started: Instant,

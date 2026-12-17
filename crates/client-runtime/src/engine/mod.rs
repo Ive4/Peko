@@ -312,16 +312,23 @@ enum ProfileCommitMode<'a> {
 }
 
 pub(crate) struct PreparedImportValidation {
+    id: String,
     payload: ProfilePayload,
     validation: ValidationContext,
     runtime: PathBuf,
     private: bool,
+    settings: Settings,
+    view_revision: u64,
+    ingress: RuleIngress,
 }
 
 pub(crate) struct PrevalidatedImport {
-    ordinary: String,
-    rule_tun: Option<String>,
+    id: String,
+    payload: ProfilePayload,
     private: bool,
+    settings: Settings,
+    view_revision: u64,
+    ingress: RuleIngress,
 }
 
 impl PreparedImportValidation {
@@ -337,9 +344,12 @@ impl PreparedImportValidation {
         )
         .await?;
         Ok(PrevalidatedImport {
-            ordinary: self.payload.ordinary,
-            rule_tun: self.payload.rule_tun,
+            id: self.id,
+            payload: self.payload,
             private: self.private,
+            settings: self.settings,
+            view_revision: self.view_revision,
+            ingress: self.ingress,
         })
     }
 }
@@ -347,8 +357,23 @@ impl PreparedImportValidation {
 impl PrevalidatedImport {
     fn matches(&self, payload: &ProfilePayload, private: bool) -> bool {
         self.private == private
-            && self.ordinary == payload.ordinary
-            && self.rule_tun == payload.rule_tun
+            && self.payload.ordinary == payload.ordinary
+            && self.payload.rule_tun == payload.rule_tun
+    }
+
+    fn reusable_payload(
+        &self,
+        id: &str,
+        settings: &Settings,
+        view_revision: u64,
+        ingress: RuleIngress,
+    ) -> Option<ProfilePayload> {
+        (self.id == id
+            && self.view_revision == view_revision
+            && self.ingress == ingress
+            && !settings.global_override_enabled
+            && self.settings == *settings)
+            .then(|| self.payload.clone())
     }
 }
 
@@ -1501,7 +1526,7 @@ impl Engine {
             require_non_empty: false,
             conflict_policy: settings.subscription_group_conflict_policy,
         });
-        let payload = crate::config::runtime_config_with_extensions(
+        let map = crate::config::runtime_config_mapping_with_extensions(
             raw,
             settings,
             settings.rule_profiles.get(id).map(AsRef::as_ref),
@@ -1511,7 +1536,7 @@ impl Engine {
             lb_view,
             Some(id),
         )?;
-        let mut config = rule_sets::parse_payload(&payload, managed)?;
+        let mut config = yaml_serde::Value::Mapping(map);
         crate::network::apply_system_dns(&mut config);
         let ipv6 = config["ipv6"].as_bool() == Some(true);
         #[cfg(target_os = "linux")]
@@ -2491,17 +2516,24 @@ impl Engine {
         raw: &str,
     ) -> Result<Option<PreparedImportValidation>> {
         self.settings.require_mutable()?;
-        let id = existing.unwrap_or("__new-import__");
+        let id = existing
+            .map(str::to_owned)
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let active = existing.is_some_and(|id| self.settings.active_profile.as_deref() == Some(id));
-        if self.settings.profile_extensions.contains_key(id) || (active && self.running()) {
+        if self.settings.profile_extensions.contains_key(&id) || (active && self.running()) {
             return Ok(None);
         }
-        let payload = self.profile_payload(raw, &self.settings, id)?;
+        let ingress = self.desktop_rule_ingress();
+        let payload = self.profile_payload_for_ingress(raw, &self.settings, &id, ingress)?;
         Ok(Some(PreparedImportValidation {
+            id,
             payload,
             validation: self.validation_context(),
             runtime: self.store.runtime(),
             private: self.settings.global_override_enabled,
+            settings: self.settings.clone(),
+            view_revision: self.view_revision,
+            ingress,
         }))
     }
 
@@ -2573,7 +2605,9 @@ impl Engine {
             name
         };
         let imported_name = (automatic && new).then(|| name.clone());
-        let id = existing.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        let id = existing
+            .or_else(|| prevalidated.map(|checked| checked.id.clone()))
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         let path = self.store.profile_path(&id)?;
         let mut settings = self.settings.clone();
         if let Some(policy) = override_conflict_policy {
@@ -2581,7 +2615,19 @@ impl Engine {
         }
         self.refresh_profile_extension(&id, &raw, &mut settings)
             .await?;
-        let payload = self.profile_payload(&raw, &settings, &id)?;
+        let payload = if !settings.profile_extensions.contains_key(&id)
+            && let Some(reused) = prevalidated.and_then(|checked| {
+                checked.reusable_payload(
+                    &id,
+                    &settings,
+                    self.view_revision,
+                    self.desktop_rule_ingress(),
+                )
+            }) {
+            reused
+        } else {
+            self.profile_payload(&raw, &settings, &id)?
+        };
         let active = self.settings.active_profile.as_ref() == Some(&id);
         let profile = Profile {
             age_secret_key,

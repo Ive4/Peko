@@ -11,7 +11,9 @@ use peko_client_core::{
         validate, validate_default_outbound,
     },
 };
-use peko_desktop_protocol::{ApplicationRuleItem, RunningProcessItem, UiData};
+use peko_desktop_protocol::{
+    ApplicationRuleItem, RunningProcessItem, TargetCategoryItem, TargetOptionItem, UiData,
+};
 use std::path::PathBuf;
 
 #[derive(Debug, Clone)]
@@ -481,12 +483,13 @@ impl App {
         }
         let editor = self.application_rules.editor.as_mut().unwrap();
         let target_name = image_name(&process).to_lowercase();
-        if editor.draft.iter().any(|rule| {
+        if let Some(matched) = editor.draft.iter().find(|rule| {
             rule.image_path.eq_ignore_ascii_case(&process)
                 || image_name(&rule.image_path).to_lowercase() == target_name
+                || rule_matches_app(rule, &process)
         }) {
             editor.filter = "all".into();
-            editor.query = image_name(&process).to_owned();
+            editor.query = image_name(&matched.image_path).to_owned();
             return;
         }
         if editor.draft.len() >= LIMIT {
@@ -562,6 +565,21 @@ impl App {
         }
     }
 
+    pub(super) fn application_rules_modal_open(&self) -> bool {
+        self.page != Page::ApplicationProxy && self.application_rules.editor.is_some()
+    }
+
+    pub(super) fn close_application_rules_picker(&mut self) -> bool {
+        let Some(editor) = &mut self.application_rules.editor else {
+            return false;
+        };
+        if !editor.picker_open {
+            return false;
+        }
+        editor.picker_open = false;
+        true
+    }
+
     fn application_rules_writable(&self, editor: &Editor) -> bool {
         editor.writable() && self.application_rules_can_edit(editor) && !self.picking_file
     }
@@ -593,6 +611,9 @@ impl App {
                 let profile = self.default_application_rules_profile();
                 return self.open_application_rules(profile);
             }
+            if self.page == Page::ApplicationProxy && matches!(event, Event::Refresh) {
+                return self.open_application_rules_page();
+            }
             return Task::none();
         };
         if matches!(event, Event::Open) {
@@ -608,7 +629,7 @@ impl App {
             {
                 return self.leave_application_rules(Leave::Profile(id));
             }
-            Event::Search(query) => editor.query = query,
+            Event::Search(query) => editor.query = sanitize_search_query(query),
             Event::Filter(filter) => {
                 if matches!(
                     filter.as_str(),
@@ -624,7 +645,7 @@ impl App {
                     return self.refresh_running_processes();
                 }
             }
-            Event::PickerSearch(query) => editor.picker_query = query,
+            Event::PickerSearch(query) => editor.picker_query = sanitize_search_query(query),
             Event::PickerRefresh => return self.refresh_running_processes(),
             Event::PickerAdd(path) if writable && editor.draft.len() < LIMIT => {
                 if editor
@@ -1049,7 +1070,25 @@ impl App {
                 .map(|target| target_label(target, profiles, lang).into())
                 .collect(),
         ));
+        let current_scope_id = editor
+            .map(|e| e.profile.as_str())
+            .filter(|id| *id != GLOBAL_PROFILE_ID)
+            .unwrap_or("");
+        let target_groups = if editor.is_some() {
+            build_target_categories(targets, profiles, current_scope_id, lang)
+        } else {
+            Vec::new()
+        };
         let default_target = editor.map_or_else(Target::default, |e| e.default_target.clone());
+        let default_target_index = editor
+            .filter(|_| !targets.is_empty())
+            .and_then(|_| {
+                targets
+                    .iter()
+                    .position(|candidate| default_target.matches(candidate))
+            })
+            .map_or(-1, |idx| idx as i32);
+        let default_target_category = target_category_index(&target_groups, default_target_index);
         let default_label = target_label(&default_target, profiles, lang);
         let default_present = editor.is_none()
             || targets.is_empty()
@@ -1073,6 +1112,8 @@ impl App {
             }
             .into(),
         );
+        data.set_application_rules_default_target_index(default_target_index);
+        data.set_application_rules_default_target_category(default_target_category);
         let default_reject_missing = editor.is_none_or(|e| e.default_reject_missing);
         data.set_application_rules_default_reject_missing(default_reject_missing);
         data.set_application_rules_default_show_missing(default_show_missing);
@@ -1211,6 +1252,12 @@ impl App {
                         TargetKind::Follow | TargetKind::Direct | TargetKind::Reject
                     );
                     let passthrough = show_missing && !rule.reject_missing;
+                    let rule_target_index = targets
+                        .iter()
+                        .position(|candidate| rule.target.matches(candidate))
+                        .map_or(-1, |idx| idx as i32);
+                    let rule_target_category =
+                        target_category_index(&target_groups, rule_target_index);
                     Some(ApplicationRuleItem {
                         path: rule.image_path.as_str().into(),
                         name: image_name(&rule.image_path).into(),
@@ -1235,10 +1282,16 @@ impl App {
                         target_missing,
                         passthrough,
                         show_missing,
+                        target_index: rule_target_index,
+                        target_category: rule_target_category,
                     })
                 })
                 .collect()
         });
+        data.set_application_rules_target_groups(presentation::model(
+            data.get_application_rules_target_groups(),
+            target_groups,
+        ));
         data.set_application_rules_rows(presentation::model(
             data.get_application_rules_rows(),
             rows,
@@ -1249,9 +1302,18 @@ impl App {
             let issue = editor.issue.or_else(|| editor.draft_issue());
             let error_text = issue.map_or("", |issue| issue.text(lang));
             let can_save = self.application_rules_writable(editor) && editor.can_save();
+            let combined_hint = if self.snapshot.running
+                && self.snapshot.tun
+                && (self.snapshot.system_proxy || self.snapshot.pac)
+            {
+                messages::application_rules_combined_proxy_hint(lang)
+            } else {
+                ""
+            };
             data.set_application_rules_status_text(status.into());
             data.set_application_rules_status_tone(tone);
             data.set_application_rules_paused_action(paused_action.into());
+            data.set_application_rules_combined_hint(combined_hint.into());
             data.set_application_rules_error(error_text.into());
             data.set_application_rules_can_save(can_save);
             data.set_application_rules_applied(applied.into());
@@ -1259,6 +1321,7 @@ impl App {
             data.set_application_rules_status_text("".into());
             data.set_application_rules_status_tone(4);
             data.set_application_rules_paused_action("".into());
+            data.set_application_rules_combined_hint("".into());
             data.set_application_rules_error("".into());
             data.set_application_rules_can_save(false);
             data.set_application_rules_applied("".into());
@@ -1373,8 +1436,180 @@ impl App {
 }
 
 pub(super) fn rule_matches_app(rule: &Rule, app_raw: &str) -> bool {
-    rule.image_path.eq_ignore_ascii_case(app_raw)
-        || image_name(&rule.image_path).eq_ignore_ascii_case(app_raw)
+    fn strip_app(s: &str) -> &str {
+        if s.len() > 4 && s.as_bytes()[s.len() - 4..].eq_ignore_ascii_case(b".app") {
+            &s[..s.len() - 4]
+        } else {
+            s
+        }
+    }
+    let rule_name = image_name(&rule.image_path);
+    let rule_stem = strip_app(rule_name);
+    let app_stem = strip_app(app_raw);
+    if rule.image_path.eq_ignore_ascii_case(app_raw)
+        || rule_name.eq_ignore_ascii_case(app_raw)
+        || rule_stem.eq_ignore_ascii_case(app_stem)
+    {
+        return true;
+    }
+    let rule_bundle =
+        peko_client_core::desktop_application_rules::macos_app_bundle_name(&rule.image_path)
+            .or_else(|| {
+                (rule.match_mode == MatchMode::ProcessName
+                    && !rule.image_path.contains(['/', '\\']))
+                .then_some(rule_stem)
+            });
+    let app_bundle = peko_client_core::desktop_application_rules::macos_app_bundle_name(app_raw)
+        .or_else(|| (!app_raw.contains(['/', '\\'])).then_some(app_stem));
+    matches!((rule_bundle, app_bundle), (Some(rb), Some(ab)) if rb.eq_ignore_ascii_case(ab))
+}
+
+pub(super) fn build_target_categories(
+    targets: &[Target],
+    profiles: &[Profile],
+    active_profile_id: &str,
+    lang: Language,
+) -> Vec<TargetCategoryItem> {
+    let mut builtin_items: Vec<TargetOptionItem> = Vec::new();
+    let mut lb_items: Vec<TargetOptionItem> = Vec::new();
+    let mut current_items: Vec<TargetOptionItem> = Vec::new();
+    let mut sub_order: Vec<String> = Vec::new();
+    let mut sub_items: std::collections::HashMap<String, (String, Vec<TargetOptionItem>)> =
+        std::collections::HashMap::new();
+
+    for (idx, target) in targets.iter().enumerate() {
+        let full_label = target_label(target, profiles, lang);
+        match target.kind {
+            TargetKind::Follow | TargetKind::Direct | TargetKind::Reject => {
+                builtin_items.push(TargetOptionItem {
+                    index: idx as i32,
+                    label: full_label.clone().into(),
+                    badge: "".into(),
+                    full_label: full_label.into(),
+                });
+            }
+            TargetKind::LoadBalanceGroup => {
+                lb_items.push(TargetOptionItem {
+                    index: idx as i32,
+                    label: target.name.as_str().into(),
+                    badge: messages::application_rules_badge_lb(lang).into(),
+                    full_label: full_label.into(),
+                });
+            }
+            TargetKind::Profile | TargetKind::Group | TargetKind::Node => {
+                let is_current = target.kind != TargetKind::Profile
+                    && (target.profile_id.is_empty()
+                        || (!active_profile_id.is_empty()
+                            && target.profile_id == active_profile_id));
+                if is_current {
+                    let badge = match target.kind {
+                        TargetKind::Group => messages::application_rules_badge_group(lang),
+                        _ => messages::application_rules_badge_node(lang),
+                    };
+                    current_items.push(TargetOptionItem {
+                        index: idx as i32,
+                        label: target.name.as_str().into(),
+                        badge: badge.into(),
+                        full_label: full_label.into(),
+                    });
+                } else {
+                    let sub_id = target.profile_id.as_str();
+                    let sub_display = profiles
+                        .iter()
+                        .find(|p| p.id == sub_id)
+                        .map(|p| p.display_name(lang).to_owned())
+                        .unwrap_or_else(|| {
+                            if target.kind == TargetKind::Profile && !target.name.is_empty() {
+                                target.name.clone()
+                            } else {
+                                sub_id.to_owned()
+                            }
+                        });
+                    let (label, badge) = match target.kind {
+                        TargetKind::Profile => (
+                            messages::application_rules_option_full_profile(lang),
+                            messages::application_rules_badge_profile(lang),
+                        ),
+                        TargetKind::Group => (
+                            target.name.as_str(),
+                            messages::application_rules_badge_group(lang),
+                        ),
+                        _ => (
+                            target.name.as_str(),
+                            messages::application_rules_badge_node(lang),
+                        ),
+                    };
+                    let entry = sub_items.entry(sub_id.to_owned()).or_insert_with(|| {
+                        sub_order.push(sub_id.to_owned());
+                        (sub_display, Vec::new())
+                    });
+                    entry.1.push(TargetOptionItem {
+                        index: idx as i32,
+                        label: label.into(),
+                        badge: badge.into(),
+                        full_label: full_label.into(),
+                    });
+                }
+            }
+        }
+    }
+
+    let mut categories = Vec::new();
+    if !builtin_items.is_empty() {
+        categories.push(TargetCategoryItem {
+            key: "builtin".into(),
+            label: messages::application_rules_category_builtin(lang).into(),
+            count: builtin_items.len().to_string().into(),
+            items: builtin_items.into(),
+        });
+    }
+    if !lb_items.is_empty() {
+        categories.push(TargetCategoryItem {
+            key: "lb".into(),
+            label: messages::application_rules_category_lb(lang).into(),
+            count: lb_items.len().to_string().into(),
+            items: lb_items.into(),
+        });
+    }
+    if !current_items.is_empty() {
+        let current_label = profiles
+            .iter()
+            .find(|p| p.id == active_profile_id)
+            .map(|p| messages::application_rules_category_current_named(lang, p.display_name(lang)))
+            .unwrap_or_else(|| messages::application_rules_category_current(lang).to_owned());
+        categories.push(TargetCategoryItem {
+            key: "current".into(),
+            label: current_label.into(),
+            count: current_items.len().to_string().into(),
+            items: current_items.into(),
+        });
+    }
+    for sub_id in sub_order {
+        if let Some((sub_label, items)) = sub_items.remove(&sub_id)
+            && !items.is_empty()
+        {
+            categories.push(TargetCategoryItem {
+                key: format!("sub:{sub_id}").into(),
+                label: sub_label.into(),
+                count: items.len().to_string().into(),
+                items: items.into(),
+            });
+        }
+    }
+    categories
+}
+
+pub(super) fn target_category_index(categories: &[TargetCategoryItem], flat_index: i32) -> i32 {
+    if flat_index < 0 {
+        return -1;
+    }
+    categories
+        .iter()
+        .position(|cat| {
+            cat.items
+                .with_rows(|rows| rows.iter().any(|item| item.index == flat_index))
+        })
+        .map_or(-1, |idx| idx as i32)
 }
 
 pub(super) fn find_matching_app_rule_index(rules: &[Rule], app_raw: &str) -> Option<usize> {
@@ -1459,4 +1694,11 @@ fn match_scope_label(rule: &Rule, lang: Language) -> String {
 
 pub(super) fn image_name(path: &str) -> &str {
     peko_client_core::desktop_application_rules::image_name(path)
+}
+
+fn sanitize_search_query(query: String) -> String {
+    query
+        .chars()
+        .filter(|ch| !ch.is_control() && !('\u{f700}'..='\u{f7ff}').contains(ch))
+        .collect()
 }

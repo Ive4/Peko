@@ -6,8 +6,9 @@ use peko::control::{
 };
 use peko_client_core::api::{
     TrafficDateRange, TrafficGroupBy, TrafficLedgerQuery, TrafficLedgerReport, TrafficScope,
-    display_policy_name,
+    display_group_name, display_policy_name,
 };
+use peko_client_core::config::multi_subscription::strip_any_secondary_prefix;
 use peko_client_core::{
     application_rules::{LIMIT, Target, TargetKind},
     desktop_application_rules::{GLOBAL_PROFILE_ID, MatchMode, Rule, validate},
@@ -306,7 +307,7 @@ fn resolve_group_label(raw: &str, language: Language) -> (String, i32) {
     if raw.eq_ignore_ascii_case("REJECT") || raw.eq_ignore_ascii_case("REJECT-DROP") {
         return (raw.to_owned(), 3);
     }
-    (raw.to_owned(), 1)
+    (display_group_name(raw), 1)
 }
 
 fn resolve_dim_display(
@@ -327,7 +328,11 @@ fn resolve_dim_display(
         }
         TrafficGroupBy::Group => resolve_group_label(raw, language).0,
         TrafficGroupBy::Policy => {
-            let stripped = display_policy_name(raw, source_raw);
+            let stripped = if source_raw.is_empty() {
+                strip_any_secondary_prefix(raw)
+            } else {
+                display_policy_name(raw, source_raw)
+            };
             if stripped.is_empty() {
                 "—".to_owned()
             } else {
@@ -1957,12 +1962,36 @@ impl App {
                     true,
                     false,
                 );
-                if tone == 2 { (status, 2) } else { ("", 4) }
+                if tone == 2 {
+                    (status, 2)
+                } else if self.snapshot.running
+                    && self.snapshot.tun
+                    && (self.snapshot.system_proxy || self.snapshot.pac)
+                {
+                    (messages::application_rules_combined_proxy_hint(language), 2)
+                } else {
+                    ("", 4)
+                }
             } else if !detail.rule_loading && detail.rule_error.is_none() && self.engine.is_none() {
                 (messages::traffic_engine_unavailable(language), 4)
             } else {
                 ("", 4)
             };
+
+            let current_scope_id = detail
+                .rule_doc
+                .as_ref()
+                .map(|d| d.profile.as_str())
+                .filter(|id| *id != GLOBAL_PROFILE_ID)
+                .unwrap_or("");
+            let target_groups = application_rules_view::build_target_categories(
+                targets,
+                &self.profiles,
+                current_scope_id,
+                language,
+            );
+            let selected_category =
+                application_rules_view::target_category_index(&target_groups, selected_index);
 
             data.set_traffic_detail_rule_busy(detail.rule_loading || detail.rule_saving);
             data.set_traffic_detail_rule_writable(self.detail_rule_writable(detail));
@@ -1976,7 +2005,12 @@ impl App {
                 data.get_traffic_detail_rule_targets(),
                 target_options,
             ));
+            data.set_traffic_detail_rule_target_groups(presentation::model(
+                data.get_traffic_detail_rule_target_groups(),
+                target_groups,
+            ));
             data.set_traffic_detail_rule_selected_index(selected_index);
+            data.set_traffic_detail_rule_selected_category(selected_category);
             data.set_traffic_detail_rule_target_label(selected_label.into());
             data.set_traffic_detail_rule_hint(hint_text.into());
             data.set_traffic_detail_rule_hint_tone(hint_tone);
@@ -1994,7 +2028,12 @@ impl App {
                 data.get_traffic_detail_rule_targets(),
                 Vec::new(),
             ));
+            data.set_traffic_detail_rule_target_groups(presentation::model(
+                data.get_traffic_detail_rule_target_groups(),
+                Vec::new(),
+            ));
             data.set_traffic_detail_rule_selected_index(-1);
+            data.set_traffic_detail_rule_selected_category(-1);
             data.set_traffic_detail_rule_target_label("".into());
             data.set_traffic_detail_rule_hint("".into());
             data.set_traffic_detail_rule_hint_tone(4);
@@ -2337,5 +2376,63 @@ mod tests {
         assert!(!data.get_traffic_detail_rule_can_save());
         assert_eq!(data.get_traffic_detail_rule_selected_index(), 0);
         assert_eq!(data.get_traffic_detail_rule_hint_tone(), 2);
+    }
+
+    #[test]
+    fn traffic_group_chain_and_policy_chip_strip_secondary_prefixes_and_show_combined_hint() {
+        use peko::control::{
+            DesktopApplicationRulesDocument as Document, DesktopApplicationRulesStatus as Status,
+        };
+
+        let sec_hash = peko_client_core::file_hash::hex(sha2::Sha256::digest(b"sec1"));
+        let mut app = ui_tests::fixture(Page::Traffic);
+        app.settings.traffic_stats_enabled = true;
+        app.snapshot.running = true;
+        app.snapshot.tun = true;
+        app.snapshot.system_proxy = true;
+        app.snapshot.mode = "rule".into();
+        app.traffic.filter_policy = Some(format!("peko-sub-{}-HK-Edge-01", &sec_hash[..8]));
+
+        let mut env = sample_envelope();
+        if let Some(report) = env.report.as_mut() {
+            report.rows[0].group = format!(
+                "peko-sub-{}-Proxy → peko-sub-{}-1-Auto",
+                &sec_hash[..8],
+                &sec_hash[..8]
+            );
+        }
+        app.traffic.envelope = Some(env);
+        let data = UiData::default();
+        app.present_traffic(&data);
+
+        let row0 = data.get_traffic_rows().row_data(0).unwrap();
+        assert_eq!(row0.group.as_str(), "Proxy → Auto");
+        let policy_chip = data.get_traffic_chips().row_data(0).unwrap();
+        assert_eq!(policy_chip.value.as_str(), "HK-Edge-01");
+
+        let row_id = row0.row_id.to_string();
+        let _ = app.open_traffic_detail(&row_id);
+        let generation = app.traffic.detail.as_ref().unwrap().generation;
+        let targets = peko_client_core::desktop_application_rules::targets(
+            "proxies: []\nproxy-groups:\n  - name: Proxy\n    type: select\n    proxies: [DIRECT]\nrules: ['MATCH,Proxy']\n",
+        )
+        .unwrap();
+        let doc = Document {
+            profile: "fixture".into(),
+            source_digest: "src-1".into(),
+            rules_revision: "r1".into(),
+            applied_rules_revision: Some("r1".into()),
+            rules: Vec::new(),
+            default_target: Target::default(),
+            default_reject_missing: true,
+            targets,
+            status: Status::Applied,
+        };
+        app.accept_traffic_detail_rule(generation, Ok(Some(doc)));
+        app.present_traffic_detail(&data, Language::SimplifiedChinese);
+
+        assert_eq!(data.get_traffic_detail_rule_hint_tone(), 2);
+        assert!(data.get_traffic_detail_rule_hint().contains("系统代理/PAC"));
+        assert!(data.get_traffic_detail_rule_target_groups().row_count() >= 2);
     }
 }

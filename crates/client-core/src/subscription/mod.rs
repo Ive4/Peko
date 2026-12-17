@@ -12,6 +12,7 @@ pub use encryption::{AGE_KEY_LIMIT, AgeKeyUpdate, AgeSecretKey};
 pub use info::{SummaryPart, summary, summary_parts, updated_timestamp};
 
 const LIMIT: usize = 10 * 1024 * 1024;
+const HEDGE_DELAY: Duration = Duration::from_millis(1500);
 pub const UNNAMED_NAME: &str = "未命名订阅";
 
 #[derive(Clone, Debug)]
@@ -48,36 +49,154 @@ pub async fn download_https_routes(url: &Url, routes: &[Route]) -> Result<Downlo
     download_routes_with_security(url, routes, None, true).await
 }
 
+async fn download_route_attempts(
+    url: Url,
+    route: Route,
+    has_fallback: bool,
+    age_key: Option<AgeSecretKey>,
+    https_only: bool,
+) -> Result<DownloadedSubscription> {
+    let mut last_error = None;
+    for attempt in 0..2 {
+        let retry_slow = crate::download::monitor_slow(has_fallback, attempt);
+        match download_route(&url, &route, retry_slow, age_key.as_ref(), https_only).await {
+            Ok(subscription) => return Ok(subscription),
+            Err(error) => {
+                let reconnect =
+                    crate::download::retry_same_route_with_fallback(&error, attempt, has_fallback);
+                last_error = Some(error);
+                if !reconnect {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(150)).await;
+            }
+        }
+    }
+    Err(last_error.expect("at least one subscription download attempt runs"))
+}
+
 async fn download_routes_with_security(
     url: &Url,
     routes: &[Route],
     age_key: Option<&AgeSecretKey>,
     https_only: bool,
 ) -> Result<DownloadedSubscription> {
-    let mut errors = Vec::new();
-    let mut format_error = None;
-    let mut age_error = None;
-    for (index, route) in routes.iter().enumerate() {
+    download_routes_with_hedge(url, routes, age_key, https_only, HEDGE_DELAY).await
+}
+
+async fn download_routes_with_hedge(
+    url: &Url,
+    routes: &[Route],
+    age_key: Option<&AgeSecretKey>,
+    https_only: bool,
+    hedge_delay: Duration,
+) -> Result<DownloadedSubscription> {
+    if routes.is_empty() {
+        bail!("没有可用的下载路线");
+    }
+    if routes.len() == 1 {
+        let route = &routes[0];
+        return match download_route_attempts(
+            url.clone(),
+            route.clone(),
+            false,
+            age_key.cloned(),
+            https_only,
+        )
+        .await
+        {
+            Ok(subscription) => Ok(subscription),
+            Err(error) => {
+                if let Some(age_error) = error.downcast_ref::<encryption::Failure>().copied() {
+                    return Err(age_error.into());
+                }
+                if let Some(format_error) = incompatible_format(&error) {
+                    return Err(format_error.into());
+                }
+                bail!("{}：{error}（已尝试可用代理和直连）", route.label);
+            }
+        };
+    }
+
+    // Staggered route hedging: try the preferred route immediately, and if it
+    // stalls longer than `hedge_delay` (or fails fast), race the next route
+    // concurrently so a hung proxy never stalls imports for 15-60 seconds.
+    let mut in_flight = tokio::task::JoinSet::new();
+    let mut route_errors: Vec<Option<anyhow::Error>> = (0..routes.len()).map(|_| None).collect();
+    let mut next_index = 0usize;
+
+    let spawn_next = |set: &mut tokio::task::JoinSet<(usize, Result<DownloadedSubscription>)>,
+                      index: usize| {
+        let url = url.clone();
+        let route = routes[index].clone();
         let has_fallback = index + 1 < routes.len();
-        for attempt in 0..2 {
-            let retry_slow = crate::download::monitor_slow(has_fallback, attempt);
-            match download_route(url, route, retry_slow, age_key, https_only).await {
-                Ok(subscription) => return Ok(subscription),
-                Err(error) => {
-                    let reconnect = crate::download::retry_same_route(&error, attempt);
-                    format_error = incompatible_format(&error).or(format_error);
-                    age_error = error
-                        .downcast_ref::<encryption::Failure>()
-                        .copied()
-                        .or(age_error);
-                    errors.push(format!("{}：{error}", route.label));
-                    if !reconnect {
-                        break;
+        let age_key = age_key.cloned();
+        set.spawn(async move {
+            let result =
+                download_route_attempts(url, route, has_fallback, age_key, https_only).await;
+            (index, result)
+        });
+    };
+
+    spawn_next(&mut in_flight, next_index);
+    next_index += 1;
+    let mut hedge_deadline = tokio::time::Instant::now() + hedge_delay;
+
+    while !in_flight.is_empty() || next_index < routes.len() {
+        if next_index < routes.len() && !in_flight.is_empty() {
+            tokio::select! {
+                joined = in_flight.join_next() => {
+                    if let Some(Ok((index, result))) = joined {
+                        match result {
+                            Ok(subscription) => {
+                                in_flight.abort_all();
+                                return Ok(subscription);
+                            }
+                            Err(error) => {
+                                route_errors[index] = Some(error);
+                                spawn_next(&mut in_flight, next_index);
+                                next_index += 1;
+                                hedge_deadline = tokio::time::Instant::now() + hedge_delay;
+                            }
+                        }
                     }
-                    tokio::time::sleep(Duration::from_millis(500)).await;
+                }
+                _ = tokio::time::sleep_until(hedge_deadline) => {
+                    spawn_next(&mut in_flight, next_index);
+                    next_index += 1;
+                    hedge_deadline = tokio::time::Instant::now() + hedge_delay;
+                }
+            }
+        } else if next_index < routes.len() {
+            spawn_next(&mut in_flight, next_index);
+            next_index += 1;
+            hedge_deadline = tokio::time::Instant::now() + hedge_delay;
+        } else if let Some(Ok((index, result))) = in_flight.join_next().await {
+            match result {
+                Ok(subscription) => {
+                    in_flight.abort_all();
+                    return Ok(subscription);
+                }
+                Err(error) => {
+                    route_errors[index] = Some(error);
                 }
             }
         }
+    }
+
+    let mut errors = Vec::new();
+    let mut format_error = None;
+    let mut age_error = None;
+    for (route, error) in routes.iter().zip(route_errors) {
+        let Some(error) = error else {
+            continue;
+        };
+        format_error = incompatible_format(&error).or(format_error);
+        age_error = error
+            .downcast_ref::<encryption::Failure>()
+            .copied()
+            .or(age_error);
+        errors.push(format!("{}：{error}", route.label));
     }
     if let Some(error) = age_error {
         return Err(error.into());
@@ -647,6 +766,39 @@ mod tests {
         assert!(message.contains("Mihomo/Clash Meta YAML"));
         assert!(!message.contains("private-subscription") && !message.contains("secret"));
         proxy_task.await.unwrap();
+        origin_task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn stalled_primary_route_hedges_to_fast_fallback_without_waiting_for_timeout() {
+        let hanging_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let hanging_proxy = format!("http://{}", hanging_listener.local_addr().unwrap());
+        let hanging_task = tokio::spawn(async move {
+            let (mut socket, _) = hanging_listener.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = socket.read(&mut buf).await;
+            // Hold the connection open indefinitely to simulate a blackholed proxy.
+            std::future::pending::<()>().await;
+        });
+        let (origin, origin_task) = server(response()).await;
+        let url = Url::parse(&format!("{origin}/config")).unwrap();
+        let started = tokio::time::Instant::now();
+        let downloaded = tokio::time::timeout(
+            Duration::from_secs(3),
+            download_routes_with_hedge(
+                &url,
+                &routes(None, Some(hanging_proxy)),
+                None,
+                false,
+                Duration::from_millis(120),
+            ),
+        )
+        .await
+        .expect("hedged fallback must complete long before the 15s/30s route timeout")
+        .unwrap();
+        assert_eq!(downloaded.raw, "proxies: []\n");
+        assert!(started.elapsed() < Duration::from_secs(2));
+        hanging_task.abort();
         origin_task.await.unwrap();
     }
 }

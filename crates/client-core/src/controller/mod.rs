@@ -32,7 +32,8 @@ pub use request_diagnostics::{
 };
 pub use traffic_ledger::{
     REQUIRED_TRAFFIC_LEDGER_V2_CAPABILITY, TrafficDateRange, TrafficGroupBy, TrafficLedgerOthers,
-    TrafficLedgerQuery, TrafficLedgerReport, TrafficLedgerRow, TrafficScope, display_policy_name,
+    TrafficLedgerQuery, TrafficLedgerReport, TrafficLedgerRow, TrafficScope, display_group_name,
+    display_policy_name,
 };
 
 const JSON_LIMIT: usize = 32 * 1024 * 1024;

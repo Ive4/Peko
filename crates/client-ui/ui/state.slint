@@ -1,7 +1,7 @@
 import { ControlAccess } from "components/control-access.slint";
 import { YamlDocument } from "components/yaml-document.slint";
-import { DetailItem, FakeIpExclusionItem, SameIpProtocolItem, SameIpMergePreviewItem, NodeItem, NodePair, GroupItem, LbGroupListItem, LbSourceCheckItem, LbMemberHealthItem, ProfileItem, ImportPluginItem, PluginFieldItem, ConnectionItem, RuleItem, ApplicationRuleItem, RunningProcessItem, ApplicationCaptureItem, LogItem, ReportItem, OverviewItem, CategoryItem, DoctorCategoryItem, DoctorCheckItem, DoctorFixItem, TrafficTableRow, TrafficChipItem, TrafficDetailItem } from "models.slint";
-export { DetailItem, FakeIpExclusionItem, SameIpProtocolItem, SameIpMergePreviewItem, NodeItem, NodePair, GroupItem, LbGroupListItem, LbSourceCheckItem, LbMemberHealthItem, ProfileItem, ImportPluginItem, PluginFieldItem, ConnectionItem, RuleItem, ApplicationRuleItem, RunningProcessItem, ApplicationCaptureItem, LogItem, ReportItem, OverviewItem, CategoryItem, DoctorCategoryItem, DoctorCheckItem, DoctorFixItem, TrafficTableRow, TrafficChipItem, TrafficDetailItem } from "models.slint";
+import { DetailItem, FakeIpExclusionItem, SameIpProtocolItem, SameIpMergePreviewItem, NodeItem, NodePair, GroupItem, LbGroupListItem, LbSourceCheckItem, LbMemberHealthItem, ProfileItem, ImportPluginItem, PluginFieldItem, ConnectionItem, RuleItem, ApplicationRuleItem, RunningProcessItem, ApplicationCaptureItem, LogItem, ReportItem, OverviewItem, CategoryItem, DoctorCategoryItem, DoctorCheckItem, DoctorFixItem, TrafficTableRow, TrafficChipItem, TrafficDetailItem, TargetOptionItem, TargetCategoryItem } from "models.slint";
+export { DetailItem, FakeIpExclusionItem, SameIpProtocolItem, SameIpMergePreviewItem, NodeItem, NodePair, GroupItem, LbGroupListItem, LbSourceCheckItem, LbMemberHealthItem, ProfileItem, ImportPluginItem, PluginFieldItem, ConnectionItem, RuleItem, ApplicationRuleItem, RunningProcessItem, ApplicationCaptureItem, LogItem, ReportItem, OverviewItem, CategoryItem, DoctorCategoryItem, DoctorCheckItem, DoctorFixItem, TrafficTableRow, TrafficChipItem, TrafficDetailItem, TargetOptionItem, TargetCategoryItem } from "models.slint";
 
 // Presentation values only. Rust owns validation, effects and saved settings.
 export enum Intent {
@@ -149,6 +149,7 @@ export global UiData {
     in-out property <bool> ready;
     in-out property <bool> backup-available;
     in-out property <bool> backup-busy;
+    in-out property <string> backup-action;
     in-out property <bool> backup-portable;
     in-out property <string> backup-remote-service;
     in-out property <string> backup-remote-id;
@@ -158,6 +159,9 @@ export global UiData {
     in-out property <bool> core-reloading;
     in-out property <string> network-alert;
     in-out property <bool> working;
+    in-out property <string> working-action;
+    in-out property <bool> subscription-busy;
+    in-out property <string> subscription-updating-id;
     in-out property <bool> geo-updating;
     in-out property <bool> exiting;
     in-out property <string> profile;
@@ -220,8 +224,11 @@ export global UiData {
     in-out property <[string]> application-rules-profile-ids;
     in-out property <[string]> application-rules-profile-options;
     in-out property <[string]> application-rules-targets;
+    in-out property <[TargetCategoryItem]> application-rules-target-groups;
     in-out property <string> application-rules-target-context;
     in-out property <string> application-rules-default-target-label;
+    in-out property <int> application-rules-default-target-index: -1;
+    in-out property <int> application-rules-default-target-category: -1;
     in-out property <bool> application-rules-default-reject-missing: true;
     in-out property <bool> application-rules-default-show-missing;
     in-out property <string> application-rules-profile;
@@ -236,6 +243,7 @@ export global UiData {
     in-out property <string> application-rules-status-text;
     in-out property <int> application-rules-status-tone;
     in-out property <string> application-rules-paused-action;
+    in-out property <string> application-rules-combined-hint;
     in-out property <string> application-rules-error;
     in-out property <string> application-rules-filter: "all";
     in-out property <string> application-rules-default-chain;
@@ -265,6 +273,7 @@ export global UiData {
     in-out property <bool> pac-open;
     in-out property <bool> pac-loaded;
     in-out property <bool> pac-busy;
+    in-out property <string> pac-action;
     in-out property <bool> pac-mutable;
     in-out property <bool> pac-subscription;
     in-out property <bool> pac-auto-update;
@@ -620,7 +629,9 @@ export global UiData {
     in-out property <string> traffic-detail-rule-group;
     in-out property <string> traffic-detail-rule-context;
     in-out property <[string]> traffic-detail-rule-targets;
+    in-out property <[TargetCategoryItem]> traffic-detail-rule-target-groups;
     in-out property <int> traffic-detail-rule-selected-index: -1;
+    in-out property <int> traffic-detail-rule-selected-category: -1;
     in-out property <string> traffic-detail-rule-target-label;
     in-out property <string> traffic-detail-rule-hint;
     in-out property <int> traffic-detail-rule-hint-tone: 4;

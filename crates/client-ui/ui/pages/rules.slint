@@ -125,8 +125,8 @@ component RuleSetLibrary inherits ContentPanel {
     HorizontalLayout { cross-axis-alignment: center; spacing: Theme.content-gap;
         Heading { text: @tr("规则集库"); horizontal-stretch: 1; }
         if UiData.rule-set-pending: Badge { text: @tr("待重启生效"); tone: 2; }
-        ActionButton { text: @tr("刷新列表"); compact: true; enabled: root.ready; clicked => { UiActions.dispatch(Intent.rule-set-list, "", ""); } }
-        ActionButton { text: @tr("全部刷新"); compact: true; enabled: root.editable && UiData.rule-sets.length > 0; clicked => { UiActions.dispatch(Intent.rule-set-refresh-all, "", ""); } }
+        ActionButton { text: @tr("刷新列表"); compact: true; spinner: UiData.working-action == "rule-set-list"; enabled: root.ready; clicked => { UiActions.dispatch(Intent.rule-set-list, "", ""); } }
+        ActionButton { text: @tr("全部刷新"); compact: true; busy: UiData.working-action == "rule-set-refresh-all"; enabled: root.editable && UiData.rule-sets.length > 0; clicked => { UiActions.dispatch(Intent.rule-set-refresh-all, "", ""); } }
         ActionButton {
             text: @tr("收起"); compact: true; quiet: true;
             enabled: root.ready;
@@ -171,18 +171,21 @@ component RuleSetLibrary inherits ContentPanel {
                 ActionButton {
                     text: UiData.rule-set-selected-local ? @tr("替换快照") : @tr("刷新快照");
                     compact: true;
+                    busy: UiData.working-action == "rule-set-refresh";
                     enabled: root.editable;
                     clicked => { UiActions.dispatch(Intent.rule-set-refresh, "", ""); }
                 }
                 ActionButton {
                     text: @tr("预览快照");
                     compact: true;
+                    busy: UiData.working-action == "rule-set-preview";
                     enabled: root.ready;
                     clicked => { UiActions.dispatch(Intent.rule-set-preview, "", ""); }
                 }
                 ActionButton {
                     text: @tr("移除");
                     compact: true; danger: true;
+                    busy: UiData.working-action == "rule-set-remove";
                     enabled: root.editable && UiData.rule-set-can-remove;
                     clicked => { UiActions.dispatch(Intent.rule-set-remove, "", ""); }
                 }
@@ -205,8 +208,8 @@ component RuleSetLibrary inherits ContentPanel {
                         value: UiData.rule-set-target == "" ? @tr("选择目标策略") : UiData.rule-set-target;
                         selected(index, value) => { UiActions.dispatch(Intent.rule-set-target, value, ""); }
                     }
-                    ActionButton { text: @tr("绑定规则集"); compact: true; primary: true; enabled: root.editable && UiData.rule-set-target != ""; clicked => { UiActions.dispatch(Intent.rule-set-bind, "", ""); } }
-                    ActionButton { text: @tr("解除绑定"); compact: true; enabled: root.editable && UiData.rule-set-current-target != ""; clicked => { UiActions.dispatch(Intent.rule-set-unbind, "", ""); } }
+                    ActionButton { text: @tr("绑定规则集"); compact: true; primary: true; busy: UiData.working-action == "rule-set-bind"; enabled: root.editable && UiData.rule-set-target != ""; clicked => { UiActions.dispatch(Intent.rule-set-bind, "", ""); } }
+                    ActionButton { text: @tr("解除绑定"); compact: true; busy: UiData.working-action == "rule-set-bind"; enabled: root.editable && UiData.rule-set-current-target != ""; clicked => { UiActions.dispatch(Intent.rule-set-unbind, "", ""); } }
                 }
             }
         }
@@ -241,7 +244,7 @@ component RuleSetLibrary inherits ContentPanel {
                 selected(index, value) => { UiActions.dispatch(Intent.rule-set-format, value, ""); }
             }
             ActionButton {
-                primary: true; text: @tr("导入预设规则集"); enabled: root.editable;
+                primary: true; text: @tr("导入预设规则集"); busy: UiData.working-action == "rule-set-preset"; enabled: root.editable;
                 clicked => { UiActions.dispatch(Intent.rule-set-preset-import, "", ""); }
             }
         }
@@ -292,6 +295,7 @@ component RuleSetLibrary inherits ContentPanel {
                 }
                 ActionButton {
                     primary: true; text: @tr("应用分流方案");
+                    busy: UiData.working-action == "rule-set-scheme";
                     enabled: root.editable && UiData.rule-set-scheme-proxy != "";
                     clicked => { UiActions.dispatch(Intent.rule-set-scheme-apply, "", ""); }
                 }
@@ -330,7 +334,7 @@ component RuleSetLibrary inherits ContentPanel {
                 selected(index, value) => { UiActions.dispatch(Intent.rule-set-behavior, value, ""); }
             }
             ActionButton {
-                primary: true; text: @tr("导入"); enabled: root.editable;
+                primary: true; text: @tr("导入"); busy: UiData.working-action == "rule-set-import"; enabled: root.editable;
                 clicked => { UiActions.dispatch(Intent.rule-set-import, "", ""); }
             }
         }
@@ -473,7 +477,7 @@ export component RulesPage inherits PageSurface {
                 cross-axis-alignment: center; spacing: Theme.content-gap;
                 Caption { text: @tr("● 修改尚未应用"); color: Theme.warning; horizontal-stretch: 1; }
                 ActionButton { text: @tr("放弃"); compact: true; quiet: true; enabled: !UiData.protected && !UiData.protection-pending && !UiData.working; clicked => { UiActions.dispatch(Intent.rule-discard, "", ""); } }
-                ActionButton { text: @tr("应用修改"); compact: true; primary: true; enabled: !UiData.protected && !UiData.protection-pending && !UiData.working; clicked => { UiActions.dispatch(Intent.rule-apply, "", ""); } }
+                ActionButton { text: @tr("应用修改"); compact: true; primary: true; busy: UiData.working-action == "save-rules"; enabled: !UiData.protected && !UiData.protection-pending && !UiData.working; clicked => { UiActions.dispatch(Intent.rule-apply, "", ""); } }
             }
         }
         HorizontalLayout { cross-axis-alignment: center; spacing: Theme.content-gap;

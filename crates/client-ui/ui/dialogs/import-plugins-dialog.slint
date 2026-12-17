@@ -30,6 +30,7 @@ export component ImportPluginsDialog inherits VerticalLayout {
                 primary: true;
                 geometry-key: "import-plugin-install";
                 text: UiData.import-plugin-busy ? @tr("安装中…") : @tr("新增插件");
+                busy: UiData.import-plugin-busy;
                 enabled: !UiData.import-plugin-busy && !UiData.exiting && UiData.import-plugin-source != "";
                 clicked => { UiActions.dispatch(Intent.import-plugin-action, "install", ""); }
             }

@@ -71,6 +71,7 @@ export component SameIpMergePage inherits Rectangle {
                                 geometry-key: "same-ip-priority-apply";
                                 text: @tr("应用顺序");
                                 compact: true; primary: true;
+                                busy: UiData.working-action == "same-ip-priority";
                                 enabled: root.editable && UiData.same-ip-priority-dirty;
                                 clicked => { UiActions.dispatch(Intent.same-ip-priority-apply, "", ""); }
                             }

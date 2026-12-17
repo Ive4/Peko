@@ -972,7 +972,7 @@ impl App {
                 application_capture_view::Event::Save,
             ));
         }
-        if self.application_rules.editor.is_some() {
+        if self.application_rules_modal_open() {
             return self.update(Message::ApplicationRules(
                 application_rules_view::Event::Save,
             ));
@@ -1027,7 +1027,7 @@ impl App {
         if self.application_capture.editor.is_some() {
             return self.leave_application_capture(application_capture_view::Leave::Close);
         }
-        if self.application_rules.editor.is_some() {
+        if self.application_rules_modal_open() {
             return self.leave_application_rules(application_rules_view::Leave::Close);
         }
         if self.rule_state.pending_profile.is_some() {

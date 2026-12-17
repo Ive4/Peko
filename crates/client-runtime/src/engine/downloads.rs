@@ -1596,4 +1596,55 @@ function resolve(ctx) {
         assert!(profile.is_plugin());
         assert!(!profile.is_local());
     }
+
+    #[tokio::test]
+    async fn new_import_with_traffic_stats_enabled_validates_only_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().join("data")).unwrap();
+        std::fs::create_dir_all(store.root.join("profiles")).unwrap();
+        let mut engine = fixture(store);
+        engine.settings.traffic_stats_enabled = true;
+        let validation_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count_hook = Arc::clone(&validation_count);
+        engine.test_desktop = Some(crate::engine::test_support::DesktopController {
+            qualified: true,
+            running: Some(false),
+            #[cfg(target_os = "linux")]
+            start: None,
+            system_proxy: Default::default(),
+            validate: |_| Ok(()),
+            validate_hook: Some(Arc::new(move |_| {
+                count_hook.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            })),
+        });
+        let shared = Arc::new(tokio::sync::Mutex::new(engine));
+
+        let imported = Engine::import_remote_with(
+            &shared,
+            SubscriptionImport {
+                name: "Traffic Stats Sub".into(),
+                source: "https://example.invalid/sub.yaml".into(),
+                existing: None,
+                expect_current: false,
+                age_key: None,
+            },
+            None,
+            |_, _, _| async {
+                Ok(DownloadedSubscription {
+                    raw: "proxies:\n  - {name: node1, type: socks5, server: 1.1.1.1, port: 1080}\nproxy-groups:\n  - {name: Proxy, type: select, proxies: [node1]}\nrules:\n  - MATCH,Proxy\n".into(),
+                    usage: None,
+                    name: None,
+                })
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(imported, None);
+        assert_eq!(
+            validation_count.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "new subscription import must reuse its pre-generated ID and prevalidated payload instead of validating twice"
+        );
+    }
 }

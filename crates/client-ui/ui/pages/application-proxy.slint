@@ -5,6 +5,7 @@ import {
     PageScroll, Label, Caption, Paragraph, ContentPanel, ListPanel,
     ActionButton, Badge, Field, Select, Toggle, Divider,
 } from "../components/controls.slint";
+import { TargetSelect } from "../components/desktop-target-select.slint";
 
 export component ApplicationProxyPage inherits PageSurface {
     property <bool> options-open: false;
@@ -149,6 +150,12 @@ export component ApplicationProxyPage inherits PageSurface {
                             }
                         }
 
+                        if UiData.application-rules-combined-hint != "": Paragraph {
+                            text: UiData.application-rules-combined-hint;
+                            font-size: Theme.detail-size;
+                            color: Theme.warning;
+                        }
+
                         if UiData.application-rules-error != "": Paragraph {
                             text: UiData.application-rules-error;
                             font-size: Theme.detail-size;
@@ -165,7 +172,7 @@ export component ApplicationProxyPage inherits PageSurface {
                         padding-bottom: 12px;
                         spacing: Theme.content-gap;
 
-                        HorizontalLayout {
+                        if !root.compact-layout: HorizontalLayout {
                             spacing: Theme.card-padding;
                             cross-axis-alignment: center;
                             VerticalLayout {
@@ -179,14 +186,51 @@ export component ApplicationProxyPage inherits PageSurface {
                                     font-size: Theme.detail-size;
                                 }
                             }
-                            Select {
+                            TargetSelect {
                                 geometry-key: "app-proxy-default-target";
                                 popup-context: UiData.application-rules-target-context;
-                                width: min(230px * Theme.text-scale, max(140px, root.width * 0.36));
+                                align-popup-end: true;
+                                width: min(440px * Theme.text-scale, max(220px, root.width * 0.50));
+                                minimum-popup-width: min(580px * Theme.text-scale, max(360px, root.width - 32px));
                                 horizontal-stretch: 0;
+                                selected-index: UiData.application-rules-default-target-index;
+                                selected-category-index: UiData.application-rules-default-target-category;
+                                groups: UiData.application-rules-target-groups;
                                 options: UiData.application-rules-targets;
                                 value: UiData.application-rules-default-target-label;
-                                enabled: UiData.application-rules-writable && UiData.application-rules-targets.length > 0;
+                                enabled: UiData.application-rules-writable && (UiData.application-rules-target-groups.length > 0 || UiData.application-rules-targets.length > 0);
+                                selected(selected-index, value) => {
+                                    UiActions.dispatch(
+                                        Intent.application-rules-default-target,
+                                        UiData.application-rules-target-context + ":" + selected-index,
+                                        ""
+                                    );
+                                }
+                            }
+                        }
+
+                        if root.compact-layout: VerticalLayout {
+                            spacing: Theme.content-gap;
+                            VerticalLayout {
+                                spacing: 2px;
+                                Label { text: @tr("未指定应用的默认出口"); font-weight: 500; }
+                                if UiData.application-rules-default-chain != "": Paragraph {
+                                    text: UiData.application-rules-default-chain;
+                                    color: Theme.muted;
+                                    font-size: Theme.detail-size;
+                                }
+                            }
+                            TargetSelect {
+                                geometry-key: "app-proxy-default-target";
+                                popup-context: UiData.application-rules-target-context;
+                                align-popup-end: true;
+                                minimum-popup-width: max(300px, root.width - 32px);
+                                selected-index: UiData.application-rules-default-target-index;
+                                selected-category-index: UiData.application-rules-default-target-category;
+                                groups: UiData.application-rules-target-groups;
+                                options: UiData.application-rules-targets;
+                                value: UiData.application-rules-default-target-label;
+                                enabled: UiData.application-rules-writable && (UiData.application-rules-target-groups.length > 0 || UiData.application-rules-targets.length > 0);
                                 selected(selected-index, value) => {
                                     UiActions.dispatch(
                                         Intent.application-rules-default-target,
@@ -252,6 +296,7 @@ export component ApplicationProxyPage inherits PageSurface {
                     spacing: Theme.content-gap;
                     cross-axis-alignment: center;
                     Field {
+                        focus-id: "page-search";
                         placeholder: @tr("搜索应用或出口");
                         text <=> UiData.application-rules-query;
                         edited(value) => { UiActions.dispatch(Intent.application-rules-search, value, ""); }
@@ -294,6 +339,7 @@ export component ApplicationProxyPage inherits PageSurface {
                         spacing: Theme.content-gap;
                         cross-axis-alignment: center;
                         Field {
+                            focus-id: "page-search";
                             placeholder: @tr("搜索应用或出口");
                             text <=> UiData.application-rules-query;
                             edited(value) => { UiActions.dispatch(Intent.application-rules-search, value, ""); }
@@ -468,7 +514,7 @@ export component ApplicationProxyPage inherits PageSurface {
                             spacing: Theme.content-gap;
 
                             // Primary Scannable Row: App + Outbound + Details Toggle
-                            HorizontalLayout {
+                            if !root.compact-layout: HorizontalLayout {
                                 spacing: Theme.content-gap;
                                 cross-axis-alignment: center;
                                 VerticalLayout {
@@ -498,14 +544,77 @@ export component ApplicationProxyPage inherits PageSurface {
                                     spacing: 6px;
                                     cross-axis-alignment: center;
                                     horizontal-stretch: 0;
-                                    Select {
+                                    TargetSelect {
                                         geometry-key: "desktop-application-rules-target:" + index;
                                         popup-context: UiData.application-rules-target-context;
-                                        width: min(200px * Theme.text-scale, max(132px, root.width * 0.32));
+                                        align-popup-end: true;
+                                        width: min(400px * Theme.text-scale, max(220px, root.width * 0.46));
+                                        minimum-popup-width: min(580px * Theme.text-scale, max(360px, root.width - 32px));
                                         horizontal-stretch: 0;
+                                        selected-index: rule.target-index;
+                                        selected-category-index: rule.target-category;
+                                        groups: UiData.application-rules-target-groups;
                                         options: UiData.application-rules-targets;
                                         value: rule.target-label;
-                                        enabled: UiData.application-rules-writable && UiData.application-rules-targets.length > 0;
+                                        enabled: UiData.application-rules-writable && (UiData.application-rules-target-groups.length > 0 || UiData.application-rules-targets.length > 0);
+                                        selected(selected-index, value) => {
+                                            UiActions.dispatch(
+                                                Intent.application-rules-target,
+                                                rule.path,
+                                                UiData.application-rules-target-context + ":" + selected-index
+                                            );
+                                        }
+                                    }
+                                    ActionButton {
+                                        text: is-expanded ? @tr("收起") : @tr("详情");
+                                        compact: true;
+                                        quiet: !is-expanded;
+                                        selected: is-expanded;
+                                        clicked => {
+                                            root.expanded-path = is-expanded ? "" : rule.path;
+                                        }
+                                    }
+                                }
+                            }
+
+                            if root.compact-layout: VerticalLayout {
+                                spacing: 8px;
+                                VerticalLayout {
+                                    spacing: 2px;
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        cross-axis-alignment: center;
+                                        Label {
+                                            text: rule.name;
+                                            font-weight: 600;
+                                            horizontal-stretch: 0;
+                                            min-width: 48px;
+                                        }
+                                        if rule.group-name != "": Badge { text: rule.group-name; tone: 0; }
+                                        if rule.target-missing: Badge { text: @tr("目标失效"); tone: 3; }
+                                        if rule.passthrough: Badge { text: @tr("穿透回默认订阅"); tone: 2; }
+                                        Rectangle { horizontal-stretch: 1; }
+                                    }
+                                    Caption {
+                                        text: rule.match-scope;
+                                        color: Theme.muted;
+                                    }
+                                }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    cross-axis-alignment: center;
+                                    TargetSelect {
+                                        geometry-key: "desktop-application-rules-target:" + index;
+                                        popup-context: UiData.application-rules-target-context;
+                                        align-popup-end: true;
+                                        horizontal-stretch: 1;
+                                        minimum-popup-width: max(300px, root.width - 32px);
+                                        selected-index: rule.target-index;
+                                        selected-category-index: rule.target-category;
+                                        groups: UiData.application-rules-target-groups;
+                                        options: UiData.application-rules-targets;
+                                        value: rule.target-label;
+                                        enabled: UiData.application-rules-writable && (UiData.application-rules-target-groups.length > 0 || UiData.application-rules-targets.length > 0);
                                         selected(selected-index, value) => {
                                             UiActions.dispatch(
                                                 Intent.application-rules-target,

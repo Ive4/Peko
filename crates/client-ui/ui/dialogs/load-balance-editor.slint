@@ -107,6 +107,7 @@ export component LoadBalanceEditor inherits VerticalLayout {
                 geometry-key: "lb-preview";
                 modal-control: true; compact: true; quiet: true;
                 text: @tr("刷新预览");
+                busy: UiData.lb-busy;
                 enabled: !UiData.lb-busy;
                 clicked => { UiActions.dispatch(Intent.lb-action, "preview", ""); }
             }

@@ -1,4 +1,5 @@
 import { TextEdit } from "std-widgets.slint";
+import { BusySpinner } from "../components/motion.slint";
 import { UiData, UiActions, Intent } from "../state.slint";
 import { Theme } from "../theme/palette.slint";
 import { ActionButton, Caption, Divider, Field, Label, Paragraph, Select } from "../components/controls.slint";
@@ -29,6 +30,7 @@ export component ProfileExtensionEditor inherits VerticalLayout {
         ActionButton {
             modal-control: true; compact: true; quiet: true;
             text: @tr("重新加载扩展设置");
+            busy: UiData.profile-extension-busy;
             enabled: !UiData.profile-extension-busy;
             clicked => { UiActions.dispatch(Intent.profile-extension, "reload", ""); }
         }
@@ -150,5 +152,10 @@ export component ProfileExtensionEditor inherits VerticalLayout {
         Label { text: @tr("扩展差异"); }
         Paragraph { text: UiData.profile-extension-diff; }
     }
-    if UiData.profile-extension-busy: Caption { text: @tr("正在处理扩展设置…"); }
+    if UiData.profile-extension-busy: HorizontalLayout {
+        spacing: 6px;
+        cross-axis-alignment: center;
+        BusySpinner { size: 14px; fill: Theme.accent; }
+        Caption { text: @tr("正在处理扩展设置…"); }
+    }
 }

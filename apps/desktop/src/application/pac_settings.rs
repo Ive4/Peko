@@ -14,6 +14,7 @@ pub(super) struct State {
     pub open: bool,
     pub status: Option<PacStatus>,
     pub busy: bool,
+    pub action: &'static str,
     pub subscription: bool,
     pub auto_update: bool,
     pub url: String,
@@ -50,6 +51,7 @@ enum Effect {
 impl State {
     pub fn accept(&mut self, reply: Reply) {
         self.busy = false;
+        self.action = "";
         let (reload_draft, rebase) = match reply.effect {
             Effect::Read { rebase } => {
                 if rebase {
@@ -242,6 +244,13 @@ impl App {
             return Task::none();
         };
         self.pac_settings.busy = true;
+        self.pac_settings.action = match &operation {
+            Command::PacStatus => "status",
+            Command::PacRefresh => "refresh",
+            Command::PacSetSource { .. } => "save",
+            Command::PacPreview { .. } => "preview",
+            _ => "",
+        };
         self.pac_settings.last_poll = Some(Instant::now());
         Task::perform(
             async move {

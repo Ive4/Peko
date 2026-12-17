@@ -70,10 +70,10 @@ component ProfileActions inherits HorizontalLayout {
     in property <ProfileItem> profile;
     in property <bool> menu-open;
     callback open-more(length, length, length);
-    property <bool> mutable: !UiData.working && !UiData.protected && !UiData.protection-pending;
+    property <bool> mutable: !UiData.working && !UiData.subscription-busy && !UiData.protected && !UiData.protection-pending;
     spacing: 4px; alignment: start; cross-axis-alignment: center;
-    ActionButton { text: root.profile.active ? @tr("使用中") : @tr("使用"); geometry-key: "profile-use:" + root.profile.id; compact: true; primary: !root.profile.active; selected: root.profile.active; opacity: root.profile.active || self.enabled ? 1 : 0.5; enabled: !root.profile.active && root.mutable; clicked => { UiActions.dispatch(Intent.activate-profile, root.profile.id, ""); } }
-    ActionButton { text: @tr("verb" => "更新"); geometry-key: "profile-update:" + root.profile.id; compact: true; quiet: true; enabled: !root.profile.local && !root.profile.builtin && root.mutable; clicked => { UiActions.dispatch(Intent.update-profile, root.profile.id, ""); } }
+    ActionButton { text: root.profile.active ? @tr("使用中") : @tr("使用"); geometry-key: "profile-use:" + root.profile.id; compact: true; primary: !root.profile.active; selected: root.profile.active; spinner: UiData.working-action == "activate:" + root.profile.id; opacity: root.profile.active || self.enabled || self.spinner ? 1 : 0.5; enabled: !root.profile.active && root.mutable; clicked => { UiActions.dispatch(Intent.activate-profile, root.profile.id, ""); } }
+    ActionButton { text: @tr("verb" => "更新"); geometry-key: "profile-update:" + root.profile.id; compact: true; quiet: true; spinner: UiData.subscription-updating-id == root.profile.id; enabled: !root.profile.local && !root.profile.builtin && root.mutable; clicked => { UiActions.dispatch(Intent.update-profile, root.profile.id, ""); } }
     ActionButton { text: @tr("编辑"); geometry-key: "profile-edit:" + root.profile.id; compact: true; quiet: true; enabled: !root.profile.builtin && root.mutable; clicked => { UiActions.dispatch(Intent.edit-profile, root.profile.id, ""); } }
     Rectangle { horizontal-stretch: 1; min-width: 0px; }
     more-btn := ActionButton {
@@ -210,7 +210,7 @@ export component SubscriptionsPage inherits PageSurface {
         ? UiData.profiles[root.card-menu-index]
         : { id: "", name: "", source: "", detail: "", active: false, local: false, builtin: false, plugin: false, plugin-label: "" };
     property <bool> card-menu-mounted: root.card-menu-index >= 0 && root.card-menu-index < UiData.profiles.length;
-    property <bool> mutable: !UiData.working && !UiData.protected && !UiData.protection-pending;
+    property <bool> mutable: !UiData.working && !UiData.subscription-busy && !UiData.protected && !UiData.protection-pending;
     changed card-menu-mounted => { if !self.card-menu-mounted { root.card-menu-index = -1; } }
     function close-menus() {
         root.toolbar-menu-open = false;

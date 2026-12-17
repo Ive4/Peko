@@ -1023,6 +1023,7 @@ async fn dispatch_locked_inner(
             match_type,
             payload,
             policy,
+            target,
             close_connections,
         } => {
             drop(engine);
@@ -1032,6 +1033,7 @@ async fn dispatch_locked_inner(
                     match_type,
                     payload,
                     policy,
+                    target,
                     close_connections,
                 ))
                 .await?,

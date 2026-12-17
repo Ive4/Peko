@@ -165,6 +165,7 @@ export component Preview inherits AppWindow {
     in-out property <length> preview-claude-scroll <=> UiData.scroll-claude;
     in-out property <length> preview-settings-scroll <=> UiData.scroll-settings;
     in-out property <length> preview-traffic-scroll <=> UiData.scroll-traffic;
+    in-out property <length> preview-plugins-scroll <=> UiData.scroll-plugins;
     in-out property <int> preview-settings-section <=> root.settings-active-section;
     in-out property <bool> preview-apps-picker <=> UiData.application-rules-picker-open;
     in-out property <bool> preview-apps-dirty <=> UiData.application-rules-dirty;
@@ -448,6 +449,11 @@ export component Preview inherits AppWindow {
         UiData.traffic-detail-upload = "12 MiB";
         UiData.traffic-detail-share = "43.0%";
         UiData.traffic-detail-down-fraction = 0.935;
+        UiData.traffic-detail-verdict = "代理 / 直连";
+        UiData.traffic-detail-verdict-tone = 2;
+        UiData.traffic-detail-proxy = "152 MiB";
+        UiData.traffic-detail-direct = "32 MiB";
+        UiData.traffic-detail-proxy-fraction = 0.826;
         UiData.traffic-detail-connections = "124";
         UiData.traffic-detail-rule-visible = true;
         UiData.traffic-detail-rule-writable = true;
@@ -473,11 +479,11 @@ export component Preview inherits AppWindow {
         UiData.traffic-detail-primary-title = "关联网站（Top 5）";
         UiData.traffic-detail-secondary-title = "关联订阅（Top 5）";
         UiData.traffic-detail-primary = [
-            {dimension: "host", key: "anthropic.com", label: "anthropic.com", subtitle: "主要 API 访问", total-text: "152 MiB", share-text: "82.6%", share-fraction: 0.826, connections-text: "96 次"},
-            {dimension: "host", key: "claude.ai", label: "claude.ai", subtitle: "", total-text: "32 MiB", share-text: "17.4%", share-fraction: 0.174, connections-text: "28 次"}
+            {dimension: "host", key: "anthropic.com", label: "anthropic.com", subtitle: "AI 分组 · 🇺🇸 美国专线 01", verdict-label: "代理", verdict-tone: 0, total-text: "152 MiB", share-text: "82.6%", share-fraction: 0.826, connections-text: "96 次"},
+            {dimension: "host", key: "claude.ai", label: "claude.ai", subtitle: "DIRECT", verdict-label: "直连", verdict-tone: 1, total-text: "32 MiB", share-text: "17.4%", share-fraction: 0.174, connections-text: "28 次"}
         ];
         UiData.traffic-detail-secondary = [
-            {dimension: "source", key: "sub-main", label: "主力订阅", subtitle: "", total-text: "184 MiB", share-text: "100%", share-fraction: 1.0, connections-text: "124 次"}
+            {dimension: "source", key: "sub-main", label: "主力订阅", subtitle: "", verdict-label: "代理", verdict-tone: 0, total-text: "184 MiB", share-text: "100%", share-fraction: 1.0, connections-text: "124 次"}
         ];
         if root.preview-long-names {
             root.apply-long-names();

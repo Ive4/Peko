@@ -530,7 +530,10 @@ pub enum Command {
     BrowserSiteRuleSet {
         match_type: peko_client_core::site_routing::SiteMatchType,
         payload: String,
+        #[serde(default)]
         policy: String,
+        #[serde(default)]
+        target: Option<peko_client_core::application_rules::Target>,
         #[serde(default = "default_true")]
         close_connections: bool,
     },

@@ -1,11 +1,13 @@
 //! Shared site-routing evaluation and per-site custom rule helpers.
 use crate::{
     active_route, api,
+    application_rules::{Target, TargetKind},
     geodata::GeoSource,
-    rule_manager::{self, CustomRule, Document, ProfileRules, Row, Source},
+    rule_manager::{self, BrowserSiteRule, CustomRule, Document, ProfileRules, Row, Source},
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use uuid::Uuid;
 
@@ -336,10 +338,111 @@ fn resolve_policy_chain(policy: &str, proxies: Option<&api::Proxies>) -> (Vec<St
     (vec![policy.to_owned()], policy.to_owned())
 }
 
+fn lookup_synthesized_proxy_key(
+    proxies: Option<&api::Proxies>,
+    profile_id: &str,
+    name: &str,
+) -> Option<String> {
+    let proxies = proxies?;
+    let hash = crate::file_hash::hex(Sha256::digest(profile_id.as_bytes()));
+    let base = format!("peko-sub-{}", &hash[..8]);
+    let exact = format!("{base}-{name}");
+    if proxies.proxies.contains_key(exact.as_str()) {
+        return Some(exact);
+    }
+    let suffix = format!("-{name}");
+    let prefix_dash = format!("{base}-");
+    proxies
+        .proxies
+        .keys()
+        .find(|key| {
+            let s = key.as_str();
+            if let Some(rest) = s.strip_prefix(&prefix_dash)
+                && let Some(mid) = rest.strip_suffix(&suffix)
+            {
+                !mid.is_empty() && mid.bytes().all(|b| b.is_ascii_digit())
+            } else {
+                false
+            }
+        })
+        .map(|k| k.as_str().to_owned())
+}
+
+fn evaluate_site_target(
+    target: &Target,
+    rule_kind: &str,
+    rule_payload: &str,
+    custom_id: Option<&str>,
+    proxies: Option<&api::Proxies>,
+    certainty_exact: bool,
+    intervening_opaque: Vec<String>,
+) -> SiteRuleEvaluation {
+    let certainty = if certainty_exact {
+        RuleCertainty::Exact
+    } else {
+        RuleCertainty::Approximate
+    };
+    let (verdict, policy, chains, outbound) = match target.kind {
+        TargetKind::Direct => (
+            RouteVerdict::Direct,
+            "DIRECT".to_owned(),
+            vec!["DIRECT".to_owned()],
+            "DIRECT".to_owned(),
+        ),
+        TargetKind::Reject => (
+            RouteVerdict::Reject,
+            "REJECT".to_owned(),
+            vec!["REJECT".to_owned()],
+            "REJECT".to_owned(),
+        ),
+        TargetKind::Profile => {
+            let label = if target.name.is_empty() {
+                "PROFILE".to_owned()
+            } else {
+                target.name.clone()
+            };
+            (
+                RouteVerdict::Proxy,
+                label.clone(),
+                vec![label.clone()],
+                label,
+            )
+        }
+        TargetKind::Follow
+        | TargetKind::Group
+        | TargetKind::Node
+        | TargetKind::LoadBalanceGroup => {
+            let lookup_key = if target.profile_id.is_empty() {
+                target.name.clone()
+            } else {
+                lookup_synthesized_proxy_key(proxies, &target.profile_id, &target.name)
+                    .unwrap_or_else(|| target.name.clone())
+            };
+            let (chains, outbound) = resolve_policy_chain(&lookup_key, proxies);
+            let mut verdict = verdict_from_chain(&chains, &lookup_key);
+            if verdict == RouteVerdict::Unknown {
+                verdict = RouteVerdict::Proxy;
+            }
+            (verdict, lookup_key, chains, outbound)
+        }
+    };
+    SiteRuleEvaluation {
+        verdict,
+        policy,
+        chains,
+        outbound,
+        rule_kind: rule_kind.to_owned(),
+        rule_payload: rule_payload.to_owned(),
+        matched_custom_id: custom_id.map(str::to_owned),
+        certainty,
+        intervening_opaque,
+    }
+}
+
 /// Evaluate how Peko's active configuration routes `host` when no live connection is present.
 pub fn evaluate_site_rules(
     mode: &str,
-    browser_rules: &[CustomRule],
+    browser_rules: &[BrowserSiteRule],
     rows: &[Row],
     global_prepend: &[String],
     global_append: &[String],
@@ -383,38 +486,59 @@ pub fn evaluate_site_rules(
         })
         .unwrap_or(enabled_rows.len());
 
-    let mut effective_rules: Vec<(Option<&str>, &str)> = Vec::with_capacity(
+    let mut effective_rules: Vec<(Option<&str>, Option<&Target>, &str)> = Vec::with_capacity(
         browser_rules.len() + global_prepend.len() + enabled_rows.len() + global_append.len(),
     );
-    for rule in browser_rules.iter().filter(|rule| rule.enabled) {
-        effective_rules.push((Some(rule.id.as_str()), rule.rule.as_str()));
+    for rule in browser_rules.iter().filter(|rule| {
+        rule.enabled
+            && rule
+                .target
+                .as_ref()
+                .is_none_or(|t| t.kind != TargetKind::Follow)
+    }) {
+        effective_rules.push((
+            Some(rule.id.as_str()),
+            rule.target.as_ref(),
+            rule.rule.as_str(),
+        ));
     }
     for raw in global_prepend {
-        effective_rules.push((None, raw.as_str()));
+        effective_rules.push((None, None, raw.as_str()));
     }
     for row in &enabled_rows[..fallback_pos] {
         let custom_id = (row.source == Source::Custom)
             .then(|| row.id.strip_prefix("c:"))
             .flatten();
-        effective_rules.push((custom_id, row.raw.as_ref()));
+        effective_rules.push((custom_id, None, row.raw.as_ref()));
     }
     for raw in global_append {
-        effective_rules.push((None, raw.as_str()));
+        effective_rules.push((None, None, raw.as_str()));
     }
     for row in &enabled_rows[fallback_pos..] {
         let custom_id = (row.source == Source::Custom)
             .then(|| row.id.strip_prefix("c:"))
             .flatten();
-        effective_rules.push((custom_id, row.raw.as_ref()));
+        effective_rules.push((custom_id, None, row.raw.as_ref()));
     }
 
     let mut intervening_opaque = Vec::new();
-    for (custom_id, raw) in effective_rules {
+    for (custom_id, target, raw) in effective_rules {
         let Ok(parts) = rule_manager::parts(raw) else {
             continue;
         };
         match rule_matches_host(parts.kind, parts.payload, host) {
             RuleMatchKind::Match => {
+                if let Some(target) = target {
+                    return evaluate_site_target(
+                        target,
+                        parts.kind,
+                        parts.payload,
+                        custom_id,
+                        proxies,
+                        intervening_opaque.is_empty(),
+                        intervening_opaque,
+                    );
+                }
                 let (chains, outbound) = resolve_policy_chain(parts.policy, proxies);
                 let certainty = if intervening_opaque.is_empty() {
                     RuleCertainty::Exact
@@ -642,8 +766,15 @@ pub fn upsert_site_custom_rule(
 }
 
 /// Insert or update a global highest-priority browser site rule at index `0`.
-pub fn upsert_browser_site_rule(rules: &mut Vec<CustomRule>, raw: String) -> Result<UpsertOutcome> {
+pub fn upsert_browser_site_rule(
+    rules: &mut Vec<BrowserSiteRule>,
+    raw: String,
+    target: Option<Target>,
+) -> Result<UpsertOutcome> {
     rule_manager::parts(&raw)?;
+    if let Some(t) = &target {
+        crate::application_rules::validate_target(t)?;
+    }
     let target_key = rule_target_key(&raw);
 
     let existing_index = target_key.as_ref().and_then(|key| {
@@ -656,9 +787,10 @@ pub fn upsert_browser_site_rule(rules: &mut Vec<CustomRule>, raw: String) -> Res
         let mut item = rules.remove(index);
         item.rule = raw.clone();
         item.enabled = true;
+        item.target = target;
         let id = item.id.clone();
         rules.insert(0, item);
-        rule_manager::validate_custom_rule_list(rules)?;
+        rule_manager::validate_browser_site_rule_list(rules)?;
         return Ok(UpsertOutcome {
             id,
             rule: raw,
@@ -669,13 +801,14 @@ pub fn upsert_browser_site_rule(rules: &mut Vec<CustomRule>, raw: String) -> Res
     let id = Uuid::new_v4().to_string();
     rules.insert(
         0,
-        CustomRule {
+        BrowserSiteRule {
             id: id.clone(),
             rule: raw.clone(),
             enabled: true,
+            target,
         },
     );
-    rule_manager::validate_custom_rule_list(rules)?;
+    rule_manager::validate_browser_site_rule_list(rules)?;
     Ok(UpsertOutcome {
         id,
         rule: raw,
@@ -684,7 +817,10 @@ pub fn upsert_browser_site_rule(rules: &mut Vec<CustomRule>, raw: String) -> Res
 }
 
 /// Remove a browser site rule by ID (accepting optional `"c:"` prefix).
-pub fn remove_browser_site_rule(rules: &mut Vec<CustomRule>, rule_id: &str) -> Option<CustomRule> {
+pub fn remove_browser_site_rule(
+    rules: &mut Vec<BrowserSiteRule>,
+    rule_id: &str,
+) -> Option<BrowserSiteRule> {
     let stripped = rule_id.strip_prefix("c:").unwrap_or(rule_id);
     let index = rules.iter().position(|item| item.id == stripped)?;
     Some(rules.remove(index))
@@ -812,9 +948,12 @@ mod tests {
         assert_eq!(prepended.certainty, RuleCertainty::Exact);
 
         let mut browser_rules = Vec::new();
-        let browser_outcome =
-            upsert_browser_site_rule(&mut browser_rules, "DOMAIN,api.example.com,DIRECT".into())
-                .unwrap();
+        let browser_outcome = upsert_browser_site_rule(
+            &mut browser_rules,
+            "DOMAIN,api.example.com,DIRECT".into(),
+            None,
+        )
+        .unwrap();
         let browser_override = evaluate_site_rules(
             "rule",
             &browser_rules,

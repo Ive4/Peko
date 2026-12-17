@@ -64,6 +64,7 @@ pub(super) enum Event {
     Revert,
     Refresh,
     Save,
+    Reapply,
 }
 
 #[derive(Clone)]
@@ -165,6 +166,7 @@ pub(super) struct Editor {
     refresh_after_save: bool,
     confirmed: bool,
     issue: Option<Issue>,
+    issue_detail: Option<String>,
 }
 
 impl Default for Editor {
@@ -188,11 +190,43 @@ impl Default for Editor {
             refresh_after_save: false,
             confirmed: false,
             issue: None,
+            issue_detail: None,
         }
     }
 }
 
+fn sanitize_ui_error(raw: &str) -> Option<String> {
+    let sanitized = peko_client_core::support::sanitize_single_line_detail(raw, &[], true, 240);
+    (!sanitized.is_empty() && sanitized != "[已隐藏含凭据的日志行]").then_some(sanitized)
+}
+
 impl Editor {
+    fn set_issue(&mut self, issue: Issue, detail: Option<String>) {
+        self.issue = Some(issue);
+        self.issue_detail = detail;
+    }
+
+    fn clear_issue(&mut self) {
+        self.issue = None;
+        self.issue_detail = None;
+    }
+
+    fn error_text(&self, lang: Language) -> String {
+        if let Some(issue) = self.issue {
+            if let Some(detail) = self
+                .issue_detail
+                .as_deref()
+                .filter(|detail| !detail.is_empty())
+            {
+                let localized = peko_client_core::error_message::localize_diagnostic(detail, lang);
+                return format!("{}\n{localized}", issue.text(lang));
+            }
+            return issue.text(lang).to_owned();
+        }
+        self.draft_issue()
+            .map_or_else(String::new, |issue| issue.text(lang).to_owned())
+    }
+
     fn dirty(&self) -> bool {
         self.document.as_ref().is_some_and(|doc| {
             doc.rules != self.draft
@@ -212,7 +246,7 @@ impl Editor {
         self.document = Some(doc);
         self.latest = None;
         self.confirmed = true;
-        self.issue = None;
+        self.clear_issue();
     }
 
     fn read(&mut self, doc: Document) {
@@ -226,13 +260,13 @@ impl Editor {
             })
         {
             self.latest = Some(doc);
-            self.issue = Some(Issue::Conflict);
+            self.set_issue(Issue::Conflict, None);
             self.confirmed = false;
         } else if self.dirty() {
             self.document = Some(doc);
             self.confirmed = true;
             if matches!(self.issue, Some(Issue::Legacy | Issue::Load)) {
-                self.issue = None;
+                self.clear_issue();
             }
         } else {
             self.replace_document(doc);
@@ -294,6 +328,27 @@ impl Editor {
         })
     }
 
+    fn reapply_change(&self) -> Option<Change> {
+        let doc = self.document.as_ref()?;
+        let default_outbound = DefaultOutbound {
+            target: doc.default_target.clone(),
+            reject_missing: doc.default_reject_missing,
+        };
+        (doc.status == Status::RuntimeUnconfirmed
+            && !self.dirty()
+            && self.writable()
+            && validate(&doc.rules).is_ok()
+            && validate_default_outbound(&default_outbound).is_ok())
+        .then(|| Change {
+            profile: doc.profile.clone(),
+            expected_source_digest: doc.source_digest.clone(),
+            expected_rules_revision: doc.rules_revision.clone(),
+            rules: doc.rules.clone(),
+            default_target: doc.default_target.clone(),
+            default_reject_missing: doc.default_reject_missing,
+        })
+    }
+
     fn rule_mut(&mut self, path: &str) -> Option<&mut Rule> {
         self.draft.iter_mut().find(|rule| rule.image_path == path)
     }
@@ -342,7 +397,7 @@ impl App {
                     .desktop_application_rules_document(&profile)
                     .await
                     .map(Some)
-                    .map_err(|error| error.to_string())
+                    .map_err(|error| format!("{error:#}"))
             },
             move |result| Message::ApplicationRulesLoaded(request, result),
         )
@@ -367,8 +422,9 @@ impl App {
                 editor.issue,
                 Some(Issue::Save | Issue::Conflict | Issue::Unconfirmed)
             ) => {}
-            Ok(None) => editor.issue = Some(Issue::Legacy),
-            _ => editor.issue = Some(Issue::Load),
+            Ok(None) => editor.set_issue(Issue::Legacy, None),
+            Err(error) => editor.set_issue(Issue::Load, sanitize_ui_error(&error)),
+            Ok(Some(_)) => editor.set_issue(Issue::Load, None),
         }
     }
 
@@ -506,6 +562,15 @@ impl App {
                     reject_missing: true,
                     group: None,
                 }
+            } else if peko::engine::running_processes::is_windows_apps_path(&process) {
+                Rule {
+                    image_path: process.clone(),
+                    match_mode: MatchMode::ProcessName,
+                    match_directory: None,
+                    target: Target::default(),
+                    reject_missing: true,
+                    group: None,
+                }
             } else {
                 Rule::exact(process.clone(), Target::default(), true)
             }
@@ -523,7 +588,7 @@ impl App {
             editor.draft.push(rule);
             editor.filter = "all".into();
             editor.query.clear();
-            editor.issue = None;
+            editor.clear_issue();
         }
     }
 
@@ -672,6 +737,15 @@ impl App {
                         reject_missing: true,
                         group: None,
                     }
+                } else if peko::engine::running_processes::is_windows_apps_path(&path) {
+                    Rule {
+                        image_path: path.clone(),
+                        match_mode: MatchMode::ProcessName,
+                        match_directory: None,
+                        target: Target::default(),
+                        reject_missing: true,
+                        group: None,
+                    }
                 } else {
                     Rule::exact(path.clone(), Target::default(), true)
                 };
@@ -679,9 +753,9 @@ impl App {
                     editor.draft.push(rule);
                     editor.query.clear();
                     editor.filter = "all".into();
-                    editor.issue = None;
+                    editor.clear_issue();
                 } else {
-                    editor.issue = Some(Issue::InvalidPath);
+                    editor.set_issue(Issue::InvalidPath, None);
                 }
             }
             Event::GroupName(name) => {
@@ -693,7 +767,7 @@ impl App {
                 if trimmed.is_empty() || trimmed == no_group {
                     if let Some(rule) = editor.rule_mut(&path) {
                         rule.group = None;
-                        editor.issue = None;
+                        editor.clear_issue();
                     }
                 } else {
                     let existing = editor.draft.iter().find_map(|r| {
@@ -719,7 +793,7 @@ impl App {
                                 rule.group = Some(label);
                             }
                         }
-                        editor.issue = None;
+                        editor.clear_issue();
                     }
                 }
             }
@@ -739,7 +813,7 @@ impl App {
                             rule.target = target.clone();
                         }
                     }
-                    editor.issue = None;
+                    editor.clear_issue();
                 }
             }
             Event::GroupMissing { group_id, reject } if writable => {
@@ -748,7 +822,7 @@ impl App {
                         rule.reject_missing = reject;
                     }
                 }
-                editor.issue = None;
+                editor.clear_issue();
             }
             Event::Revert if !editor.busy() => {
                 if let Some(doc) = editor.latest.take() {
@@ -757,7 +831,7 @@ impl App {
                     editor.draft.clone_from(&doc.rules);
                     editor.default_target.clone_from(&doc.default_target);
                     editor.default_reject_missing = doc.default_reject_missing;
-                    editor.issue = None;
+                    editor.clear_issue();
                 }
                 return self.refresh_application_rules();
             }
@@ -779,7 +853,7 @@ impl App {
                             }
                         }
                     }
-                    editor.issue = None;
+                    editor.clear_issue();
                 }
             }
             Event::MatchDir { path, reset } if writable => {
@@ -793,7 +867,7 @@ impl App {
                     {
                         rule.match_directory = Some(parent);
                     }
-                    editor.issue = None;
+                    editor.clear_issue();
                 }
             }
             Event::Target {
@@ -821,7 +895,7 @@ impl App {
                     } else if let Some(rule) = editor.rule_mut(&path) {
                         rule.target = target;
                     }
-                    editor.issue = None;
+                    editor.clear_issue();
                 }
             }
             Event::Missing(path, reject) if writable => {
@@ -839,7 +913,7 @@ impl App {
                 } else if let Some(rule) = editor.rule_mut(&path) {
                     rule.reject_missing = reject;
                 }
-                editor.issue = None;
+                editor.clear_issue();
             }
             Event::DefaultTarget { context, index }
                 if writable && context == self.application_rules.request =>
@@ -854,19 +928,24 @@ impl App {
                     if editor.default_target.kind == TargetKind::Follow {
                         editor.default_reject_missing = true;
                     }
-                    editor.issue = None;
+                    editor.clear_issue();
                 }
             }
             Event::DefaultMissing(reject) if writable => {
                 editor.default_reject_missing = reject;
-                editor.issue = None;
+                editor.clear_issue();
             }
             Event::Remove(path) if writable => {
                 editor.draft.retain(|rule| rule.image_path != path);
-                editor.issue = None;
+                editor.clear_issue();
             }
             Event::Save if writable => {
                 if let Some(change) = editor.change() {
+                    return self.save_application_rules(change);
+                }
+            }
+            Event::Reapply if writable => {
+                if let Some(change) = editor.reapply_change() {
                     return self.save_application_rules(change);
                 }
             }
@@ -897,7 +976,7 @@ impl App {
         let issue = editor.issue;
         let report_pick_problem = |editor: &mut Editor, problem| {
             if !matches!(issue, Some(Issue::Conflict | Issue::Unconfirmed)) {
-                editor.issue = Some(problem);
+                editor.set_issue(problem, None);
             }
         };
         match result {
@@ -920,7 +999,7 @@ impl App {
                 editor.draft.push(rule);
                 editor.query.clear();
                 if matches!(editor.issue, Some(Issue::Pick | Issue::InvalidPath)) {
-                    editor.issue = None;
+                    editor.clear_issue();
                 }
             }
         }
@@ -929,7 +1008,7 @@ impl App {
     fn save_application_rules(&mut self, change: Change) -> Task<Message> {
         let editor = self.application_rules.editor.as_mut().unwrap();
         editor.saving = true;
-        editor.issue = None;
+        editor.clear_issue();
         let generation = self.application_rules.generation;
         let engine = self.engine.clone();
         Task::perform(
@@ -940,7 +1019,7 @@ impl App {
                 let receipt = engine
                     .save_desktop_application_rules(change)
                     .await
-                    .map_err(|error| error.to_string())?;
+                    .map_err(|error| format!("{error:#}"))?;
                 let document = engine
                     .desktop_application_rules_document(&profile)
                     .await
@@ -992,16 +1071,16 @@ impl App {
             Ok((_, observed)) => {
                 editor.latest = observed.filter(|doc| doc.profile == editor.profile);
                 editor.confirmed = false;
-                editor.issue = Some(Issue::Unconfirmed);
+                editor.set_issue(Issue::Unconfirmed, None);
             }
             Err(error) if error.contains("已被另一客户端修改") || error.contains("订阅已刷新") =>
             {
-                editor.issue = Some(Issue::Conflict);
+                editor.set_issue(Issue::Conflict, None);
                 return self.refresh_application_rules();
             }
-            Err(_) => {
+            Err(error) => {
                 // A failed reload can also invalidate the previous runtime receipt.
-                editor.issue = Some(Issue::Save);
+                editor.set_issue(Issue::Save, sanitize_ui_error(&error));
                 return self.refresh_application_rules();
             }
         }
@@ -1299,8 +1378,7 @@ impl App {
         if let Some(editor) = editor {
             let (status, applied, tone, paused_action) =
                 self.application_rules_status_detail(editor);
-            let issue = editor.issue.or_else(|| editor.draft_issue());
-            let error_text = issue.map_or("", |issue| issue.text(lang));
+            let error_text = editor.error_text(lang);
             let can_save = self.application_rules_writable(editor) && editor.can_save();
             let combined_hint = if self.snapshot.running
                 && self.snapshot.tun
@@ -1331,10 +1409,9 @@ impl App {
     pub(super) fn present_application_rules_dialog(&self, data: &UiData, editor: &Editor) {
         let lang = self.presentation_language;
         let (status, applied, _, _) = self.application_rules_status_detail(editor);
-        let issue = editor.issue.or_else(|| editor.draft_issue());
         data.set_modal_title(messages::application_rules_title(lang).into());
         data.set_modal_description(status.into());
-        data.set_modal_error(issue.map_or("", |issue| issue.text(lang)).into());
+        data.set_modal_error(editor.error_text(lang).into());
         data.set_application_rules_applied(applied.into());
         data.set_modal_accept(messages::button_save(lang).into());
         data.set_modal_can_accept(self.application_rules_writable(editor) && editor.can_save());
@@ -1378,7 +1455,7 @@ impl App {
                 messages::application_rules_runtime_unconfirmed(lang),
                 "",
                 2,
-                "",
+                "reapply",
             ),
             Status::Applied if !self.snapshot.running => {
                 (messages::application_rules_stopped(lang), "", 2, "")
@@ -1414,7 +1491,7 @@ impl App {
                     messages::application_rules_runtime_unconfirmed(lang),
                     "",
                     2,
-                    "",
+                    "unconfirmed",
                 )
             }
         }

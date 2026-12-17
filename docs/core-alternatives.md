@@ -1,6 +1,6 @@
 # 内核备选方案评估
 
-当前源码锁定 [Ive4/meow-rs v0.31.2-f0](https://github.com/Ive4/meow-rs/tree/ec580255e48896a704466d6fad6f3c96e0cabc08)。桌面从固定提交构建 Meow 可执行文件，支持[独立内核包](workflows/local-development.md#独立-meow-内核包)。Android 在 Rust JNI 内嵌同源引擎。构建与验证入口见[本地开发](workflows/local-development.md)和 [CI](workflows/ci.md)。
+当前源码锁定 [Ive4/meow-rs v0.31.2-f0](https://github.com/Ive4/meow-rs/tree/095294ac205fe4a92e9d6cab5dc319e9b04f77ac)。桌面从固定提交构建 Meow 可执行文件，支持[独立内核包](workflows/local-development.md#独立-meow-内核包)。Android 在 Rust JNI 内嵌同源引擎。构建与验证入口见[本地开发](workflows/local-development.md)和 [CI](workflows/ci.md)。
 
 客户端默认关闭连接诊断。后台开关只修改当前内核的会话状态，无需重载路由，不写入配置或备份。历史经本机认证接口读取，最多保留 256 条结束记录，停用或重启后清空。旧内核缺少历史接口时仍能查看实时连接。DNS 缓存来源缺失时显示未知，单连接的 DNS 信息来自该连接的诊断。
 
@@ -50,7 +50,7 @@
 
 ## Meow-rs 更新固定清单
 
-当前源码与分发仍固定为 `Ive4/meow-rs` `v0.31.2-f0`（提交 `ec580255e48896a704466d6fad6f3c96e0cabc08`，树对象 `998079f07b21bad9422d35fa08d588827617ff15`）。为保持所有 `--locked` 构建与 CI 可重现，未推送的本地或子仓库提交不得写入锁定文件。
+当前源码与分发仍固定为 `Ive4/meow-rs` `v0.31.2-f0`（提交 `095294ac205fe4a92e9d6cab5dc319e9b04f77ac`，树对象 `62824eea8fe8afdac39c2ea2a11e29d475cf8d54`）。为保持所有 `--locked` 构建与 CI 可重现，未推送的本地或子仓库提交不得写入锁定文件。
 
 一旦包含受管应用入站（D2 Task 2）的 `meow-rs` 提交正式推送至上游仓库，在同一固定提交中同步更新：
 

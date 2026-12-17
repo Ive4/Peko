@@ -169,18 +169,19 @@ impl Engine {
                 &mut disconnected,
             )
             .await?;
-        let (payload, core, directory) = {
+        let (payload, resources, directory, api) = {
             let owner = shared.lock().await;
             job.ensure_current(&disconnected)?;
             owner.require_current_extension(&profile_id, &draft, expected, baseline)?;
             (
                 owner.extension_payload(&profile_id, &materials.source)?,
-                owner.core()?,
+                owner.resources.clone(),
                 owner.store.runtime(),
+                owner.running().then(|| owner.api.clone()),
             )
         };
         job.download(
-            check_extension_payload(&core, &directory, &payload),
+            check_extension_payload(&resources, &directory, api.as_ref(), &payload),
             &mut disconnected,
         )
         .await?;
@@ -436,7 +437,14 @@ impl Engine {
     }
 
     pub(super) async fn validate_profile_extension_payload(&self, payload: &str) -> Result<()> {
-        check_extension_payload(&self.core()?, &self.store.runtime(), payload).await
+        let api = self.running().then(|| self.api.clone());
+        check_extension_payload(
+            &self.resources,
+            &self.store.runtime(),
+            api.as_ref(),
+            payload,
+        )
+        .await
     }
 
     pub(super) async fn commit_profile_extension(
@@ -595,9 +603,22 @@ fn file_digest(path: &Path) -> Result<[u8; 32]> {
     Ok(hash.finalize().into())
 }
 
-async fn check_extension_payload(core: &Path, directory: &Path, payload: &str) -> Result<()> {
+async fn check_extension_payload(
+    resources: &Path,
+    directory: &Path,
+    api: Option<&crate::api::Api>,
+    payload: &str,
+) -> Result<()> {
+    if let Some(api) = api {
+        match api.validate_config(payload).await {
+            Ok(crate::api::ValidateConfigOutcome::Valid) => return Ok(()),
+            Ok(crate::api::ValidateConfigOutcome::Rejected(_)) => bail!(INVALID),
+            Ok(crate::api::ValidateConfigOutcome::Unsupported) | Err(_) => {}
+        }
+    }
+    let core = crate::assets::core_path(resources).map_err(|_| anyhow!(INVALID))?;
     let (status, _, _) = Engine::run_validation(
-        Engine::validation_for_core(core),
+        Engine::validation_for_core(&core),
         payload,
         directory,
         &std::env::temp_dir(),

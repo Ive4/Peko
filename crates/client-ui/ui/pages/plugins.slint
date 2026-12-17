@@ -1,0 +1,516 @@
+import { PageSurface, ProgressTrack } from "../components/motion.slint";
+import { Theme } from "../theme/palette.slint";
+import { UiData, UiActions, Intent, ManagedPluginItem } from "../state.slint";
+import { PageScroll, Label, Caption, Heading, Paragraph, ContentPanel, ActionButton, Badge, Field, Select, Divider } from "../components/controls.slint";
+import { ToolHeading, InsetResult } from "../components/sections.slint";
+import { CopyButton } from "../components/desktop-copy.slint";
+
+component PluginFilterPill inherits ActionButton {
+    in property <string> filter-key;
+    geometry-key: "plugins-filter:" + root.filter-key;
+    compact: true;
+    selected: UiData.plugins-filter == root.filter-key;
+    enabled: !UiData.exiting;
+    clicked => { UiActions.dispatch(Intent.plugin-filter, root.filter-key, ""); }
+}
+
+component PluginCard inherits ContentPanel {
+    in property <ManagedPluginItem> item;
+    in property <bool> compact;
+    property <bool> network-locked: UiData.protected || UiData.protection-pending;
+    property <bool> card-busy: UiData.plugins-busy || UiData.plugins-checking || root.item.busy || UiData.exiting;
+    border-color: root.item.update-available ? Theme.accent : root.item.active && root.item.installed ? Theme.line : Theme.subtle-line;
+    gap: 10px;
+
+    HorizontalLayout {
+        spacing: 8px;
+        cross-axis-alignment: center;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+            HorizontalLayout {
+                spacing: 6px;
+                cross-axis-alignment: center;
+                Label {
+                    text: root.item.name;
+                    font-weight: 600;
+                    color: Theme.ink;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+                if root.item.version != "": Caption {
+                    text: "v" + root.item.version;
+                    horizontal-stretch: 0;
+                }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Badge {
+                    compact: true;
+                    text: root.item.kind-label;
+                    tone: root.item.kind == "browser_extension" ? 0 : root.item.kind == "import_plugin" ? 4 : 1;
+                }
+                Badge {
+                    compact: true;
+                    text: root.item.status-label;
+                    tone: root.item.status-tone;
+                }
+                if root.item.before-activate: Badge {
+                    compact: true;
+                    text: @tr("启用前刷新");
+                    tone: 0;
+                }
+                if root.item.update-available: Badge {
+                    compact: true;
+                    text: @tr("可更新");
+                    tone: 0;
+                }
+            }
+        }
+    }
+
+    if root.item.description != "": Paragraph {
+        text: root.item.description;
+        font-size: Theme.detail-size;
+        color: Theme.secondary;
+    }
+
+    if root.item.detail != "": Caption {
+        text: root.item.detail;
+        wrap: word-wrap;
+    }
+
+    if root.item.storage-summary != "": Caption {
+        text: root.item.storage-summary;
+        color: Theme.muted;
+        wrap: word-wrap;
+    }
+
+    if root.item.installed && root.item.git-managed: InsetResult {
+        HorizontalLayout {
+            spacing: 8px;
+            cross-axis-alignment: center;
+            Caption {
+                text: @tr("Git 版本");
+                horizontal-stretch: 0;
+            }
+            if root.item.track-label != "": Badge {
+                compact: true;
+                text: root.item.track-label;
+                tone: 4;
+            }
+            if root.item.current-ref != "": Caption {
+                text: root.item.current-ref;
+                color: Theme.ink;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+            }
+        }
+        if !root.compact: HorizontalLayout {
+            spacing: 8px;
+            cross-axis-alignment: center;
+            Select {
+                geometry-key: "plugin-ref-select:" + root.item.id;
+                compact: true;
+                horizontal-stretch: 1;
+                minimum-popup-width: 220px;
+                enabled: !root.card-busy && !root.network-locked && root.item.ref-options.length > 0;
+                options: root.item.ref-options;
+                value: root.item.selected-ref-label;
+                selected(index, _) => {
+                    if index >= 0 && index < root.item.ref-values.length {
+                        UiActions.dispatch(Intent.plugin-switch-ref, root.item.id, root.item.ref-values[index]);
+                    }
+                }
+            }
+            if root.item.update-available: ActionButton {
+                geometry-key: "plugin-update:" + root.item.id;
+                compact: true;
+                primary: true;
+                busy: root.item.busy;
+                text: @tr("更新到最新");
+                enabled: !root.card-busy && !root.network-locked;
+                clicked => { UiActions.dispatch(Intent.plugin-action, "update", root.item.id); }
+            }
+            ActionButton {
+                geometry-key: "plugin-check:" + root.item.id;
+                compact: true;
+                quiet: true;
+                text: @tr("检查更新");
+                enabled: !root.card-busy && !root.network-locked;
+                clicked => { UiActions.dispatch(Intent.plugin-action, "check", root.item.id); }
+            }
+        }
+        if root.compact: VerticalLayout {
+            spacing: 6px;
+            Select {
+                geometry-key: "plugin-ref-select:" + root.item.id;
+                compact: true;
+                width: parent.width;
+                minimum-popup-width: 220px;
+                enabled: !root.card-busy && !root.network-locked && root.item.ref-options.length > 0;
+                options: root.item.ref-options;
+                value: root.item.selected-ref-label;
+                selected(index, _) => {
+                    if index >= 0 && index < root.item.ref-values.length {
+                        UiActions.dispatch(Intent.plugin-switch-ref, root.item.id, root.item.ref-values[index]);
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                if root.item.update-available: ActionButton {
+                    geometry-key: "plugin-update:" + root.item.id;
+                    compact: true;
+                    primary: true;
+                    busy: root.item.busy;
+                    text: @tr("更新到最新");
+                    enabled: !root.card-busy && !root.network-locked;
+                    clicked => { UiActions.dispatch(Intent.plugin-action, "update", root.item.id); }
+                }
+                ActionButton {
+                    geometry-key: "plugin-check:" + root.item.id;
+                    compact: true;
+                    quiet: true;
+                    text: @tr("检查更新");
+                    enabled: !root.card-busy && !root.network-locked;
+                    clicked => { UiActions.dispatch(Intent.plugin-action, "check", root.item.id); }
+                }
+            }
+        }
+        if root.item.update-available && root.item.latest-ref != "": Caption {
+            text: @tr("远程最新：{}", root.item.latest-ref);
+            color: Theme.accent;
+            wrap: word-wrap;
+        }
+    }
+
+    if root.item.installed && root.item.kind == "browser_extension" && root.item.install-path != "": InsetResult {
+        Caption { text: @tr("本地扩展目录（加载已解压的扩展程序时选择此目录）"); }
+        Paragraph {
+            text: root.item.install-path;
+            color: Theme.ink;
+            font-size: Theme.detail-size;
+        }
+        Caption {
+            text: @tr("版本更新后目录路径保持不变，只需在浏览器扩展页点击「重新加载」即可生效。");
+            color: Theme.secondary;
+            wrap: word-wrap;
+        }
+    }
+
+    Divider { }
+
+    if !root.compact: HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        if !root.item.installed: ActionButton {
+            geometry-key: "plugin-install:" + root.item.id;
+            compact: true;
+            primary: true;
+            busy: root.item.busy;
+            text: @tr("安装最新版本");
+            enabled: !root.card-busy && !root.network-locked;
+            clicked => { UiActions.dispatch(Intent.plugin-action, "install", root.item.id); }
+        }
+        if root.item.installed && root.item.kind == "import_plugin" && root.item.active: ActionButton {
+            geometry-key: "plugin-use:" + root.item.id;
+            compact: true;
+            primary: true;
+            text: @tr("导入订阅");
+            enabled: !root.card-busy;
+            clicked => { UiActions.dispatch(Intent.plugin-action, "use", root.item.id); }
+        }
+        if root.item.installed && root.item.kind == "import_plugin": ActionButton {
+            geometry-key: "plugin-toggle:" + root.item.id;
+            compact: true;
+            primary: !root.item.active;
+            quiet: root.item.active;
+            text: root.item.active ? @tr("禁用") : @tr("启用");
+            enabled: !root.card-busy;
+            clicked => { UiActions.dispatch(Intent.plugin-action, "toggle", root.item.id); }
+        }
+        if root.item.installed && root.item.kind == "browser_extension": ActionButton {
+            geometry-key: "plugin-bridge-install:" + root.item.id;
+            compact: true;
+            primary: !root.item.bridge-ready;
+            busy: UiData.browser-ext-busy;
+            text: root.item.bridge-ready ? @tr("打开扩展页") : @tr("配置桥接并打开扩展页");
+            enabled: !root.card-busy && !UiData.browser-ext-busy && !root.network-locked;
+            clicked => { UiActions.dispatch(Intent.plugin-action, "bridge-install", root.item.id); }
+        }
+        if root.item.installed && root.item.kind == "browser_extension" && root.item.bridge-ready: ActionButton {
+            geometry-key: "plugin-bridge-uninstall:" + root.item.id;
+            compact: true;
+            quiet: true;
+            text: @tr("卸载桥接");
+            enabled: !root.card-busy && !UiData.browser-ext-busy && !root.network-locked;
+            clicked => { UiActions.dispatch(Intent.plugin-action, "bridge-uninstall", root.item.id); }
+        }
+        if root.item.installed && root.item.install-path != "": CopyButton {
+            geometry-key: "plugin-copy-path:" + root.item.id;
+            compact: true;
+            value: root.item.install-path;
+            label: @tr("复制路径");
+            enabled: !UiData.exiting;
+        }
+        if root.item.installed && root.item.install-path != "": ActionButton {
+            geometry-key: "plugin-open-dir:" + root.item.id;
+            compact: true;
+            quiet: true;
+            text: @tr("打开目录");
+            enabled: !UiData.exiting;
+            clicked => { UiActions.dispatch(Intent.plugin-action, "open-dir", root.item.id); }
+        }
+        if root.item.repo-url != "": ActionButton {
+            geometry-key: "plugin-open-repo:" + root.item.id;
+            compact: true;
+            quiet: true;
+            text: @tr("打开仓库");
+            enabled: !UiData.exiting;
+            clicked => { UiActions.dispatch(Intent.plugin-action, "open-repo", root.item.repo-url); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if root.item.installed: ActionButton {
+            geometry-key: "plugin-remove:" + root.item.id;
+            compact: true;
+            quiet: true;
+            danger: true;
+            text: @tr("卸载");
+            enabled: !root.card-busy;
+            clicked => { UiActions.dispatch(Intent.plugin-action, "remove", root.item.id); }
+        }
+    }
+
+    if root.compact: VerticalLayout {
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            if !root.item.installed: ActionButton {
+                geometry-key: "plugin-install:" + root.item.id;
+                compact: true;
+                primary: true;
+                busy: root.item.busy;
+                text: @tr("安装最新版本");
+                enabled: !root.card-busy && !root.network-locked;
+                clicked => { UiActions.dispatch(Intent.plugin-action, "install", root.item.id); }
+            }
+            if root.item.installed && root.item.kind == "import_plugin" && root.item.active: ActionButton {
+                geometry-key: "plugin-use:" + root.item.id;
+                compact: true;
+                primary: true;
+                text: @tr("导入订阅");
+                enabled: !root.card-busy;
+                clicked => { UiActions.dispatch(Intent.plugin-action, "use", root.item.id); }
+            }
+            if root.item.installed && root.item.kind == "import_plugin": ActionButton {
+                geometry-key: "plugin-toggle:" + root.item.id;
+                compact: true;
+                primary: !root.item.active;
+                quiet: root.item.active;
+                text: root.item.active ? @tr("禁用") : @tr("启用");
+                enabled: !root.card-busy;
+                clicked => { UiActions.dispatch(Intent.plugin-action, "toggle", root.item.id); }
+            }
+            if root.item.installed && root.item.kind == "browser_extension": ActionButton {
+                geometry-key: "plugin-bridge-install:" + root.item.id;
+                compact: true;
+                primary: !root.item.bridge-ready;
+                busy: UiData.browser-ext-busy;
+                text: root.item.bridge-ready ? @tr("打开扩展页") : @tr("配置桥接");
+                enabled: !root.card-busy && !UiData.browser-ext-busy && !root.network-locked;
+                clicked => { UiActions.dispatch(Intent.plugin-action, "bridge-install", root.item.id); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            if root.item.installed && root.item.install-path != "": CopyButton {
+                geometry-key: "plugin-copy-path:" + root.item.id;
+                compact: true;
+                value: root.item.install-path;
+                label: @tr("复制路径");
+                enabled: !UiData.exiting;
+            }
+            if root.item.installed && root.item.install-path != "": ActionButton {
+                geometry-key: "plugin-open-dir:" + root.item.id;
+                compact: true;
+                quiet: true;
+                text: @tr("打开目录");
+                enabled: !UiData.exiting;
+                clicked => { UiActions.dispatch(Intent.plugin-action, "open-dir", root.item.id); }
+            }
+            if root.item.repo-url != "": ActionButton {
+                geometry-key: "plugin-open-repo:" + root.item.id;
+                compact: true;
+                quiet: true;
+                text: @tr("打开仓库");
+                enabled: !UiData.exiting;
+                clicked => { UiActions.dispatch(Intent.plugin-action, "open-repo", root.item.repo-url); }
+            }
+            if root.item.installed: ActionButton {
+                geometry-key: "plugin-remove:" + root.item.id;
+                compact: true;
+                quiet: true;
+                danger: true;
+                text: @tr("卸载");
+                enabled: !root.card-busy;
+                clicked => { UiActions.dispatch(Intent.plugin-action, "remove", root.item.id); }
+            }
+        }
+    }
+}
+
+export component PluginsPage inherits PageSurface {
+    property <bool> compact: root.width < 640px * Theme.text-scale;
+    property <bool> narrow: root.width < 520px * Theme.text-scale;
+    property <bool> network-locked: UiData.protected || UiData.protection-pending;
+
+    scroll := PageScroll {
+        width: parent.width + Theme.content-gap;
+        height: parent.height;
+        content-y <=> UiData.scroll-plugins;
+
+        VerticalLayout {
+            alignment: start;
+            padding-right: Theme.content-gap;
+            padding-bottom: Theme.card-padding;
+            spacing: Theme.page-gap;
+
+            ContentPanel {
+                gap: 10px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    ToolHeading {
+                        horizontal-stretch: 1;
+                        title: @tr("Git 插件版本管理");
+                        icon: @image-url("../icons/plugins.svg");
+                    }
+                    Badge {
+                        compact: true;
+                        text: @tr("已安装 {}", UiData.plugins-installed-count);
+                        tone: 4;
+                    }
+                    if UiData.plugins-update-count != "": Badge {
+                        compact: true;
+                        text: @tr("{} 个可更新", UiData.plugins-update-count);
+                        tone: 0;
+                    }
+                }
+
+                Caption {
+                    text: @tr("支持 GitHub、GitLab、Codeberg / Gitee 等 Git 仓库（支持分支/标签，如 Ive4/Peko-Chrome-Plugin、owner/repo@v1.0.0）或本地目录；本地仅保存当前版本文件，不保留 .git 历史数据。");
+                    wrap: word-wrap;
+                }
+
+                if !root.compact: HorizontalLayout {
+                    spacing: Theme.content-gap;
+                    cross-axis-alignment: center;
+                    Field {
+                        horizontal-stretch: 1;
+                        focus-id: "plugins-source-input";
+                        placeholder: @tr("输入 Git 仓库（如 Ive4/Peko-Chrome-Plugin、owner/repo@tag）或本地目录");
+                        enabled: !UiData.plugins-busy && !UiData.exiting && !root.network-locked;
+                        text <=> UiData.plugins-source-input;
+                        edited(value) => { UiActions.dispatch(Intent.plugin-source, value, ""); }
+                        accepted => {
+                            if !UiData.plugins-busy && !root.network-locked && UiData.plugins-source-input != "" {
+                                UiActions.dispatch(Intent.plugin-action, "install", "");
+                            }
+                        }
+                    }
+                    ActionButton {
+                        geometry-key: "plugins-install-submit";
+                        primary: true;
+                        text: UiData.plugins-busy ? @tr("处理中…") : @tr("安装插件");
+                        busy: UiData.plugins-busy;
+                        enabled: !UiData.plugins-busy && !UiData.exiting && !root.network-locked && UiData.plugins-source-input != "";
+                        clicked => { UiActions.dispatch(Intent.plugin-action, "install", ""); }
+                    }
+                }
+
+                if root.compact: VerticalLayout {
+                    spacing: Theme.content-gap;
+                    Field {
+                        width: parent.width;
+                        focus-id: "plugins-source-input";
+                        placeholder: @tr("输入 Git 仓库或本地目录");
+                        enabled: !UiData.plugins-busy && !UiData.exiting && !root.network-locked;
+                        text <=> UiData.plugins-source-input;
+                        edited(value) => { UiActions.dispatch(Intent.plugin-source, value, ""); }
+                        accepted => {
+                            if !UiData.plugins-busy && !root.network-locked && UiData.plugins-source-input != "" {
+                                UiActions.dispatch(Intent.plugin-action, "install", "");
+                            }
+                        }
+                    }
+                    ActionButton {
+                        geometry-key: "plugins-install-submit";
+                        primary: true;
+                        text: UiData.plugins-busy ? @tr("处理中…") : @tr("安装插件");
+                        busy: UiData.plugins-busy;
+                        enabled: !UiData.plugins-busy && !UiData.exiting && !root.network-locked && UiData.plugins-source-input != "";
+                        clicked => { UiActions.dispatch(Intent.plugin-action, "install", ""); }
+                    }
+                }
+
+                if UiData.plugins-busy || UiData.plugins-checking: ProgressTrack {
+                    indeterminate: true;
+                    track: Theme.subtle-line;
+                    fill: Theme.accent;
+                }
+
+                if UiData.plugins-error != "": Paragraph {
+                    text: UiData.plugins-error;
+                    color: Theme.danger;
+                }
+
+                if UiData.plugins-status != "": Paragraph {
+                    text: UiData.plugins-status;
+                    color: Theme.success;
+                }
+            }
+
+            if !root.narrow: HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                PluginFilterPill { filter-key: "all"; text: @tr("全部"); }
+                PluginFilterPill { filter-key: "import_plugin"; text: @tr("导入插件"); }
+                PluginFilterPill { filter-key: "browser_extension"; text: @tr("浏览器扩展"); }
+                PluginFilterPill { filter-key: "generic"; text: @tr("通用插件"); }
+            }
+
+            if root.narrow: VerticalLayout {
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    PluginFilterPill { filter-key: "all"; text: @tr("全部"); }
+                    PluginFilterPill { filter-key: "import_plugin"; text: @tr("导入插件"); }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    PluginFilterPill { filter-key: "browser_extension"; text: @tr("浏览器扩展"); }
+                    PluginFilterPill { filter-key: "generic"; text: @tr("通用插件"); }
+                }
+            }
+
+            if UiData.managed-plugins.length == 0: ContentPanel {
+                Paragraph {
+                    text: @tr("当前筛选下暂无插件。上方输入 Git 仓库地址即可安装，且本地仅保留最新快照文件。");
+                    color: Theme.secondary;
+                }
+            }
+
+            for item in UiData.managed-plugins: PluginCard {
+                item: item;
+                compact: root.compact;
+            }
+        }
+    }
+}

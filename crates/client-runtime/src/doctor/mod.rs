@@ -101,7 +101,7 @@ pub async fn run_with_callback(
                 return;
             }
             emit(&tx, core_files_check.clone());
-            let (data_dir, profile_state, effective_cfg) = tokio::join!(
+            let (data_dir, profile_state, effective_cfg, config_perf) = tokio::join!(
                 storage::check_data_dir(&data_root, lang),
                 tokio::task::spawn_blocking({
                     let root = data_root.clone();
@@ -123,12 +123,20 @@ pub async fn run_with_callback(
                     disk_profiles.as_deref(),
                     lang,
                 ),
+                tokio::task::spawn_blocking({
+                    let root = data_root.clone();
+                    let settings = effective_settings.cloned();
+                    move || rules::check_config_performance(&root, settings.as_ref(), lang)
+                }),
             );
             emit(&tx, data_dir);
             if let Ok(check) = profile_state {
                 emit(&tx, check);
             }
             emit(&tx, effective_cfg);
+            if let Ok(check) = config_perf {
+                emit(&tx, check);
+            }
         };
 
         let cli_service_future =
@@ -143,7 +151,13 @@ pub async fn run_with_callback(
             if include_runtime {
                 emit(&tx, runtime::check_backend(&probe, lang));
             }
-            let ((service_check, cli_state), core_check, startup_check, protection_check) = tokio::join!(
+            let (
+                (service_check, cli_state),
+                core_check,
+                startup_check,
+                startup_perf_check,
+                protection_check,
+            ) = tokio::join!(
                 cli_service_future,
                 async {
                     if include_runtime {
@@ -167,6 +181,18 @@ pub async fn run_with_callback(
                 },
                 async {
                     if include_runtime {
+                        let root = data_root.clone();
+                        tokio::task::spawn_blocking(move || {
+                            rules::check_startup_performance(&root, lang)
+                        })
+                        .await
+                        .ok()
+                    } else {
+                        None
+                    }
+                },
+                async {
+                    if include_runtime {
                         Some(rules::check_protection_state(effective_settings, lang))
                     } else {
                         None
@@ -179,6 +205,9 @@ pub async fn run_with_callback(
                     emit(&tx, check);
                 }
                 if let Some(check) = startup_check {
+                    emit(&tx, check);
+                }
+                if let Some(check) = startup_perf_check {
                     emit(&tx, check);
                 }
                 if let Some(check) = protection_check {
@@ -237,7 +266,7 @@ pub async fn run_with_callback(
             if !ctx.options.includes(Category::Online) {
                 return;
             }
-            for check in online::check(&probe, &ctx.options).await {
+            for check in online::check(&data_root, &probe, &ctx.options).await {
                 emit(&tx, check);
             }
         };

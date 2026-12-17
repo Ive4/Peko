@@ -158,7 +158,6 @@ impl Remote {
                 | Command::BrowserInspect { .. }
                 | Command::Close { .. }
                 | Command::Select { .. }
-                | Command::Mode { .. }
                 | Command::Notify { .. }
                 | Command::Autostart { .. }
         );
@@ -948,6 +947,9 @@ mod tests {
                 expect_current: false,
             },
             Command::UpdateInstall,
+            Command::Mode {
+                mode: "rule".into(),
+            },
             Command::GroupHealthRetest {
                 group: "LB".into(),
                 source: None,

@@ -2085,7 +2085,7 @@ dependencies = [
 [[package]]
 name = "flclash-core"
 version = "0.1.0"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=ec580255e48896a704466d6fad6f3c96e0cabc08#ec580255e48896a704466d6fad6f3c96e0cabc08"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2147,7 +2147,7 @@ dependencies = [
 [[package]]
 name = "flclash-profile-codec"
 version = "0.1.0"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=ec580255e48896a704466d6fad6f3c96e0cabc08#ec580255e48896a704466d6fad6f3c96e0cabc08"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
 dependencies = [
  "aes-gcm 0.10.3",
  "age",
@@ -4215,7 +4215,7 @@ dependencies = [
 [[package]]
 name = "meow-anytls"
 version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=ec580255e48896a704466d6fad6f3c96e0cabc08#ec580255e48896a704466d6fad6f3c96e0cabc08"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
 dependencies = [
  "bytes",
  "libc",
@@ -4234,7 +4234,7 @@ dependencies = [
 [[package]]
 name = "meow-api"
 version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=ec580255e48896a704466d6fad6f3c96e0cabc08#ec580255e48896a704466d6fad6f3c96e0cabc08"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
 dependencies = [
  "anyhow",
  "axum",
@@ -4273,7 +4273,7 @@ dependencies = [
 [[package]]
 name = "meow-common"
 version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=ec580255e48896a704466d6fad6f3c96e0cabc08#ec580255e48896a704466d6fad6f3c96e0cabc08"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4299,7 +4299,7 @@ dependencies = [
 [[package]]
 name = "meow-config"
 version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=ec580255e48896a704466d6fad6f3c96e0cabc08#ec580255e48896a704466d6fad6f3c96e0cabc08"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4336,7 +4336,7 @@ dependencies = [
 [[package]]
 name = "meow-dns"
 version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=ec580255e48896a704466d6fad6f3c96e0cabc08#ec580255e48896a704466d6fad6f3c96e0cabc08"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4371,7 +4371,7 @@ dependencies = [
 [[package]]
 name = "meow-listener"
 version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=ec580255e48896a704466d6fad6f3c96e0cabc08#ec580255e48896a704466d6fad6f3c96e0cabc08"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
 dependencies = [
  "base64 0.22.1",
  "boring",
@@ -4406,7 +4406,7 @@ dependencies = [
 [[package]]
 name = "meow-lwip"
 version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=ec580255e48896a704466d6fad6f3c96e0cabc08#ec580255e48896a704466d6fad6f3c96e0cabc08"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
 dependencies = [
  "bindgen 0.72.1",
  "bytes",
@@ -4421,7 +4421,7 @@ dependencies = [
 [[package]]
 name = "meow-proxy"
 version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=ec580255e48896a704466d6fad6f3c96e0cabc08#ec580255e48896a704466d6fad6f3c96e0cabc08"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
 dependencies = [
  "aes 0.8.4",
  "argon2",
@@ -4469,7 +4469,7 @@ dependencies = [
 [[package]]
 name = "meow-rules"
 version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=ec580255e48896a704466d6fad6f3c96e0cabc08#ec580255e48896a704466d6fad6f3c96e0cabc08"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
 dependencies = [
  "ipnet",
  "maxminddb",
@@ -4485,7 +4485,7 @@ dependencies = [
 [[package]]
 name = "meow-transport"
 version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=ec580255e48896a704466d6fad6f3c96e0cabc08#ec580255e48896a704466d6fad6f3c96e0cabc08"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm 0.10.3",
@@ -4533,12 +4533,12 @@ dependencies = [
 [[package]]
 name = "meow-trie"
 version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=ec580255e48896a704466d6fad6f3c96e0cabc08#ec580255e48896a704466d6fad6f3c96e0cabc08"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
 
 [[package]]
 name = "meow-tunnel"
 version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=ec580255e48896a704466d6fad6f3c96e0cabc08#ec580255e48896a704466d6fad6f3c96e0cabc08"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4566,7 +4566,7 @@ dependencies = [
 [[package]]
 name = "meow-wgstack"
 version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=ec580255e48896a704466d6fad6f3c96e0cabc08#ec580255e48896a704466d6fad6f3c96e0cabc08"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
 dependencies = [
  "async-trait",
  "bytes",
@@ -4584,7 +4584,7 @@ dependencies = [
 [[package]]
 name = "meow-wireguard"
 version = "0.31.2"
-source = "git+https://github.com/Ive4/meow-rs.git?rev=ec580255e48896a704466d6fad6f3c96e0cabc08#ec580255e48896a704466d6fad6f3c96e0cabc08"
+source = "git+https://github.com/Ive4/meow-rs.git?rev=095294ac205fe4a92e9d6cab5dc319e9b04f77ac#095294ac205fe4a92e9d6cab5dc319e9b04f77ac"
 dependencies = [
  "aead 0.5.2",
  "base64 0.22.1",
@@ -9178,7 +9178,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.48.0",
 ]
 
 [[package]]

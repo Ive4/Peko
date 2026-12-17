@@ -90,7 +90,7 @@ impl<T: Clone> List<T> {
 }
 include!(concat!(env!("OUT_DIR"), "/contract.rs"));
 
-pub const PROTOCOL: u32 = 58;
+pub const PROTOCOL: u32 = 60;
 pub const LIMIT: usize = 8 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Size {
@@ -100,7 +100,7 @@ pub struct Size {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ViewState {
     pub page: i32,
-    pub scroll: [f32; 14],
+    pub scroll: [f32; 15],
     pub accent: Option<i32>,
     pub position: Option<(i32, i32)>,
     pub maximized: bool,
@@ -407,6 +407,26 @@ mod tests {
         data.set_application_rules_default_target_category(0);
         data.set_application_rules_combined_hint("combined".into());
         data.set_traffic_detail_rule_selected_category(0);
+        data.set_traffic_detail_verdict("代理 / 直连".into());
+        data.set_traffic_detail_verdict_tone(2);
+        data.set_traffic_detail_proxy("152 MiB".into());
+        data.set_traffic_detail_direct("32 MiB".into());
+        data.set_traffic_detail_proxy_fraction(0.826);
+        data.set_traffic_detail_primary(
+            vec![TrafficDetailItem {
+                dimension: "host".into(),
+                key: "googleapis.com".into(),
+                label: "googleapis.com".into(),
+                subtitle: "🇺🇸 美国专线 01".into(),
+                verdict_label: "代理".into(),
+                verdict_tone: 0,
+                total_text: "152 MiB".into(),
+                share_text: "82.6%".into(),
+                share_fraction: 0.826,
+                connections_text: "96 次".into(),
+            }]
+            .into(),
+        );
         data.set_application_rules_match_modes(
             vec!["精确路径".into(), "目录内同名".into(), "仅按进程名".into()].into(),
         );
@@ -612,6 +632,14 @@ mod tests {
         assert_eq!(decoded.application_rules_default_target_category, 0);
         assert_eq!(decoded.application_rules_combined_hint, "combined");
         assert_eq!(decoded.traffic_detail_rule_selected_category, 0);
+        assert_eq!(decoded.traffic_detail_verdict, "代理 / 直连");
+        assert_eq!(decoded.traffic_detail_verdict_tone, 2);
+        assert_eq!(decoded.traffic_detail_proxy, "152 MiB");
+        assert_eq!(decoded.traffic_detail_direct, "32 MiB");
+        assert!((decoded.traffic_detail_proxy_fraction - 0.826).abs() < 0.0001);
+        let detail_item = decoded.traffic_detail_primary.row_data(0).unwrap();
+        assert_eq!(detail_item.verdict_label, "代理");
+        assert_eq!(detail_item.verdict_tone, 0);
         assert_eq!(decoded.application_rules_target_groups.row_count(), 1);
         assert_eq!(
             decoded
@@ -881,6 +909,10 @@ mod tests {
             Intent::BrowserExtensionInstall,
             Intent::BrowserExtensionUninstall,
             Intent::BrowserExtensionOpenRepo,
+            Intent::PluginSource,
+            Intent::PluginFilter,
+            Intent::PluginAction,
+            Intent::PluginSwitchRef,
         ] {
             let encoded = encode(&UiEvent::Intent {
                 revision: 10,
@@ -901,6 +933,68 @@ mod tests {
             assert_eq!(revision, 10);
             assert_eq!(decoded_intent, intent);
         }
+
+        let managed_plugin = ManagedPluginItem {
+            id: "peko.chrome-extension".into(),
+            kind: "browser_extension".into(),
+            kind_label: "Browser Extension".into(),
+            name: "Peko Companion".into(),
+            version: "1.0.0".into(),
+            description: "Companion".into(),
+            installed: true,
+            builtin: true,
+            active: true,
+            before_activate: false,
+            status_label: "Installed".into(),
+            status_tone: 1,
+            source_label: "Ive4/Peko-Chrome-Plugin".into(),
+            repo_url: "https://github.com/Ive4/Peko-Chrome-Plugin".into(),
+            install_path: "/tmp/plugins/browser-extensions/peko.chrome-extension".into(),
+            storage_summary: "12 files · 42 KiB · no .git".into(),
+            git_managed: true,
+            track_label: "Latest".into(),
+            current_ref: "v1.0.0".into(),
+            latest_ref: "v1.1.0".into(),
+            update_available: true,
+            busy: false,
+            bridge_ready: true,
+            detail: "Ive4/Peko-Chrome-Plugin · v1.0.0".into(),
+            ref_values: vec!["latest".into(), "tag:v1.0.0".into()].into(),
+            ref_options: vec!["Auto Latest".into(), "Tag v1.0.0".into()].into(),
+            selected_ref_label: "Auto Latest".into(),
+        };
+        data.set_scroll_plugins(-42.0);
+        data.set_browser_ext_local_path("/tmp/ext".into());
+        data.set_browser_ext_version("1.0.0".into());
+        data.set_managed_plugins(vec![managed_plugin.clone()].into());
+        data.set_plugins_source_input("Ive4/Peko-Chrome-Plugin".into());
+        data.set_plugins_filter("browser_extension".into());
+        data.set_plugins_busy(false);
+        data.set_plugins_checking(true);
+        data.set_plugins_error(String::new().into());
+        data.set_plugins_status("Checked".into());
+        data.set_plugins_update_count("1".into());
+        data.set_plugins_total_count(1);
+        data.set_plugins_installed_count(1);
+        let packet = HostPacket::Frame {
+            data: data.snapshot(),
+            view_ready: true,
+            accepted: 11,
+        };
+        let HostPacket::Frame { data: decoded, .. } = decode(&encode(&packet).unwrap()).unwrap()
+        else {
+            panic!("wrong packet")
+        };
+        assert_eq!(decoded.scroll_plugins, -42.0);
+        assert_eq!(decoded.browser_ext_local_path, "/tmp/ext");
+        assert_eq!(decoded.browser_ext_version, "1.0.0");
+        assert_eq!(decoded.plugins_source_input, "Ive4/Peko-Chrome-Plugin");
+        assert_eq!(decoded.plugins_filter, "browser_extension");
+        assert!(decoded.plugins_checking);
+        assert_eq!(decoded.plugins_update_count, "1");
+        assert_eq!(decoded.plugins_total_count, 1);
+        assert_eq!(decoded.plugins_installed_count, 1);
+        assert_eq!(decoded.managed_plugins.row_data(0).unwrap(), managed_plugin);
     }
     #[test]
     fn binary_codec_rejects_truncation_trailing_data_and_forged_allocations() {

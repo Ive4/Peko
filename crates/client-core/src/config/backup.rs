@@ -5,7 +5,9 @@ use super::{
 };
 use crate::{
     file_hash::hex,
-    rule_manager::{CUSTOM_RULE_LIMIT, CustomRule, ProfileRules, RULE_ORDER_ID_BYTES},
+    rule_manager::{
+        BrowserSiteRule, CUSTOM_RULE_LIMIT, CustomRule, ProfileRules, RULE_ORDER_ID_BYTES,
+    },
 };
 use anyhow::{Context, Result, anyhow, ensure};
 use reqwest::Url;
@@ -190,7 +192,7 @@ pub struct PortableSettings {
         skip_serializing_if = "Vec::is_empty",
         deserialize_with = "deserialize_bounded_vec::<_, _, CUSTOM_RULE_LIMIT>"
     )]
-    pub browser_site_rules: Vec<CustomRule>,
+    pub browser_site_rules: Vec<BrowserSiteRule>,
 }
 
 impl PortableSnapshot {
@@ -1181,10 +1183,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::at(dir.path().into()).unwrap();
         let settings = Settings {
-            browser_site_rules: vec![CustomRule {
+            browser_site_rules: vec![BrowserSiteRule {
                 id: Uuid::from_u128(99).to_string(),
                 rule: "DOMAIN-SUFFIX,github.com,DIRECT".into(),
                 enabled: true,
+                target: None,
             }],
             ..Settings::default()
         };

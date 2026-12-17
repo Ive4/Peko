@@ -96,6 +96,75 @@ pub struct CustomRule {
     pub rule: String,
     pub enabled: bool,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrowserSiteRule {
+    pub id: String,
+    pub rule: String,
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<crate::application_rules::Target>,
+}
+
+/// Validate a slice of `BrowserSiteRule` entries (limit, unique UUIDs, syntax, and optional target).
+pub fn validate_browser_site_rule_list(rules: &[BrowserSiteRule]) -> Result<()> {
+    if rules.len() > CUSTOM_RULE_LIMIT {
+        bail!("自定义规则不能超过 {CUSTOM_RULE_LIMIT} 条");
+    }
+    let mut ids = BTreeSet::new();
+    for rule in rules {
+        uuid::Uuid::parse_str(&rule.id).context("自定义规则 ID 无效")?;
+        if !ids.insert(&rule.id) {
+            bail!("自定义规则 ID 重复");
+        }
+        parts(&rule.rule)?;
+        if let Some(target) = &rule.target {
+            crate::application_rules::validate_target(target)?;
+        }
+    }
+    Ok(())
+}
+
+/// Collect secondary subscription IDs referenced by enabled browser site rules.
+pub fn referenced_browser_site_profiles(
+    rules: &[BrowserSiteRule],
+    active_profile: Option<&str>,
+) -> BTreeSet<String> {
+    use crate::application_rules::TargetKind;
+    let mut ids = BTreeSet::new();
+    for rule in rules.iter().filter(|r| r.enabled) {
+        let Some(target) = &rule.target else {
+            continue;
+        };
+        if matches!(
+            target.kind,
+            TargetKind::Profile | TargetKind::Group | TargetKind::Node
+        ) && !target.profile_id.is_empty()
+            && Some(target.profile_id.as_str()) != active_profile
+        {
+            ids.insert(target.profile_id.clone());
+        }
+    }
+    ids
+}
+
+fn rewrite_site_rule_policy(raw: &str, new_policy: &str) -> Result<String> {
+    let parsed = parts(raw)?;
+    if parsed.policy == new_policy {
+        return Ok(raw.to_owned());
+    }
+    if parsed.kind.eq_ignore_ascii_case("MATCH") {
+        return Ok(format!("{},{new_policy}", parsed.kind));
+    }
+    if parsed.no_resolve {
+        Ok(format!(
+            "{},{},{new_policy},no-resolve",
+            parsed.kind, parsed.payload
+        ))
+    } else {
+        Ok(format!("{},{},{new_policy}", parsed.kind, parsed.payload))
+    }
+}
 /// Stream a draft revision without allocating another copy of all rule text.
 pub fn revision(rules: &ProfileRules) -> Result<String> {
     struct HashWriter(Sha256);
@@ -610,11 +679,35 @@ pub fn apply_for(
 /// Prepend highest-priority browser extension site rules at index `0` of `rules:`.
 /// Rules whose target policy or rule-set is absent in this compiled profile are skipped
 /// so switching subscriptions or using the built-in direct profile stays valid.
-pub fn apply_browser_site_rules(map: &mut Mapping, rules: &[CustomRule]) -> Result<()> {
-    validate_custom_rule_list(rules)?;
+pub fn apply_browser_site_rules(map: &mut Mapping, rules: &[BrowserSiteRule]) -> Result<()> {
+    apply_browser_site_rules_with_context(map, rules, None, &[])
+}
+
+/// Prepend browser extension site rules at index `0` of `rules:`, synthesizing any
+/// referenced secondary subscriptions into isolated namespaces.
+pub fn apply_browser_site_rules_with_context(
+    map: &mut Mapping,
+    rules: &[BrowserSiteRule],
+    active_profile_id: Option<&str>,
+    secondary_profiles: &[crate::config::multi_subscription::SecondaryProfile<'_>],
+) -> Result<()> {
+    use crate::application_rules::TargetKind;
+    validate_browser_site_rule_list(rules)?;
     if !rules.iter().any(|r| r.enabled) {
         return Ok(());
     }
+    let referenced = referenced_browser_site_profiles(rules, active_profile_id);
+    let synthesized = if referenced.is_empty() {
+        BTreeMap::new()
+    } else {
+        let mut occupied = BTreeSet::new();
+        crate::config::multi_subscription::synthesize(
+            map,
+            &referenced,
+            secondary_profiles,
+            &mut occupied,
+        )?
+    };
     let targets: BTreeSet<String> = ["proxies", "proxy-groups"]
         .into_iter()
         .filter_map(|key| map.get(key).and_then(Value::as_sequence))
@@ -633,6 +726,41 @@ pub fn apply_browser_site_rules(map: &mut Mapping, rules: &[CustomRule]) -> Resu
         .collect();
     let mut prepended = Vec::new();
     for rule in rules.iter().filter(|rule| rule.enabled) {
+        if let Some(target) = &rule.target {
+            let resolved_policy = match target.kind {
+                TargetKind::Follow => None,
+                TargetKind::Direct => Some("DIRECT".to_owned()),
+                TargetKind::Reject => Some("REJECT".to_owned()),
+                TargetKind::Profile => {
+                    if Some(target.profile_id.as_str()) == active_profile_id {
+                        None
+                    } else {
+                        synthesized
+                            .get(&target.profile_id)
+                            .map(|sub| sub.entry_proxy.clone())
+                    }
+                }
+                TargetKind::LoadBalanceGroup => {
+                    targets.contains(&target.name).then(|| target.name.clone())
+                }
+                TargetKind::Group | TargetKind::Node => {
+                    if target.profile_id.is_empty()
+                        || Some(target.profile_id.as_str()) == active_profile_id
+                    {
+                        targets.contains(&target.name).then(|| target.name.clone())
+                    } else {
+                        synthesized
+                            .get(&target.profile_id)
+                            .and_then(|sub| sub.namespaced_target(target))
+                    }
+                }
+            };
+            if let Some(policy) = resolved_policy {
+                prepended.push(Value::from(rewrite_site_rule_policy(&rule.rule, &policy)?));
+            }
+            continue;
+        }
+
         let parsed = parts(&rule.rule)?;
         let policy_ok = if parsed.kind == "SUB-RULE" {
             map.get("sub-rules")

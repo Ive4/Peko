@@ -27,6 +27,7 @@ mod network_watch;
 mod notice;
 mod overview;
 mod pac_settings;
+mod plugins;
 mod presentation;
 mod profile_extension;
 mod request_diagnostics;
@@ -277,10 +278,11 @@ enum Page {
     ApplicationProxy,
     Doctor,
     Traffic,
+    Plugins,
 }
 
 impl Page {
-    const ALL: [Self; 13] = [
+    const ALL: [Self; 14] = [
         Self::Home,
         Self::Proxies,
         Self::Profiles,
@@ -294,6 +296,7 @@ impl Page {
         Self::ApplicationProxy,
         Self::Doctor,
         Self::Traffic,
+        Self::Plugins,
     ];
     fn scope(self) -> Scope {
         match self {
@@ -568,6 +571,12 @@ enum Message {
     BrowserExtensionUninstall,
     BrowserExtensionOpenRepo,
     BrowserExtensionDone(Box<browser_extension::Reply>),
+    PluginsLoaded(Result<Vec<peko_client_core::plugins::ManagedPluginView>, String>),
+    PluginInstalled(Result<peko_client_core::plugins::ManagedPluginView, String>),
+    PluginChecked(Result<Vec<peko_client_core::plugins::PluginCheckReport>, String>),
+    PluginUpdated(Result<Vec<peko_client_core::plugins::PluginUpdateReport>, String>),
+    PluginSwitched(Result<peko_client_core::plugins::ManagedPluginView, String>),
+    PluginActionDone(Result<String, String>),
 }
 
 enum NetworkResult {
@@ -681,6 +690,7 @@ struct App {
     probing: bool,
     pac_settings: pac_settings::State,
     browser_extension: browser_extension::State,
+    plugins: plugins::State,
     network_tool: i32,
     network_codes: Vec<&'static str>,
     visible: bool,
@@ -1047,6 +1057,7 @@ impl App {
             probing: false,
             pac_settings: Default::default(),
             browser_extension: Default::default(),
+            plugins: Default::default(),
             network_tool: 0,
             network_codes: Vec::new(),
             visible: !background_start() || (tray.is_none() && tray_startup.is_none()),
@@ -2365,6 +2376,16 @@ impl App {
                         refresh,
                         self.pac_request(peko::control::Command::PacStatus),
                     ];
+                    if !self.browser_extension.loaded && !self.browser_extension.busy {
+                        tasks.push(self.refresh_browser_extension_status());
+                    }
+                    if !self.plugins.loaded && !self.plugins.busy && !self.plugins.checking {
+                        tasks.push(self.reload_managed_plugins());
+                    }
+                    return Task::batch(tasks);
+                }
+                if page == Page::Plugins {
+                    let mut tasks = vec![close_extension, refresh, self.reload_managed_plugins()];
                     if !self.browser_extension.loaded && !self.browser_extension.busy {
                         tasks.push(self.refresh_browser_extension_status());
                     }
@@ -4314,6 +4335,12 @@ impl App {
             Message::BrowserExtensionDone(reply) => {
                 return self.finish_browser_extension(*reply);
             }
+            Message::PluginsLoaded(result) => self.finish_plugins_loaded(result),
+            Message::PluginInstalled(result) => return self.finish_plugin_installed(result),
+            Message::PluginChecked(result) => return self.finish_plugin_checked(result),
+            Message::PluginUpdated(result) => return self.finish_plugin_updated(result),
+            Message::PluginSwitched(result) => return self.finish_plugin_switched(result),
+            Message::PluginActionDone(result) => return self.finish_plugin_action(result),
             Message::BackupDone(reply) => self.finish_backup(reply),
             Message::ProbeDone(generation, result) => {
                 if generation != self.network_test_generation || self.page != Page::Tests {

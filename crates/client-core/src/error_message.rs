@@ -155,6 +155,23 @@ fn legacy_message(message: &str, language: Language) -> Option<&'static str> {
         "内核拒绝全局覆写，请检查规则和规则集配置" => {
             "The core rejected the global override. Check the rules and rule providers"
         }
+        "内核拒绝应用规则，请检查目标与内核兼容性" => {
+            "The core rejected the application rules. Check the targets and core compatibility"
+        }
+        "内核拒绝应用规则" => "The core rejected the application rules",
+        "内核配置校验超时" => "Core configuration validation timed out",
+        "无法打开所选应用，请重新选择可执行文件" => {
+            "Could not open the selected app. Choose an executable again"
+        }
+        "请选择可启动的 Windows 可执行映像" => {
+            "Choose a launchable Windows executable image"
+        }
+        "应用规则已被另一客户端修改，请刷新后重试" => {
+            "Application rules changed in another client. Refresh and try again"
+        }
+        "订阅已刷新，请重新检查应用规则" => {
+            "The subscription refreshed. Review the application rules and try again"
+        }
         "配置提交失败，已恢复旧配置与订阅信息" => {
             "Could not commit the configuration. The previous configuration and subscription data were restored"
         }
@@ -638,8 +655,33 @@ pub fn localize(message: &str, language: Language) -> Cow<'_, str> {
             reqwest::StatusCode::from_bytes(number.as_bytes()).is_ok()
         })
     };
-    if let Some(status) = http_status("Meow API 返回 ") {
-        return messages::meow_api_http_status(language, status).into();
+    if let Some(rest) = message.strip_prefix("Meow API 返回 ") {
+        let (status_part, detail) = rest
+            .split_once(": ")
+            .map_or((rest, None), |(status, detail)| (status, Some(detail)));
+        let number = status_part
+            .split_once(' ')
+            .map_or(status_part, |(number, _)| number);
+        if reqwest::StatusCode::from_bytes(number.as_bytes()).is_ok() {
+            let localized = messages::meow_api_http_status(language, status_part);
+            return match detail {
+                Some(detail) if !detail.is_empty() => format!("{localized}: {detail}").into(),
+                _ => localized.into(),
+            };
+        }
+    }
+    if let Some(rest) = message.strip_prefix("内核拒绝应用规则，请检查目标与内核兼容性（")
+        && let Some(status) = rest.strip_suffix('）')
+    {
+        return format!(
+            "The core rejected the application rules. Check the targets and core compatibility ({status})"
+        )
+        .into();
+    }
+    if let Some(rest) = message.strip_prefix("内核拒绝应用规则（")
+        && let Some((status, detail)) = rest.split_once("）：")
+    {
+        return format!("The core rejected the application rules ({status}): {detail}").into();
     }
     for (prefix, summary) in [
         ("更新服务器返回 HTTP ", "The update server returned HTTP"),
@@ -1046,5 +1088,31 @@ mod tests {
             assert_eq!(localize(message, Language::English), expected);
             assert_eq!(localize(message, Language::SimplifiedChinese), message);
         }
+    }
+
+    #[test]
+    fn meow_api_error_details_and_app_rule_errors_localize_cleanly() {
+        assert_eq!(
+            localize(
+                "Meow API 返回 400 Bad Request: invalid rule target",
+                Language::English
+            ),
+            "Meow API HTTP 400 Bad Request: invalid rule target"
+        );
+        assert_eq!(
+            localize("Meow API 返回 503 Service Unavailable", Language::English),
+            "Meow API HTTP 503 Service Unavailable"
+        );
+        assert_eq!(
+            localize(
+                "内核拒绝应用规则（exit status: 1）：proxy missing",
+                Language::English
+            ),
+            "The core rejected the application rules (exit status: 1): proxy missing"
+        );
+        assert_eq!(
+            localize("内核配置校验超时", Language::English),
+            "Core configuration validation timed out"
+        );
     }
 }

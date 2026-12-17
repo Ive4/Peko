@@ -321,12 +321,12 @@ export component SubscriptionsPage inherits PageSurface {
                 }
                 MenuRow {
                     text: @tr("插件管理");
-                    hint: @tr("安装或管理自定义订阅解析插件");
+                    hint: @tr("使用 Git 版本管理导入插件、Chrome 扩展与自定义插件");
                     geometry-key: "profile-import-plugins";
                     enabled: UiData.ready && !UiData.working && !UiData.exiting;
                     clicked => {
                         root.close-menus();
-                        UiActions.dispatch(Intent.import-plugin-open, "", "");
+                        UiActions.dispatch(Intent.navigate, "13", "");
                     }
                 }
                 MenuRow {

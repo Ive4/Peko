@@ -2,13 +2,18 @@ use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use std::{
     fs::File,
-    io::{Read, Seek, SeekFrom},
+    io::{Read, Seek, SeekFrom, Write},
     path::Path,
+    sync::Mutex,
     time::UNIX_EPOCH,
 };
 
 const JSON_LIMIT: u64 = 1024 * 1024;
 const LOG_LIMIT: u64 = 64 * 1024;
+pub const CLIENT_EVENTS_FILE: &str = "client-events.jsonl";
+const CLIENT_EVENTS_MAX_BYTES: u64 = 256 * 1024;
+const CLIENT_EVENTS_COMPACT_TARGET: u64 = 128 * 1024;
+static CLIENT_EVENTS_LOCK: Mutex<()> = Mutex::new(());
 pub const BUG_REPORT_URL: &str = "https://github.com/Ive4/Peko/issues/new?template=bug-report.yml";
 
 pub fn gui_guide_url(language: crate::config::Language) -> &'static str {
@@ -145,6 +150,49 @@ fn collect_secrets(value: &Value, secrets: &mut Vec<String>) {
     }
 }
 
+fn redact_urls_in_line(line: &str) -> String {
+    line.split_inclusive(char::is_whitespace)
+        .map(|word| {
+            let start = word.find("https://").or_else(|| word.find("http://"));
+            if let Some(start) = start {
+                let rest = &word[start..];
+                let trimmed = rest.trim_end();
+                let trailing_ws = &rest[trimmed.len()..];
+                let url_part = trimmed.trim_end_matches(|c: char| {
+                    matches!(c, ')' | ']' | '}' | ',' | ';' | ':' | '"' | '\'' | '`')
+                });
+                let trailing_punct = &trimmed[url_part.len()..];
+                format!(
+                    "{}{}{}{}",
+                    &word[..start],
+                    crate::claude_check::preferences::redact_url(url_part),
+                    trailing_punct,
+                    trailing_ws
+                )
+            } else {
+                word.to_owned()
+            }
+        })
+        .collect::<String>()
+}
+
+fn line_has_credential_marker(line: &str) -> bool {
+    let normalized = line.to_ascii_lowercase();
+    [
+        "authorization",
+        "bearer ",
+        "cookie:",
+        "password",
+        "secret",
+        "token=",
+        "token:",
+        "api_key",
+        "private_key",
+    ]
+    .iter()
+    .any(|marker| normalized.contains(marker))
+}
+
 fn sanitize_log(contents: &str, secrets: &[String]) -> String {
     let mut sanitized = contents.to_owned();
     for secret in secrets {
@@ -153,40 +201,531 @@ fn sanitize_log(contents: &str, secrets: &[String]) -> String {
     sanitized
         .lines()
         .map(|line| {
-            let normalized = line.to_ascii_lowercase();
-            if [
-                "authorization",
-                "bearer ",
-                "cookie:",
-                "password",
-                "secret",
-                "token=",
-                "token:",
-                "api_key",
-                "private_key",
-            ]
-            .iter()
-            .any(|marker| normalized.contains(marker))
-            {
-                return "[已隐藏含凭据的日志行]".to_owned();
+            let url_redacted = redact_urls_in_line(line);
+            if line_has_credential_marker(&url_redacted) {
+                "[已隐藏含凭据的日志行]".to_owned()
+            } else {
+                url_redacted
             }
-            line.split_inclusive(char::is_whitespace)
-                .map(|word| {
-                    let start = word.find("https://").or_else(|| word.find("http://"));
-                    if let Some(start) = start {
-                        format!(
-                            "{}{}",
-                            &word[..start],
-                            crate::claude_check::preferences::redact_url(word[start..].trim_end())
-                        )
-                    } else {
-                        word.to_owned()
-                    }
-                })
-                .collect::<String>()
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+fn truncate_chars_with_ellipsis(text: &str, max_chars: usize) -> String {
+    if max_chars == 0 {
+        return String::new();
+    }
+    let Some((cut, _)) = text.char_indices().nth(max_chars) else {
+        return text.to_owned();
+    };
+    if max_chars == 1 {
+        return "…".to_owned();
+    }
+    let keep = text
+        .char_indices()
+        .nth(max_chars - 1)
+        .map_or(cut, |(idx, _)| idx);
+    format!("{}…", &text[..keep])
+}
+
+fn redact_process_path_regex_clauses(line: &str) -> String {
+    const MARKER: &str = "(PROCESS-PATH-REGEX,";
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while !rest.is_empty() {
+        let Some(pos) = rest.find(MARKER) else {
+            out.push_str(rest);
+            break;
+        };
+        out.push_str(&rest[..pos]);
+        let clause = &rest[pos..];
+        let mut depth = 0usize;
+        let mut escaped = false;
+        let mut end = clause.len();
+        for (idx, ch) in clause.char_indices() {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            match ch {
+                '\\' => escaped = true,
+                '(' => depth += 1,
+                ')' => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        end = idx + ch.len_utf8();
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        out.push_str("(PROCESS-PATH-REGEX,<app-path>)");
+        rest = &clause[end..];
+    }
+    out
+}
+
+fn is_path_boundary_before(line: &str, idx: usize) -> bool {
+    if idx == 0 {
+        return true;
+    }
+    let Some(prev) = line[..idx].chars().next_back() else {
+        return true;
+    };
+    prev.is_whitespace()
+        || matches!(
+            prev,
+            '(' | '[' | '{' | '\'' | '"' | '`' | '=' | ':' | ',' | ';' | '：' | '，' | '（'
+        )
+}
+
+fn quoted_path_closing(line: &str, start: usize) -> Option<usize> {
+    if start == 0 {
+        return None;
+    }
+    let quote = line[..start].chars().next_back()?;
+    if !matches!(quote, '"' | '\'' | '`') {
+        return None;
+    }
+    let mut escaped = false;
+    for (rel_idx, ch) in line[start..].char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if ch == '\\' && quote != '\'' {
+            escaped = true;
+            continue;
+        }
+        if ch == quote {
+            return Some(start + rel_idx);
+        }
+    }
+    None
+}
+
+fn starts_with_windows_path(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    if bytes.starts_with(br"\\?\UNC\") && bytes.len() > 8 {
+        return true;
+    }
+    if bytes.starts_with(br"\\?\")
+        && bytes.len() > 7
+        && bytes[4].is_ascii_alphabetic()
+        && bytes[5] == b':'
+        && bytes[6] == b'\\'
+    {
+        return true;
+    }
+    if bytes.starts_with(br"\\") && bytes.len() > 2 {
+        let rest = &s[2..];
+        if let Some((server, after)) = rest.split_once('\\')
+            && !server.is_empty()
+            && !server.chars().any(|c| c.is_whitespace() || c == '\\')
+            && !after.is_empty()
+        {
+            return true;
+        }
+    }
+    matches!(bytes, [drive, b':', b'\\', ..] if drive.is_ascii_alphabetic())
+        || matches!(bytes, [drive, b':', b'/', next, ..] if drive.is_ascii_alphabetic() && *next != b'/')
+}
+
+fn starts_with_unix_local_path(line: &str, start: usize) -> bool {
+    if !is_path_boundary_before(line, start) {
+        return false;
+    }
+    const PREFIXES: &[&str] = &[
+        "/Users/",
+        "/home/",
+        "/Applications/",
+        "/opt/",
+        "/var/",
+        "/tmp/",
+        "/private/",
+        "/usr/",
+        "/Library/",
+        "/System/",
+        "/etc/",
+        "/Volumes/",
+        "/mnt/",
+        "/media/",
+        "/root/",
+        "/srv/",
+        "/data/",
+        "/bin/",
+        "/sbin/",
+    ];
+    let rest = &line[start..];
+    PREFIXES.iter().any(|prefix| rest.starts_with(prefix))
+}
+
+fn has_hard_path_stop_before_sep(segment: &str, is_windows: bool) -> bool {
+    if segment.is_empty() {
+        return false;
+    }
+    if segment.ends_with(char::is_whitespace)
+        || segment.contains("http://")
+        || segment.contains("https://")
+    {
+        return true;
+    }
+    let lower = segment.to_ascii_lowercase();
+    if [
+        ".exe ", ".dll ", ".com ", ".bat ", ".cmd ", ".msi ", ".yaml ", ".yml ", ".mrs ", ".json ",
+        ".log ", ".txt ", ".bin ",
+    ]
+    .iter()
+    .any(|ext| lower.contains(ext))
+    {
+        return true;
+    }
+    let spaces = segment.bytes().filter(|b| *b == b' ').count();
+    if spaces > 4 {
+        return true;
+    }
+    let chars: Vec<(usize, char)> = segment.char_indices().collect();
+    for (idx, (_, ch)) in chars.iter().enumerate() {
+        if ch.is_control()
+            || matches!(
+                ch,
+                '"' | '\''
+                    | '`'
+                    | ';'
+                    | '|'
+                    | '<'
+                    | '>'
+                    | '?'
+                    | '*'
+                    | '='
+                    | '['
+                    | ']'
+                    | '{'
+                    | '}'
+                    | '：'
+                    | '，'
+                    | '。'
+                    | '；'
+                    | '（'
+                    | '）'
+            )
+        {
+            return true;
+        }
+        if *ch == ':' {
+            return true;
+        }
+        if is_windows
+            && ch.is_ascii_alphabetic()
+            && segment.as_bytes().get(idx + 1) == Some(&b':')
+            && matches!(segment.as_bytes().get(idx + 2), Some(b'\\' | b'/'))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn find_known_extension_end(leaf: &str) -> Option<usize> {
+    const EXTS: &[&str] = &[
+        ".exe", ".dll", ".com", ".bat", ".cmd", ".msi", ".app", ".yaml", ".yml", ".mrs", ".json",
+        ".log", ".txt", ".bin",
+    ];
+    let search_cap = leaf
+        .char_indices()
+        .nth(96)
+        .map_or(leaf.len(), |(idx, _)| idx);
+    let slice = &leaf[..search_cap];
+    let lower = slice.to_ascii_lowercase();
+    let mut best: Option<usize> = None;
+    for ext in EXTS {
+        if let Some(pos) = lower.find(ext) {
+            let end = pos + ext.len();
+            let before = &slice[..pos];
+            if before.bytes().filter(|b| *b == b' ').count() > 3
+                || before.chars().any(|ch| {
+                    ch.is_control()
+                        || matches!(
+                            ch,
+                            '"' | '\''
+                                | '`'
+                                | ';'
+                                | '|'
+                                | '<'
+                                | '>'
+                                | '?'
+                                | '*'
+                                | '='
+                                | ':'
+                                | '：'
+                                | '，'
+                                | '。'
+                                | '；'
+                                | '（'
+                                | '）'
+                        )
+                })
+            {
+                continue;
+            }
+            let next_ok = slice[end..].chars().next().is_none_or(|ch| {
+                ch.is_whitespace()
+                    || matches!(
+                        ch,
+                        ',' | ';'
+                            | ':'
+                            | ')'
+                            | ']'
+                            | '}'
+                            | '"'
+                            | '\''
+                            | '`'
+                            | '：'
+                            | '，'
+                            | '。'
+                            | '；'
+                            | '）'
+                    )
+            });
+            if next_ok {
+                best = Some(best.map_or(end, |cur| cur.min(end)));
+            }
+        }
+    }
+    best
+}
+
+fn find_path_end(line: &str, start: usize, is_windows: bool) -> usize {
+    if let Some(end) = quoted_path_closing(line, start) {
+        return end;
+    }
+    let mut cursor = start;
+    if is_windows {
+        let rest = &line[cursor..];
+        if rest.starts_with(r"\\?\UNC\") {
+            cursor += 8;
+        } else if rest.starts_with(r"\\?\") {
+            cursor += 6;
+        } else {
+            cursor += 2;
+        }
+    }
+    loop {
+        let rest = &line[cursor..];
+        let sep_rel = if is_windows {
+            rest.find(['\\', '/'])
+        } else {
+            rest.find('/')
+        };
+        let Some(sep_rel) = sep_rel else {
+            break;
+        };
+        let between = &rest[..sep_rel];
+        if between.len() > 128 || has_hard_path_stop_before_sep(between, is_windows) {
+            break;
+        }
+        cursor += sep_rel + 1;
+    }
+    let leaf = &line[cursor..];
+    if let Some(ext_end) = find_known_extension_end(leaf) {
+        return cursor + ext_end;
+    }
+    let mut leaf_end = leaf.len();
+    for (idx, ch) in leaf.char_indices() {
+        if ch.is_whitespace()
+            || ch.is_control()
+            || matches!(
+                ch,
+                '"' | '\''
+                    | '`'
+                    | ','
+                    | ';'
+                    | ')'
+                    | ']'
+                    | '}'
+                    | '<'
+                    | '>'
+                    | '|'
+                    | '?'
+                    | '*'
+                    | '：'
+                    | '，'
+                    | '。'
+                    | '；'
+                    | '（'
+                    | '）'
+            )
+            || (ch == ':'
+                && leaf[idx + 1..]
+                    .chars()
+                    .next()
+                    .is_none_or(|next| next.is_whitespace() || next == '：'))
+        {
+            leaf_end = idx;
+            break;
+        }
+    }
+    cursor + leaf_end
+}
+
+fn redact_local_paths_in_line(line: &str) -> String {
+    let line = redact_process_path_regex_clauses(line);
+    let mut out = String::with_capacity(line.len());
+    let mut idx = 0usize;
+    while idx < line.len() {
+        let rest = &line[idx..];
+        if is_path_boundary_before(&line, idx) && starts_with_windows_path(rest) {
+            let end = find_path_end(&line, idx, true);
+            if end > idx {
+                out.push_str("<app-path>");
+                idx = end;
+                continue;
+            }
+        }
+        if starts_with_unix_local_path(&line, idx) {
+            let end = find_path_end(&line, idx, false);
+            if end > idx {
+                out.push_str("<app-path>");
+                idx = end;
+                continue;
+            }
+        }
+        let ch = rest.chars().next().unwrap();
+        out.push(ch);
+        idx += ch.len_utf8();
+    }
+    out
+}
+
+pub fn sanitize_diagnostic_detail(
+    text: &str,
+    secrets: &[&str],
+    redact_paths: bool,
+    max_chars: usize,
+) -> String {
+    let mut sanitized = text.to_owned();
+    for secret in secrets.iter().filter(|secret| !secret.is_empty()) {
+        sanitized = sanitized.replace(secret, "[已隐藏]");
+    }
+    let mut cleaned = String::with_capacity(sanitized.len());
+    for (idx, line) in sanitized.lines().enumerate() {
+        if idx > 0 {
+            cleaned.push('\n');
+        }
+        let url_redacted = redact_urls_in_line(line);
+        let path_redacted = if redact_paths {
+            redact_local_paths_in_line(&url_redacted)
+        } else {
+            url_redacted
+        };
+        if line_has_credential_marker(&path_redacted) {
+            cleaned.push_str("[已隐藏含凭据的日志行]");
+        } else {
+            cleaned.extend(
+                path_redacted
+                    .chars()
+                    .filter(|ch| !ch.is_control() || *ch == '\t'),
+            );
+        }
+    }
+    let trimmed = cleaned.trim();
+    truncate_chars_with_ellipsis(trimmed, max_chars)
+}
+
+pub fn sanitize_single_line_detail(
+    text: &str,
+    secrets: &[&str],
+    redact_paths: bool,
+    max_chars: usize,
+) -> String {
+    let sanitized = sanitize_diagnostic_detail(
+        text,
+        secrets,
+        redact_paths,
+        max_chars.saturating_mul(2).max(256),
+    );
+    let joined = sanitized
+        .lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    truncate_chars_with_ellipsis(&joined, max_chars)
+}
+
+pub fn record_client_event(
+    root: &Path,
+    level: &str,
+    op: &str,
+    stage: &str,
+    message: &str,
+    secrets: &[&str],
+) {
+    let _ = try_record_client_event(root, level, op, stage, message, secrets);
+}
+
+fn try_record_client_event(
+    root: &Path,
+    level: &str,
+    op: &str,
+    stage: &str,
+    message: &str,
+    secrets: &[&str],
+) -> Result<()> {
+    let _guard = CLIENT_EVENTS_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    std::fs::create_dir_all(root)?;
+    let path = root.join(CLIENT_EVENTS_FILE);
+    if let Ok(meta) = std::fs::symlink_metadata(&path) {
+        ensure!(meta.is_file(), "客户端事件日志不是普通文件，拒绝写入");
+    }
+    let sanitized = sanitize_single_line_detail(message, secrets, true, 1000);
+    let mut line = serde_json::to_string(&json!({
+        "time": timestamp(),
+        "level": level,
+        "op": op,
+        "stage": stage,
+        "message": sanitized,
+    }))?;
+    line.push('\n');
+
+    let existing_size = std::fs::symlink_metadata(&path)
+        .map(|meta| meta.len())
+        .unwrap_or(0);
+    if existing_size.saturating_add(line.len() as u64) > CLIENT_EVENTS_MAX_BYTES {
+        let mut file = open_regular(&path)?;
+        let size = file.metadata()?.len();
+        let offset = size.saturating_sub(CLIENT_EVENTS_COMPACT_TARGET);
+        file.seek(SeekFrom::Start(offset))?;
+        let mut tail = Vec::new();
+        file.take(CLIENT_EVENTS_COMPACT_TARGET)
+            .read_to_end(&mut tail)?;
+        if offset > 0 {
+            tail = tail
+                .iter()
+                .position(|byte| *byte == b'\n')
+                .map(|newline| tail[newline + 1..].to_vec())
+                .unwrap_or_default();
+        }
+        tail.extend_from_slice(line.as_bytes());
+        crate::config::atomic_write(&path, &tail)?;
+        return Ok(());
+    }
+
+    let mut options = File::options();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let mut file = options.open(&path)?;
+    ensure!(file.metadata()?.is_file(), "客户端事件日志文件类型无效");
+    file.write_all(line.as_bytes())?;
+    Ok(())
 }
 
 pub fn core_logs(lines: Vec<String>, credentials: &Value) -> Value {
@@ -315,11 +854,12 @@ fn evidence(root: &Path, helper_log: Option<&Path>) -> Value {
     let mut evidence = json!({
         "credential_files":credential_files,
         "daemon_log":file_log(&root.join("daemon.log"), &secrets, redaction_ready),
+        "client_events":file_log(&root.join(CLIENT_EVENTS_FILE), &secrets, redaction_ready),
         "update_installation":json_record(&root.join("update-install.json")),
         "desktop_startup":json_record(&root.join("desktop-startup.json")),
         "previous_desktop_startup":json_record(&root.join("desktop-startup.previous.json")),
         "runtime_files":inventory,"geo_records":geo,"geo_recovery_files":recovery,
-        "limits":{"daemon_log_bytes":LOG_LIMIT,"json_file_bytes":JSON_LIMIT,"runtime_entries":128,"recovery_entries":32},
+        "limits":{"daemon_log_bytes":LOG_LIMIT,"client_events_bytes":LOG_LIMIT,"json_file_bytes":JSON_LIMIT,"runtime_entries":128,"recovery_entries":32},
         "note":"只读快照，采集中状态可能变化；日志已尽力脱敏，分享前仍须检查域名、IP、路径和第三方返回内容。未读取订阅正文或输出设置/控制凭据。"
     });
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -945,5 +1485,133 @@ mod tests {
             evidence(temporary.path(), None)["daemon_log"]["state"],
             "unavailable"
         );
+    }
+
+    #[test]
+    fn sanitize_log_preserves_whitespace_and_punctuation_after_redacted_urls() {
+        let raw = "PUT /configs elapsed=5001ms: error sending request for url (http://127.0.0.1:60417/configs?force=false): operation timed out";
+        assert_eq!(
+            sanitize_log(raw, &[]),
+            "PUT /configs elapsed=5001ms: error sending request for url (http://127.0.0.1:60417/): operation timed out"
+        );
+    }
+
+    #[test]
+    fn sanitize_diagnostic_detail_redacts_paths_urls_and_secrets() {
+        let raw = concat!(
+            "rule parse error: AND,((IN-TYPE,TUN),(PROCESS-PATH-REGEX,(?-i:\\AC:\\\\Program Files \\(x86\\)\\\\Foo\\\\bar\\.exe\\z))),MISSING-PROXY\n",
+            "failed opening C:\\Users\\alice\\AppData\\Local\\Discord\\app-1.0.9163\\Discord.exe and /Users/alice/Applications/My App.app\n",
+            "request \"https://sub.example.test/api?token=hidden-tok\" failed with my-ctrl-val\n",
+            "Authorization: Bearer raw-cred-value"
+        );
+        let sanitized = sanitize_diagnostic_detail(raw, &["my-ctrl-val"], true, 1000);
+        assert!(
+            sanitized.contains("(PROCESS-PATH-REGEX,<app-path>)"),
+            "{sanitized}"
+        );
+        assert!(sanitized.contains("MISSING-PROXY"), "{sanitized}");
+        assert!(
+            sanitized.contains("failed opening <app-path> and <app-path>"),
+            "{sanitized}"
+        );
+        assert!(
+            sanitized.contains("request \"https://sub.example.test/\" failed with [已隐藏]"),
+            "{sanitized}"
+        );
+        assert!(sanitized.contains("[已隐藏含凭据的日志行]"), "{sanitized}");
+        for forbidden in [
+            "Program Files",
+            "alice",
+            "Discord.exe",
+            "My App.app",
+            "token=hidden-tok",
+            "my-ctrl-val",
+            "raw-cred-value",
+        ] {
+            assert!(!sanitized.contains(forbidden), "{forbidden} in {sanitized}");
+        }
+        // Preserve HTTP method paths that are not local filesystem paths.
+        let single = sanitize_single_line_detail(
+            "PUT /configs failed for \"C:\\Program Files (x86)\\App\\app.exe\"",
+            &[],
+            true,
+            240,
+        );
+        assert_eq!(single, "PUT /configs failed for \"<app-path>\"");
+        // Path names containing credential-like words (e.g., 1Password.exe) must redact
+        // the path rather than wiping the whole diagnostic line.
+        let pw_app = sanitize_single_line_detail(
+            "WFP prepare failed at C:\\Users\\alice\\1Password\\1Password.exe",
+            &[],
+            true,
+            240,
+        );
+        assert_eq!(pw_app, "WFP prepare failed at <app-path>");
+    }
+
+    #[test]
+    fn record_client_event_writes_redacted_jsonl_compacts_and_collects_evidence() {
+        let temporary = tempfile::tempdir().unwrap();
+        let root = temporary.path();
+        std::fs::write(
+            root.join("settings.json"),
+            br#"{"secret":"ctrl-secret-value"}"#,
+        )
+        .unwrap();
+        record_client_event(
+            root,
+            "error",
+            "save_desktop_application_rules",
+            "canonicalize_path",
+            "cannot open C:\\Users\\bob\\app.exe with ctrl-secret-value",
+            &["ctrl-secret-value"],
+        );
+        let path = root.join(CLIENT_EVENTS_FILE);
+        let content = std::fs::read_to_string(&path).unwrap();
+        assert!(!content.contains("bob"), "{content}");
+        assert!(!content.contains("ctrl-secret-value"), "{content}");
+        assert!(content.contains("<app-path>"), "{content}");
+        let parsed: Value = serde_json::from_str(content.lines().next().unwrap()).unwrap();
+        assert_eq!(parsed["op"], "save_desktop_application_rules");
+        assert_eq!(parsed["stage"], "canonicalize_path");
+
+        let ev = evidence(root, None);
+        assert_eq!(ev["client_events"]["state"], "collected");
+        assert!(
+            ev["client_events"]["contents"]
+                .as_str()
+                .unwrap()
+                .contains("save_desktop_application_rules")
+        );
+
+        // Verify compaction triggers above CLIENT_EVENTS_MAX_BYTES and keeps valid JSONL lines.
+        let oversized = format!(
+            "{{\"time\":\"t\",\"level\":\"error\",\"op\":\"x\",\"stage\":\"s\",\"message\":\"{}\"}}\n",
+            "a".repeat(500)
+        )
+        .repeat(550);
+        std::fs::write(&path, oversized).unwrap();
+        record_client_event(root, "error", "op2", "stage2", "after compact", &[]);
+        let compacted = std::fs::read_to_string(&path).unwrap();
+        assert!(compacted.len() as u64 <= CLIENT_EVENTS_MAX_BYTES);
+        assert!(compacted.contains("after compact"));
+        for line in compacted.lines() {
+            assert!(serde_json::from_str::<Value>(line).is_ok(), "{line}");
+        }
+
+        // Unreadable settings.json must withhold client_events too.
+        std::fs::write(root.join("settings.json"), b"broken").unwrap();
+        assert_eq!(evidence(root, None)["client_events"]["state"], "withheld");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn record_client_event_refuses_symlinks() {
+        let temporary = tempfile::tempdir().unwrap();
+        let target = temporary.path().join("outside.txt");
+        std::fs::write(&target, b"original").unwrap();
+        std::os::unix::fs::symlink(&target, temporary.path().join(CLIENT_EVENTS_FILE)).unwrap();
+        record_client_event(temporary.path(), "error", "op", "s", "should fail", &[]);
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "original");
     }
 }

@@ -5,15 +5,26 @@ use anyhow::{Context, Result, ensure};
 use peko_client_core::{
     active_route,
     api::{ConfigStatus, Connections, HistoryQuery, Proxies},
-    config::{AccentColor, ThemeMode, overrides::GlobalOverride},
+    application_rules::{Target, TargetKind},
+    config::{
+        AccentColor, Profile, ThemeMode, multi_subscription, overrides::GlobalOverride,
+        parse_profile,
+    },
     connection::hostname as connection_hostname,
+    desktop_application_rules,
     pac_rules::Decision,
-    rule_manager::{self, ProfileRules, Row, Source},
+    rule_manager::{self, BrowserSiteRule, ProfileRules, Row, Source},
     site_routing::{self, RouteVerdict, RuleCertainty, RuleMatchKind, SiteMatchType},
 };
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeSet, HashMap},
+    sync::Arc,
+    time::Duration,
+};
 use tokio::sync::Mutex;
+use yaml_serde::Value;
 
 const CONTROLLER_QUERY_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_SUB_HOSTS: usize = 60;
@@ -66,6 +77,31 @@ pub struct BrowserCustomRule {
     pub enabled: bool,
     pub duplicate: bool,
     pub position: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<Target>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub target_label: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BrowserSiteTarget {
+    pub kind: TargetKind,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub provider: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub fingerprint: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub profile_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub profile_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delay: Option<u32>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub proxy_kind: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub resolved_leaf: String,
+    pub is_current_profile: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -167,6 +203,10 @@ pub struct BrowserInspectReply {
     pub groups: Vec<BrowserProxyGroup>,
     pub policies: Vec<String>,
     pub custom_rules: Vec<BrowserCustomRule>,
+    #[serde(default)]
+    pub profiles: Vec<BrowserProfileSummary>,
+    #[serde(default)]
+    pub site_targets: Vec<BrowserSiteTarget>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -221,7 +261,137 @@ fn format_custom_rule_parts(
         enabled,
         duplicate,
         position,
+        target: None,
+        target_label: String::new(),
     }
+}
+
+fn format_target_label(
+    target: &Target,
+    profiles: &[Profile],
+    active_profile_id: Option<&str>,
+) -> String {
+    match target.kind {
+        TargetKind::Follow => "跟随配置".to_owned(),
+        TargetKind::Direct => "DIRECT".to_owned(),
+        TargetKind::Reject => "REJECT".to_owned(),
+        TargetKind::Profile => {
+            let name = profiles
+                .iter()
+                .find(|p| p.id == target.profile_id)
+                .map(|p| p.name.as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or(if target.name.is_empty() {
+                    target.profile_id.as_str()
+                } else {
+                    target.name.as_str()
+                });
+            format!("{name} · 完整规则")
+        }
+        TargetKind::LoadBalanceGroup => target.name.clone(),
+        TargetKind::Group | TargetKind::Node => {
+            if !target.profile_id.is_empty()
+                && Some(target.profile_id.as_str()) != active_profile_id
+            {
+                let pname = profiles
+                    .iter()
+                    .find(|p| p.id == target.profile_id)
+                    .map(|p| p.name.as_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(target.profile_id.as_str());
+                format!("{pname} · {}", target.name)
+            } else {
+                target.name.clone()
+            }
+        }
+    }
+}
+
+fn format_display_outbound(raw: &str, profiles: &[Profile]) -> String {
+    if let Some(rest) = raw
+        .strip_prefix("peko-sub-")
+        .or_else(|| raw.strip_prefix("cor-sub-"))
+    {
+        for profile in profiles {
+            let hash = peko_client_core::file_hash::hex(Sha256::digest(profile.id.as_bytes()));
+            let hash8 = &hash[..8];
+            if let Some(after_hash) = rest.strip_prefix(hash8)
+                && let Some(mut inner) = after_hash.strip_prefix('-')
+            {
+                if let Some((maybe_idx, remainder)) = inner.split_once('-')
+                    && !maybe_idx.is_empty()
+                    && maybe_idx.bytes().all(|b| b.is_ascii_digit())
+                    && !remainder.is_empty()
+                {
+                    inner = remainder;
+                }
+                if inner == "entry" {
+                    return format!("{} · 完整规则", profile.name);
+                }
+                return format!("{} · {inner}", profile.name);
+            }
+        }
+    }
+    multi_subscription::strip_any_secondary_prefix(raw).to_owned()
+}
+
+fn format_display_chains(chains: &[String], profiles: &[Profile]) -> Vec<String> {
+    chains
+        .iter()
+        .map(|step| format_display_outbound(step, profiles))
+        .collect()
+}
+
+fn extract_yaml_kind_map(raw: &str, profile_id: &str, out: &mut HashMap<(String, String), String>) {
+    let Ok(map) = parse_profile(raw) else {
+        return;
+    };
+    for key in ["proxies", "proxy-groups"] {
+        if let Some(items) = map.get(Value::from(key)).and_then(Value::as_sequence) {
+            for item in items {
+                let Some(obj) = item.as_mapping() else {
+                    continue;
+                };
+                let Some(name) = obj.get(Value::from("name")).and_then(Value::as_str) else {
+                    continue;
+                };
+                let kind = obj
+                    .get(Value::from("type"))
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .trim();
+                if !kind.is_empty() {
+                    out.entry((profile_id.to_owned(), name.to_owned()))
+                        .or_insert_with(|| kind.to_owned());
+                }
+            }
+        }
+    }
+}
+
+fn find_live_synthesized_key(proxies: &Proxies, profile_id: &str, name: &str) -> Option<String> {
+    let hash = peko_client_core::file_hash::hex(Sha256::digest(profile_id.as_bytes()));
+    let base = format!("peko-sub-{}", &hash[..8]);
+    let exact = format!("{base}-{name}");
+    if proxies.proxies.contains_key(exact.as_str()) {
+        return Some(exact);
+    }
+    let suffix = format!("-{name}");
+    let prefix_dash = format!("{base}-");
+    proxies
+        .proxies
+        .keys()
+        .find(|key| {
+            let s = key.as_str();
+            if let Some(rest) = s.strip_prefix(&prefix_dash)
+                && let Some(mid) = rest.strip_suffix(&suffix)
+            {
+                !mid.is_empty() && mid.bytes().all(|b| b.is_ascii_digit())
+            } else {
+                false
+            }
+        })
+        .map(|k| k.as_str().to_owned())
 }
 
 fn format_custom_rule(position: usize, row: &Row) -> Option<BrowserCustomRule> {
@@ -246,6 +416,44 @@ fn browser_rule_policy_supported(rule: &str, policies: &[String]) -> bool {
         || matches!(parts.policy, "COMPATIBLE" | "PASS-RULE" | "GLOBAL")
 }
 
+fn browser_rule_supported(
+    rule: &BrowserSiteRule,
+    policies: &[String],
+    raw_targets: &[Target],
+    active_profile_id: Option<&str>,
+) -> bool {
+    if let Some(target) = &rule.target {
+        return match target.kind {
+            TargetKind::Follow => false,
+            TargetKind::Direct | TargetKind::Reject => true,
+            TargetKind::Profile => {
+                Some(target.profile_id.as_str()) != active_profile_id
+                    && raw_targets
+                        .iter()
+                        .any(|candidate| target.matches(candidate))
+            }
+            TargetKind::LoadBalanceGroup => raw_targets.iter().any(|candidate| {
+                candidate.kind == TargetKind::LoadBalanceGroup && candidate.name == target.name
+            }),
+            TargetKind::Group | TargetKind::Node => {
+                let norm_profile_id = if Some(target.profile_id.as_str()) == active_profile_id {
+                    ""
+                } else {
+                    target.profile_id.as_str()
+                };
+                raw_targets.iter().any(|candidate| {
+                    candidate.kind == target.kind
+                        && candidate.name == target.name
+                        && candidate.profile_id == norm_profile_id
+                        && (target.fingerprint.is_empty()
+                            || candidate.fingerprint == target.fingerprint)
+                })
+            }
+        };
+    }
+    browser_rule_policy_supported(&rule.rule, policies)
+}
+
 fn normalize_chains(raw_chains: &[peko_client_core::api::Text]) -> Vec<String> {
     raw_chains
         .iter()
@@ -262,8 +470,11 @@ fn connection_matches_host(raw_host: &str, target_host: &str) -> bool {
     site_routing::hosts_match_ip_or_domain(&normalized, target_host)
 }
 
-fn map_connection(conn: &peko_client_core::api::Connection) -> BrowserConnection {
-    let chains = normalize_chains(&conn.chains);
+fn map_connection(
+    conn: &peko_client_core::api::Connection,
+    profiles: &[Profile],
+) -> BrowserConnection {
+    let chains = format_display_chains(&normalize_chains(&conn.chains), profiles);
     let policy = chains.first().cloned().unwrap_or_default();
     let outbound = chains.last().cloned().unwrap_or_else(|| policy.clone());
     BrowserConnection {
@@ -400,11 +611,15 @@ pub(super) async fn inspect(
         default_route,
         system_proxy_mode,
         pac_bypassed,
+        all_profiles,
+        raw_targets,
+        yaml_kind_map,
     ) = {
         let engine = shared.lock().await;
         let running = engine.running();
         let diagnostics_enabled = engine.request_diagnostics_enabled();
         let settings = engine.settings.clone();
+        let all_profiles = engine.profiles.clone();
         let active_profile_obj = settings
             .active_profile
             .as_deref()
@@ -429,6 +644,50 @@ pub(super) async fn inspect(
         } else {
             (Vec::new(), default_policies())
         };
+
+        let active_id_str = active_profile_obj
+            .as_ref()
+            .map(|p| p.id.as_str())
+            .unwrap_or("");
+        let active_raw = if let Some(profile) = &active_profile_obj {
+            engine
+                .rule_source(&profile.id)
+                .map(|(_, raw)| raw)
+                .unwrap_or_else(|_| "proxies: []\nrules: []\n".to_owned())
+        } else {
+            "proxies: []\nrules: []\n".to_owned()
+        };
+        let lb_groups = active_profile_obj
+            .as_ref()
+            .and_then(|p| settings.load_balance_groups.get(&p.id))
+            .map_or(&[][..], Vec::as_slice);
+        let loaded_secondary = crate::engine::desktop_application::load_secondary_profiles(
+            &engine.store,
+            Some(&engine.profiles),
+            active_id_str,
+            None,
+        );
+        let secondary_views: Vec<multi_subscription::SecondaryProfile<'_>> = loaded_secondary
+            .iter()
+            .map(
+                |(sec_id, sec_name, sec_raw)| multi_subscription::SecondaryProfile {
+                    id: sec_id.as_str(),
+                    name: sec_name.as_str(),
+                    raw: sec_raw.as_str(),
+                },
+            )
+            .collect();
+        let raw_targets = desktop_application_rules::targets_with_context(
+            &active_raw,
+            lb_groups,
+            &secondary_views,
+        )
+        .unwrap_or_default();
+        let mut yaml_kind_map = HashMap::new();
+        extract_yaml_kind_map(&active_raw, "", &mut yaml_kind_map);
+        for (sec_id, _, sec_raw) in &loaded_secondary {
+            extract_yaml_kind_map(sec_raw, sec_id, &mut yaml_kind_map);
+        }
 
         let is_builtin = active_profile_obj.as_ref().is_some_and(|p| p.is_default());
         let (global_prepend, global_append) =
@@ -473,6 +732,9 @@ pub(super) async fn inspect(
             default_route,
             system_proxy_mode,
             pac_bypassed,
+            all_profiles,
+            raw_targets,
+            yaml_kind_map,
         )
     };
 
@@ -543,10 +805,19 @@ pub(super) async fn inspect(
         }
     };
 
-    let active_browser_rules: Vec<rule_manager::CustomRule> = settings
+    let active_profile_id_owned = active_profile.as_ref().map(|p| p.id.clone());
+    let active_profile_id = active_profile_id_owned.as_deref();
+    let active_profile_name = active_profile
+        .as_ref()
+        .map(|p| p.name.clone())
+        .unwrap_or_default();
+
+    let active_browser_rules: Vec<BrowserSiteRule> = settings
         .browser_site_rules
         .iter()
-        .filter(|rule| rule.enabled && browser_rule_policy_supported(&rule.rule, &policies))
+        .filter(|rule| {
+            rule.enabled && browser_rule_supported(rule, &policies, &raw_targets, active_profile_id)
+        })
         .cloned()
         .collect();
 
@@ -555,13 +826,19 @@ pub(super) async fn inspect(
         .iter()
         .enumerate()
         .map(|(idx, rule)| {
-            format_custom_rule_parts(
+            let mut item = format_custom_rule_parts(
                 rule.id.clone(),
                 rule.rule.clone(),
-                rule.enabled && browser_rule_policy_supported(&rule.rule, &policies),
+                rule.enabled
+                    && browser_rule_supported(rule, &policies, &raw_targets, active_profile_id),
                 false,
                 idx + 1,
-            )
+            );
+            if let Some(target) = &rule.target {
+                item.target_label = format_target_label(target, &all_profiles, active_profile_id);
+                item.target = Some(target.clone());
+            }
+            item
         })
         .collect();
     let browser_offset = custom_rules.len();
@@ -594,6 +871,118 @@ pub(super) async fn inspect(
         .map(|p| build_groups(&mode, default_route.as_deref(), p))
         .unwrap_or_default();
 
+    let profiles_summary: Vec<BrowserProfileSummary> = all_profiles
+        .iter()
+        .map(|profile| BrowserProfileSummary {
+            id: profile.id.clone(),
+            name: profile.name.clone(),
+            builtin: profile.is_default(),
+        })
+        .collect();
+
+    let site_targets: Vec<BrowserSiteTarget> = raw_targets
+        .iter()
+        .filter(|target| {
+            !matches!(
+                target.kind,
+                TargetKind::Follow | TargetKind::Direct | TargetKind::Reject
+            )
+        })
+        .map(|target| {
+            let is_current_profile = target.kind != TargetKind::Profile
+                && (target.profile_id.is_empty()
+                    || active_profile_id == Some(target.profile_id.as_str()));
+            let profile_name = if target.kind == TargetKind::Profile {
+                all_profiles
+                    .iter()
+                    .find(|p| p.id == target.profile_id)
+                    .map(|p| p.name.clone())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| target.name.clone())
+            } else if is_current_profile {
+                active_profile_name.clone()
+            } else {
+                all_profiles
+                    .iter()
+                    .find(|p| p.id == target.profile_id)
+                    .map(|p| p.name.clone())
+                    .unwrap_or_default()
+            };
+
+            let lookup_key = proxies.as_ref().and_then(|p| {
+                if target.kind == TargetKind::Profile {
+                    None
+                } else if is_current_profile || target.kind == TargetKind::LoadBalanceGroup {
+                    p.proxies
+                        .contains_key(target.name.as_str())
+                        .then(|| target.name.clone())
+                } else {
+                    find_live_synthesized_key(p, &target.profile_id, &target.name)
+                }
+            });
+
+            let live_entry = proxies
+                .as_ref()
+                .zip(lookup_key.as_deref())
+                .and_then(|(p, key)| p.proxies.get(key));
+
+            let resolved_leaf = if matches!(
+                target.kind,
+                TargetKind::Group | TargetKind::LoadBalanceGroup
+            ) {
+                proxies
+                    .as_ref()
+                    .zip(lookup_key.as_deref())
+                    .and_then(|(p, key)| active_route::from_snapshot(key, p))
+                    .map(|leaf| multi_subscription::strip_any_secondary_prefix(&leaf).to_owned())
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
+
+            let delay = live_entry.and_then(|entry| {
+                entry.delay.or_else(|| {
+                    proxies
+                        .as_ref()
+                        .zip(lookup_key.as_deref())
+                        .and_then(|(p, key)| {
+                            active_route::from_snapshot(key, p)
+                                .and_then(|leaf| p.proxies.get(leaf.as_str()).and_then(|l| l.delay))
+                        })
+                })
+            });
+
+            let yaml_lookup_profile = if is_current_profile {
+                ""
+            } else {
+                target.profile_id.as_str()
+            };
+            let proxy_kind = live_entry
+                .map(|entry| entry.kind.as_str().trim())
+                .filter(|k| !k.is_empty())
+                .map(str::to_owned)
+                .or_else(|| {
+                    yaml_kind_map
+                        .get(&(yaml_lookup_profile.to_owned(), target.name.clone()))
+                        .cloned()
+                })
+                .unwrap_or_default();
+
+            BrowserSiteTarget {
+                kind: target.kind.clone(),
+                name: target.name.clone(),
+                provider: target.provider.clone(),
+                fingerprint: target.fingerprint.clone(),
+                profile_id: target.profile_id.clone(),
+                profile_name,
+                delay,
+                proxy_kind,
+                resolved_leaf,
+                is_current_profile,
+            }
+        })
+        .collect();
+
     let all_connections: Vec<&peko_client_core::api::Connection> = connections
         .as_ref()
         .map(|c| c.connections.iter().collect())
@@ -615,7 +1004,7 @@ pub(super) async fn inspect(
             .iter()
             .rev()
             .take(MAX_LIVE_CONNECTIONS)
-            .map(|c| map_connection(c))
+            .map(|c| map_connection(c, &all_profiles))
             .collect();
 
         let recent_history: Vec<BrowserHistoryItem> = history
@@ -628,18 +1017,21 @@ pub(super) async fn inspect(
                     })
                     .take(MAX_HISTORY_ITEMS)
                     .map(|entry| {
-                        let chains = normalize_chains(&entry.connection.chains);
+                        let chains = format_display_chains(
+                            &normalize_chains(&entry.connection.chains),
+                            &all_profiles,
+                        );
                         let policy = entry
                             .diagnostic
                             .as_ref()
                             .and_then(|d| d.policy.as_deref())
-                            .map(str::to_owned)
+                            .map(|p| format_display_outbound(p, &all_profiles))
                             .unwrap_or_else(|| chains.first().cloned().unwrap_or_default());
                         let outbound = entry
                             .diagnostic
                             .as_ref()
                             .and_then(|d| d.outbound.as_deref())
-                            .map(str::to_owned)
+                            .map(|o| format_display_outbound(o, &all_profiles))
                             .unwrap_or_else(|| {
                                 chains.last().cloned().unwrap_or_else(|| policy.clone())
                             });
@@ -733,12 +1125,29 @@ pub(super) async fn inspect(
                 Vec::new(),
             )
         } else if !running {
+            let mut chains = format_display_chains(&evaluation.chains, &all_profiles);
+            let mut policy = format_display_outbound(&evaluation.policy, &all_profiles);
+            let mut outbound = format_display_outbound(&evaluation.outbound, &all_profiles);
+            if let Some(matched_id) = evaluation.matched_custom_id.as_deref()
+                && let Some(matched_target) = active_browser_rules
+                    .iter()
+                    .find(|r| r.id == matched_id)
+                    .and_then(|r| r.target.as_ref())
+                && (matched_target.kind == TargetKind::Profile
+                    || (!matched_target.profile_id.is_empty()
+                        && active_profile_id != Some(matched_target.profile_id.as_str())))
+            {
+                let label = format_target_label(matched_target, &all_profiles, active_profile_id);
+                policy = label.clone();
+                outbound = label.clone();
+                chains = vec![label];
+            }
             (
                 evaluation.verdict,
                 "stopped".to_owned(),
-                evaluation.policy,
-                evaluation.chains,
-                evaluation.outbound,
+                policy,
+                chains,
+                outbound,
                 evaluation.rule_kind,
                 evaluation.rule_payload,
                 Some("核心未运行，以下为基于当前规则的静态预估".to_owned()),
@@ -748,9 +1157,9 @@ pub(super) async fn inspect(
             (
                 evaluation.verdict,
                 "mode".to_owned(),
-                evaluation.policy,
-                evaluation.chains,
-                evaluation.outbound,
+                format_display_outbound(&evaluation.policy, &all_profiles),
+                format_display_chains(&evaluation.chains, &all_profiles),
+                format_display_outbound(&evaluation.outbound, &all_profiles),
                 evaluation.rule_kind,
                 evaluation.rule_payload,
                 None,
@@ -768,12 +1177,27 @@ pub(super) async fn inspect(
                     }),
                 ),
             };
+            let mut chains = format_display_chains(&evaluation.chains, &all_profiles);
+            let mut policy = format_display_outbound(&evaluation.policy, &all_profiles);
+            let mut outbound = format_display_outbound(&evaluation.outbound, &all_profiles);
+            if let Some(matched_id) = evaluation.matched_custom_id.as_deref()
+                && let Some(matched_target) = active_browser_rules
+                    .iter()
+                    .find(|r| r.id == matched_id)
+                    .and_then(|r| r.target.as_ref())
+                && matched_target.kind == TargetKind::Profile
+            {
+                let label = format_target_label(matched_target, &all_profiles, active_profile_id);
+                policy = label.clone();
+                outbound = label.clone();
+                chains = vec![label];
+            }
             (
                 evaluation.verdict,
                 source,
-                evaluation.policy,
-                evaluation.chains,
-                evaluation.outbound,
+                policy,
+                chains,
+                outbound,
                 evaluation.rule_kind,
                 evaluation.rule_payload,
                 note,
@@ -845,7 +1269,8 @@ pub(super) async fn inspect(
             });
 
             if let Some(latest) = live_for_sub.last() {
-                let chains = normalize_chains(&latest.chains);
+                let chains =
+                    format_display_chains(&normalize_chains(&latest.chains), &all_profiles);
                 let policy = chains.first().cloned().unwrap_or_default();
                 let outbound = chains.last().cloned().unwrap_or_else(|| policy.clone());
                 let verdict = site_routing::verdict_from_chain(&chains, &policy);
@@ -884,14 +1309,33 @@ pub(super) async fn inspect(
                 } else {
                     "rule_approx"
                 };
+                let mut chains = format_display_chains(&eval.chains, &all_profiles);
+                let mut policy = format_display_outbound(&eval.policy, &all_profiles);
+                let mut outbound = format_display_outbound(&eval.outbound, &all_profiles);
+                if let Some(matched_id) = eval.matched_custom_id.as_deref()
+                    && let Some(matched_target) = active_browser_rules
+                        .iter()
+                        .find(|r| r.id == matched_id)
+                        .and_then(|r| r.target.as_ref())
+                    && (matched_target.kind == TargetKind::Profile
+                        || (!running
+                            && !matched_target.profile_id.is_empty()
+                            && active_profile_id != Some(matched_target.profile_id.as_str())))
+                {
+                    let label =
+                        format_target_label(matched_target, &all_profiles, active_profile_id);
+                    policy = label.clone();
+                    outbound = label.clone();
+                    chains = vec![label];
+                }
                 BrowserSubHostReport {
                     host: sub_host,
                     root_domain,
                     verdict: eval.verdict,
                     evidence_source: evidence_source.to_owned(),
-                    policy: eval.policy,
-                    outbound: eval.outbound,
-                    chains: eval.chains,
+                    policy,
+                    outbound,
+                    chains,
                     rule: eval.rule_kind,
                     rule_payload: eval.rule_payload,
                     live_count: 0,
@@ -917,6 +1361,8 @@ pub(super) async fn inspect(
         groups,
         policies,
         custom_rules,
+        profiles: profiles_summary,
+        site_targets,
     })
 }
 
@@ -932,25 +1378,138 @@ pub(super) async fn set_site_rule(
     match_type: SiteMatchType,
     payload: String,
     policy: String,
+    target: Option<Target>,
     close_connections: bool,
 ) -> Result<BrowserRuleMutationReply> {
-    let raw = site_routing::build_site_rule_raw(match_type, &payload, &policy)?;
     let (outcome, profile_id, api, running) = {
         let mut engine = shared.lock().await;
         engine.settings.require_mutable()?;
         let profile_id = engine.settings.active_profile.clone();
-        let valid_policies = if let Some(id) = profile_id.as_deref() {
-            engine.rule_document(id)?.policies
+        let (raw, stored_target) = if let Some(req_target) = target {
+            match req_target.kind {
+                TargetKind::Direct => (
+                    site_routing::build_site_rule_raw(match_type, &payload, "DIRECT")?,
+                    None,
+                ),
+                TargetKind::Reject => (
+                    site_routing::build_site_rule_raw(match_type, &payload, "REJECT")?,
+                    None,
+                ),
+                TargetKind::Profile
+                | TargetKind::Group
+                | TargetKind::Node
+                | TargetKind::LoadBalanceGroup => {
+                    ensure!(
+                        !(req_target.kind == TargetKind::Profile
+                            && profile_id.as_deref() == Some(req_target.profile_id.as_str())),
+                        "无需选择当前已启用的配置，请选择具体节点或策略组"
+                    );
+                    let active_id_str = profile_id.as_deref().unwrap_or("");
+                    let active_raw = if let Some(id) = profile_id.as_deref() {
+                        engine.rule_source(id)?.1
+                    } else {
+                        "proxies: []\nrules: []\n".to_owned()
+                    };
+                    let lb_groups = profile_id
+                        .as_deref()
+                        .and_then(|id| engine.settings.load_balance_groups.get(id))
+                        .map_or(&[][..], Vec::as_slice);
+                    let loaded_secondary =
+                        crate::engine::desktop_application::load_secondary_profiles(
+                            &engine.store,
+                            Some(&engine.profiles),
+                            active_id_str,
+                            None,
+                        );
+                    let secondary_views: Vec<multi_subscription::SecondaryProfile<'_>> =
+                        loaded_secondary
+                            .iter()
+                            .map(|(sec_id, sec_name, sec_raw)| {
+                                multi_subscription::SecondaryProfile {
+                                    id: sec_id.as_str(),
+                                    name: sec_name.as_str(),
+                                    raw: sec_raw.as_str(),
+                                }
+                            })
+                            .collect();
+                    let available = desktop_application_rules::targets_with_context(
+                        &active_raw,
+                        lb_groups,
+                        &secondary_views,
+                    )?;
+                    let norm_profile_id =
+                        if profile_id.as_deref() == Some(req_target.profile_id.as_str()) {
+                            ""
+                        } else {
+                            req_target.profile_id.as_str()
+                        };
+                    let canonical = available
+                        .into_iter()
+                        .find(|candidate| match req_target.kind {
+                            TargetKind::Profile => {
+                                candidate.kind == TargetKind::Profile
+                                    && candidate.profile_id == req_target.profile_id
+                            }
+                            TargetKind::LoadBalanceGroup => {
+                                candidate.kind == TargetKind::LoadBalanceGroup
+                                    && candidate.name == req_target.name
+                            }
+                            TargetKind::Group | TargetKind::Node => {
+                                candidate.kind == req_target.kind
+                                    && candidate.name == req_target.name
+                                    && candidate.profile_id == norm_profile_id
+                                    && (req_target.fingerprint.is_empty()
+                                        || candidate.fingerprint == req_target.fingerprint)
+                            }
+                            TargetKind::Follow | TargetKind::Direct | TargetKind::Reject => false,
+                        })
+                        .context("所选代理配置或节点不存在，请刷新后重试")?;
+                    let sanitized_profile_label: String;
+                    let policy_label = if canonical.kind == TargetKind::Profile {
+                        let cleaned: String = canonical
+                            .name
+                            .chars()
+                            .map(|ch| {
+                                if matches!(ch, ',' | '\n' | '\r' | '\0') {
+                                    ' '
+                                } else {
+                                    ch
+                                }
+                            })
+                            .collect();
+                        let trimmed = cleaned.trim();
+                        sanitized_profile_label = if trimmed.is_empty() {
+                            "PROFILE".to_owned()
+                        } else {
+                            trimmed.to_owned()
+                        };
+                        sanitized_profile_label.as_str()
+                    } else {
+                        canonical.name.as_str()
+                    };
+                    let raw =
+                        site_routing::build_site_rule_raw(match_type, &payload, policy_label)?;
+                    (raw, Some(canonical))
+                }
+                TargetKind::Follow => anyhow::bail!("请选择有效的代理目标"),
+            }
         } else {
-            default_policies()
+            let raw = site_routing::build_site_rule_raw(match_type, &payload, &policy)?;
+            let valid_policies = if let Some(id) = profile_id.as_deref() {
+                engine.rule_document(id)?.policies
+            } else {
+                default_policies()
+            };
+            ensure!(
+                valid_policies.iter().any(|p| p == policy.trim()),
+                "当前订阅中不存在策略“{}”",
+                policy.trim()
+            );
+            (raw, None)
         };
-        ensure!(
-            valid_policies.iter().any(|p| p == policy.trim()),
-            "当前订阅中不存在策略“{}”",
-            policy.trim()
-        );
         let mut browser_rules = engine.settings.browser_site_rules.clone();
-        let outcome = site_routing::upsert_browser_site_rule(&mut browser_rules, raw)?;
+        let outcome =
+            site_routing::upsert_browser_site_rule(&mut browser_rules, raw, stored_target)?;
         engine.save_browser_site_rules(browser_rules).await?;
         engine.invalidate_views();
         (
@@ -986,11 +1545,11 @@ pub(super) async fn remove_site_rule(
         engine.settings.require_mutable()?;
         let profile_id = engine.settings.active_profile.clone();
         let mut browser_rules = engine.settings.browser_site_rules.clone();
-        let removed = if let Some(removed) =
+        let (removed_id, removed_rule_raw) = if let Some(removed) =
             site_routing::remove_browser_site_rule(&mut browser_rules, &rule_id)
         {
             engine.save_browser_site_rules(browser_rules).await?;
-            removed
+            (removed.id, removed.rule)
         } else {
             let active_id = profile_id.clone().context("尚未选择活跃订阅配置")?;
             let document = engine.rule_document(&active_id)?;
@@ -1008,11 +1567,11 @@ pub(super) async fn remove_site_rule(
             draft.order.retain(|id| id != &order_key);
             draft.validate()?;
             engine.save_profile_rules(&active_id, draft).await?;
-            removed
+            (removed.id, removed.rule)
         };
         engine.invalidate_views();
         (
-            removed,
+            (removed_id, removed_rule_raw),
             profile_id.unwrap_or_default(),
             engine.api.clone(),
             engine.running(),
@@ -1020,14 +1579,14 @@ pub(super) async fn remove_site_rule(
     };
 
     let closed_connections = if close_connections && running {
-        close_matching_connections(&api, &removed_rule.rule).await
+        close_matching_connections(&api, &removed_rule.1).await
     } else {
         0
     };
 
     Ok(BrowserRuleMutationReply {
-        rule_id: removed_rule.id,
-        rule: removed_rule.rule,
+        rule_id: removed_rule.0,
+        rule: removed_rule.1,
         updated: true,
         profile_id,
         closed_connections,
@@ -1053,7 +1612,10 @@ pub(super) async fn toggle_site_rule(
         {
             let mut browser_rules = engine.settings.browser_site_rules.clone();
             browser_rules[index].enabled = enabled;
-            let snapshot = browser_rules[index].clone();
+            let snapshot = (
+                browser_rules[index].id.clone(),
+                browser_rules[index].rule.clone(),
+            );
             engine.save_browser_site_rules(browser_rules).await?;
             snapshot
         } else {
@@ -1077,7 +1639,10 @@ pub(super) async fn toggle_site_rule(
                 )?;
             }
             draft.custom[index].enabled = enabled;
-            let snapshot = draft.custom[index].clone();
+            let snapshot = (
+                draft.custom[index].id.clone(),
+                draft.custom[index].rule.clone(),
+            );
             draft.validate()?;
             engine.save_profile_rules(&active_id, draft).await?;
             snapshot
@@ -1092,14 +1657,14 @@ pub(super) async fn toggle_site_rule(
     };
 
     let closed_connections = if close_connections && running {
-        close_matching_connections(&api, &toggled_rule.rule).await
+        close_matching_connections(&api, &toggled_rule.1).await
     } else {
         0
     };
 
     Ok(BrowserRuleMutationReply {
-        rule_id: toggled_rule.id,
-        rule: toggled_rule.rule,
+        rule_id: toggled_rule.0,
+        rule: toggled_rule.1,
         updated: true,
         profile_id,
         closed_connections,
@@ -1186,6 +1751,7 @@ mod tests {
             SiteMatchType::DomainSuffix,
             "github.com".into(),
             "DIRECT".into(),
+            None,
             true,
         )
         .await
@@ -1282,6 +1848,7 @@ mod tests {
                 match_type: SiteMatchType::DomainSuffix,
                 payload: "github.com".into(),
                 policy: "DIRECT".into(),
+                target: None,
                 close_connections: true,
             },
             Owner::Daemon,
@@ -1324,6 +1891,7 @@ mod tests {
             SiteMatchType::DomainSuffix,
             "github.com".into(),
             "DIRECT".into(),
+            None,
             true,
         )
         .await
@@ -1352,5 +1920,139 @@ mod tests {
         .unwrap();
         let portable_rules = snapshot.settings.unwrap().browser_site_rules;
         assert_eq!(portable_rules, engine.settings.browser_site_rules);
+    }
+
+    #[tokio::test]
+    async fn inspect_lists_multi_profile_targets_and_set_site_rule_compiles_secondary_routes() {
+        let (_dir, shared, primary_id) = test_engine_with_profile();
+        let sec_id = uuid::Uuid::new_v4().to_string();
+        let sec_yaml = "proxies:\n  - {name: SecNode, type: trojan, server: 2.2.2.2, port: 443, password: pw}\nproxy-groups:\n  - {name: SecGroup, type: select, proxies: [SecNode]}\nrules:\n  - MATCH,SecGroup\n";
+        {
+            let mut engine = shared.lock().await;
+            std::fs::write(engine.store.profile_path(&sec_id).unwrap(), sec_yaml).unwrap();
+            engine.profiles.push(Profile {
+                id: sec_id.clone(),
+                name: "AirportB".into(),
+                source: "https://example.invalid/sec".into(),
+                updated: 0,
+                usage: None,
+                builtin: false,
+                age_secret_key: None,
+            });
+        }
+
+        let initial = inspect(
+            &shared,
+            Owner::Daemon,
+            Some("claude.ai".into()),
+            None,
+            vec![],
+        )
+        .await
+        .unwrap();
+        assert_eq!(initial.profiles.len(), 2);
+        assert!(
+            initial.site_targets.iter().any(|t| {
+                t.is_current_profile && t.kind == TargetKind::Group && t.name == "Proxy"
+            })
+        );
+        assert!(
+            initial.site_targets.iter().any(|t| {
+                t.is_current_profile && t.kind == TargetKind::Node && t.name == "NodeA"
+            })
+        );
+        let sec_profile_target = initial
+            .site_targets
+            .iter()
+            .find(|t| {
+                !t.is_current_profile && t.kind == TargetKind::Profile && t.profile_id == sec_id
+            })
+            .cloned()
+            .unwrap();
+        let sec_node_target = initial
+            .site_targets
+            .iter()
+            .find(|t| {
+                !t.is_current_profile
+                    && t.kind == TargetKind::Node
+                    && t.profile_id == sec_id
+                    && t.name == "SecNode"
+            })
+            .cloned()
+            .unwrap();
+
+        set_site_rule(
+            &shared,
+            SiteMatchType::DomainSuffix,
+            "claude.ai".into(),
+            String::new(),
+            Some(Target {
+                kind: sec_profile_target.kind,
+                name: sec_profile_target.name,
+                provider: String::new(),
+                fingerprint: String::new(),
+                profile_id: sec_profile_target.profile_id,
+            }),
+            true,
+        )
+        .await
+        .unwrap();
+
+        set_site_rule(
+            &shared,
+            SiteMatchType::Domain,
+            "api.openai.com".into(),
+            String::new(),
+            Some(Target {
+                kind: sec_node_target.kind,
+                name: sec_node_target.name,
+                provider: String::new(),
+                fingerprint: sec_node_target.fingerprint,
+                profile_id: sec_node_target.profile_id,
+            }),
+            true,
+        )
+        .await
+        .unwrap();
+
+        let after_profile = inspect(
+            &shared,
+            Owner::Daemon,
+            Some("claude.ai".into()),
+            None,
+            vec![],
+        )
+        .await
+        .unwrap();
+        let claude_site = after_profile.site.unwrap();
+        assert_eq!(claude_site.verdict, RouteVerdict::Proxy);
+        assert_eq!(claude_site.effective_outbound, "AirportB · 完整规则");
+        assert_eq!(claude_site.matching_custom_rules.len(), 1);
+        assert_eq!(
+            claude_site.matching_custom_rules[0].target_label,
+            "AirportB · 完整规则"
+        );
+
+        let after_node = inspect(
+            &shared,
+            Owner::Daemon,
+            Some("api.openai.com".into()),
+            None,
+            vec![],
+        )
+        .await
+        .unwrap();
+        let openai_site = after_node.site.unwrap();
+        assert_eq!(openai_site.verdict, RouteVerdict::Proxy);
+        assert_eq!(openai_site.effective_outbound, "AirportB · SecNode");
+
+        let engine = shared.lock().await;
+        let raw = std::fs::read_to_string(engine.store.profile_path(&primary_id).unwrap()).unwrap();
+        let compiled = engine
+            .profile_payload(&raw, &engine.settings, &primary_id)
+            .unwrap();
+        assert!(compiled.ordinary.contains("peko-sub-"));
+        assert!(compiled.ordinary.contains("-entry"));
+        assert!(compiled.ordinary.contains("-SecNode"));
     }
 }

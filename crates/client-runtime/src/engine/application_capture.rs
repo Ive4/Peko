@@ -383,13 +383,51 @@ impl Engine {
             }
             return result;
         }
+        let mut stage: &'static str = "precheck";
+        let result = self
+            .apply_application_capture_local(change, &mut stage)
+            .await;
+        if let Err(error) = &result {
+            let raw = format!("{error:#}");
+            let sanitized = peko_client_core::support::sanitize_single_line_detail(
+                &raw,
+                &[&self.settings.secret],
+                true,
+                600,
+            );
+            if !sanitized.is_empty() {
+                super::append(
+                    &self.logs,
+                    format!("[客户端] 应用接管范围保存失败（{stage}）：{sanitized}"),
+                );
+            }
+            peko_client_core::support::record_client_event(
+                &self.store.root,
+                "error",
+                "apply_application_capture",
+                stage,
+                &raw,
+                &[&self.settings.secret],
+            );
+        }
+        result
+    }
+
+    async fn apply_application_capture_local(
+        &mut self,
+        change: CaptureChange,
+        stage: &mut &'static str,
+    ) -> Result<CaptureSnapshot> {
+        *stage = "precheck";
         self.settings.require_mutable()?;
         self.reap_application_capture();
         self.retire_capture(None).await?;
+        *stage = "conflict_check";
         ensure!(
             change.expected_revision == self.capture.revision,
             "Application capture changed; refresh the scope before applying it"
         );
+        *stage = "resolve_scope";
         let scope = self.capture.resolve(&change.scope).await?;
         let saved = if scope.mode == ScopeMode::All {
             scope.clone()
@@ -397,6 +435,7 @@ impl Engine {
             change.scope
         };
         let next = self.capture.next(saved, true);
+        *stage = "prepare_candidate";
         let mut candidate = if self.running() {
             Some(
                 self.prepare_capture_candidate(scope, true, &self.settings)
@@ -414,8 +453,10 @@ impl Engine {
             proxy_mode: ProxyMode::Off,
             ..self.settings.clone()
         };
+        *stage = "stage_settings";
         let mut transaction = self.stage_network_settings(&settings, Some(&next))?;
         let mut previous = self.capture.active.take();
+        *stage = "activate_and_commit";
         let result = async {
             if let Some(previous) = &mut previous {
                 previous.deactivate().await?;

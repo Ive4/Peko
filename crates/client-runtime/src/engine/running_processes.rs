@@ -12,6 +12,22 @@ pub struct RunningProcess {
     pub suggested_match_dir: Option<String>,
 }
 
+/// Returns true if `path` resides under a Windows Store / MSIX `WindowsApps`
+/// directory (such as `C:\Program Files\WindowsApps\...` or
+/// `C:\Users\<user>\AppData\Local\Microsoft\WindowsApps\...`).
+pub fn is_windows_apps_path(path: &str) -> bool {
+    let trimmed = path.trim();
+    let is_windows_abs = trimmed.starts_with(r"\\")
+        || matches!(
+            trimmed.as_bytes(),
+            [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic()
+        );
+    is_windows_abs
+        && trimmed
+            .split(['\\', '/'])
+            .any(|segment| segment.eq_ignore_ascii_case("windowsapps"))
+}
+
 /// Enumerates currently running user-accessible processes with deduplicated
 /// executable paths, sorted by executable name (case-insensitive).
 pub fn list_running_processes() -> Vec<RunningProcess> {
@@ -364,5 +380,17 @@ mod tests {
                 "current test process {name} should be enumerated"
             );
         }
+    }
+
+    #[test]
+    fn detects_windows_apps_paths_case_insensitively() {
+        assert!(is_windows_apps_path(
+            r"C:\Program Files\WindowsApps\Example.App_1.0_x64__abc\App.exe"
+        ));
+        assert!(is_windows_apps_path(
+            r"C:/Users/alice/AppData/Local/Microsoft/windowsapps/wt.exe"
+        ));
+        assert!(!is_windows_apps_path(r"C:\Apps\WindowsAppsFake\app.exe"));
+        assert!(!is_windows_apps_path("/Users/alice/WindowsApps/app"));
     }
 }

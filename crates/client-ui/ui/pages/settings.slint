@@ -437,6 +437,14 @@ export component SettingsPage inherits PageSurface {
                                         enabled: !UiData.exiting && !UiData.browser-ext-busy && !UiData.protected && !UiData.protection-pending;
                                         clicked => { UiActions.dispatch(Intent.browser-extension-uninstall, "", ""); }
                                     }
+                                    ActionButton {
+                                        geometry-key: "settings-browser-ext-manage";
+                                        text: @tr("插件版本管理");
+                                        compact: true;
+                                        quiet: true;
+                                        enabled: !UiData.exiting;
+                                        clicked => { UiActions.dispatch(Intent.navigate, "13", ""); }
+                                    }
                                 }
                                 if UiData.browser-ext-guide-open || UiData.browser-ext-installed || UiData.browser-ext-feedback != "": Divider { }
                                 if UiData.browser-ext-guide-open || UiData.browser-ext-installed || UiData.browser-ext-feedback != "": VerticalLayout {
@@ -464,6 +472,25 @@ export component SettingsPage inherits PageSurface {
                                         text: @tr("3. 点击左上角「加载已解压的扩展程序」，选择解压后的插件目录");
                                         color: Theme.secondary;
                                         font-size: Theme.detail-size;
+                                    }
+                                    if UiData.browser-ext-local-path != "": InsetResult {
+                                        Caption {
+                                            text: UiData.browser-ext-version != ""
+                                                ? @tr("已管理本地扩展目录（当前版本 {}）", UiData.browser-ext-version)
+                                                : @tr("已管理本地扩展目录");
+                                        }
+                                        Paragraph {
+                                            text: UiData.browser-ext-local-path;
+                                            color: Theme.ink;
+                                            font-size: Theme.detail-size;
+                                        }
+                                        CopyButton {
+                                            geometry-key: "settings-browser-ext-copy-path";
+                                            value: UiData.browser-ext-local-path;
+                                            label: @tr("复制扩展目录");
+                                            compact: true;
+                                            enabled: !UiData.exiting;
+                                        }
                                     }
                                     if UiData.browser-ext-repo-url != "": InsetResult {
                                         Caption { text: @tr("独立扩展仓库"); }

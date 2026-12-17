@@ -432,5 +432,16 @@
   "traffic_detail_rule_unconfigured_default": "No app override configured; using default outbound: {target}",
   "traffic_detail_rule_limit": "Application rule limit reached; manage rules on the Application Proxy page",
   "traffic_connections_count": "{count} conns",
+  "traffic_verdict_proxy": "Proxy",
+  "traffic_verdict_direct": "Direct",
+  "traffic_verdict_reject": "Blocked",
+  "traffic_verdict_proxy_direct": "Proxy / Direct",
+  "traffic_verdict_mixed": "Mixed",
+  "traffic_direct_node_group": "Direct node",
+  "traffic_detail_route_more_nodes": "{route} ({count} nodes)",
+  "traffic_detail_mixed_proxy_node": "Proxy {bytes} ({node})",
+  "traffic_detail_mixed_proxy": "Proxy {bytes}",
+  "traffic_detail_mixed_direct": "Direct {bytes}",
+  "traffic_detail_mixed_reject": "Blocked {count}",
   "action_log_level_saved": "Log level saved and applied"
 }

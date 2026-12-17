@@ -6,7 +6,7 @@ mod backup_text;
 pub use backup_text::{backup_export_note, describe_restore, localize_backup_message};
 mod control;
 mod core_recovery;
-mod desktop_application;
+pub(crate) mod desktop_application;
 mod import_plugins;
 pub use import_plugins::{EditProfilePluginRequest, PluginImportReceipt};
 mod load_balance_groups;
@@ -68,6 +68,96 @@ use peko_client_core::runtime::logging::{LOG_FRAME_LIMIT, LogFrames, append, rea
 pub use peko_client_core::runtime::logging::{LOG_LIMIT, LogBuffer};
 
 static SOURCE_SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+const STARTUP_VALIDATION_STAMP_FILE: &str = "validated-startup.json";
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct ValidatedStartupStamp {
+    schema: u32,
+    core_size: u64,
+    core_mtime_secs: u64,
+    core_mtime_nanos: u32,
+    payload_sha256: String,
+    private: bool,
+    rule_sets_digest: String,
+}
+
+fn system_time_parts(time: Option<SystemTime>) -> (u64, u32) {
+    time.and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or((0, 0), |d| (d.as_secs(), d.subsec_nanos()))
+}
+
+fn skip_startup_runtime_entry(rel: &std::path::Path, name: &str) -> bool {
+    if name.starts_with(".candidate-")
+        || name.starts_with("cache.db")
+        || name.ends_with(".log")
+        || name.ends_with(".tmp")
+    {
+        return true;
+    }
+    if rel.parent().is_none_or(|p| p.as_os_str().is_empty()) {
+        return matches!(
+            name,
+            "config.yaml"
+                | "validated-startup.json"
+                | "desktop-startup.json"
+                | "geo-verified.json"
+                | "traffic"
+        );
+    }
+    false
+}
+
+fn runtime_inputs_digest(store: &Store) -> String {
+    let mut hash = Sha256::new();
+    match std::fs::read(store.root.join("rule-sets.json")) {
+        Ok(bytes) => {
+            hash.update([1]);
+            hash.update((bytes.len() as u64).to_le_bytes());
+            hash.update(&bytes);
+        }
+        Err(_) => hash.update([0]),
+    }
+    let runtime = store.runtime();
+    let mut entries = Vec::new();
+    let mut stack = vec![runtime.clone()];
+    while let Some(dir) = stack.pop() {
+        let Ok(read_dir) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for item in read_dir.flatten() {
+            let path = item.path();
+            let Ok(rel) = path.strip_prefix(&runtime) else {
+                continue;
+            };
+            let name = item.file_name();
+            let name = name.to_string_lossy();
+            if skip_startup_runtime_entry(rel, &name) {
+                continue;
+            }
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            if meta.is_dir() {
+                stack.push(path);
+            } else if meta.is_file() {
+                let (secs, nanos) = system_time_parts(meta.modified().ok());
+                entries.push((rel.to_string_lossy().into_owned(), meta.len(), secs, nanos));
+            }
+        }
+    }
+    entries.sort();
+    for (rel, len, secs, nanos) in entries {
+        hash.update((rel.len() as u64).to_le_bytes());
+        hash.update(rel.as_bytes());
+        hash.update(len.to_le_bytes());
+        hash.update(secs.to_le_bytes());
+        hash.update(nanos.to_le_bytes());
+    }
+    peko_client_core::file_hash::hex(hash.finalize())
+}
 
 fn protection_pauses_network(settings: &Settings) -> bool {
     settings.claude_protection.is_some()
@@ -586,6 +676,17 @@ impl Engine {
             self.child.is_some()
         }
     }
+
+    fn has_test_desktop(&self) -> bool {
+        #[cfg(test)]
+        {
+            self.test_desktop.is_some()
+        }
+        #[cfg(not(test))]
+        {
+            false
+        }
+    }
     pub fn traffic_db_dir(&self) -> PathBuf {
         self.store.runtime().join("traffic")
     }
@@ -709,11 +810,52 @@ impl Engine {
             .await
     }
 
+    fn startup_stamp_path(&self) -> PathBuf {
+        self.store.runtime().join(STARTUP_VALIDATION_STAMP_FILE)
+    }
+
+    fn compute_startup_stamp(&self, payload: &str, private: bool) -> Option<ValidatedStartupStamp> {
+        let core = self.core().ok()?;
+        let meta = std::fs::metadata(core).ok()?;
+        if !meta.is_file() {
+            return None;
+        }
+        let (core_mtime_secs, core_mtime_nanos) = system_time_parts(meta.modified().ok());
+        Some(ValidatedStartupStamp {
+            schema: 1,
+            core_size: meta.len(),
+            core_mtime_secs,
+            core_mtime_nanos,
+            payload_sha256: peko_client_core::file_hash::hex(Sha256::digest(payload.as_bytes())),
+            private,
+            rule_sets_digest: runtime_inputs_digest(&self.store),
+        })
+    }
+
+    fn load_startup_stamp(&self) -> Option<ValidatedStartupStamp> {
+        let bytes = std::fs::read(self.startup_stamp_path()).ok()?;
+        let stamp: ValidatedStartupStamp = serde_json::from_slice(&bytes).ok()?;
+        (stamp.schema == 1).then_some(stamp)
+    }
+
+    fn save_startup_stamp(&self, stamp: &ValidatedStartupStamp) {
+        if let Ok(bytes) = serde_json::to_vec(stamp) {
+            let _ = atomic_write(&self.startup_stamp_path(), &bytes);
+        }
+    }
+
+    fn clear_startup_stamp(&self) {
+        let _ = std::fs::remove_file(self.startup_stamp_path());
+    }
+
     pub(super) fn validation_context(&self) -> ValidationContext {
         ValidationContext {
+            root: self.store.root.clone(),
             resources: self.resources.clone(),
+            runtime_dir: self.store.runtime(),
             secret: self.settings.secret.clone(),
             logs: self.logs.clone(),
+            api: self.running().then(|| self.api.clone()),
             #[cfg(test)]
             test_validate: self.test_desktop.as_ref().map(|fixture| {
                 if let Some(hook) = &fixture.validate_hook {
@@ -761,7 +903,7 @@ impl Engine {
             .context("无法启动内核校验程序")?;
         let stdout = child.stdout.take().context("无法读取校验输出")?;
         let stderr = child.stderr.take().context("无法读取校验错误输出")?;
-        const VALIDATION_TIMEOUT: Duration = Duration::from_secs(5);
+        const VALIDATION_TIMEOUT: Duration = Duration::from_secs(15);
         match tokio::time::timeout(VALIDATION_TIMEOUT, async {
             tokio::try_join!(child.wait(), capture_output(stdout), capture_output(stderr))
         })
@@ -778,9 +920,12 @@ impl Engine {
 
 #[derive(Clone)]
 pub(super) struct ValidationContext {
+    root: PathBuf,
     resources: PathBuf,
+    runtime_dir: PathBuf,
     secret: String,
     logs: LogBuffer,
+    api: Option<Api>,
     #[cfg(test)]
     test_validate: Option<test_support::TestValidator>,
 }
@@ -803,34 +948,149 @@ impl ValidationContext {
                 }
             };
         }
+        let has_app_rules = payload
+            .lines()
+            .any(|line| line.starts_with("local-application-rules:"));
+        if let Some(api) = &self.api
+            && directory == self.runtime_dir
+        {
+            match api.validate_config(payload).await {
+                Ok(peko_client_core::api::ValidateConfigOutcome::Valid) => return Ok(()),
+                Ok(peko_client_core::api::ValidateConfigOutcome::Rejected(message)) => {
+                    return Err(handle_validation_failure_message(
+                        &self.root,
+                        &self.logs,
+                        &self.secret,
+                        "HTTP 400",
+                        "HTTP 400",
+                        &message,
+                        has_app_rules,
+                        private,
+                    ));
+                }
+                Ok(peko_client_core::api::ValidateConfigOutcome::Unsupported) | Err(_) => {}
+            }
+        }
         let command = Engine::validation_for_core(&assets::core_path(&self.resources)?);
         let (status, stdout, stderr) =
-            Engine::run_validation(command, payload, directory, directory).await?;
+            match Engine::run_validation(command, payload, directory, directory).await {
+                Ok(output) => output,
+                Err(error) => {
+                    let detail = format!("{error:#}");
+                    let sanitized = peko_client_core::support::sanitize_single_line_detail(
+                        &detail,
+                        &[&self.secret],
+                        has_app_rules || private,
+                        600,
+                    );
+                    if !sanitized.is_empty() {
+                        append(&self.logs, format!("[配置校验] {sanitized}"));
+                    }
+                    peko_client_core::support::record_client_event(
+                        &self.root,
+                        "error",
+                        "validate_candidate",
+                        "run",
+                        &detail,
+                        &[&self.secret],
+                    );
+                    return Err(error);
+                }
+            };
         if !status.success() {
-            // Core diagnostics can quote managed rules, including local image paths.
-            ensure!(
-                !payload
-                    .lines()
-                    .any(|line| line.starts_with("local-application-rules:")),
-                "内核拒绝应用规则，请检查目标与内核兼容性"
-            );
-            ensure!(!private, "内核拒绝全局覆写，请检查规则和规则集配置");
-            let error = format!(
-                "{}\n{}",
-                String::from_utf8_lossy(&stdout),
-                String::from_utf8_lossy(&stderr)
-            )
-            .replace(&self.secret, "[密钥]");
-            // Keep separate records so a fatal line after startup information
-            // is not lost to the per-record log limit. Return a bounded tail
-            // directly to callers, including a CLI with no log page.
-            for line in error.lines().filter(|line| !line.trim().is_empty()) {
-                append(&self.logs, format!("[配置校验] {line}"));
-            }
-            let detail = validation_error_detail(&error);
-            bail!("Meow 配置校验失败（{status}）：\n{detail}");
+            return Err(handle_validation_failure(
+                &self.root,
+                &self.logs,
+                &self.secret,
+                status,
+                &stdout,
+                &stderr,
+                has_app_rules,
+                private,
+            ));
         }
         Ok(())
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_validation_failure(
+    root: &std::path::Path,
+    logs: &LogBuffer,
+    secret: &str,
+    status: std::process::ExitStatus,
+    stdout: &[u8],
+    stderr: &[u8],
+    has_app_rules: bool,
+    private: bool,
+) -> anyhow::Error {
+    let raw = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(stdout),
+        String::from_utf8_lossy(stderr)
+    );
+    let status_text = status.to_string();
+    let event_status = format!("exit {status_text}");
+    handle_validation_failure_message(
+        root,
+        logs,
+        secret,
+        &status_text,
+        &event_status,
+        &raw,
+        has_app_rules,
+        private,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn handle_validation_failure_message(
+    root: &std::path::Path,
+    logs: &LogBuffer,
+    secret: &str,
+    status_display: &str,
+    event_status: &str,
+    raw: &str,
+    has_app_rules: bool,
+    private: bool,
+) -> anyhow::Error {
+    let sanitized = peko_client_core::support::sanitize_diagnostic_detail(
+        raw,
+        &[secret],
+        has_app_rules || private,
+        16 * 1024,
+    );
+    // Keep separate records so a fatal line after startup information is not lost to
+    // the per-record log limit, even when paths in managed rules must be redacted.
+    for line in sanitized.lines().filter(|line| !line.trim().is_empty()) {
+        append(logs, format!("[配置校验] {line}"));
+    }
+    let detail = validation_error_detail(&sanitized);
+    let stage = if has_app_rules {
+        "application_rules"
+    } else if private {
+        "private_config"
+    } else {
+        "config"
+    };
+    peko_client_core::support::record_client_event(
+        root,
+        "error",
+        "validate_candidate",
+        stage,
+        &format!("{event_status}: {detail}"),
+        &[secret],
+    );
+    if has_app_rules {
+        if detail == "内核未返回错误详情" {
+            anyhow::anyhow!("内核拒绝应用规则，请检查目标与内核兼容性（{status_display}）")
+        } else {
+            anyhow::anyhow!("内核拒绝应用规则（{status_display}）：{detail}")
+        }
+    } else if private {
+        anyhow::anyhow!("内核拒绝全局覆写，请检查规则和规则集配置")
+    } else {
+        anyhow::anyhow!("Meow 配置校验失败（{status_display}）：\n{detail}")
     }
 }
 
@@ -899,11 +1159,7 @@ impl Engine {
         if self.running() {
             bail!("内核已启动");
         }
-        trace.stage("inspect_host_network");
-        let routes = tokio::task::spawn_blocking(platform::network::recovery_snapshot)
-            .await?
-            .ok();
-        self.network_monitor.seed(routes);
+        let recovery_task = tokio::task::spawn_blocking(platform::network::recovery_snapshot);
         #[cfg(target_os = "macos")]
         if self
             .mac_tun
@@ -994,8 +1250,19 @@ impl Engine {
             launch.validate_config(&payload)?;
         }
         drop(raw);
+        let bypass_stamp = self.has_test_desktop();
+        let startup_stamp = if bypass_stamp {
+            None
+        } else {
+            self.compute_startup_stamp(&payload, self.settings.global_override_enabled)
+        };
+        let stamp_hit = startup_stamp
+            .as_ref()
+            .is_some_and(|stamp| self.load_startup_stamp().as_ref() == Some(stamp));
         trace.stage("validate_config");
-        self.validate(&payload).await?;
+        if !stamp_hit {
+            self.validate(&payload).await?;
+        }
         trace.stage("write_config");
         let path = self.store.runtime().join("config.yaml");
         atomic_write(&path, payload.as_bytes())?;
@@ -1006,7 +1273,16 @@ impl Engine {
         drop(controller);
         let direct_port = direct.as_ref().map(|_| self.settings.direct_download_port);
         drop(direct);
-        self.launch_core(path, direct_port, trace).await?;
+        trace.stage("inspect_host_network");
+        let routes = recovery_task.await?.ok();
+        self.network_monitor.seed(routes);
+        if let Err(error) = self.launch_core(path, direct_port, trace).await {
+            self.clear_startup_stamp();
+            return Err(error);
+        }
+        if let Some(stamp) = &startup_stamp {
+            self.save_startup_stamp(stamp);
+        }
         self.set_runtime_receipt(Some(receipt));
         Ok(())
     }
@@ -1075,7 +1351,11 @@ impl Engine {
         self.reset_request_diagnostics();
         self.private_rule_sets = private_rule_sets;
         trace.stage("check_controller");
-        for _ in 0..30 {
+        const STARTUP_POLL_TIMEOUT: Duration = Duration::from_secs(6);
+        const STARTUP_BACKOFF_MS: &[u64] = &[25, 25, 50, 50, 100, 100, 200];
+        let deadline = Instant::now() + STARTUP_POLL_TIMEOUT;
+        let mut attempt = 0usize;
+        loop {
             if let Some(status) = self.child.as_mut().unwrap().try_wait()? {
                 trace.process_exit(status);
                 self.child = None;
@@ -1090,11 +1370,9 @@ impl Engine {
                 }
                 bail!("内核启动后退出：{status}，请查看日志");
             }
-            // A responsive /version alone does not mean the profile is ready.
-            let mut probe = "version";
+            // Probe /configs before /version so /version is fetched once ready.
+            let mut probe = "configs";
             let ready = async {
-                let version = self.healthy().await?;
-                probe = "configs";
                 let config: Value = self.api.get("configs").await?;
                 probe = "runtime_configuration";
                 if !startup_config_ready(&config, self.settings.mixed_port) {
@@ -1106,7 +1384,8 @@ impl Engine {
                         .await
                         .context("内核直连下载端口仍在初始化")?;
                 }
-                Ok::<_, anyhow::Error>(version)
+                probe = "version";
+                self.healthy().await
             };
             let result = tokio::time::timeout(Duration::from_millis(400), ready)
                 .await
@@ -1118,7 +1397,13 @@ impl Engine {
                 append(&self.logs, "[客户端] Meow 已启动，控制接口可用");
                 return Ok(());
             }
-            tokio::time::sleep(Duration::from_millis(200)).await;
+            let now = Instant::now();
+            if now >= deadline {
+                break;
+            }
+            let delay_ms = STARTUP_BACKOFF_MS[attempt.min(STARTUP_BACKOFF_MS.len() - 1)];
+            attempt += 1;
+            tokio::time::sleep(Duration::from_millis(delay_ms).min(deadline - now)).await;
         }
         let cleanup = self.stop().await;
         trace.cleanup(&cleanup);
@@ -1378,7 +1663,12 @@ impl Engine {
         .await
     }
 
-    fn profile_payload(&self, raw: &str, settings: &Settings, id: &str) -> Result<ProfilePayload> {
+    pub(crate) fn profile_payload(
+        &self,
+        raw: &str,
+        settings: &Settings,
+        id: &str,
+    ) -> Result<ProfilePayload> {
         self.profile_payload_for_ingress(raw, settings, id, self.desktop_rule_ingress())
     }
 
@@ -1526,7 +1816,25 @@ impl Engine {
             require_non_empty: false,
             conflict_policy: settings.subscription_group_conflict_policy,
         });
-        let map = crate::config::runtime_config_mapping_with_extensions(
+        let browser_refs = crate::rule_manager::referenced_browser_site_profiles(
+            &settings.browser_site_rules,
+            Some(id),
+        );
+        let browser_secondary =
+            desktop_application::load_secondary_profiles(store, profiles, id, Some(&browser_refs));
+        let browser_secondary_views: Vec<
+            peko_client_core::config::multi_subscription::SecondaryProfile<'_>,
+        > = browser_secondary
+            .iter()
+            .map(|(sec_id, sec_name, sec_raw)| {
+                peko_client_core::config::multi_subscription::SecondaryProfile {
+                    id: sec_id.as_str(),
+                    name: sec_name.as_str(),
+                    raw: sec_raw.as_str(),
+                }
+            })
+            .collect();
+        let map = crate::config::runtime_config_mapping_with_secondary(
             raw,
             settings,
             settings.rule_profiles.get(id).map(AsRef::as_ref),
@@ -1535,6 +1843,7 @@ impl Engine {
             Some(view),
             lb_view,
             Some(id),
+            &browser_secondary_views,
         )?;
         let mut config = yaml_serde::Value::Mapping(map);
         crate::network::apply_system_dns(&mut config);
@@ -1867,7 +2176,7 @@ impl Engine {
         Ok((status, raw.len()))
     }
 
-    fn rule_source(&self, id: &str) -> Result<(bool, String)> {
+    pub(crate) fn rule_source(&self, id: &str) -> Result<(bool, String)> {
         let profile = self
             .profiles
             .iter()
@@ -2025,7 +2334,7 @@ impl Engine {
 
     pub async fn save_browser_site_rules(
         &mut self,
-        browser_site_rules: Vec<crate::rule_manager::CustomRule>,
+        browser_site_rules: Vec<crate::rule_manager::BrowserSiteRule>,
     ) -> Result<()> {
         self.settings.require_mutable()?;
         let mut settings = self.settings.clone();
@@ -2103,7 +2412,7 @@ impl Engine {
             && settings.secret == self.settings.secret
         {
             let old_log_level = self.settings.log_level;
-            if (settings.dns_override != self.settings.dns_override
+            let runtime_config_changed = settings.dns_override != self.settings.dns_override
                 || settings.fake_ip != self.settings.fake_ip
                 || settings.fake_ip_exclusions != self.settings.fake_ip_exclusions
                 || settings.fake_ip_disabled_defaults != self.settings.fake_ip_disabled_defaults
@@ -2118,10 +2427,52 @@ impl Engine {
                 || settings.group_auto_switch_policies != self.settings.group_auto_switch_policies
                 || settings.subscription_group_conflict_policy
                     != self.settings.subscription_group_conflict_policy
-                || settings.log_level != self.settings.log_level
                 || settings.traffic_stats_enabled != self.settings.traffic_stats_enabled
                 || settings.traffic_stats_record_hosts != self.settings.traffic_stats_record_hosts
-                || settings.traffic_stats_record_apps != self.settings.traffic_stats_record_apps)
+                || settings.traffic_stats_record_apps != self.settings.traffic_stats_record_apps;
+            let log_level_changed = settings.log_level != self.settings.log_level;
+            let runtime_config_path = self.store.runtime().join("config.yaml");
+            if !runtime_config_changed
+                && log_level_changed
+                && self.running()
+                && let Some(receipt) = self.runtime_receipt()
+                && let Some(id) = settings.active_profile.as_deref()
+                && runtime_config_path.is_file()
+            {
+                let catalog = crate::config::rule_sets::Catalog::load(&self.store.root)?;
+                let effective = self.effective_catalog(&catalog);
+                let managed = !effective.view(id).bindings.is_empty();
+                let mut value =
+                    rule_sets::parse_payload(&read_runtime_config(&runtime_config_path)?, managed)?;
+                value["log-level"] = yaml_serde::Value::from(settings.log_level.as_str());
+                let next = rule_sets::emit_payload(&value, managed)?;
+                let mut transaction =
+                    crate::profile_transaction::Transaction::new(&self.store.root)?;
+                transaction.stage(
+                    &self.store.root.join("settings.json"),
+                    &serde_json::to_vec_pretty(&settings)?,
+                )?;
+                transaction.stage(&runtime_config_path, next.as_bytes())?;
+                transaction.prepare()?;
+                self.api
+                    .patch(json!({ "log-level": settings.log_level.as_str() }))
+                    .await?;
+                if let Err(error) = transaction.commit_with_logs(&self.logs) {
+                    let _ = self
+                        .api
+                        .patch(json!({ "log-level": old_log_level.as_str() }))
+                        .await;
+                    let _ = transaction.rollback();
+                    return Err(error);
+                }
+                self.set_runtime_receipt(Some(RuntimeReceipt::new(&next, receipt.rules())));
+                if value["tun"]["enable"].as_bool() == Some(false)
+                    && let Some(stamp) =
+                        self.compute_startup_stamp(&next, self.settings.global_override_enabled)
+                {
+                    self.save_startup_stamp(&stamp);
+                }
+            } else if (runtime_config_changed || log_level_changed)
                 && let Some(id) = settings.active_profile.as_deref()
             {
                 let raw = read_profile(&self.store.profile_path(id)?)?;
@@ -2869,6 +3220,41 @@ impl Engine {
                 Ok(())
             };
             let disk = transaction.rollback();
+            let stage_tag = match stage {
+                ApplyStage::Reload => "reload",
+                ApplyStage::HealthCheck => "health_check",
+                ApplyStage::Commit => "commit",
+            };
+            let event_msg = format!(
+                "{error:#}; runtime_rollback={}; disk_rollback={}",
+                runtime
+                    .as_ref()
+                    .err()
+                    .map_or_else(|| "ok".to_owned(), |e| format!("{e:#}")),
+                disk.as_ref()
+                    .err()
+                    .map_or_else(|| "ok".to_owned(), |e| format!("{e:#}"))
+            );
+            let sanitized = peko_client_core::support::sanitize_single_line_detail(
+                &event_msg,
+                &[&self.settings.secret],
+                true,
+                600,
+            );
+            if !sanitized.is_empty() {
+                append(
+                    &self.logs,
+                    format!("[客户端] 配置提交失败（{stage_tag}）：{sanitized}"),
+                );
+            }
+            peko_client_core::support::record_client_event(
+                &self.store.root,
+                "error",
+                "commit_profile",
+                stage_tag,
+                &event_msg,
+                &[&self.settings.secret],
+            );
             if running && (runtime.is_err() || disk.is_err()) {
                 self.set_runtime_receipt(None);
                 self.invalidate_views();
@@ -2901,6 +3287,12 @@ impl Engine {
                 &next,
                 payload.receipt(&current.mode, current.tun.enable),
             )));
+            if !self.has_test_desktop()
+                && !current.tun.enable
+                && let Some(stamp) = self.compute_startup_stamp(&next, private)
+            {
+                self.save_startup_stamp(&stamp);
+            }
         }
         if active.is_some() {
             self.node_root.lock().expect("header route lock").take();
@@ -5687,6 +6079,278 @@ mod memory_tests {
         assert_eq!(detail.chars().count(), 2048);
         assert!(detail.ends_with("根因：无效代理类型"));
         assert_eq!(validation_error_detail(" \n\r\t"), "内核未返回错误详情");
+    }
+}
+
+#[cfg(test)]
+mod validation_tests {
+    use super::*;
+
+    fn non_zero_status() -> std::process::ExitStatus {
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::ExitStatusExt;
+            std::process::ExitStatus::from_raw(1 << 8)
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::ExitStatusExt;
+            std::process::ExitStatus::from_raw(1)
+        }
+    }
+
+    #[test]
+    fn validation_failure_with_application_rules_logs_sanitized_lines_and_persists_event() {
+        let root = tempfile::tempdir().unwrap();
+        let logs: LogBuffer = Arc::new(Mutex::new(VecDeque::new()));
+        let stderr = concat!(
+            "time=\"2026-12-16T15:50:00+08:00\" level=error msg=\"parse config failed: ",
+            "AND,((IN-TYPE,TUN),(PROCESS-PATH-REGEX,(?-i:\\AC:\\\\Users\\\\alice\\\\AppData\\\\Local\\\\App.exe\\z))),MISSING-PROXY ",
+            "with secret-tok https://example.test/sub?token=hidden\"\n"
+        );
+        let err = handle_validation_failure(
+            root.path(),
+            &logs,
+            "secret-tok",
+            non_zero_status(),
+            b"",
+            stderr.as_bytes(),
+            true,
+            false,
+        );
+        let msg = err.to_string();
+        assert!(msg.contains("内核拒绝应用规则"), "{msg}");
+        assert!(msg.contains("MISSING-PROXY"), "{msg}");
+        assert!(msg.contains("<app-path>"), "{msg}");
+        assert!(!msg.contains("alice"), "{msg}");
+        assert!(!msg.contains("secret-tok"), "{msg}");
+        assert!(!msg.contains("token=hidden"), "{msg}");
+
+        let buf = logs.lock().unwrap();
+        assert!(
+            buf.iter()
+                .any(|line| line.starts_with("[配置校验]") && line.contains("MISSING-PROXY")),
+            "{buf:?}"
+        );
+        let events = std::fs::read_to_string(
+            root.path()
+                .join(peko_client_core::support::CLIENT_EVENTS_FILE),
+        )
+        .unwrap();
+        assert!(events.contains("validate_candidate"), "{events}");
+        assert!(events.contains("application_rules"), "{events}");
+        assert!(!events.contains("alice"), "{events}");
+    }
+
+    #[test]
+    fn validation_failure_with_private_override_logs_sanitized_detail_and_keeps_error_contract() {
+        let root = tempfile::tempdir().unwrap();
+        let logs: LogBuffer = Arc::new(Mutex::new(VecDeque::new()));
+        let err = handle_validation_failure(
+            root.path(),
+            &logs,
+            "priv-secret",
+            non_zero_status(),
+            b"C:\\Users\\alice\\override.yaml line 12 syntax error with priv-secret",
+            b"",
+            false,
+            true,
+        );
+        assert_eq!(err.to_string(), "内核拒绝全局覆写，请检查规则和规则集配置");
+        let buf = logs.lock().unwrap();
+        assert_eq!(buf.len(), 1);
+        assert!(buf[0].contains("[配置校验]"), "{buf:?}");
+        assert!(buf[0].contains("<app-path>"), "{buf:?}");
+        assert!(!buf[0].contains("alice"), "{buf:?}");
+        assert!(!buf[0].contains("priv-secret"), "{buf:?}");
+    }
+
+    #[tokio::test]
+    async fn online_validation_context_handles_valid_rejected_and_fallback() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::at(root.path().to_path_buf()).unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let responses = [
+                ("HTTP/1.1 204 No Content\r\n", ""),
+                (
+                    "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n",
+                    r#"{"message":"bad rule at C:\\Users\\alice\\app.exe"}"#,
+                ),
+                ("HTTP/1.1 404 Not Found\r\n", ""),
+            ];
+            for (head, body) in responses {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 4096];
+                let _ = socket.read(&mut buf).await.unwrap();
+                let payload = format!("{head}Content-Length: {}\r\n\r\n{body}", body.len());
+                let _ = socket.write_all(payload.as_bytes()).await;
+            }
+        });
+
+        let api = Api::new(&Settings {
+            controller_port: port,
+            secret: "top-secret".into(),
+            ..Settings::default()
+        })
+        .unwrap();
+        let logs: LogBuffer = Arc::new(Mutex::new(VecDeque::new()));
+        let ctx = ValidationContext {
+            root: root.path().to_path_buf(),
+            resources: root.path().join("missing-resources"),
+            runtime_dir: store.runtime(),
+            secret: "top-secret".into(),
+            logs: logs.clone(),
+            api: Some(api),
+            #[cfg(test)]
+            test_validate: None,
+        };
+
+        ctx.validate_candidate("rules: ['MATCH,DIRECT']\n", &store.runtime(), false)
+            .await
+            .unwrap();
+
+        let rej = ctx
+            .validate_candidate(
+                "local-application-rules:\n  - 'PROCESS-NAME,app.exe,DIRECT'\nrules: ['MATCH,DIRECT']\n",
+                &store.runtime(),
+                false,
+            )
+            .await
+            .unwrap_err();
+        let msg = rej.to_string();
+        assert!(msg.contains("内核拒绝应用规则（HTTP 400）"), "{msg}");
+        assert!(msg.contains("<app-path>"), "{msg}");
+        assert!(!msg.contains("alice"), "{msg}");
+
+        // 404 Unsupported falls through to meow -t, which fails on the missing core resource dir.
+        let fallback_err = ctx
+            .validate_candidate("rules: ['MATCH,DIRECT']\n", &store.runtime(), false)
+            .await
+            .unwrap_err();
+        assert!(
+            fallback_err.to_string().contains("内核") || fallback_err.to_string().contains("meow"),
+            "{fallback_err:#}"
+        );
+        server.await.unwrap();
+    }
+
+    #[test]
+    fn startup_stamp_matches_unchanged_inputs_and_invalidates_on_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().to_path_buf()).unwrap();
+        let mut engine = test_support::fixture(store.clone());
+        let resources = dir.path().join("resources");
+        std::fs::create_dir_all(&resources).unwrap();
+        let core_name = if cfg!(windows) { "meow.exe" } else { "meow" };
+        let core_path = resources.join(core_name);
+        std::fs::write(&core_path, b"core-v1").unwrap();
+        engine.resources = resources;
+
+        let payload = "mode: rule\nrules:\n  - MATCH,DIRECT\n";
+        let stamp1 = engine.compute_startup_stamp(payload, false).unwrap();
+        engine.save_startup_stamp(&stamp1);
+        assert_eq!(engine.load_startup_stamp().as_ref(), Some(&stamp1));
+
+        // Ephemeral files in runtime dir must not bust the stamp.
+        std::fs::write(store.runtime().join("config.yaml"), payload).unwrap();
+        std::fs::write(store.runtime().join("cache.db"), b"123").unwrap();
+        assert_eq!(
+            engine.compute_startup_stamp(payload, false).as_ref(),
+            Some(&stamp1)
+        );
+
+        // Changing payload, private flag, rule-sets.json, runtime asset, or core invalidates it.
+        assert_ne!(
+            engine
+                .compute_startup_stamp("mode: global\nrules:\n  - MATCH,DIRECT\n", false)
+                .as_ref(),
+            Some(&stamp1)
+        );
+        assert_ne!(
+            engine.compute_startup_stamp(payload, true).as_ref(),
+            Some(&stamp1)
+        );
+        std::fs::write(store.runtime().join("GeoSite.dat"), b"geosite-v1").unwrap();
+        let stamp2 = engine.compute_startup_stamp(payload, false).unwrap();
+        assert_ne!(stamp2, stamp1);
+        std::fs::write(&core_path, b"core-v2-longer").unwrap();
+        let stamp3 = engine.compute_startup_stamp(payload, false).unwrap();
+        assert_ne!(stamp3, stamp2);
+
+        engine.clear_startup_stamp();
+        assert_eq!(engine.load_startup_stamp(), None);
+    }
+
+    #[tokio::test]
+    async fn save_settings_log_level_fast_path_patches_and_falls_back_without_receipt() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().to_path_buf()).unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        std::fs::write(
+            store.profile_path(&id).unwrap(),
+            "rules: ['MATCH,DIRECT']\n",
+        )
+        .unwrap();
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            let n = socket.read(&mut buf).await.unwrap();
+            let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+            let _ = socket
+                .write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n")
+                .await;
+            req
+        });
+
+        let mut engine = test_support::fixture_with_validator(store.clone());
+        if let Some(fixture) = engine.test_desktop.as_mut() {
+            fixture.running = Some(true);
+        }
+        engine.settings.active_profile = Some(id.clone());
+        engine.settings.controller_port = port;
+        engine.api = Api::new(&engine.settings).unwrap();
+        engine.profiles.push(Profile {
+            age_secret_key: None,
+            builtin: false,
+            id: id.clone(),
+            name: "p".into(),
+            source: String::new(),
+            updated: 0,
+            usage: None,
+        });
+        store.save_profiles(&engine.profiles).unwrap();
+        store.save_settings(&engine.settings).unwrap();
+
+        let runtime_yaml = "mixed-port: 7890\nlog-level: warning\ntun:\n  enable: false\nrules:\n  - MATCH,DIRECT\n";
+        let runtime_path = store.runtime().join("config.yaml");
+        std::fs::write(&runtime_path, runtime_yaml).unwrap();
+        engine.set_runtime_receipt(Some(RuntimeReceipt::new(runtime_yaml, None)));
+
+        let mut next_settings = engine.settings.clone();
+        next_settings.log_level = peko_client_core::config::LogLevel::Debug;
+        engine.save_settings(next_settings).await.unwrap();
+
+        let req = server.await.unwrap();
+        assert!(req.starts_with("PATCH /configs "), "{req}");
+        assert!(req.contains(r#""log-level":"debug""#), "{req}");
+        let saved_yaml = std::fs::read_to_string(&runtime_path).unwrap();
+        assert!(saved_yaml.contains("log-level: debug"), "{saved_yaml}");
+
+        // Without runtime_receipt (RuntimeUnconfirmed), save_settings must NOT take the PATCH shortcut.
+        engine.set_runtime_receipt(None);
+        let mut fallback_settings = engine.settings.clone();
+        fallback_settings.log_level = peko_client_core::config::LogLevel::Error;
+        // Reaches commit_profile (GET /configs on closed mock port -> error), proving it bypassed PATCH.
+        assert!(engine.save_settings(fallback_settings).await.is_err());
     }
 }
 

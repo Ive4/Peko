@@ -1919,6 +1919,12 @@ msgstr "Switch to TUN"
 msgid "切回规则模式"
 msgstr "Switch to Rule Mode"
 
+msgid "待确认"
+msgstr "Unconfirmed"
+
+msgid "重新应用"
+msgstr "Reapply"
+
 msgid "有未保存更改"
 msgstr "Unsaved changes"
 
@@ -2799,4 +2805,92 @@ msgstr "Importing subscription, please wait…"
 
 msgid "正在保存订阅，请稍候…"
 msgstr "Saving subscription, please wait…"
+
+msgctxt "nav"
+msgid "插件"
+msgstr "Plugins"
+
+msgid "全部更新"
+msgstr "Update all"
+
+msgid "使用 Git 版本管理导入插件、Chrome 扩展与自定义插件"
+msgstr "Manage import plugins, Chrome extensions, and custom Git plugins"
+
+msgid "插件版本管理"
+msgstr "Manage plugins"
+
+msgid "已管理本地扩展目录（当前版本 {}）"
+msgstr "Managed local extension folder (version {})"
+
+msgid "已管理本地扩展目录"
+msgstr "Managed local extension folder"
+
+msgid "复制扩展目录"
+msgstr "Copy path"
+
+msgid "可更新"
+msgstr "Update available"
+
+msgid "Git 版本"
+msgstr "Git version"
+
+msgid "更新到最新"
+msgstr "Update"
+
+msgid "远程最新：{}"
+msgstr "Remote latest: {}"
+
+msgid "本地扩展目录（加载已解压的扩展程序时选择此目录）"
+msgstr "Local extension directory (select this folder for \"Load unpacked\")"
+
+msgid "版本更新后目录路径保持不变，只需在浏览器扩展页点击「重新加载」即可生效。"
+msgstr "The folder path stays fixed across updates; just click \"Reload\" in your browser's extensions page."
+
+msgid "安装最新版本"
+msgstr "Install latest"
+
+msgid "配置桥接并打开扩展页"
+msgstr "Set up bridge & open extensions"
+
+msgid "打开扩展页"
+msgstr "Open extensions"
+
+msgid "配置桥接"
+msgstr "Set up bridge"
+
+msgid "复制路径"
+msgstr "Copy path"
+
+msgid "卸载"
+msgstr "Uninstall"
+
+msgid "Git 插件版本管理"
+msgstr "Git Plugin Manager"
+
+msgid "已安装 {}"
+msgstr "{} installed"
+
+msgid "{} 个可更新"
+msgstr "{} update(s)"
+
+msgid "支持 GitHub、GitLab、Codeberg / Gitee 等 Git 仓库（支持分支/标签，如 Ive4/Peko-Chrome-Plugin、owner/repo@v1.0.0）或本地目录；本地仅保存当前版本文件，不保留 .git 历史数据。"
+msgstr "Supports GitHub, GitLab, Codeberg / Gitee repos (branches/tags, e.g. Ive4/Peko-Chrome-Plugin, owner/repo@v1.0.0) or local directories. Only the active version snapshot is kept locally with no .git history."
+
+msgid "输入 Git 仓库（如 Ive4/Peko-Chrome-Plugin、owner/repo@tag）或本地目录"
+msgstr "Enter Git repo (e.g. Ive4/Peko-Chrome-Plugin, owner/repo@tag) or local folder"
+
+msgid "处理中…"
+msgstr "Working…"
+
+msgid "安装插件"
+msgstr "Install plugin"
+
+msgid "输入 Git 仓库或本地目录"
+msgstr "Enter Git repo or local folder"
+
+msgid "通用插件"
+msgstr "Git plugins"
+
+msgid "当前筛选下暂无插件。上方输入 Git 仓库地址即可安装，且本地仅保留最新快照文件。"
+msgstr "No plugins match this filter. Enter a Git repository above to install only the active version snapshot."
 

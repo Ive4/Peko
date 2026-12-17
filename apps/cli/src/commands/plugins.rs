@@ -1,26 +1,146 @@
 use super::*;
-use peko_client_core::import_plugins::{
-    PluginEvent, PluginOutcome, PluginRunInput, SessionUpdate, install_import_plugin_from_source,
-    load_plugin_from_dir, run_plugin,
+use peko_client_core::{
+    import_plugins::{
+        PluginEvent, PluginOutcome, PluginRunInput, SessionUpdate, load_plugin_from_dir, run_plugin,
+    },
+    plugins::{
+        InstallPluginOptions, PluginKind, VersionTrack, check_all_plugin_updates,
+        check_plugin_update, classify_requested_ref, install_plugin_from_source,
+        list_plugin_remote_refs, switch_plugin_ref, update_all_plugins, update_plugin,
+    },
 };
 use std::{collections::BTreeMap, path::Path};
+
+fn cli_plugin_routes() -> Vec<peko_client_core::network::Route> {
+    let proxy = std::env::var("HTTPS_PROXY")
+        .ok()
+        .or_else(|| std::env::var("https_proxy").ok())
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    peko_client_core::network::routes(None, proxy)
+}
+
+fn parse_kind_filter(raw: Option<&str>) -> Option<PluginKind> {
+    match raw {
+        Some("import") => Some(PluginKind::ImportPlugin),
+        Some("browser") => Some(PluginKind::BrowserExtension),
+        Some("generic") => Some(PluginKind::Generic),
+        _ => None,
+    }
+}
+
+fn parse_explicit_track(
+    track: Option<&str>,
+    ref_value: Option<&str>,
+) -> Result<Option<VersionTrack>> {
+    let Some(track) = track else {
+        return Ok(None);
+    };
+    Ok(Some(match track {
+        "latest" => VersionTrack::Latest,
+        "branch" => VersionTrack::Branch {
+            name: ref_value.context("缺少分支名称")?.to_owned(),
+        },
+        "tag" => VersionTrack::Tag {
+            name: ref_value.context("缺少标签名称")?.to_owned(),
+        },
+        "commit" => VersionTrack::Commit {
+            sha: ref_value.context("缺少提交哈希")?.to_owned(),
+        },
+        other => bail!("不支持的 --track 值：{other}"),
+    }))
+}
 
 pub(super) async fn execute(args: &Args) -> Result<()> {
     match args.path.as_str() {
         "plugin list" => {
             let store = backend::store(args)?;
+            let kind_filter = parse_kind_filter(args.get("kind"));
             let plugins: Vec<_> = store
-                .list_import_plugins()?
+                .list_managed_plugins()?
                 .into_iter()
-                .map(|plugin| plugin.summary())
+                .filter(|plugin| kind_filter.is_none_or(|kind| plugin.kind == kind))
                 .collect();
             output::emit(args, serde_json::to_value(plugins)?)
         }
         "plugin install" => {
             let store = backend::store(args)?;
-            let installed =
-                install_import_plugin_from_source(&store, &args.positional[0], &[]).await?;
-            output::emit(args, serde_json::to_value(installed.summary())?)
+            let source = &args.positional[0];
+            let explicit_kind = parse_kind_filter(args.get("kind"));
+            let requested_ref = args.get("ref").map(ToOwned::to_owned);
+            let inline_ref = source
+                .split_once('@')
+                .map(|(_, right)| right.trim())
+                .filter(|r| !r.is_empty());
+            let track =
+                parse_explicit_track(args.get("track"), requested_ref.as_deref().or(inline_ref))?;
+            let installed = install_plugin_from_source(
+                &store,
+                source,
+                InstallPluginOptions {
+                    requested_ref,
+                    track,
+                    explicit_kind,
+                    explicit_id: args.get("id").map(ToOwned::to_owned),
+                    enable_import_plugin: args.flag("enable"),
+                },
+                &cli_plugin_routes(),
+            )
+            .await?;
+            output::emit(args, serde_json::to_value(installed)?)
+        }
+        "plugin check" => {
+            let store = backend::store(args)?;
+            let routes = cli_plugin_routes();
+            if let Some(id) = args.positional.first() {
+                let report = check_plugin_update(&store, id, &routes).await?;
+                output::emit(args, serde_json::to_value(report)?)
+            } else {
+                let reports = check_all_plugin_updates(&store, &routes).await?;
+                output::emit(args, serde_json::to_value(reports)?)
+            }
+        }
+        "plugin update" => {
+            let store = backend::store(args)?;
+            let routes = cli_plugin_routes();
+            let force = args.flag("force");
+            let enable = args.flag("enable");
+            if args.flag("all") || args.positional.is_empty() {
+                let reports = update_all_plugins(&store, force, enable, &routes).await?;
+                output::emit(args, serde_json::to_value(reports)?)
+            } else {
+                let report =
+                    update_plugin(&store, &args.positional[0], force, enable, &routes).await?;
+                output::emit(args, serde_json::to_value(report)?)
+            }
+        }
+        "plugin refs" => {
+            let store = backend::store(args)?;
+            let refs =
+                list_plugin_remote_refs(&store, &args.positional[0], &cli_plugin_routes()).await?;
+            output::emit(args, serde_json::to_value(refs)?)
+        }
+        "plugin switch" => {
+            let store = backend::store(args)?;
+            let routes = cli_plugin_routes();
+            let id = &args.positional[0];
+            let enable = args.flag("enable");
+            let track = if let Some(track) = parse_explicit_track(
+                args.get("track"),
+                args.positional.get(1).map(String::as_str),
+            )? {
+                track
+            } else {
+                let target_ref = args.positional[1].trim();
+                if target_ref.eq_ignore_ascii_case("latest") {
+                    VersionTrack::Latest
+                } else {
+                    let refs = list_plugin_remote_refs(&store, id, &routes).await?;
+                    classify_requested_ref(&refs, target_ref)?
+                }
+            };
+            let switched = switch_plugin_ref(&store, id, track, enable, &routes).await?;
+            output::emit(args, serde_json::to_value(switched)?)
         }
         "plugin approve" | "plugin enable" => {
             let store = backend::store(args)?;
@@ -35,7 +155,7 @@ pub(super) async fn execute(args: &Args) -> Result<()> {
         "plugin remove" => {
             let store = backend::store(args)?;
             let id = &args.positional[0];
-            store.remove_import_plugin(id)?;
+            store.remove_managed_plugin(id)?;
             output::emit(args, json!({ "removed": id }))
         }
         "plugin import" => {
@@ -248,5 +368,74 @@ fn redact_session_keys(update: &SessionUpdate) -> Value {
             json!(map.keys().cloned().collect::<Vec<_>>())
         }
         SessionUpdate::Replace(_) => json!([]),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::args::parse;
+    use peko_client_runtime::config::Store;
+    use std::fs;
+
+    #[tokio::test]
+    async fn cli_plugin_install_list_and_remove_local_browser_extension_strips_git() {
+        let temp = tempfile::tempdir().unwrap();
+        let data_dir = temp.path().join("data");
+        let ext_src = temp.path().join("chrome-ext-src");
+        fs::create_dir_all(ext_src.join(".git")).unwrap();
+        fs::write(ext_src.join(".git/HEAD"), b"ref: refs/heads/main\n").unwrap();
+        fs::write(
+            ext_src.join("manifest.json"),
+            br#"{"manifest_version":3,"name":"Peko Test Ext","version":"1.2.3"}"#,
+        )
+        .unwrap();
+        fs::write(ext_src.join("popup.js"), b"console.log('hi');").unwrap();
+
+        let install_args = parse([
+            "plugin".to_owned(),
+            "install".to_owned(),
+            ext_src.to_string_lossy().into_owned(),
+            "--id".to_owned(),
+            "test.chrome-ext".to_owned(),
+            "--data-dir".to_owned(),
+            data_dir.to_string_lossy().into_owned(),
+            "--json".to_owned(),
+        ])
+        .unwrap();
+        execute(&install_args).await.unwrap();
+
+        let store = Store::at(data_dir.clone()).unwrap();
+        let list = store.list_managed_plugins().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].id, "test.chrome-ext");
+        assert_eq!(list[0].kind, PluginKind::BrowserExtension);
+        let installed_path = std::path::PathBuf::from(list[0].install_path.as_ref().unwrap());
+        assert!(installed_path.join("manifest.json").is_file());
+        assert!(!installed_path.join(".git").exists());
+
+        let list_args = parse([
+            "plugin".to_owned(),
+            "list".to_owned(),
+            "--kind".to_owned(),
+            "browser".to_owned(),
+            "--data-dir".to_owned(),
+            data_dir.to_string_lossy().into_owned(),
+            "--json".to_owned(),
+        ])
+        .unwrap();
+        execute(&list_args).await.unwrap();
+
+        let remove_args = parse([
+            "plugin".to_owned(),
+            "remove".to_owned(),
+            "test.chrome-ext".to_owned(),
+            "--data-dir".to_owned(),
+            data_dir.to_string_lossy().into_owned(),
+            "--json".to_owned(),
+        ])
+        .unwrap();
+        execute(&remove_args).await.unwrap();
+        assert!(store.list_managed_plugins().unwrap().is_empty());
     }
 }

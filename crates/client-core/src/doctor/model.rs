@@ -649,11 +649,13 @@ const CANONICAL_CHECK_ORDER: &[&str] = &[
     "storage.data_dir",
     "storage.core_files",
     "storage.effective_config",
+    "storage.config_performance",
     "storage.profile_state",
     "runtime.backend",
     "runtime.service",
     "runtime.core",
     "runtime.startup_failure",
+    "runtime.startup_performance",
     "runtime.protection",
     "network.mixed_port",
     "network.proxy_drift",
@@ -665,6 +667,7 @@ const CANONICAL_CHECK_ORDER: &[&str] = &[
     "integration.desktop_tray",
     "online.proxy_loopback",
     "online.dns_compare",
+    "online.dns_upstream_latency",
     "online.measurements",
 ];
 

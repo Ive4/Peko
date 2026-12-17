@@ -1,7 +1,7 @@
 use slint::{
-    ComponentHandle, Model,
+    CloseRequestResponse, ComponentHandle, LogicalPosition, Model,
     platform::{
-        Platform, PlatformError, WindowAdapter,
+        Platform, PlatformError, PointerEventButton, WindowAdapter, WindowEvent,
         software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
     },
 };
@@ -186,6 +186,11 @@ fn populate_sample_traffic_data(window: &peko_client_ui::AppWindow) {
     data.set_traffic_detail_upload("12 MiB".into());
     data.set_traffic_detail_share("43.0%".into());
     data.set_traffic_detail_down_fraction(0.935);
+    data.set_traffic_detail_verdict("代理 / 直连".into());
+    data.set_traffic_detail_verdict_tone(2);
+    data.set_traffic_detail_proxy("152 MiB".into());
+    data.set_traffic_detail_direct("32 MiB".into());
+    data.set_traffic_detail_proxy_fraction(0.826);
     data.set_traffic_detail_connections("124 次".into());
     data.set_traffic_detail_rule_visible(true);
     data.set_traffic_detail_rule_writable(true);
@@ -212,7 +217,9 @@ fn populate_sample_traffic_data(window: &peko_client_ui::AppWindow) {
                 dimension: "host".into(),
                 key: "anthropic.com".into(),
                 label: "anthropic.com".into(),
-                subtitle: "主要 API 访问".into(),
+                subtitle: "AI 分组 · 🇺🇸 美国专线 01".into(),
+                verdict_label: "代理".into(),
+                verdict_tone: 0,
                 total_text: "152 MiB".into(),
                 share_text: "82.6%".into(),
                 share_fraction: 0.826,
@@ -222,7 +229,9 @@ fn populate_sample_traffic_data(window: &peko_client_ui::AppWindow) {
                 dimension: "host".into(),
                 key: "claude.ai".into(),
                 label: "claude.ai".into(),
-                subtitle: "".into(),
+                subtitle: "DIRECT".into(),
+                verdict_label: "直连".into(),
+                verdict_tone: 1,
                 total_text: "32 MiB".into(),
                 share_text: "17.4%".into(),
                 share_fraction: 0.174,
@@ -237,6 +246,8 @@ fn populate_sample_traffic_data(window: &peko_client_ui::AppWindow) {
             key: "sub-main".into(),
             label: "主力订阅".into(),
             subtitle: "".into(),
+            verdict_label: "代理".into(),
+            verdict_tone: 0,
             total_text: "184 MiB".into(),
             share_text: "100%".into(),
             share_fraction: 1.0,
@@ -248,7 +259,7 @@ fn populate_sample_traffic_data(window: &peko_client_ui::AppWindow) {
 
 #[test]
 fn traffic_page_renders_across_sizes_themes_and_scales_with_valid_geometry() {
-    use peko_client_ui::{AppWindow, Theme, UiData, UiGeometry};
+    use peko_client_ui::{AppWindow, Intent, Theme, UiActions, UiData, UiGeometry};
 
     let adapter = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     let clock = Rc::new(Cell::new(Duration::ZERO));
@@ -257,6 +268,36 @@ fn traffic_page_renders_across_sizes_themes_and_scales_with_valid_geometry() {
     adapter.set_size(slint::PhysicalSize::new(950, 700));
 
     let window = AppWindow::new().unwrap();
+    let close_attempts = Rc::new(Cell::new(0usize));
+    let close_counter = close_attempts.clone();
+    window.window().on_close_requested(move || {
+        close_counter.set(close_counter.get() + 1);
+        CloseRequestResponse::KeepWindowShown
+    });
+    let dispatched = Rc::new(RefCell::new(Vec::<Intent>::new()));
+    let dispatch_log = dispatched.clone();
+    window
+        .global::<UiActions>()
+        .on_dispatch(move |intent, _, _| {
+            dispatch_log.borrow_mut().push(intent);
+        });
+    let click_at = |x: f32, y: f32| {
+        for event in [
+            WindowEvent::PointerMoved {
+                position: LogicalPosition::new(x, y),
+            },
+            WindowEvent::PointerPressed {
+                position: LogicalPosition::new(x, y),
+                button: PointerEventButton::Left,
+            },
+            WindowEvent::PointerReleased {
+                position: LogicalPosition::new(x, y),
+                button: PointerEventButton::Left,
+            },
+        ] {
+            window.window().dispatch_event(event);
+        }
+    };
     window
         .global::<Theme>()
         .set_ui_font(peko_client_ui::fonts::preferred_ui_font());
@@ -321,6 +362,7 @@ fn traffic_page_renders_across_sizes_themes_and_scales_with_valid_geometry() {
     }
 
     // Detail drawer (modal == 24) and off-state snapshots for visual inspection.
+    assert!(window.get_window_close_visible());
     adapter.set_size(slint::PhysicalSize::new(950, 700));
     window.global::<UiData>().set_dark(false);
     window.global::<Theme>().set_text_scale(1.0);
@@ -331,7 +373,11 @@ fn traffic_page_renders_across_sizes_themes_and_scales_with_valid_geometry() {
     geometry.set_revision(geometry.get_revision().wrapping_add(1));
     let drawer_px = frame(&adapter, 950, 700);
     maybe_dump_ppm("drawer-light", 950, 700, &drawer_px);
-    {
+    assert!(
+        !window.get_window_close_visible(),
+        "window close button must hide while detail drawer is mounted"
+    );
+    let drawer_left_x = {
         let recorded = targets.borrow();
         let drawer = recorded
             .get("traffic-detail-drawer")
@@ -364,7 +410,24 @@ fn traffic_page_renders_across_sizes_themes_and_scales_with_valid_geometry() {
                 "{required}: {bounds:?}"
             );
         }
-    }
+        drawer[0]
+    };
+
+    dispatched.borrow_mut().clear();
+    // Clicking the top-right corner where window-close usually sits must neither close window nor dismiss drawer.
+    click_at(950.0 - 24.0 - 16.0, 27.0);
+    assert_eq!(close_attempts.get(), 0);
+    assert!(dispatched.borrow().is_empty());
+
+    // Clicking blank space inside the drawer must not dismiss it.
+    click_at(drawer_left_x + 24.0, 24.0);
+    assert!(dispatched.borrow().is_empty());
+
+    // Clicking outside the drawer on the left backdrop must dismiss it.
+    assert!(drawer_left_x > 80.0);
+    click_at(40.0, 200.0);
+    assert_eq!(dispatched.borrow().as_slice(), &[Intent::CancelConfirm]);
+    dispatched.borrow_mut().clear();
 
     adapter.set_size(slint::PhysicalSize::new(800, 450));
     window.global::<UiData>().set_dark(true);
@@ -398,9 +461,13 @@ fn traffic_page_renders_across_sizes_themes_and_scales_with_valid_geometry() {
 
     window.global::<UiData>().set_modal(0);
     window.global::<UiData>().set_traffic_enabled(false);
-    advance(&clock, Duration::from_millis(250));
+    advance(&clock, Duration::from_millis(300));
     let off_px = frame(&adapter, 950, 700);
     maybe_dump_ppm("off-light", 950, 700, &off_px);
+    assert!(
+        window.get_window_close_visible(),
+        "window close button must reappear after drawer exits"
+    );
 
     window.hide().unwrap();
 }

@@ -432,5 +432,16 @@
   "traffic_detail_rule_unconfigured_default": "当前未单独配置，沿用默认出口：{target}",
   "traffic_detail_rule_limit": "应用规则数量已达上限，请前往应用分流页面整理规则",
   "traffic_connections_count": "{count} 次连接",
+  "traffic_verdict_proxy": "代理",
+  "traffic_verdict_direct": "直连",
+  "traffic_verdict_reject": "拦截",
+  "traffic_verdict_proxy_direct": "代理 / 直连",
+  "traffic_verdict_mixed": "混合路由",
+  "traffic_direct_node_group": "直选节点",
+  "traffic_detail_route_more_nodes": "{route}（共 {count} 个节点）",
+  "traffic_detail_mixed_proxy_node": "代理 {bytes}（{node}）",
+  "traffic_detail_mixed_proxy": "代理 {bytes}",
+  "traffic_detail_mixed_direct": "直连 {bytes}",
+  "traffic_detail_mixed_reject": "拦截 {count} 次",
   "action_log_level_saved": "日志级别已保存并应用"
 }

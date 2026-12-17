@@ -629,7 +629,7 @@ fn host_matches_pattern(host: &str, pattern: &str, input_hosts: &BTreeSet<String
     }
 }
 
-fn is_blocked_local_host(host: &str) -> bool {
+pub(crate) fn is_blocked_local_host(host: &str) -> bool {
     let bare = host.trim_start_matches('[').trim_end_matches(']');
     if bare == "localhost" || bare.ends_with(".localhost") {
         return true;

@@ -600,7 +600,7 @@ pub struct Settings {
     #[serde(default = "default_true")]
     pub traffic_stats_record_apps: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub browser_site_rules: Vec<crate::rule_manager::CustomRule>,
+    pub browser_site_rules: Vec<crate::rule_manager::BrowserSiteRule>,
 }
 
 impl Default for Settings {
@@ -974,7 +974,7 @@ impl Settings {
         if self.secret.is_empty() {
             bail!("控制接口密钥不能为空");
         }
-        crate::rule_manager::validate_custom_rule_list(&self.browser_site_rules)?;
+        crate::rule_manager::validate_browser_site_rule_list(&self.browser_site_rules)?;
         for (id, rules) in &self.rule_profiles {
             uuid::Uuid::parse_str(id).context("规则所属的订阅 ID 无效")?;
             rules.validate()?;
@@ -1454,8 +1454,7 @@ pub fn runtime_config_with_extensions(
     load_balance: Option<LoadBalanceView<'_>>,
     profile_id: Option<&str>,
 ) -> Result<String> {
-    let managed = sets.as_ref().is_some_and(|view| !view.bindings.is_empty());
-    let map = runtime_config_mapping_with_extensions(
+    runtime_config_with_secondary(
         raw,
         settings,
         rules,
@@ -1464,6 +1463,33 @@ pub fn runtime_config_with_extensions(
         sets,
         load_balance,
         profile_id,
+        &[],
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn runtime_config_with_secondary(
+    raw: &str,
+    settings: &Settings,
+    rules: Option<&crate::rule_manager::ProfileRules>,
+    builtin: bool,
+    global_override: Option<&overrides::GlobalOverride>,
+    sets: Option<rule_sets::RuleSetView<'_>>,
+    load_balance: Option<LoadBalanceView<'_>>,
+    profile_id: Option<&str>,
+    secondary_profiles: &[multi_subscription::SecondaryProfile<'_>],
+) -> Result<String> {
+    let managed = sets.as_ref().is_some_and(|view| !view.bindings.is_empty());
+    let map = runtime_config_mapping_with_secondary(
+        raw,
+        settings,
+        rules,
+        builtin,
+        global_override,
+        sets,
+        load_balance,
+        profile_id,
+        secondary_profiles,
     )?;
     if managed {
         rule_sets::serialize_managed_yaml(&map)
@@ -1482,6 +1508,31 @@ pub fn runtime_config_mapping_with_extensions(
     sets: Option<rule_sets::RuleSetView<'_>>,
     load_balance: Option<LoadBalanceView<'_>>,
     profile_id: Option<&str>,
+) -> Result<Mapping> {
+    runtime_config_mapping_with_secondary(
+        raw,
+        settings,
+        rules,
+        builtin,
+        global_override,
+        sets,
+        load_balance,
+        profile_id,
+        &[],
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn runtime_config_mapping_with_secondary(
+    raw: &str,
+    settings: &Settings,
+    rules: Option<&crate::rule_manager::ProfileRules>,
+    builtin: bool,
+    global_override: Option<&overrides::GlobalOverride>,
+    sets: Option<rule_sets::RuleSetView<'_>>,
+    load_balance: Option<LoadBalanceView<'_>>,
+    profile_id: Option<&str>,
+    secondary_profiles: &[multi_subscription::SecondaryProfile<'_>],
 ) -> Result<Mapping> {
     settings.validate()?;
     let sets = sets.filter(|view| !view.bindings.is_empty());
@@ -1515,7 +1566,12 @@ pub fn runtime_config_mapping_with_extensions(
         )?;
     }
     if !settings.browser_site_rules.is_empty() {
-        crate::rule_manager::apply_browser_site_rules(&mut map, &settings.browser_site_rules)?;
+        crate::rule_manager::apply_browser_site_rules_with_context(
+            &mut map,
+            &settings.browser_site_rules,
+            profile_id,
+            secondary_profiles,
+        )?;
     }
     // Preserve the rule admission default used before Meow 0.30.0-f3.
     let strict = map.entry(Value::from("strict")).or_insert(Value::Null);
@@ -3784,20 +3840,23 @@ mod bounded_profile_tests {
         .unwrap();
         let settings = Settings {
             browser_site_rules: vec![
-                crate::rule_manager::CustomRule {
+                crate::rule_manager::BrowserSiteRule {
                     id: uuid::Uuid::new_v4().to_string(),
                     rule: "DOMAIN-SUFFIX,github.com,DIRECT".into(),
                     enabled: true,
+                    target: None,
                 },
-                crate::rule_manager::CustomRule {
+                crate::rule_manager::BrowserSiteRule {
                     id: uuid::Uuid::new_v4().to_string(),
                     rule: "DOMAIN-SUFFIX,only-sub.example,Proxy".into(),
                     enabled: true,
+                    target: None,
                 },
-                crate::rule_manager::CustomRule {
+                crate::rule_manager::BrowserSiteRule {
                     id: uuid::Uuid::new_v4().to_string(),
                     rule: "DOMAIN-SUFFIX,disabled.example,REJECT".into(),
                     enabled: false,
+                    target: None,
                 },
             ],
             ..Settings::default()
@@ -3859,5 +3918,90 @@ mod bounded_profile_tests {
             builtin_rules,
             vec!["DOMAIN-SUFFIX,github.com,DIRECT", "MATCH,DIRECT"]
         );
+    }
+
+    #[test]
+    fn browser_site_rules_synthesize_secondary_profile_and_node_targets() {
+        use crate::application_rules::{Target, TargetKind};
+        let primary_raw = "proxies:\n  - { name: P1, type: http, server: 127.0.0.1, port: 8080 }\nproxy-groups:\n  - { name: Proxy, type: select, proxies: [P1] }\nrules:\n  - MATCH,Proxy\n";
+        let sec_raw = "proxies:\n  - { name: SecNode, type: http, server: 127.0.0.2, port: 8081 }\nproxy-groups:\n  - { name: SecGroup, type: select, proxies: [SecNode] }\nrules:\n  - MATCH,SecGroup\n";
+        let sec_id = "22345678-1234-4234-8234-123456789abc";
+        let sec_targets = crate::desktop_application_rules::targets_with_context(
+            primary_raw,
+            &[],
+            &[multi_subscription::SecondaryProfile {
+                id: sec_id,
+                name: "SecSub",
+                raw: sec_raw,
+            }],
+        )
+        .unwrap();
+        let profile_target = sec_targets
+            .iter()
+            .find(|t| t.kind == TargetKind::Profile && t.profile_id == sec_id)
+            .cloned()
+            .unwrap();
+        let sec_node_target = sec_targets
+            .iter()
+            .find(|t| t.kind == TargetKind::Node && t.profile_id == sec_id && t.name == "SecNode")
+            .cloned()
+            .unwrap();
+
+        let settings = Settings {
+            browser_site_rules: vec![
+                crate::rule_manager::BrowserSiteRule {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    rule: "DOMAIN-SUFFIX,claude.ai,SecSub".into(),
+                    enabled: true,
+                    target: Some(profile_target),
+                },
+                crate::rule_manager::BrowserSiteRule {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    rule: "DOMAIN,api.openai.com,SecNode".into(),
+                    enabled: true,
+                    target: Some(Target {
+                        kind: TargetKind::Node,
+                        name: sec_node_target.name,
+                        provider: String::new(),
+                        fingerprint: sec_node_target.fingerprint,
+                        profile_id: sec_id.into(),
+                    }),
+                },
+            ],
+            ..Settings::default()
+        };
+
+        let compiled: Value = yaml_serde::from_str(
+            &runtime_config_with_secondary(
+                primary_raw,
+                &settings,
+                None,
+                false,
+                None,
+                None,
+                None,
+                Some("11111111-1234-4234-8234-123456789abc"),
+                &[multi_subscription::SecondaryProfile {
+                    id: sec_id,
+                    name: "SecSub",
+                    raw: sec_raw,
+                }],
+            )
+            .unwrap(),
+        )
+        .unwrap();
+
+        let rules: Vec<&str> = compiled["rules"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert_eq!(rules.len(), 3);
+        assert!(rules[0].starts_with("DOMAIN-SUFFIX,claude.ai,peko-sub-"));
+        assert!(rules[0].ends_with("-entry"));
+        assert!(rules[1].starts_with("DOMAIN,api.openai.com,peko-sub-"));
+        assert!(rules[1].ends_with("-SecNode"));
+        assert_eq!(rules[2], "MATCH,Proxy");
     }
 }

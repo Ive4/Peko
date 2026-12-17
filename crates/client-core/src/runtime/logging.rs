@@ -34,6 +34,7 @@ pub fn display(message: &str, language: crate::config::Language) -> Cow<'_, str>
             "Rules validated and saved; original subscription retained"
         }
         "订阅附加规则已保存并应用" => "Additional subscription rules saved and applied",
+        "应用规则已保存并应用" => "Application rules saved and applied",
         "配置已导入/更新" => "Configuration imported or updated",
         "Claude 保护已启用：TUN、模式与节点锁定、代理 DoH；原设置恢复记录已保存" => {
             "Claude protection enabled; TUN, mode and node locked; proxy DoH active; original settings saved"
@@ -88,6 +89,21 @@ pub fn display(message: &str, language: crate::config::Language) -> Cow<'_, str>
                     "[Client] Claude protection restored; original settings retained; node {node}"
                 )
                 .into();
+            }
+            for (prefix_zh, prefix_en) in [
+                ("保存应用规则失败（", "Failed to save application rules ("),
+                (
+                    "应用接管范围保存失败（",
+                    "Failed to apply application capture scope (",
+                ),
+                ("配置提交失败（", "Failed to commit configuration ("),
+            ] {
+                if let Some(rest) = body.strip_prefix(prefix_zh)
+                    && let Some((stage, detail)) = rest.split_once("）：")
+                {
+                    let detail = crate::error_message::localize(detail, language);
+                    return format!("[Client] {prefix_en}{stage}): {detail}").into();
+                }
             }
             for (prefix, translated) in [
                 ("代理恢复失败：", "Proxy recovery failed: "),
@@ -315,6 +331,17 @@ mod tests {
             );
             assert_eq!(display(&original, Language::SimplifiedChinese), original);
         }
+        assert_eq!(
+            display("[客户端] 应用规则已保存并应用", Language::English),
+            "[Client] Application rules saved and applied"
+        );
+        assert_eq!(
+            display(
+                "[客户端] 保存应用规则失败（commit_and_reload）：Meow API 返回 400 Bad Request: invalid rule",
+                Language::English
+            ),
+            "[Client] Failed to save application rules (commit_and_reload): Meow API HTTP 400 Bad Request: invalid rule"
+        );
     }
 
     #[test]

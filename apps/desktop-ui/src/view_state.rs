@@ -152,6 +152,7 @@ view_state! {
     (get_scroll_dialog, set_scroll_dialog),
     (get_scroll_navigation, set_scroll_navigation),
     (get_scroll_traffic, set_scroll_traffic),
+    (get_scroll_plugins, set_scroll_plugins),
 }
 
 #[cfg(test)]

@@ -49,14 +49,34 @@ const PROBE_REQUEST_TIMEOUT: Duration = if cfg!(test) {
 const CONTROLLER_PROBE_TIMEOUT: Duration = PROBE_REQUEST_TIMEOUT;
 const CONTROLLER_READ_FIRST_TIMEOUT: Duration = Duration::from_millis(3500);
 const CONTROLLER_READ_RETRY_TIMEOUT: Duration = Duration::from_millis(1500);
-const CONTROLLER_RELOAD_TIMEOUT: Duration = Duration::from_secs(5);
+const CONTROLLER_RELOAD_TIMEOUT: Duration = Duration::from_secs(15);
+const CONTROLLER_TUN_START_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Debug)]
-struct ApiResponseError(reqwest::StatusCode);
+struct ApiResponseError {
+    status: reqwest::StatusCode,
+    detail: Option<String>,
+}
+
+impl ApiResponseError {
+    pub(super) fn status(status: reqwest::StatusCode) -> Self {
+        Self {
+            status,
+            detail: None,
+        }
+    }
+
+    fn with_detail(status: reqwest::StatusCode, detail: Option<String>) -> Self {
+        Self { status, detail }
+    }
+}
 
 impl std::fmt::Display for ApiResponseError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "Meow API 返回 {}", self.0)
+        match &self.detail {
+            Some(detail) => write!(formatter, "Meow API 返回 {}: {detail}", self.status),
+            None => write!(formatter, "Meow API 返回 {}", self.status),
+        }
     }
 }
 
@@ -65,7 +85,7 @@ impl std::error::Error for ApiResponseError {}
 pub fn response_status(error: &anyhow::Error) -> Option<u16> {
     error
         .downcast_ref::<ApiResponseError>()
-        .map(|error| error.0.as_u16())
+        .map(|error| error.status.as_u16())
 }
 
 // Backpressure bounds queued response chunks. Dropping the request closes the
@@ -161,6 +181,13 @@ pub struct ConfigStatus {
 pub struct TunStatus {
     #[serde(default)]
     pub enable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ValidateConfigOutcome {
+    Valid,
+    Rejected(String),
+    Unsupported,
 }
 
 /// Header polling needs only the current selection, not members or delay history.
@@ -462,10 +489,17 @@ fn group_depends_on_pending<'a>(
     false
 }
 
+fn is_non_dialable_control_kind(kind: &str) -> bool {
+    matches!(
+        kind.to_ascii_lowercase().as_str(),
+        "reject" | "rejectdrop" | "pass" | "compatible" | "dns" | "rematch"
+    )
+}
+
 fn delay_eligible(proxies: &Proxies, name: &Text, direct: bool) -> bool {
     proxies.proxies.get(name.as_str()).is_none_or(|p| {
-        !matches!(p.kind.as_str(), "Reject" | "Pass" | "Compatible")
-            && (direct || p.kind != "Direct")
+        !is_non_dialable_control_kind(p.kind.as_str())
+            && (direct || !p.kind.eq_ignore_ascii_case("direct"))
     })
 }
 
@@ -493,10 +527,8 @@ fn delay_all_roots(proxies: &Proxies) -> Vec<Text> {
         .filter(|name| {
             proxies.proxies.get(name.as_str()).is_none_or(|proxy| {
                 (proxy.all.is_empty() || automatic(proxy))
-                    && !matches!(
-                        proxy.kind.as_str(),
-                        "Direct" | "Reject" | "Compatible" | "Pass"
-                    )
+                    && !is_non_dialable_control_kind(proxy.kind.as_str())
+                    && !proxy.kind.eq_ignore_ascii_case("direct")
             })
         })
         .cloned()
@@ -624,10 +656,8 @@ fn recovery_targets(proxies: &Proxies) -> std::collections::BTreeSet<Text> {
         .filter(|name| {
             proxies.proxies.get(name.as_str()).is_none_or(|proxy| {
                 proxy.all.is_empty()
-                    && !matches!(
-                        proxy.kind.as_str(),
-                        "Direct" | "Reject" | "Compatible" | "Pass"
-                    )
+                    && !is_non_dialable_control_kind(proxy.kind.as_str())
+                    && !proxy.kind.eq_ignore_ascii_case("direct")
             })
         })
         .cloned()
@@ -1012,11 +1042,38 @@ impl Api {
             .context(first)
             .context("Meow 控制查询失败，已用新连接重试一次")
     }
+    async fn read_bounded_json_message(mut response: reqwest::Response) -> Option<String> {
+        const MAX_ERROR_BODY: usize = 4096;
+        let mut body = Vec::new();
+        while body.len() < MAX_ERROR_BODY {
+            match response.chunk().await {
+                Ok(Some(chunk)) => {
+                    let remaining = MAX_ERROR_BODY - body.len();
+                    body.extend_from_slice(&chunk[..chunk.len().min(remaining)]);
+                }
+                Ok(None) | Err(_) => break,
+            }
+        }
+        serde_json::from_slice::<Value>(&body)
+            .ok()
+            .and_then(|value| {
+                value
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .map(ToOwned::to_owned)
+            })
+    }
+
     async fn checked(response: reqwest::Response) -> Result<reqwest::Response> {
         let status = response.status();
         if !status.is_success() {
-            // Do not include arbitrary server bodies or subscription URLs in diagnostics.
-            return Err(ApiResponseError(status).into());
+            let detail = Self::read_bounded_json_message(response)
+                .await
+                .map(|message| {
+                    crate::support::sanitize_single_line_detail(&message, &[], true, 240)
+                })
+                .filter(|cleaned| !cleaned.is_empty() && cleaned != "[已隐藏含凭据的日志行]");
+            return Err(ApiResponseError::with_detail(status, detail).into());
         }
         Ok(response)
     }
@@ -1168,20 +1225,94 @@ impl Api {
     }
 
     pub async fn patch_tun(&self, enabled: bool) -> Result<()> {
-        // The core may spend five minutes starting a native adapter. Config
-        // mutations run in its serialized lane even if the caller disconnects.
+        // Cold-starting a native TUN adapter can take longer than ordinary config
+        // mutations; keep teardown/ordinary reloads bounded. Config mutations
+        // still run in the core's serialized lane if the caller disconnects.
+        let started = Instant::now();
         Self::checked(
             self.request(Method::PATCH, self.url(&["configs"])?)
-                .timeout(Duration::from_secs(320))
+                .timeout(if enabled {
+                    CONTROLLER_TUN_START_TIMEOUT
+                } else {
+                    CONTROLLER_RELOAD_TIMEOUT
+                })
                 .json(&json!({"tun": {"enable": enabled}}))
                 .send()
-                .await?,
+                .await
+                .with_context(|| {
+                    format!(
+                        "PATCH /configs (tun={enabled}) elapsed={}ms",
+                        started.elapsed().as_millis()
+                    )
+                })?,
         )
         .await?;
         Ok(())
     }
 
+    pub async fn validate_config(&self, payload: &str) -> Result<ValidateConfigOutcome> {
+        #[derive(Serialize)]
+        struct Payload {
+            payload: String,
+        }
+        let started = Instant::now();
+        let response = self
+            .request(Method::POST, self.url(&["configs", "validate"])?)
+            .timeout(CONTROLLER_RELOAD_TIMEOUT)
+            .json(&Payload {
+                payload: STANDARD.encode(payload),
+            })
+            .send()
+            .await
+            .with_context(|| {
+                format!(
+                    "POST /configs/validate elapsed={}ms",
+                    started.elapsed().as_millis()
+                )
+            })?;
+        let status = response.status();
+        if status.is_success() {
+            return Ok(ValidateConfigOutcome::Valid);
+        }
+        if matches!(
+            status,
+            reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::METHOD_NOT_ALLOWED
+        ) {
+            return Ok(ValidateConfigOutcome::Unsupported);
+        }
+        if matches!(
+            status,
+            reqwest::StatusCode::BAD_REQUEST | reqwest::StatusCode::UNPROCESSABLE_ENTITY
+        ) {
+            let message = Self::read_bounded_json_message(response)
+                .await
+                .filter(|message| !message.trim().is_empty())
+                .unwrap_or_else(|| status.to_string());
+            return Ok(ValidateConfigOutcome::Rejected(message));
+        }
+        Err(ApiResponseError::status(status).into())
+    }
+
     pub async fn reload(&self, payload: &str) -> Result<()> {
+        self.reload_with_timeout(payload, CONTROLLER_RELOAD_TIMEOUT)
+            .await
+    }
+
+    /// `starting_tun` must be `true` only when the reload itself cold-starts a
+    /// native TUN adapter (`false -> true`), not for updates while TUN is already on.
+    pub async fn reload_for_tun(&self, payload: &str, starting_tun: bool) -> Result<()> {
+        self.reload_with_timeout(
+            payload,
+            if starting_tun {
+                CONTROLLER_TUN_START_TIMEOUT
+            } else {
+                CONTROLLER_RELOAD_TIMEOUT
+            },
+        )
+        .await
+    }
+
+    async fn reload_with_timeout(&self, payload: &str, timeout: Duration) -> Result<()> {
         #[derive(Serialize)]
         struct Payload {
             payload: String,
@@ -1192,7 +1323,7 @@ impl Api {
         let started = Instant::now();
         Self::checked(
             self.request(Method::PUT, url)
-                .timeout(CONTROLLER_RELOAD_TIMEOUT)
+                .timeout(timeout)
                 .json(&Payload {
                     payload: STANDARD.encode(payload),
                 })
@@ -3047,7 +3178,8 @@ rules: ['MATCH,group']\n";
             CONTROLLER_READ_FIRST_TIMEOUT + CONTROLLER_READ_RETRY_TIMEOUT,
             Duration::from_secs(5)
         );
-        assert_eq!(CONTROLLER_RELOAD_TIMEOUT, Duration::from_secs(5));
+        assert_eq!(CONTROLLER_RELOAD_TIMEOUT, Duration::from_secs(15));
+        assert_eq!(CONTROLLER_TUN_START_TIMEOUT, Duration::from_secs(60));
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -3075,13 +3207,107 @@ rules: ['MATCH,group']\n";
         );
 
         let started = std::time::Instant::now();
-        let reload_result = api.reload("mode: rule\n").await;
+        let reload_result = api
+            .reload_with_timeout("mode: rule\n", Duration::from_millis(500))
+            .await;
         assert!(reload_result.is_err());
         assert!(
-            started.elapsed() < Duration::from_secs(7),
+            started.elapsed() < Duration::from_secs(2),
             "core reload waited {:?}",
             started.elapsed()
         );
+    }
+
+    #[tokio::test]
+    async fn reload_for_tun_honors_extended_timeout_past_client_default() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            for _ in 0..2 {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 4096];
+                let _ = socket.read(&mut buf).await.unwrap();
+                tokio::time::sleep(Duration::from_millis(5200)).await;
+                let _ = socket
+                    .write_all(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n")
+                    .await;
+            }
+        });
+        let api = Api::new(&Settings {
+            controller_port: port,
+            secret: "test-secret".into(),
+            ..Settings::default()
+        })
+        .unwrap();
+
+        // Both ordinary reload (15s) and TUN cold-start reload (60s) outlive the 5s default client timeout.
+        api.reload_for_tun("mode: rule\n", true).await.unwrap();
+        api.reload("mode: rule\n").await.unwrap();
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn checked_extracts_sanitized_json_message_and_drops_non_json_or_secret_bodies() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let responses = [
+            (
+                "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n",
+                r#"{"message":"invalid rule at C:\\Users\\alice\\app.exe via https://sub.example/list?key=abc"}"#,
+            ),
+            (
+                "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/html\r\n",
+                "<html><body>secret upstream html</body></html>",
+            ),
+            (
+                "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\n",
+                r#"{"message":"Authorization: Bearer secret-token"}"#,
+            ),
+        ];
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            for (head, body) in responses {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 4096];
+                let _ = socket.read(&mut buf).await.unwrap();
+                let payload = format!("{head}Content-Length: {}\r\n\r\n{body}", body.len());
+                let _ = socket.write_all(payload.as_bytes()).await;
+            }
+        });
+        let api = Api::new(&Settings {
+            controller_port: port,
+            secret: "test-secret".into(),
+            ..Settings::default()
+        })
+        .unwrap();
+
+        let err_json = api.reload("mode: rule\n").await.unwrap_err();
+        assert_eq!(response_status(&err_json), Some(400));
+        let text = err_json.to_string();
+        assert!(
+            text.starts_with("Meow API 返回 400 Bad Request: "),
+            "{text}"
+        );
+        assert!(text.contains("<app-path>"), "{text}");
+        assert!(text.contains("https://sub.example/"), "{text}");
+        assert!(!text.contains("alice"), "{text}");
+        assert!(!text.contains("key=abc"), "{text}");
+
+        let err_html = api.reload("mode: rule\n").await.unwrap_err();
+        assert_eq!(response_status(&err_html), Some(500));
+        assert_eq!(
+            err_html.to_string(),
+            "Meow API 返回 500 Internal Server Error"
+        );
+
+        let err_secret = api.reload("mode: rule\n").await.unwrap_err();
+        assert_eq!(response_status(&err_secret), Some(403));
+        assert_eq!(err_secret.to_string(), "Meow API 返回 403 Forbidden");
+
+        server.await.unwrap();
     }
 
     #[test]
@@ -3733,7 +3959,7 @@ rules: ['MATCH,group']\n";
     #[test]
     fn delay_targets_match_group_auto_node_and_all_rules() {
         let proxies: Proxies = serde_json::from_str(
-            r#"{"proxies":{"Proxy":{"type":"Selector","now":"Auto","all":["Auto","Sub","a","DIRECT","REJECT","PASS","COMPATIBLE"]},"Auto":{"type":"URLTest","now":"b","all":["b","DIRECT","REJECT"]},"Sub":{"type":"Selector","now":"c","all":["c"]},"a":{"type":"Shadowsocks"},"b":{"type":"Trojan"},"c":{"type":"VMess"},"DIRECT":{"type":"Direct"},"REJECT":{"type":"Reject"},"PASS":{"type":"Pass"},"COMPATIBLE":{"type":"Compatible"}}}"#,
+            r#"{"proxies":{"Proxy":{"type":"Selector","now":"Auto","all":["Auto","Sub","a","DIRECT","REJECT","REJECT-DROP","PASS","COMPATIBLE","DNS","peko-sub-a89b562e-entry"]},"Auto":{"type":"URLTest","now":"b","all":["b","DIRECT","REJECT","peko-sub-a89b562e-entry"]},"Sub":{"type":"Selector","now":"c","all":["c"]},"a":{"type":"Shadowsocks"},"b":{"type":"Trojan"},"c":{"type":"VMess"},"DIRECT":{"type":"Direct"},"REJECT":{"type":"Reject"},"REJECT-DROP":{"type":"RejectDrop"},"PASS":{"type":"Pass"},"COMPATIBLE":{"type":"Compatible"},"DNS":{"type":"Dns"},"peko-sub-a89b562e-entry":{"type":"Rematch"}}}"#,
         )
         .unwrap();
         let set = |items: &[&str]| {
@@ -3758,5 +3984,68 @@ rules: ['MATCH,group']\n";
         assert_eq!(delay_node_targets(&proxies, ""), set(&[]));
         assert_eq!(delay_group_targets(&proxies, "Missing"), set(&[]));
         assert_eq!(delay_all_targets(&proxies), set(&["Auto", "a", "b", "c"]));
+        let recovery: std::collections::BTreeSet<String> = recovery_targets(&proxies)
+            .into_iter()
+            .map(|name| name.to_string())
+            .collect();
+        assert_eq!(recovery, set(&["a", "b", "c"]));
+    }
+
+    #[tokio::test]
+    async fn validate_config_handles_valid_rejected_unsupported_and_server_error() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let responses = [
+            ("HTTP/1.1 204 No Content\r\n", ""),
+            (
+                "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n",
+                r#"{"message":"rules[0]: missing proxy"}"#,
+            ),
+            ("HTTP/1.1 404 Not Found\r\n", ""),
+            ("HTTP/1.1 500 Internal Server Error\r\n", ""),
+        ];
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            for (head, body) in responses {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 4096];
+                let _ = socket.read(&mut buf).await.unwrap();
+                let payload = format!("{head}Content-Length: {}\r\n\r\n{body}", body.len());
+                let _ = socket.write_all(payload.as_bytes()).await;
+            }
+        });
+        let api = Api::new(&Settings {
+            controller_port: port,
+            secret: "test-secret".into(),
+            ..Settings::default()
+        })
+        .unwrap();
+
+        assert_eq!(
+            api.validate_config("rules: ['MATCH,DIRECT']\n")
+                .await
+                .unwrap(),
+            ValidateConfigOutcome::Valid
+        );
+        assert_eq!(
+            api.validate_config("rules: ['MATCH,Missing']\n")
+                .await
+                .unwrap(),
+            ValidateConfigOutcome::Rejected("rules[0]: missing proxy".into())
+        );
+        assert_eq!(
+            api.validate_config("rules: ['MATCH,DIRECT']\n")
+                .await
+                .unwrap(),
+            ValidateConfigOutcome::Unsupported
+        );
+        let server_err = api
+            .validate_config("rules: ['MATCH,DIRECT']\n")
+            .await
+            .unwrap_err();
+        assert_eq!(response_status(&server_err), Some(500));
+
+        server.await.unwrap();
     }
 }

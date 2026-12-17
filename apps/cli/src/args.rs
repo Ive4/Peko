@@ -225,18 +225,50 @@ pub static COMMANDS: &[Spec] = &[
     command!(
         "plugin list",
         help_describe_plugin_list,
-        "plugin list",
+        "plugin list [--kind all|import|browser|generic]",
         0,
         0,
-        ""
+        "kind"
     ),
     command!(
         "plugin install",
         help_describe_plugin_install,
-        "plugin install SOURCE",
+        "plugin install SOURCE [--ref REF] [--track latest|branch|tag|commit] [--kind auto|import|browser|generic] [--id ID] [--enable]",
+        1,
+        1,
+        "ref track kind id enable"
+    ),
+    command!(
+        "plugin check",
+        help_describe_plugin_check,
+        "plugin check [PLUGIN_ID]",
+        0,
+        1,
+        ""
+    ),
+    command!(
+        "plugin update",
+        help_describe_plugin_update,
+        "plugin update [PLUGIN_ID] [--all] [--force] [--enable]",
+        0,
+        1,
+        "all force enable"
+    ),
+    command!(
+        "plugin refs",
+        help_describe_plugin_refs,
+        "plugin refs PLUGIN_ID",
         1,
         1,
         ""
+    ),
+    command!(
+        "plugin switch",
+        help_describe_plugin_switch,
+        "plugin switch PLUGIN_ID [REF] [--track latest|branch|tag|commit] [--enable]",
+        1,
+        2,
+        "track enable"
     ),
     command!(
         "plugin approve",
@@ -1011,7 +1043,7 @@ pub static COMMANDS: &[Spec] = &[
 
 const GLOBAL: &str =
     "help version json jsonl timeout data-dir resources user yes show-secrets quiet no-color lang";
-pub(crate) const VALUES: &str = "timeout data-dir resources user lang filter name source age-key-file output sort limit offset group profile position interval level shell url host category fix-id count interval-ms seconds max-bytes max-hops type method view revision state format behavior target scope input fields-json clear-secret event preset proxy direct reject extension-id";
+pub(crate) const VALUES: &str = "timeout data-dir resources user lang filter name source age-key-file output sort limit offset group profile position interval level shell url host category fix-id count interval-ms seconds max-bytes max-hops type method view revision state format behavior target scope input fields-json clear-secret event preset proxy direct reject extension-id kind ref track id";
 
 #[derive(Debug)]
 pub struct Usage(pub String);
@@ -1298,6 +1330,62 @@ fn validate(args: &Args) -> Result<()> {
             }
             if let Some(value) = args.positional.get(1) {
                 enum_value(value, &["on", "off"])?;
+            }
+        }
+        "plugin list" => {
+            if let Some(kind) = args.get("kind") {
+                enum_value(kind, &["all", "import", "browser", "generic"])?;
+            }
+        }
+        "plugin install" => {
+            if let Some(kind) = args.get("kind") {
+                enum_value(kind, &["auto", "import", "browser", "generic"])?;
+            }
+            if let Some(track) = args.get("track") {
+                enum_value(track, &["latest", "branch", "tag", "commit"])?;
+                if track != "latest" {
+                    let has_inline_ref = args.positional[0].contains('@');
+                    ensure!(
+                        args.get("ref").is_some() || has_inline_ref,
+                        "{}",
+                        language.text(
+                            "--track 为 branch、tag 或 commit 时请通过 --ref 或 SOURCE@REF 指定版本",
+                            "Specify --ref or SOURCE@REF when --track is branch, tag, or commit"
+                        )
+                    );
+                }
+            }
+        }
+        "plugin update" => ensure!(
+            !(args.flag("all") && !args.positional.is_empty()),
+            "{}",
+            language.text(
+                "plugin update 不能同时指定插件 ID 与 --all",
+                "plugin update accepts either a plugin ID or --all, not both"
+            )
+        ),
+        "plugin switch" => {
+            if let Some(track) = args.get("track") {
+                enum_value(track, &["latest", "branch", "tag", "commit"])?;
+                if track != "latest" {
+                    ensure!(
+                        args.positional.len() == 2,
+                        "{}",
+                        language.text(
+                            "请指定目标分支、标签或提交哈希",
+                            "Specify the target branch, tag, or commit SHA"
+                        )
+                    );
+                }
+            } else {
+                ensure!(
+                    args.positional.len() == 2,
+                    "{}",
+                    language.text(
+                        "请指定目标版本（如 v1.0.0、main）或使用 --track latest",
+                        "Specify a target ref (e.g. v1.0.0, main) or pass --track latest"
+                    )
+                );
             }
         }
         "plugin test" => {
@@ -1743,6 +1831,12 @@ fn option_help(key: &str, command: &str, language: Language) -> String {
         "clear-session" => messages::help_option_clear_session(language),
         "refresh" => messages::help_option_plugin_refresh(language),
         "event" => messages::help_option_event(language),
+        "kind" => messages::help_option_plugin_kind(language),
+        "ref" => messages::help_option_plugin_ref(language),
+        "track" => messages::help_option_plugin_track(language),
+        "id" => messages::help_option_plugin_id(language),
+        "enable" => messages::help_option_plugin_enable(language),
+        "force" => messages::help_option_plugin_force(language),
         "clear-age-key" => messages::help_option_clear_age_key(language),
         "all" => messages::help_option_all(language),
         "group" => messages::help_option_group(language),
@@ -1996,6 +2090,11 @@ pub(crate) fn option_values(path: &str, option: &str) -> &'static [&'static str]
         "format" if path == "rule-set apply-scheme" => &["mrs", "text"],
         "behavior" if path == "rule-set import" => &["domain", "ipcidr", "classical"],
         "view" if path == "profile source" => &["original", "runtime"],
+        "kind" if path == "plugin list" => &["all", "import", "browser", "generic"],
+        "kind" if path == "plugin install" => &["auto", "import", "browser", "generic"],
+        "track" if matches!(path, "plugin install" | "plugin switch") => {
+            &["latest", "branch", "tag", "commit"]
+        }
         "event" if path == "plugin test" => &["import", "refresh", "before_activate", "reauth"],
         "state" if path == "config override apply" => &["on", "off"],
         "lang" => LanguagePreference::TAGS,
@@ -2489,5 +2588,41 @@ fn rule_set_commands_require_target_and_profile() {
     assert_eq!(
         complete(&["plugin".into(), "test".into(), "--event".into(), "".into()]),
         "before_activate\nimport\nreauth\nrefresh\n"
+    );
+
+    let plist = check("plugin list --kind browser").unwrap();
+    assert_eq!(plist.path, "plugin list");
+    assert_eq!(plist.get("kind"), Some("browser"));
+    assert!(check("plugin list --kind unknown").is_err());
+
+    let pinstall = check(
+        "plugin install chrome --track tag --ref v1.0.0 --kind browser --id peko.chrome --enable",
+    )
+    .unwrap();
+    assert_eq!(pinstall.path, "plugin install");
+    assert_eq!(pinstall.get("track"), Some("tag"));
+    assert_eq!(pinstall.get("ref"), Some("v1.0.0"));
+    assert_eq!(pinstall.get("kind"), Some("browser"));
+    assert_eq!(pinstall.get("id"), Some("peko.chrome"));
+    assert!(pinstall.flag("enable"));
+    assert!(check("plugin install ive4/demo --track branch").is_err());
+    assert!(check("plugin install ive4/demo@dev --track branch").is_ok());
+
+    assert!(check("plugin check").is_ok());
+    assert!(check("plugin check peko.chrome-extension").is_ok());
+    assert!(check("plugin update --all --force --enable").is_ok());
+    assert!(check("plugin update peko.chrome-extension --all").is_err());
+    assert!(check("plugin refs peko.chrome-extension").is_ok());
+    assert!(check("plugin switch peko.chrome-extension --track latest").is_ok());
+    assert!(check("plugin switch peko.chrome-extension v1.1.0 --track tag --enable").is_ok());
+    assert!(check("plugin switch peko.chrome-extension").is_err());
+    assert_eq!(
+        complete(&[
+            "plugin".into(),
+            "switch".into(),
+            "--track".into(),
+            "".into()
+        ]),
+        "branch\ncommit\nlatest\ntag\n"
     );
 }

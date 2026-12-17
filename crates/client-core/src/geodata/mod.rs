@@ -19,6 +19,7 @@ pub(crate) const RELEASE_ASSETS: [(&str, &str); 4] = [
     ("GeoLite2-ASN.mmdb", "ASN.mmdb"),
 ];
 pub const MANIFEST: &str = "geodata.json";
+const VERIFIED_STAMP: &str = "geo-verified.json";
 const JOURNAL: &str = "geo-transaction.json";
 const COMMITTED_SUFFIX: &str = ".committed";
 const LIMIT: u64 = 128 * 1024 * 1024;
@@ -200,6 +201,107 @@ pub fn localize_status(status: &str, language: crate::config::Language) -> Strin
     format!("{prefix}Data version: {version}\nLast updated locally: {updated}")
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct GeoFileStamp {
+    name: String,
+    size: u64,
+    modified_secs: u64,
+    modified_nanos: u32,
+    sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct GeoVerifiedStamp {
+    schema: u32,
+    version: String,
+    updated: u64,
+    source: GeoSource,
+    files: Vec<GeoFileStamp>,
+}
+
+fn file_mtime_parts(meta: &std::fs::Metadata) -> Option<(u64, u32)> {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| (d.as_secs(), d.subsec_nanos()))
+}
+
+fn write_verified_stamp(directory: &Path, manifest: &GeoManifest) {
+    let mut files = Vec::with_capacity(GEO_FILES.len());
+    for name in GEO_FILES {
+        let Some(record) = manifest.files.iter().find(|f| f.name == name) else {
+            return;
+        };
+        let Ok(meta) = std::fs::symlink_metadata(directory.join(name)) else {
+            return;
+        };
+        if meta.file_type().is_symlink() || !meta.is_file() || meta.len() != record.size {
+            return;
+        }
+        let Some((modified_secs, modified_nanos)) = file_mtime_parts(&meta) else {
+            return;
+        };
+        files.push(GeoFileStamp {
+            name: record.name.clone(),
+            size: record.size,
+            modified_secs,
+            modified_nanos,
+            sha256: record.sha256.clone(),
+        });
+    }
+    let stamp = GeoVerifiedStamp {
+        schema: 1,
+        version: manifest.version.clone(),
+        updated: manifest.updated,
+        source: manifest.source,
+        files,
+    };
+    if let Ok(bytes) = serde_json::to_vec(&stamp) {
+        let _ = atomic_write(&directory.join(VERIFIED_STAMP), &bytes);
+    }
+}
+
+fn verify_geo_fast(directory: &Path) -> Result<GeoManifest> {
+    let manifest = read_manifest(directory)?;
+    if manifest.files.len() == GEO_FILES.len()
+        && let Ok(stamp_bytes) = std::fs::read(directory.join(VERIFIED_STAMP))
+        && let Ok(stamp) = serde_json::from_slice::<GeoVerifiedStamp>(&stamp_bytes)
+        && stamp.schema == 1
+        && stamp.version == manifest.version
+        && stamp.updated == manifest.updated
+        && stamp.source == manifest.source
+        && stamp.files.len() == GEO_FILES.len()
+        && GEO_FILES.iter().all(|name| {
+            let Some(record) = manifest.files.iter().find(|f| f.name == *name) else {
+                return false;
+            };
+            let Some(stamped) = stamp.files.iter().find(|f| f.name == *name) else {
+                return false;
+            };
+            if record.size == 0
+                || record.size > LIMIT
+                || stamped.size != record.size
+                || stamped.sha256 != record.sha256
+            {
+                return false;
+            }
+            std::fs::symlink_metadata(directory.join(name)).is_ok_and(|meta| {
+                !meta.file_type().is_symlink()
+                    && meta.is_file()
+                    && meta.len() == record.size
+                    && file_mtime_parts(&meta)
+                        == Some((stamped.modified_secs, stamped.modified_nanos))
+            })
+        })
+    {
+        return Ok(manifest);
+    }
+
+    let verified = verify_geo(directory)?;
+    write_verified_stamp(directory, &verified);
+    Ok(verified)
+}
+
 pub fn verify_geo(directory: &Path) -> Result<GeoManifest> {
     let manifest = read_manifest(directory)?;
     if manifest.files.len() != GEO_FILES.len() {
@@ -289,7 +391,7 @@ pub fn seed_with_warnings(
             return Err(error);
         }
     };
-    let previous = verify_geo(runtime).ok();
+    let previous = verify_geo_fast(runtime).ok();
     if let Some(current) = &previous
         && !should_upgrade(resources, current, allow_upgrade)
     {
@@ -314,6 +416,7 @@ pub fn seed_with_warnings(
         begin_install(resources, runtime)?;
         let installed = verify_geo(runtime)?;
         warnings.extend(commit_with_warnings(runtime)?);
+        write_verified_stamp(runtime, &installed);
         Ok::<_, anyhow::Error>(installed)
     })();
     match result {
@@ -1955,5 +2058,32 @@ mod tests {
         // Zero disables scheduled Geo updates.
         settings.geo_update_interval_minutes = 0;
         assert!(!schedule.due(&settings, &manifest, 1000 + day * 10));
+    }
+
+    #[test]
+    fn fast_geo_stamp_skips_rehash_when_unchanged_and_catches_tampering() {
+        let tmp = tempfile::tempdir().unwrap();
+        let runtime = tmp.path().join("runtime");
+        let resources = tmp.path().join("resources");
+        fixture(&runtime, b"geo-data-v1");
+        fixture(&resources, b"geo-data-v1");
+
+        // First call validates SHA-256 and writes geo-verified.json.
+        assert!(!runtime.join(VERIFIED_STAMP).exists());
+        seed(&resources, &runtime, true).unwrap();
+        assert!(runtime.join(VERIFIED_STAMP).exists());
+
+        // Second call hits the fast stamp without touching content.
+        seed(&resources, &runtime, true).unwrap();
+        assert!(verify_geo_fast(&runtime).is_ok());
+
+        // Corrupting a file triggers full SHA-256 verification failure.
+        std::fs::write(runtime.join("GeoIP.dat"), b"tampered-len-diff").unwrap();
+        assert!(verify_geo_fast(&runtime).is_err());
+
+        // Corrupting same length but different timestamp also fails full hash check.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(runtime.join("GeoIP.dat"), b"GEO-DATA-V1").unwrap();
+        assert!(verify_geo_fast(&runtime).is_err());
     }
 }

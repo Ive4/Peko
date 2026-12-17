@@ -419,10 +419,20 @@ fn desktop_application_rules_editor_preserves_draft() {
     act(Intent::ApplicationRulesSave, "", "");
     reply(Message::ApplicationRulesSaved(
         generation,
-        Err("fixture reload failed".into()),
+        Err(
+            "fixture reload failed: C:\\Users\\alice\\app.exe via https://sub.example/list?key=abc"
+                .into(),
+        ),
     ));
     present();
-    assert!(data.get_modal_error().contains("草稿已保留"));
+    let save_err = data.get_modal_error().to_string();
+    assert!(save_err.contains("草稿已保留"), "{save_err}");
+    assert!(
+        save_err.contains("fixture reload failed: <app-path> via https://sub.example/"),
+        "{save_err}"
+    );
+    assert!(!save_err.contains("alice"), "{save_err}");
+    assert!(!save_err.contains("key=abc"), "{save_err}");
     assert_eq!(data.get_application_rules_rows().row_count(), 2);
     assert!(!data.get_modal_can_accept());
     reply(Message::ApplicationRulesLoaded(
@@ -430,6 +440,7 @@ fn desktop_application_rules_editor_preserves_draft() {
         Ok(Some(original.clone())),
     ));
     present();
+    assert!(data.get_modal_error().contains("fixture reload failed"));
     assert!(data.get_modal_can_accept());
     act(Intent::ApplicationRulesSave, "", "");
     reply(Message::ApplicationRulesSaved(
@@ -641,6 +652,94 @@ fn desktop_application_rules_editor_explains_availability() {
     app.present_slint(&data, &mut models);
     assert!(data.get_application_rules_applied().is_empty());
     assert!(data.get_application_rules_dirty());
+}
+
+#[test]
+fn desktop_application_rules_unconfirmed_status_offers_reapply_recovery() {
+    use peko::control::{
+        DesktopApplicationRulesReceipt as Receipt, DesktopApplicationRulesStatus as Status,
+    };
+    use peko_client_core::protection::{Previous, Protection};
+
+    ui_testing::initialize(950, 700);
+    let window = AppWindow::new().unwrap();
+    let data = window.global::<UiData>();
+    let mut models = ViewModels::default();
+    models.attach(&data);
+    let mut app = fixture(Page::ApplicationProxy);
+    app.snapshot.tun = true;
+    app.snapshot.mode = "rule".into();
+
+    let _ = app.ui_intent(Intent::ApplicationRulesOpen, "", "");
+    let mut unconfirmed = desktop_applied_rules_document("r1");
+    unconfirmed.status = Status::RuntimeUnconfirmed;
+    unconfirmed.applied_rules_revision = None;
+    let _ = app.update(Message::ApplicationRulesLoaded(
+        1,
+        Ok(Some(unconfirmed.clone())),
+    ));
+    app.present_slint(&data, &mut models);
+    assert_eq!(data.get_application_rules_status_tone(), 2);
+    assert_eq!(data.get_application_rules_paused_action(), "reapply");
+    assert!(data.get_application_rules_applied().is_empty());
+    assert!(!data.get_application_rules_dirty());
+
+    let _ = app.ui_intent(Intent::ApplicationRulesRefresh, "reapply", "");
+    app.present_slint(&data, &mut models);
+    assert!(app.application_rules.saving());
+    assert!(data.get_application_rules_busy());
+
+    let applied = desktop_applied_rules_document("r1");
+    let receipt = Receipt {
+        profile: applied.profile.clone(),
+        source_digest: applied.source_digest.clone(),
+        rules_revision: applied.rules_revision.clone(),
+        rules: applied.rules.clone(),
+        default_target: applied.default_target.clone(),
+        default_reject_missing: applied.default_reject_missing,
+    };
+    let generation = app.application_rules.generation;
+    let _ = app.update(Message::ApplicationRulesSaved(
+        generation,
+        Ok((Some(receipt), Some(applied))),
+    ));
+    app.present_slint(&data, &mut models);
+    assert_eq!(data.get_application_rules_status_tone(), 1);
+    assert_eq!(data.get_application_rules_paused_action(), "");
+    assert_eq!(data.get_application_rules_applied(), "r1");
+    assert!(!data.get_application_rules_busy());
+
+    let mut failed = synchronized_reply(&app);
+    failed.view_revision = app.view_revision;
+    failed.snapshot = None;
+    failed.notice = Err("fixture poll failed".into());
+    let _ = app.update(Message::Finished(Box::new(failed)));
+    app.present_slint(&data, &mut models);
+    assert_eq!(data.get_application_rules_status_tone(), 2);
+    assert_eq!(data.get_application_rules_paused_action(), "unconfirmed");
+
+    let mut recovered = synchronized_reply(&app);
+    recovered.view_revision = app.view_revision;
+    let _ = app.update(Message::Finished(Box::new(recovered)));
+    let _ = app.update(Message::ApplicationRulesLoaded(2, Ok(Some(unconfirmed))));
+    app.settings.claude_protection = Some(Arc::new(Protection::new(
+        "fixture".into(),
+        "node".into(),
+        Previous {
+            mode: "rule".into(),
+            proxy_mode: ProxyMode::Off,
+            selectors: vec![],
+        },
+    )));
+    app.present_slint(&data, &mut models);
+    assert!(!data.get_application_rules_busy());
+    let _ = app.ui_intent(Intent::ApplicationRulesRefresh, "reapply", "");
+    app.present_slint(&data, &mut models);
+    assert!(!app.application_rules.saving());
+    assert!(!data.get_application_rules_busy());
+    let _ = app.ui_intent(Intent::ApplicationRulesRefresh, "", "");
+    app.present_slint(&data, &mut models);
+    assert!(data.get_application_rules_busy());
 }
 
 #[test]
@@ -1185,6 +1284,50 @@ fn desktop_application_capture_editor_waits_for_effective_state() {
     let _ = app.ui_intent(Intent::Confirm, "", "");
     app.present_slint(&data, &mut models);
     assert_eq!(data.get_modal(), 0);
+}
+
+#[test]
+fn desktop_application_capture_save_error_preserves_sanitized_detail() {
+    use peko::control::CaptureStatus;
+    use peko_client_core::application_scope::{Scope, ScopeMode};
+
+    ui_testing::initialize(950, 700);
+    let window = AppWindow::new().unwrap();
+    let data = window.global::<UiData>();
+    let mut models = ViewModels::default();
+    models.attach(&data);
+    let mut app = fixture(Page::Settings);
+    app.presentation_language = Language::English;
+
+    let _ = app.ui_intent(Intent::ApplicationCaptureOpen, "", "");
+    let _ = app.update(Message::ApplicationCaptureLoaded(
+        1,
+        Ok(Some(capture_state(
+            CaptureStatus::Stopped,
+            vec![ScopeMode::All, ScopeMode::Only, ScopeMode::Exclude],
+            None,
+            Scope::default(),
+            None,
+            1,
+            true,
+        ))),
+    ));
+    let _ = app.ui_intent(Intent::ApplicationCaptureMode, "exclude", "");
+    let generation = app.application_capture.generation;
+    let _ = app.update(Message::FilePicked(
+        desktop_view::Picker::ApplicationCapture(generation),
+        Ok(Some(std::path::PathBuf::from(r"C:\Apps\browser.exe"))),
+    ));
+    let _ = app.ui_intent(Intent::Confirm, "", "");
+    let _ = app.update(Message::ApplicationCaptureSaved(
+        generation,
+        Err(r"WFP prepare failed at C:\Users\alice\secret.exe".into()),
+    ));
+    app.present_slint(&data, &mut models);
+    let err = data.get_modal_error().to_string();
+    assert!(err.contains("Your draft was kept"), "{err}");
+    assert!(err.contains("WFP prepare failed at <app-path>"), "{err}");
+    assert!(!err.contains("alice"), "{err}");
 }
 
 #[test]
@@ -2487,7 +2630,32 @@ fn home_mode_choices_have_visible_hit_targets_and_dispatch_each_action() {
         assert_eq!(recorded[0].1.as_str(), value);
     }
     let bar = target_bounds("proxy-method-bar");
-    assert!(bar[2] >= 160.0 && bar[3] >= 32.0, "{bar:?}");
+    assert!(bar[2] >= 150.0 && bar[3] >= 32.0, "{bar:?}");
+    let mode_bounds: Vec<[f32; 4]> = ["button:规则", "button:全局", "button:直连"]
+        .into_iter()
+        .map(target_bounds)
+        .collect();
+    let proxy_bounds: Vec<[f32; 4]> = [
+        "proxy-toggle:system",
+        "proxy-toggle:tun",
+        "proxy-toggle:pac",
+    ]
+    .into_iter()
+    .map(target_bounds)
+    .collect();
+    let ref_btn = mode_bounds[0];
+    for (idx, b) in mode_bounds.iter().chain(proxy_bounds.iter()).enumerate() {
+        assert!(
+            (b[2] - ref_btn[2]).abs() <= 1.0 && (b[3] - ref_btn[3]).abs() <= 1.0,
+            "all 6 home mode/proxy buttons must have symmetric size: idx={idx} ref={ref_btn:?} b={b:?}"
+        );
+    }
+    let left_bar_width = mode_bounds[2][0] + mode_bounds[2][2] - mode_bounds[0][0] + 6.0;
+    assert!(
+        (left_bar_width - bar[2]).abs() <= 1.0 && ((ref_btn[3] + 6.0) - bar[3]).abs() <= 1.0,
+        "left mode bar ({left_bar_width}x{}) must match proxy-method-bar ({bar:?})",
+        ref_btn[3] + 6.0
+    );
     for (method, value) in [("system", "system"), ("tun", "tun"), ("pac", "pac")] {
         let key = format!("proxy-toggle:{method}");
         let bounds = target_bounds(&key);
@@ -10173,6 +10341,41 @@ fn connection_route_app_navigates_to_application_proxy_and_adds_process_rule() {
 }
 
 #[test]
+fn desktop_application_picker_add_defaults_windows_apps_to_process_name() {
+    use peko::control::DesktopApplicationRulesStatus as Status;
+    use peko::engine::RunningProcess;
+
+    ui_testing::initialize(950, 700);
+    let window = AppWindow::new().unwrap();
+    let data = window.global::<UiData>();
+    let mut models = ViewModels::default();
+    let mut app = fixture(Page::ApplicationProxy);
+    app.snapshot.tun = true;
+    app.snapshot.mode = "rule".into();
+
+    let _ = app.ui_intent(Intent::ApplicationRulesOpen, "", "");
+    let mut doc = desktop_application_document(Status::NoRules);
+    doc.rules.clear();
+    let _ = app.update(Message::ApplicationRulesLoaded(1, Ok(Some(doc))));
+    let _ = app.ui_intent(Intent::ApplicationRulesPickerToggle, "", "");
+    let winapps_path = r"C:\Program Files\WindowsApps\Example.App_1.0.0.0_x64__hash\App.exe";
+    let _ = app.update(Message::RunningProcessesLoaded(
+        1,
+        Ok(vec![RunningProcess {
+            name: "App.exe".into(),
+            path: winapps_path.into(),
+            suggested_match_dir: None,
+        }]),
+    ));
+    let _ = app.ui_intent(Intent::ApplicationRulesPickerAdd, winapps_path, "");
+    app.present_slint(&data, &mut models);
+    assert_eq!(data.get_application_rules_rows().row_count(), 1);
+    let row = data.get_application_rules_rows().row_data(0).unwrap();
+    assert_eq!(row.name.as_str(), "App.exe");
+    assert_eq!(row.match_mode, 2);
+}
+
+#[test]
 fn application_proxy_page_preserves_data_on_escape_delete_backspace_and_cancel_confirm() {
     use peko::control::CaptureStatus;
     use peko_client_core::application_scope::{Scope, ScopeMode};
@@ -11375,13 +11578,33 @@ fn vpn_master_switch_decouples_from_proxy_toggles_and_preserves_saved_state() {
     models.attach(&data);
     let events = pointer_events(&window);
 
+    let crop_power = |frame: &[u8], bounds: [f32; 4]| -> Vec<u8> {
+        let x0 = (bounds[0].floor().max(0.0) as usize).min(950);
+        let y0 = (bounds[1].floor().max(0.0) as usize).min(700);
+        let x1 = ((bounds[0] + bounds[2]).ceil().max(0.0) as usize).min(950);
+        let y1 = ((bounds[1] + bounds[3]).ceil().max(0.0) as usize).min(700);
+        let mut out = Vec::with_capacity((x1 - x0) * (y1 - y0) * 4);
+        for y in y0..y1 {
+            let start = (y * 950 + x0) * 4;
+            let end = (y * 950 + x1) * 4;
+            out.extend_from_slice(&frame[start..end]);
+        }
+        out
+    };
+
     // Running with all three proxy toggles off keeps VPN active and home-power stops VPN.
     app.present_slint(&data, &mut models);
     data.set_ready(true);
     window.show().unwrap();
-    motion_frame(&window, 0);
+    let running_frame = motion_frame(&window, 250);
     assert!(data.get_ready() && data.get_running());
     assert!(!data.get_proxy_system() && !data.get_proxy_tun() && !data.get_proxy_pac());
+    let power_bounds = target_bounds("home-power");
+    assert!(
+        (power_bounds[2] - power_bounds[3]).abs() <= 1.0 && power_bounds[2] >= 44.0,
+        "home-power must be an icon-only circular button: {power_bounds:?}"
+    );
+    let running_crop = crop_power(&running_frame, power_bounds);
 
     events.borrow_mut().clear();
     click_target(&window, "home-power");
@@ -11408,7 +11631,7 @@ fn vpn_master_switch_decouples_from_proxy_toggles_and_preserves_saved_state() {
     assert!(!app.ready_to_retry());
     assert!(!app.snapshot.running);
 
-    // When stopped, UI keeps saved proxy preferences projected so disabled toggles keep grey dots,
+    // When stopped, UI keeps saved proxy preferences projected with muted disabled highlight,
     // while clicking home-power now dispatches Intent::StartCore.
     app.present_slint(&data, &mut models);
     data.set_ready(true);
@@ -11416,13 +11639,75 @@ fn vpn_master_switch_decouples_from_proxy_toggles_and_preserves_saved_state() {
     assert!(!data.get_retry_core());
     assert!(data.get_proxy_system() && data.get_proxy_tun() && !data.get_proxy_pac());
 
-    motion_frame(&window, 0);
+    let stopped_frame = motion_frame(&window, 250);
+    let stopped_bounds = target_bounds("home-power");
+    assert!(
+        (stopped_bounds[2] - power_bounds[2]).abs() <= 1.0
+            && (stopped_bounds[3] - power_bounds[3]).abs() <= 1.0,
+        "stopped home-power bounds must match running bounds: {stopped_bounds:?} vs {power_bounds:?}"
+    );
+    let stopped_crop = crop_power(&stopped_frame, power_bounds);
+
     events.borrow_mut().clear();
     click_target(&window, "home-power");
     {
         let recorded = events.borrow();
         assert_eq!(recorded.len(), 1, "{recorded:?}");
         assert_eq!(recorded[0].0, Intent::StartCore);
+    }
+
+    // Starting, reloading, and retry states keep identical circular bounds, distinct icons, and zero idle animation leaks.
+    data.set_core_starting(true);
+    let starting_frame = motion_frame(&window, 250);
+    let starting_bounds = target_bounds("home-power");
+    assert!(
+        (starting_bounds[2] - power_bounds[2]).abs() <= 1.0
+            && (starting_bounds[3] - power_bounds[3]).abs() <= 1.0,
+        "starting home-power bounds must stay constant: {starting_bounds:?} vs {power_bounds:?}"
+    );
+    let starting_crop = crop_power(&starting_frame, power_bounds);
+
+    data.set_core_starting(false);
+    data.set_core_reloading(true);
+    let reloading_frame = motion_frame(&window, 250);
+    let reloading_bounds = target_bounds("home-power");
+    assert!(
+        (reloading_bounds[2] - power_bounds[2]).abs() <= 1.0
+            && (reloading_bounds[3] - power_bounds[3]).abs() <= 1.0,
+        "reloading home-power bounds must stay constant: {reloading_bounds:?} vs {power_bounds:?}"
+    );
+    let reloading_crop = crop_power(&reloading_frame, power_bounds);
+
+    data.set_core_reloading(false);
+    data.set_retry_core(true);
+    let retry_frame = motion_frame(&window, 250);
+    let retry_bounds = target_bounds("home-power");
+    assert!(
+        (retry_bounds[2] - power_bounds[2]).abs() <= 1.0
+            && (retry_bounds[3] - power_bounds[3]).abs() <= 1.0,
+        "retry home-power bounds must stay constant: {retry_bounds:?} vs {power_bounds:?}"
+    );
+    let retry_crop = crop_power(&retry_frame, power_bounds);
+
+    data.set_retry_core(false);
+    motion_frame(&window, 250);
+    assert!(!window.window().has_active_animations());
+    assert!(slint::platform::duration_until_next_timer_update().is_none());
+
+    let state_crops = [
+        ("running", &running_crop),
+        ("stopped", &stopped_crop),
+        ("starting", &starting_crop),
+        ("reloading", &reloading_crop),
+        ("retry", &retry_crop),
+    ];
+    for (i, (name_a, crop_a)) in state_crops.iter().enumerate() {
+        for (name_b, crop_b) in state_crops.iter().skip(i + 1) {
+            assert_ne!(
+                crop_a, crop_b,
+                "home-power icon states {name_a} and {name_b} must be visually distinct"
+            );
+        }
     }
 
     app.busy = true;

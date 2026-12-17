@@ -215,5 +215,6 @@ interface ResolveContext {
 
 ## 存储路径
 
+- 统一 Git 插件版本注册表：`<data_dir>/plugins/registry.json`（见[统一插件与 Git 版本管理](plugins.md)）。
 - 插件包与审批记录：`<data_dir>/import-plugins/installed/<plugin_id>/`（`manifest.json`、`entry.js`、`approval.json`）。
 - 订阅插件绑定与隔离会话：`<data_dir>/import-plugins/bindings/<profile_id>.json`（`plugin_id`、`raw_input`、`public_fields`、隔离 `secret_fields` 与 `session`；删除订阅或覆盖为普通本地配置时自动清理）。

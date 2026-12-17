@@ -41,8 +41,8 @@ impl RuntimeReceipt {
 }
 
 #[derive(Clone)]
-pub(super) struct ProfilePayload {
-    pub(super) ordinary: String,
+pub(crate) struct ProfilePayload {
+    pub(crate) ordinary: String,
     pub(super) rule_tun: Option<String>,
     receipt: Option<AppliedRules>,
 }
@@ -177,48 +177,147 @@ pub(super) fn live_yaml(raw: &str, mode: &str, tun: bool) -> Result<String> {
     rule_sets::emit_payload(&yaml, managed)
 }
 
-fn canonical_image(path: &str) -> Result<String> {
-    let path = Path::new(path);
-    ensure!(path.is_absolute(), "请选择本机可执行文件的完整路径");
-    let canonical =
-        std::fs::canonicalize(path).context("无法打开所选应用，请重新选择可执行文件")?;
-    let metadata = canonical.metadata()?;
-    ensure!(metadata.is_file(), "请选择可执行文件");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
+#[cfg(any(windows, test))]
+pub(super) fn normalize_windows_win32_path(path: &str) -> Result<String> {
+    let trimmed = path.trim();
+    let converted = if let Some(unc) = trimmed.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{unc}")
+    } else {
+        trimmed.strip_prefix(r"\\?\").unwrap_or(trimmed).to_owned()
+    }
+    .replace('/', r"\");
+    if let Some(unc) = converted.strip_prefix(r"\\") {
+        let mut parts = unc.split('\\');
+        let (Some(server), Some(share)) = (parts.next(), parts.next()) else {
+            bail!("此映像路径无法与 Windows 进程路径对应");
+        };
         ensure!(
-            metadata.permissions().mode() & 0o111 != 0,
-            "所选文件缺少执行权限"
+            !server.is_empty()
+                && !share.is_empty()
+                && !matches!(server, "." | "..")
+                && !matches!(share, "." | ".."),
+            "此映像路径无法与 Windows 进程路径对应"
+        );
+        let mut has_leaf = false;
+        for segment in parts {
+            ensure!(
+                !segment.is_empty() && !matches!(segment, "." | ".."),
+                "此映像路径无法与 Windows 进程路径对应"
+            );
+            has_leaf = true;
+        }
+        ensure!(has_leaf, "此映像路径无法与 Windows 进程路径对应");
+        return Ok(converted);
+    }
+    ensure!(
+        matches!(
+            converted.as_bytes(),
+            [drive, b':', b'\\', rest @ ..] if drive.is_ascii_alphabetic() && !rest.is_empty()
+        ),
+        "此映像路径无法与 Windows 进程路径对应"
+    );
+    for segment in converted[3..].split('\\') {
+        ensure!(
+            !segment.is_empty() && !matches!(segment, "." | ".."),
+            "此映像路径无法与 Windows 进程路径对应"
         );
     }
-    let path = canonical.to_str().context("应用路径无法表示为文本")?;
+    Ok(converted)
+}
+
+#[cfg(any(windows, test))]
+pub(super) fn is_windows_apps_exe(path: &str) -> bool {
+    crate::engine::running_processes::is_windows_apps_path(path)
+        && path.to_ascii_lowercase().ends_with(".exe")
+}
+
+#[cfg(windows)]
+fn has_pe_mz_header(path: &Path) -> bool {
+    use std::io::Read;
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut magic = [0u8; 2];
+    file.read_exact(&mut magic).is_ok() && magic == *b"MZ"
+}
+
+fn canonical_image(path: &str) -> Result<String> {
+    let path_obj = Path::new(path);
+    ensure!(path_obj.is_absolute(), "请选择本机可执行文件的完整路径");
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
         use windows_sys::Win32::Storage::FileSystem::GetBinaryTypeW;
+
+        const ERROR_ACCESS_DENIED: i32 = 5;
+        const ERROR_SHARING_VIOLATION: i32 = 32;
+        const ERROR_CANT_ACCESS_FILE: i32 = 1920;
+
+        let canonical = match std::fs::canonicalize(path_obj) {
+            Ok(canonical) => canonical,
+            Err(io_err) => {
+                let restricted = matches!(io_err.kind(), std::io::ErrorKind::PermissionDenied)
+                    || io_err.raw_os_error() == Some(ERROR_CANT_ACCESS_FILE);
+                if restricted
+                    && let Ok(normalized) = normalize_windows_win32_path(path)
+                    && normalized.to_ascii_lowercase().ends_with(".exe")
+                {
+                    let reparse_exists = std::fs::symlink_metadata(path_obj).is_ok();
+                    let live_windows_app = is_windows_apps_exe(&normalized)
+                        && crate::engine::running_processes::list_running_processes()
+                            .iter()
+                            .any(|proc| proc.path.eq_ignore_ascii_case(&normalized));
+                    if reparse_exists || live_windows_app {
+                        return Ok(normalized);
+                    }
+                }
+                return Err(
+                    anyhow::Error::new(io_err).context("无法打开所选应用，请重新选择可执行文件")
+                );
+            }
+        };
+        let metadata = canonical.metadata()?;
+        ensure!(metadata.is_file(), "请选择可执行文件");
+        let raw_str = canonical.to_str().context("应用路径无法表示为文本")?;
+        let normalized = normalize_windows_win32_path(raw_str)?;
         let wide: Vec<_> = canonical.as_os_str().encode_wide().chain(Some(0)).collect();
         let mut kind = 0;
-        // SAFETY: canonicalize succeeded, so this path has no embedded NUL.
-        // The terminated UTF-16 buffer and the writable DWORD outlive the call.
-        ensure!(
-            unsafe { GetBinaryTypeW(wide.as_ptr(), &mut kind) } != 0,
-            "请选择可启动的 Windows 可执行映像"
-        );
-        // The handle-derived extended path must match QueryFullProcessImageNameW's
-        // ordinary Win32 namespace, preserving canonical component casing.
-        if let Some(unc) = path.strip_prefix(r"\\?\UNC\") {
-            return Ok(format!(r"\\{unc}"));
+        // SAFETY: `canonicalize` succeeded, so `canonical` has no embedded NUL.
+        // The NUL-terminated UTF-16 buffer and writable `DWORD` outlive the call.
+        let binary_ok = unsafe { GetBinaryTypeW(wide.as_ptr(), &mut kind) } != 0;
+        let last_err = (!binary_ok)
+            .then(|| std::io::Error::last_os_error().raw_os_error())
+            .flatten();
+        if binary_ok
+            || has_pe_mz_header(&canonical)
+            || is_windows_apps_exe(&normalized)
+            || (matches!(
+                last_err,
+                Some(ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION | ERROR_CANT_ACCESS_FILE)
+            ) && normalized.to_ascii_lowercase().ends_with(".exe"))
+        {
+            return Ok(normalized);
         }
-        let path = path.strip_prefix(r"\\?\").unwrap_or(path);
-        ensure!(
-            matches!(path.as_bytes(), [drive, b':', b'\\', ..] if drive.is_ascii_alphabetic()),
-            "此映像路径无法与 Windows 进程路径对应"
-        );
-        Ok(path.to_owned())
+        bail!("请选择可启动的 Windows 可执行映像");
     }
     #[cfg(not(windows))]
-    Ok(path.to_owned())
+    {
+        let canonical =
+            std::fs::canonicalize(path_obj).context("无法打开所选应用，请重新选择可执行文件")?;
+        let metadata = canonical.metadata()?;
+        ensure!(metadata.is_file(), "请选择可执行文件");
+        {
+            use std::os::unix::fs::PermissionsExt;
+            ensure!(
+                metadata.permissions().mode() & 0o111 != 0,
+                "所选文件缺少执行权限"
+            );
+        }
+        Ok(canonical
+            .to_str()
+            .context("应用路径无法表示为文本")?
+            .to_owned())
+    }
 }
 
 fn canonical_directory(path: &str) -> Result<String> {
@@ -261,7 +360,7 @@ fn revision(rules: &[Rule], default_outbound: &DefaultOutbound) -> Result<String
     Ok(peko_client_core::file_hash::hex(Sha256::digest(bytes)))
 }
 
-fn load_secondary_profiles(
+pub(crate) fn load_secondary_profiles(
     store: &Store,
     profiles: Option<&[Profile]>,
     current_id: &str,
@@ -388,8 +487,9 @@ impl Engine {
         let next = live_yaml(selected, mode, tun)?;
         self.validate(&next).await?;
         let selectors = self.api.selector_choices().await?;
+        let starting_tun = tun && !current.tun.enable;
         let changed = async {
-            self.reload_application_ingress(&next, mode, tun, &selectors)
+            self.reload_application_ingress(&next, mode, tun, starting_tun, &selectors)
                 .await?;
             atomic_write(&path, next.as_bytes())
         }
@@ -400,9 +500,37 @@ impl Engine {
                     &previous,
                     &current.mode,
                     current.tun.enable,
+                    false,
                     &selectors,
                 )
                 .await;
+            let raw = format!(
+                "{error:#}; rollback={}",
+                rollback
+                    .as_ref()
+                    .err()
+                    .map_or_else(|| "ok".to_owned(), |e| format!("{e:#}"))
+            );
+            let sanitized = peko_client_core::support::sanitize_single_line_detail(
+                &raw,
+                &[&self.settings.secret],
+                true,
+                600,
+            );
+            if !sanitized.is_empty() {
+                append(
+                    &self.logs,
+                    format!("[客户端] 保存应用规则失败（transition_reload）：{sanitized}"),
+                );
+            }
+            peko_client_core::support::record_client_event(
+                &self.store.root,
+                "error",
+                "transition_application_ingress",
+                "reload",
+                &raw,
+                &[&self.settings.secret],
+            );
             if let Err(restore) = rollback {
                 self.set_runtime_receipt(None);
                 return Err(
@@ -434,9 +562,10 @@ impl Engine {
         yaml: &str,
         mode: &str,
         tun: bool,
+        starting_tun: bool,
         selections: &BTreeMap<Text, Text>,
     ) -> Result<()> {
-        self.api.reload(yaml).await?;
+        self.api.reload_for_tun(yaml, starting_tun).await?;
         self.healthy().await?;
         self.check_application_ingress(mode, tun).await?;
         self.api.restore_selector_choices(selections).await
@@ -585,7 +714,7 @@ impl Engine {
 
     pub async fn save_desktop_application_rules(
         &mut self,
-        mut change: DesktopApplicationRulesChange,
+        change: DesktopApplicationRulesChange,
     ) -> Result<Option<DesktopApplicationRulesReceipt>> {
         if let Some(remote) = &self.remote {
             ensure!(
@@ -596,6 +725,47 @@ impl Engine {
                 .request(ControlCommand::DesktopApplicationRules { change })
                 .await;
         }
+        let mut stage: &'static str = "precheck";
+        let result = self
+            .save_desktop_application_rules_local(change, &mut stage)
+            .await;
+        match &result {
+            Ok(_) => {
+                append(&self.logs, "[客户端] 应用规则已保存并应用");
+            }
+            Err(error) => {
+                let raw = format!("{error:#}");
+                let sanitized = peko_client_core::support::sanitize_single_line_detail(
+                    &raw,
+                    &[&self.settings.secret],
+                    true,
+                    600,
+                );
+                if !sanitized.is_empty() {
+                    append(
+                        &self.logs,
+                        format!("[客户端] 保存应用规则失败（{stage}）：{sanitized}"),
+                    );
+                }
+                peko_client_core::support::record_client_event(
+                    &self.store.root,
+                    "error",
+                    "save_desktop_application_rules",
+                    stage,
+                    &raw,
+                    &[&self.settings.secret],
+                );
+            }
+        }
+        result
+    }
+
+    async fn save_desktop_application_rules_local(
+        &mut self,
+        mut change: DesktopApplicationRulesChange,
+        stage: &mut &'static str,
+    ) -> Result<Option<DesktopApplicationRulesReceipt>> {
+        *stage = "precheck";
         self.settings.require_mutable()?;
         ensure!(
             self.desktop_qualified() || self.managed_capture_generation().is_some(),
@@ -611,6 +781,7 @@ impl Engine {
         } else {
             Some(id.clone())
         };
+        *stage = "source_load";
         let (raw_profile, source_raw) = match base_profile_id.as_deref() {
             Some(base_id) => {
                 let (_, extended) = self.rule_source(base_id)?;
@@ -630,6 +801,7 @@ impl Engine {
             .get(id)
             .cloned()
             .unwrap_or_default();
+        *stage = "conflict_check";
         ensure!(
             change.expected_source_digest == digest(&source_raw),
             "订阅已刷新，请重新检查应用规则"
@@ -638,30 +810,44 @@ impl Engine {
             change.expected_rules_revision == revision(old, &old_default)?,
             "应用规则已被另一客户端修改，请刷新后重试"
         );
+        *stage = "validate_rules";
         rules::validate(&change.rules)?;
         let next_default = DefaultOutbound {
             target: change.default_target.clone(),
             reject_missing: change.default_reject_missing,
         };
         rules::validate_default_outbound(&next_default)?;
+        *stage = "canonicalize_path";
         for rule in &mut change.rules {
             let known_image = old
                 .iter()
                 .any(|existing| existing.image_path == rule.image_path);
-            if !known_image && rules::absolute_image_path(&rule.image_path) {
-                rule.image_path = canonical_image(&rule.image_path)?;
-            }
-            if rule.match_mode == rules::MatchMode::DirectoryImage
-                && let Some(dir) = rule.match_directory.as_mut()
-            {
-                let known_dir = old
-                    .iter()
-                    .any(|existing| existing.match_directory.as_deref() == Some(dir.as_str()));
-                if !known_dir {
-                    *dir = canonical_directory(dir)?;
+            match rule.match_mode {
+                rules::MatchMode::ExactPath => {
+                    if !known_image && rules::absolute_image_path(&rule.image_path) {
+                        rule.image_path = canonical_image(&rule.image_path)?;
+                    }
                 }
+                rules::MatchMode::DirectoryImage => {
+                    if let Some(dir) = rule.match_directory.as_mut() {
+                        let known_dir = old.iter().any(|existing| {
+                            existing.match_directory.as_deref() == Some(dir.as_str())
+                        });
+                        if !known_dir {
+                            *dir = canonical_directory(dir)?;
+                        }
+                    }
+                    if !known_image
+                        && rules::absolute_image_path(&rule.image_path)
+                        && let Ok(resolved) = canonical_image(&rule.image_path)
+                    {
+                        rule.image_path = resolved;
+                    }
+                }
+                rules::MatchMode::ProcessName => {}
             }
         }
+        *stage = "validate_rules";
         rules::validate(&change.rules)?;
         let normalized_default = if next_default.is_follow() {
             DefaultOutbound::default()
@@ -692,6 +878,7 @@ impl Engine {
                 .insert(id.clone(), normalized_default);
         }
         settings.validate()?;
+        *stage = "compile_payload";
         let mut transaction = crate::profile_transaction::Transaction::new(&self.store.root)?;
         transaction.stage(
             &self.store.root.join("settings.json"),
@@ -708,9 +895,11 @@ impl Engine {
                     .clone()
                     .filter(|active| active == id)
             };
+            *stage = "commit_and_reload";
             self.commit_profile(transaction, &payload, active.as_deref())
                 .await?;
         } else {
+            *stage = "commit_and_reload";
             transaction.commit()?;
         }
         self.settings = settings;

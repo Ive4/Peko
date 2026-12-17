@@ -1040,6 +1040,7 @@ fn diagnose(out: &mut dyn Write, value: &Value, language: Language) -> Result<()
 
     let evidence = &value["local_evidence"];
     let helper_log = &evidence["network_helper_log"];
+    let client_events = &evidence["client_events"];
     if value["offline"] == true {
         for (label, key) in [
             (
@@ -1062,6 +1063,7 @@ fn diagnose(out: &mut dyn Write, value: &Value, language: Language) -> Result<()
             language,
         )?;
         show_helper_log(out, helper_log, language)?;
+        show_client_events_log(out, client_events, language)?;
         network_notice(out, &value["host_routes"], language)?;
         return message(out, messages::output_diagnose_offline(language));
     }
@@ -1159,6 +1161,7 @@ fn diagnose(out: &mut dyn Write, value: &Value, language: Language) -> Result<()
         )?;
     }
     show_helper_log(out, helper_log, language)?;
+    show_client_events_log(out, client_events, language)?;
     network_notice(out, &value["host_routes"], language)
 }
 
@@ -1181,6 +1184,18 @@ fn show_helper_log(out: &mut dyn Write, log: &Value, language: Language) -> Resu
     field_in(
         out,
         messages::output_diagnose_helper_log_capture(language),
+        &diagnose_log_state(log, language),
+        language,
+    )
+}
+
+fn show_client_events_log(out: &mut dyn Write, log: &Value, language: Language) -> Result<()> {
+    if log.is_null() {
+        return Ok(());
+    }
+    field_in(
+        out,
+        messages::output_diagnose_client_events_capture(language),
         &diagnose_log_state(log, language),
         language,
     )

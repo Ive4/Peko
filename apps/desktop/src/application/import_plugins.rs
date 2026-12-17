@@ -905,6 +905,7 @@ impl App {
                             manager.items = items;
                             manager.error.clear();
                         }
+                        self.plugins.loaded = false;
                         let msg = if updated.is_active() {
                             format!("已启用插件：{}", updated.manifest.name)
                         } else {
@@ -946,6 +947,7 @@ impl App {
                             manager.items = items;
                             manager.error.clear();
                         }
+                        self.plugins.loaded = false;
                         self.show_notice(format!("已删除插件：{removed_name}"), false);
                     }
                     Err(err) => {
@@ -977,6 +979,7 @@ impl App {
                     manager.error.clear();
                     manager.items = items;
                 }
+                self.plugins.loaded = false;
                 self.show_notice(
                     format!("已安装并启用插件：{}", installed.manifest.name),
                     false,

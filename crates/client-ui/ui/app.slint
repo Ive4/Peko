@@ -10,7 +10,7 @@ export { UiGeometry } from "components/geometry.slint";
 export { NetworkTools } from "components/network-tools.slint";
 export { IpStatusText } from "components/ip-status.slint";
 export { LanguageOptions } from "components/language-options.slint";
-export { UiData, UiActions, Intent, Choice, DetailItem, FakeIpExclusionItem, NodeItem, NodePair, GroupItem, ProfileItem, ImportPluginItem, PluginFieldItem, ConnectionItem, ConnectionRecordItem, DnsCacheItem, RuleItem, LogItem, ReportItem, OverviewItem, CategoryItem, DoctorCategoryItem, DoctorCheckItem, DoctorFixItem, TrafficTableRow, TrafficChipItem, TrafficDetailItem, TargetOptionItem, TargetCategoryItem } from "state.slint";
+export { UiData, UiActions, Intent, Choice, DetailItem, FakeIpExclusionItem, NodeItem, NodePair, GroupItem, ProfileItem, ImportPluginItem, PluginFieldItem, ManagedPluginItem, ConnectionItem, ConnectionRecordItem, DnsCacheItem, RuleItem, LogItem, ReportItem, OverviewItem, CategoryItem, DoctorCategoryItem, DoctorCheckItem, DoctorFixItem, TrafficTableRow, TrafficChipItem, TrafficDetailItem, TargetOptionItem, TargetCategoryItem } from "state.slint";
 import { PageScroll, Label, Caption, ContentPanel, Panel, ActionButton, Paragraph } from "components/controls.slint";
 import { NavigationItem } from "components/navigation.slint";
 import { BrandIcon, Wordmark } from "components/brand.slint";
@@ -31,6 +31,7 @@ import { NetworkPage } from "pages/network.slint";
 import { IpCheckPage } from "pages/ip-check.slint";
 import { AiCheckPage } from "pages/ai-check.slint";
 import { DoctorPage } from "pages/doctor.slint";
+import { PluginsPage } from "pages/plugins.slint";
 import { SettingsPage, SettingsNavigation } from "pages/settings.slint";
 import { ThemeManager } from "components/theme-manager.slint";
 import { AppDialog } from "dialogs/app-dialog.slint";
@@ -60,6 +61,7 @@ component WindowCornerBorder inherits Rectangle {
 export component AppWindow inherits Window {
     MotionScope { }
     out property <bool> modal-mounted: dialog-host.mounted;
+    out property <bool> window-close-visible: window-close-button.visible;
     in-out property <int> accent-draft <=> dialog-host.selected-accent;
     out property <bool> notice-mounted: notice-host.mounted;
     out property <[length]> notice-close-target: notice-host.close-target;
@@ -125,10 +127,10 @@ export component AppWindow inherits Window {
         else { root.maximized = !root.maximized; }
     }
     changed accent => { Theme.accent-index = root.accent; }
-    property <[string]> titles: [@tr("首页"), @tr("代理"), @tr("订阅"), @tr("连接"), @tr("规则"), @tr("日志"), @tr("网络诊断"), @tr("IP 检测"), @tr("A÷检测"), @tr("设置"), @tr("nav" => "应用"), @tr("环境体检"), @tr("流量统计")];
+    property <[string]> titles: [@tr("首页"), @tr("代理"), @tr("订阅"), @tr("连接"), @tr("规则"), @tr("日志"), @tr("网络诊断"), @tr("IP 检测"), @tr("A÷检测"), @tr("设置"), @tr("nav" => "应用"), @tr("环境体检"), @tr("流量统计"), @tr("nav" => "插件")];
     out property <string> page-title: root.titles[UiData.page];
-    property <[int]> sidebar-pages: [0, 1, 2, 4, 10, 3, 12, 5, 11, 6, 7, 8];
-    property <[image]> icons: [@image-url("icons/home.svg"), @image-url("icons/proxies.svg"), @image-url("icons/subscriptions.svg"), @image-url("icons/connections.svg"), @image-url("icons/rules.svg"), @image-url("icons/logs.svg"), @image-url("icons/network.svg"), @image-url("icons/ip.svg"), @image-url("icons/ai.svg"), @image-url("icons/settings.svg"), @image-url("icons/split.svg"), @image-url("icons/shield-check.svg"), @image-url("icons/chart-no-axes-combined.svg")];
+    property <[int]> sidebar-pages: [0, 1, 2, 4, 10, 3, 12, 5, 11, 6, 7, 8, 13];
+    property <[image]> icons: [@image-url("icons/home.svg"), @image-url("icons/proxies.svg"), @image-url("icons/subscriptions.svg"), @image-url("icons/connections.svg"), @image-url("icons/rules.svg"), @image-url("icons/logs.svg"), @image-url("icons/network.svg"), @image-url("icons/ip.svg"), @image-url("icons/ai.svg"), @image-url("icons/settings.svg"), @image-url("icons/split.svg"), @image-url("icons/shield-check.svg"), @image-url("icons/chart-no-axes-combined.svg"), @image-url("icons/plugins.svg")];
     forward-focus: keys;
     keys := FocusScope {
         width: parent.width; height: parent.height;
@@ -281,7 +283,7 @@ export component AppWindow inherits Window {
                 for route-id in root.sidebar-pages: VerticalLayout {
                     spacing: 4px;
                     if route-id == 11 && !root.compact-sidebar: Caption { text: @tr("工具"); height: 24px; font-size: 12px * Theme.text-scale; color: Theme.chrome-detail; }
-                    NavigationItem { compact: root.compact-sidebar; text: root.titles[route-id]; icon: root.icons[route-id]; trailing: route-id == 3 ? UiData.connection-count : route-id == 11 ? UiData.doctor-issue-count : ""; selected: UiData.page == route-id; clicked => { root.navigate(route-id); } }
+                    NavigationItem { compact: root.compact-sidebar; text: root.titles[route-id]; icon: root.icons[route-id]; trailing: route-id == 3 ? UiData.connection-count : route-id == 11 ? UiData.doctor-issue-count : route-id == 13 ? UiData.plugins-update-count : ""; selected: UiData.page == route-id; clicked => { root.navigate(route-id); } }
                 }
             }
         }
@@ -408,6 +410,9 @@ export component AppWindow inherits Window {
                     if UiData.page == 8: ActionButton { text: @tr("补充采样"); quiet: true; compact: true; clicked => { UiActions.dispatch(Intent.claude-guide, "supplement", ""); } }
                     if UiData.page == 11: ActionButton { text: @tr("导出诊断"); quiet: true; compact: true; spinner: UiData.diagnosing; enabled: !UiData.diagnosing; clicked => { UiActions.dispatch(Intent.export-diagnostics, "", ""); } }
                     if UiData.page == 11: ActionButton { geometry-key: "doctor-header-run"; text: @tr("重新体检"); compact: true; primary: true; spinner: UiData.doctor-busy; enabled: UiData.ready && !UiData.doctor-busy && !UiData.doctor-fixing && !UiData.exiting; clicked => { UiActions.dispatch(Intent.doctor-run, "", ""); } }
+                    if UiData.page == 13: ActionButton { geometry-key: "plugins-header-open-root"; text: @tr("打开目录"); quiet: true; compact: true; enabled: UiData.ready && !UiData.exiting; clicked => { UiActions.dispatch(Intent.plugin-action, "open-root", ""); } }
+                    if UiData.page == 13 && UiData.plugins-update-count != "": ActionButton { geometry-key: "plugins-header-update-all"; text: @tr("全部更新"); compact: true; enabled: UiData.ready && !UiData.plugins-busy && !UiData.plugins-checking && !UiData.protected && !UiData.protection-pending && !UiData.exiting; clicked => { UiActions.dispatch(Intent.plugin-action, "update-all", ""); } }
+                    if UiData.page == 13: ActionButton { geometry-key: "plugins-header-check-all"; text: @tr("检查更新"); compact: true; primary: true; spinner: UiData.plugins-checking; enabled: UiData.ready && !UiData.plugins-busy && !UiData.plugins-checking && !UiData.protected && !UiData.protection-pending && !UiData.exiting; clicked => { UiActions.dispatch(Intent.plugin-action, "check-all", ""); } }
                     if UiData.page == 4 && YamlDocument.mode == 0: HorizontalLayout {
                         cross-axis-alignment: center; spacing: 4px; horizontal-stretch: 0;
                         if YamlDocument.available && UiData.global-override-enabled: ActionButton {
@@ -495,6 +500,7 @@ export component AppWindow inherits Window {
                         UiActions.dispatch(Intent.doctor-jump, "network-tool", target);
                     }
                 }
+                if UiData.page == 13: PluginsPage { }
                 if UiData.page == 9: SettingsPage {
                     visible: !root.theme-manager-open;
                     inline-navigation: !root.settings-header-navigation;
@@ -546,6 +552,8 @@ export component AppWindow inherits Window {
     }
     window-close-button := WindowControl {
         action: 2;
+        visible: !dialog-host.drawer-mounted;
+        enabled: !dialog-host.drawer-mounted;
         x: root.width - 24px - self.width;
         y: (content-header.height - self.height) / 2;
         clicked => { root.close(); }

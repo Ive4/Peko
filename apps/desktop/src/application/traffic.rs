@@ -15,10 +15,11 @@ use peko_client_core::{
 };
 use peko_client_runtime::control::{Command, TrafficLedgerEnvelope, desktop_traffic_request};
 use peko_desktop_protocol::{TrafficChipItem, TrafficDetailItem, TrafficTableRow, UiData};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const TABLE_QUERY_LIMIT: usize = 500;
 const DETAIL_QUERY_LIMIT: usize = 15;
+const DETAIL_ROUTE_QUERY_LIMIT: usize = 500;
 const TABLE_PAGE_SIZE: usize = 25;
 const LEDGER_RETENTION_DAYS: u32 = 62;
 
@@ -297,17 +298,123 @@ fn resolve_source_label(
     source_id.to_owned()
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TrafficVerdict {
+    None,
+    Proxy,
+    Direct,
+    Reject,
+    ProxyDirect,
+    Mixed,
+}
+
+impl TrafficVerdict {
+    fn badge(self, language: Language) -> (&'static str, i32) {
+        match self {
+            Self::Proxy => (messages::traffic_verdict_proxy(language), 0),
+            Self::Direct => (messages::traffic_verdict_direct(language), 1),
+            Self::Reject => (messages::traffic_verdict_reject(language), 3),
+            Self::ProxyDirect => (messages::traffic_verdict_proxy_direct(language), 2),
+            Self::Mixed => (messages::traffic_verdict_mixed(language), 2),
+            Self::None => ("", 4),
+        }
+    }
+
+    fn from_flags(has_proxy: bool, has_direct: bool, has_reject: bool) -> Self {
+        match (has_proxy, has_direct, has_reject) {
+            (true, true, false) => Self::ProxyDirect,
+            (true, false, false) => Self::Proxy,
+            (false, true, false) => Self::Direct,
+            (false, false, true) => Self::Reject,
+            (false, false, false) => Self::None,
+            _ => Self::Mixed,
+        }
+    }
+}
+
+fn classify_policy_verdict(raw_policy: &str) -> Option<TrafficVerdict> {
+    let leaf = strip_any_secondary_prefix(raw_policy).trim();
+    if leaf.is_empty() {
+        return None;
+    }
+    if leaf.eq_ignore_ascii_case("DIRECT")
+        || leaf.eq_ignore_ascii_case("COMPATIBLE")
+        || leaf.eq_ignore_ascii_case("PASS")
+        || leaf.eq_ignore_ascii_case("DNS")
+    {
+        return Some(TrafficVerdict::Direct);
+    }
+    if leaf.eq_ignore_ascii_case("REJECT") || leaf.eq_ignore_ascii_case("REJECT-DROP") {
+        return Some(TrafficVerdict::Reject);
+    }
+    Some(TrafficVerdict::Proxy)
+}
+
+fn classify_route_verdict(raw_group: &str, raw_policy: &str) -> TrafficVerdict {
+    if let Some(verdict) = classify_policy_verdict(raw_policy) {
+        return verdict;
+    }
+    let group = raw_group.trim();
+    if group.is_empty() {
+        TrafficVerdict::None
+    } else if group.eq_ignore_ascii_case("DIRECT")
+        || group.eq_ignore_ascii_case("COMPATIBLE")
+        || group.eq_ignore_ascii_case("PASS")
+        || group.eq_ignore_ascii_case("DNS")
+    {
+        TrafficVerdict::Direct
+    } else if group.eq_ignore_ascii_case("REJECT") || group.eq_ignore_ascii_case("REJECT-DROP") {
+        TrafficVerdict::Reject
+    } else {
+        TrafficVerdict::Proxy
+    }
+}
+
+fn strip_policy_display(raw_policy: &str, source: &str) -> String {
+    let stripped = if source.is_empty() {
+        strip_any_secondary_prefix(raw_policy)
+    } else {
+        display_policy_name(raw_policy, source)
+    };
+    stripped.trim().to_owned()
+}
+
+fn resolve_group_label_with_policy(
+    raw_group: &str,
+    raw_policy: &str,
+    language: Language,
+) -> (String, i32) {
+    let policy_verdict = classify_policy_verdict(raw_policy);
+    if raw_group.is_empty() {
+        return match policy_verdict {
+            Some(TrafficVerdict::Proxy) => {
+                (messages::traffic_direct_node_group(language).to_owned(), 1)
+            }
+            Some(TrafficVerdict::Direct) => {
+                (messages::traffic_direct_group(language).to_owned(), 2)
+            }
+            Some(TrafficVerdict::Reject) => {
+                (messages::traffic_direct_group(language).to_owned(), 3)
+            }
+            _ => (messages::traffic_direct_group(language).to_owned(), 0),
+        };
+    }
+    if raw_group.eq_ignore_ascii_case("DIRECT") {
+        return (raw_group.to_owned(), 2);
+    }
+    if raw_group.eq_ignore_ascii_case("REJECT") || raw_group.eq_ignore_ascii_case("REJECT-DROP") {
+        return (raw_group.to_owned(), 3);
+    }
+    let tone = match policy_verdict {
+        Some(TrafficVerdict::Direct) => 2,
+        Some(TrafficVerdict::Reject) => 3,
+        _ => 1,
+    };
+    (display_group_name(raw_group), tone)
+}
+
 fn resolve_group_label(raw: &str, language: Language) -> (String, i32) {
-    if raw.is_empty() {
-        return (messages::traffic_direct_group(language).to_owned(), 0);
-    }
-    if raw.eq_ignore_ascii_case("DIRECT") {
-        return (raw.to_owned(), 2);
-    }
-    if raw.eq_ignore_ascii_case("REJECT") || raw.eq_ignore_ascii_case("REJECT-DROP") {
-        return (raw.to_owned(), 3);
-    }
-    (display_group_name(raw), 1)
+    resolve_group_label_with_policy(raw, "", language)
 }
 
 fn resolve_dim_display(
@@ -414,7 +521,11 @@ fn prepare_rows(
                 String::new()
             };
             let (group, group_tone) = if has_group {
-                resolve_group_label(&raw_group, language)
+                resolve_group_label_with_policy(
+                    &raw_group,
+                    if has_policy { &raw_policy } else { "" },
+                    language,
+                )
             } else {
                 (String::new(), 0)
             };
@@ -537,9 +648,89 @@ fn filter_chips(
     chips
 }
 
+#[allow(clippy::too_many_arguments)]
+fn build_detail_breakdown_query(
+    dim: TrafficGroupBy,
+    core_v2: bool,
+    from: String,
+    to: String,
+    scope: TrafficScope,
+    app: Option<String>,
+    group: Option<String>,
+    policy: Option<String>,
+    source: Option<String>,
+    host: Option<String>,
+) -> TrafficLedgerQuery {
+    let enrich_route = core_v2 && policy.is_none();
+    let (group_by, limit) = match dim {
+        TrafficGroupBy::Host | TrafficGroupBy::App if enrich_route => {
+            let mut dims = vec![dim];
+            if group.is_none() {
+                dims.push(TrafficGroupBy::Group);
+            }
+            dims.push(TrafficGroupBy::Policy);
+            (dims, DETAIL_ROUTE_QUERY_LIMIT)
+        }
+        TrafficGroupBy::Group if enrich_route => (
+            vec![TrafficGroupBy::Group, TrafficGroupBy::Policy],
+            DETAIL_ROUTE_QUERY_LIMIT,
+        ),
+        _ => (vec![dim], DETAIL_QUERY_LIMIT),
+    };
+    TrafficLedgerQuery {
+        group_by,
+        from: Some(from),
+        to: Some(to),
+        app,
+        group,
+        policy,
+        source,
+        host,
+        interface: None,
+        traffic_scope: scope,
+        limit: Some(limit),
+    }
+}
+
+#[derive(Default)]
+struct BreakdownAccumulator {
+    key: String,
+    source: String,
+    total: u64,
+    requests: u64,
+    proxy_bytes: u64,
+    proxy_reqs: u64,
+    direct_bytes: u64,
+    direct_reqs: u64,
+    reject_bytes: u64,
+    reject_reqs: u64,
+    top_proxy_route: Option<(String, String, u64, u64)>,
+    top_direct_route: Option<(String, String, u64, u64)>,
+    top_reject_route: Option<(String, String, u64, u64)>,
+    proxy_nodes: BTreeSet<String>,
+}
+
+fn replace_if_higher(
+    slot: &mut Option<(String, String, u64, u64)>,
+    group: String,
+    policy: String,
+    bytes: u64,
+    reqs: u64,
+) {
+    let replace = match slot {
+        None => true,
+        Some((_, _, best_bytes, best_reqs)) => (bytes, reqs) > (*best_bytes, *best_reqs),
+    };
+    if replace {
+        *slot = Some((group, policy, bytes, reqs));
+    }
+}
+
 fn breakdown_items(
     dim: TrafficGroupBy,
     report: Option<&TrafficLedgerReport>,
+    fixed_group: Option<&str>,
+    fixed_policy: Option<&str>,
     profiles: &[Profile],
     profile_labels: &BTreeMap<String, String>,
     language: Language,
@@ -548,41 +739,422 @@ fn breakdown_items(
         return Vec::new();
     };
     let grand_total = report.upload.saturating_add(report.download);
-    report
-        .rows
-        .iter()
-        .map(|row| {
-            let key = row.effective_dim(dim, Some(dim));
-            let label = resolve_dim_display(
-                dim,
-                key,
-                &row.source,
-                profiles,
-                Some(profile_labels),
-                language,
-            );
-            let subtitle = match dim {
-                TrafficGroupBy::Policy if !row.source.is_empty() => {
-                    resolve_source_label(&row.source, profiles, Some(profile_labels), language)
+    let mut grouped: BTreeMap<String, BreakdownAccumulator> = BTreeMap::new();
+
+    for row in &report.rows {
+        let key = row.effective_dim(dim, Some(dim)).to_owned();
+        let eff_group = if dim == TrafficGroupBy::Group {
+            key.as_str()
+        } else if !row.group.is_empty() {
+            row.group.as_str()
+        } else {
+            fixed_group.unwrap_or("")
+        };
+        let eff_policy = if dim == TrafficGroupBy::Policy {
+            key.as_str()
+        } else if !row.policy.is_empty() {
+            row.policy.as_str()
+        } else {
+            fixed_policy.unwrap_or("")
+        };
+        let row_verdict = if dim == TrafficGroupBy::Source {
+            if key.is_empty() {
+                match classify_policy_verdict(eff_policy) {
+                    Some(TrafficVerdict::Reject) => TrafficVerdict::Reject,
+                    _ => TrafficVerdict::Direct,
                 }
-                _ => String::new(),
+            } else {
+                TrafficVerdict::Proxy
+            }
+        } else {
+            classify_route_verdict(eff_group, eff_policy)
+        };
+        let row_total = row.total();
+        let acc = grouped
+            .entry(key.clone())
+            .or_insert_with(|| BreakdownAccumulator {
+                key: key.clone(),
+                ..Default::default()
+            });
+        if acc.source.is_empty() && !row.source.is_empty() {
+            acc.source = row.source.clone();
+        }
+        acc.total = acc.total.saturating_add(row_total);
+        acc.requests = acc.requests.saturating_add(row.requests);
+
+        match row_verdict {
+            TrafficVerdict::Proxy => {
+                acc.proxy_bytes = acc.proxy_bytes.saturating_add(row_total);
+                acc.proxy_reqs = acc.proxy_reqs.saturating_add(row.requests);
+                let group_disp = if eff_group.is_empty() {
+                    String::new()
+                } else {
+                    display_group_name(eff_group)
+                };
+                let policy_disp = if eff_policy.is_empty() {
+                    String::new()
+                } else {
+                    strip_policy_display(eff_policy, &row.source)
+                };
+                if !policy_disp.is_empty() {
+                    acc.proxy_nodes.insert(policy_disp.clone());
+                }
+                replace_if_higher(
+                    &mut acc.top_proxy_route,
+                    group_disp,
+                    policy_disp,
+                    row_total,
+                    row.requests,
+                );
+            }
+            TrafficVerdict::Direct => {
+                acc.direct_bytes = acc.direct_bytes.saturating_add(row_total);
+                acc.direct_reqs = acc.direct_reqs.saturating_add(row.requests);
+                let leaf = strip_policy_display(eff_policy, &row.source);
+                let direct_leaf = if leaf.is_empty() {
+                    if eff_group.eq_ignore_ascii_case("PASS")
+                        || eff_group.eq_ignore_ascii_case("COMPATIBLE")
+                        || eff_group.eq_ignore_ascii_case("DNS")
+                    {
+                        eff_group.trim().to_ascii_uppercase()
+                    } else {
+                        "DIRECT".to_owned()
+                    }
+                } else {
+                    leaf
+                };
+                let direct_group = if !eff_group.is_empty()
+                    && !eff_group.eq_ignore_ascii_case("DIRECT")
+                    && !eff_group.eq_ignore_ascii_case(&direct_leaf)
+                {
+                    display_group_name(eff_group)
+                } else {
+                    String::new()
+                };
+                replace_if_higher(
+                    &mut acc.top_direct_route,
+                    direct_group,
+                    direct_leaf,
+                    row_total,
+                    row.requests,
+                );
+            }
+            TrafficVerdict::Reject => {
+                acc.reject_bytes = acc.reject_bytes.saturating_add(row_total);
+                acc.reject_reqs = acc.reject_reqs.saturating_add(row.requests);
+                let leaf = strip_policy_display(eff_policy, &row.source);
+                let reject_leaf = if leaf.is_empty() {
+                    if eff_group.eq_ignore_ascii_case("REJECT-DROP") {
+                        "REJECT-DROP".to_owned()
+                    } else {
+                        "REJECT".to_owned()
+                    }
+                } else {
+                    leaf
+                };
+                let reject_group = if !eff_group.is_empty()
+                    && !eff_group.eq_ignore_ascii_case("REJECT")
+                    && !eff_group.eq_ignore_ascii_case("REJECT-DROP")
+                {
+                    display_group_name(eff_group)
+                } else {
+                    String::new()
+                };
+                replace_if_higher(
+                    &mut acc.top_reject_route,
+                    reject_group,
+                    reject_leaf,
+                    row_total,
+                    row.requests,
+                );
+            }
+            TrafficVerdict::ProxyDirect | TrafficVerdict::Mixed | TrafficVerdict::None => {}
+        }
+    }
+
+    let mut items: Vec<BreakdownAccumulator> = grouped.into_values().collect();
+    items.sort_by(|left, right| {
+        right
+            .total
+            .cmp(&left.total)
+            .then_with(|| right.requests.cmp(&left.requests))
+            .then_with(|| left.key.cmp(&right.key))
+    });
+    items.truncate(DETAIL_QUERY_LIMIT);
+
+    items
+        .into_iter()
+        .map(|acc| {
+            let has_proxy = acc.proxy_bytes > 0 || acc.proxy_reqs > 0;
+            let has_direct = acc.direct_bytes > 0 || acc.direct_reqs > 0;
+            let has_reject = acc.reject_bytes > 0 || acc.reject_reqs > 0;
+            let verdict = TrafficVerdict::from_flags(has_proxy, has_direct, has_reject);
+            let (verdict_label, verdict_tone) = verdict.badge(language);
+
+            let label = if dim == TrafficGroupBy::Group {
+                if acc.key.is_empty() && verdict == TrafficVerdict::Proxy {
+                    messages::traffic_direct_node_group(language).to_owned()
+                } else {
+                    resolve_group_label(&acc.key, language).0
+                }
+            } else {
+                resolve_dim_display(
+                    dim,
+                    &acc.key,
+                    &acc.source,
+                    profiles,
+                    Some(profile_labels),
+                    language,
+                )
             };
+
+            let subtitle = match dim {
+                TrafficGroupBy::Policy => {
+                    if !acc.source.is_empty() {
+                        resolve_source_label(&acc.source, profiles, Some(profile_labels), language)
+                    } else if verdict == TrafficVerdict::Direct {
+                        messages::traffic_direct_source(language).to_owned()
+                    } else {
+                        String::new()
+                    }
+                }
+                TrafficGroupBy::Source => String::new(),
+                TrafficGroupBy::Host | TrafficGroupBy::App | TrafficGroupBy::Group => match verdict
+                {
+                    TrafficVerdict::Proxy => {
+                        let base =
+                            if let Some((group_disp, policy_disp, _, _)) = &acc.top_proxy_route {
+                                if dim == TrafficGroupBy::Group {
+                                    policy_disp.clone()
+                                } else if !group_disp.is_empty()
+                                    && !policy_disp.is_empty()
+                                    && group_disp != policy_disp
+                                {
+                                    format!("{group_disp} · {policy_disp}")
+                                } else if !policy_disp.is_empty() {
+                                    policy_disp.clone()
+                                } else {
+                                    group_disp.clone()
+                                }
+                            } else {
+                                String::new()
+                            };
+                        if acc.proxy_nodes.len() > 1 && !base.is_empty() {
+                            messages::traffic_detail_route_more_nodes(
+                                language,
+                                acc.proxy_nodes.len(),
+                                &base,
+                            )
+                        } else {
+                            base
+                        }
+                    }
+                    TrafficVerdict::Direct => {
+                        if let Some((direct_group, direct_leaf, _, _)) = &acc.top_direct_route {
+                            if dim != TrafficGroupBy::Group && !direct_group.is_empty() {
+                                format!("{direct_group} · {direct_leaf}")
+                            } else {
+                                direct_leaf.clone()
+                            }
+                        } else {
+                            "DIRECT".to_owned()
+                        }
+                    }
+                    TrafficVerdict::Reject => {
+                        if let Some((reject_group, reject_leaf, _, _)) = &acc.top_reject_route {
+                            if dim != TrafficGroupBy::Group && !reject_group.is_empty() {
+                                format!("{reject_group} · {reject_leaf}")
+                            } else {
+                                reject_leaf.clone()
+                            }
+                        } else {
+                            "REJECT".to_owned()
+                        }
+                    }
+                    TrafficVerdict::ProxyDirect | TrafficVerdict::Mixed => {
+                        let mut parts = Vec::new();
+                        if has_proxy {
+                            let top_node = acc
+                                .top_proxy_route
+                                .as_ref()
+                                .map(|(_, policy_disp, _, _)| policy_disp.as_str())
+                                .filter(|s| !s.is_empty());
+                            if let Some(node) = top_node {
+                                let node_label = if acc.proxy_nodes.len() > 1 {
+                                    messages::traffic_detail_route_more_nodes(
+                                        language,
+                                        acc.proxy_nodes.len(),
+                                        node,
+                                    )
+                                } else {
+                                    node.to_owned()
+                                };
+                                parts.push(messages::traffic_detail_mixed_proxy_node(
+                                    language,
+                                    bytes(acc.proxy_bytes),
+                                    &node_label,
+                                ));
+                            } else {
+                                parts.push(messages::traffic_detail_mixed_proxy(
+                                    language,
+                                    bytes(acc.proxy_bytes),
+                                ));
+                            }
+                        }
+                        if has_direct {
+                            parts.push(messages::traffic_detail_mixed_direct(
+                                language,
+                                bytes(acc.direct_bytes),
+                            ));
+                        }
+                        if has_reject {
+                            parts.push(messages::traffic_detail_mixed_reject(
+                                language,
+                                acc.reject_reqs,
+                            ));
+                        }
+                        parts.join(" · ")
+                    }
+                    TrafficVerdict::None => String::new(),
+                },
+                TrafficGroupBy::Interface | TrafficGroupBy::Day => String::new(),
+            };
+
             TrafficDetailItem {
                 dimension: dim.as_param().into(),
-                key: key.into(),
+                key: acc.key.into(),
                 label: label.into(),
                 subtitle: subtitle.into(),
-                total_text: bytes(row.total()).into(),
-                share_text: format_share(row.total(), grand_total).into(),
-                share_fraction: share_fraction(row.total(), grand_total),
-                connections_text: messages::traffic_connections_count(language, row.requests)
+                verdict_label: verdict_label.into(),
+                verdict_tone,
+                total_text: bytes(acc.total).into(),
+                share_text: format_share(acc.total, grand_total).into(),
+                share_fraction: share_fraction(acc.total, grand_total),
+                connections_text: messages::traffic_connections_count(language, acc.requests)
                     .into(),
             }
         })
         .collect()
 }
 
-fn format_detail_copy(detail: &TrafficDetailState, language: Language) -> String {
+fn summarize_detail_routing(
+    detail: &TrafficDetailState,
+    scope: TrafficScope,
+) -> (TrafficVerdict, Option<(u64, u64)>) {
+    let detail_total = detail.download.saturating_add(detail.upload);
+    if let Some(policy_raw) = detail.policy_raw.as_deref().filter(|s| !s.is_empty()) {
+        let verdict = classify_route_verdict(detail.group_raw.as_deref().unwrap_or(""), policy_raw);
+        let split = match verdict {
+            TrafficVerdict::Proxy => Some((detail_total, 0)),
+            TrafficVerdict::Direct => Some((0, detail_total)),
+            _ => None,
+        };
+        return (verdict, split);
+    }
+
+    if let Some(breakdown) = &detail.breakdown
+        && let Some((dim_opt, report)) = breakdown
+            .primary_report
+            .as_ref()
+            .map(|r| (breakdown.primary_dim, r))
+            .or_else(|| {
+                breakdown
+                    .secondary_report
+                    .as_ref()
+                    .map(|r| (breakdown.secondary_dim, r))
+            })
+    {
+        let proxy_bytes = report.proxy_download.saturating_add(report.proxy_upload);
+        let direct_bytes = report.direct_download.saturating_add(report.direct_upload);
+        let mut row_proxy = false;
+        let mut row_direct = false;
+        let mut row_reject = false;
+        for row in &report.rows {
+            let eff_group = if !row.group.is_empty() {
+                row.group.as_str()
+            } else if dim_opt == Some(TrafficGroupBy::Group) {
+                row.effective_dim(TrafficGroupBy::Group, dim_opt)
+            } else {
+                detail.group_raw.as_deref().unwrap_or("")
+            };
+            let eff_policy = if !row.policy.is_empty() {
+                row.policy.as_str()
+            } else if dim_opt == Some(TrafficGroupBy::Policy) {
+                row.effective_dim(TrafficGroupBy::Policy, dim_opt)
+            } else {
+                detail.policy_raw.as_deref().unwrap_or("")
+            };
+            let v = if dim_opt == Some(TrafficGroupBy::Source)
+                && eff_group.is_empty()
+                && eff_policy.is_empty()
+            {
+                let src = row.effective_dim(TrafficGroupBy::Source, dim_opt);
+                if src.is_empty() {
+                    TrafficVerdict::Direct
+                } else {
+                    TrafficVerdict::Proxy
+                }
+            } else {
+                classify_route_verdict(eff_group, eff_policy)
+            };
+            match v {
+                TrafficVerdict::Proxy => row_proxy = true,
+                TrafficVerdict::Direct => row_direct = true,
+                TrafficVerdict::Reject => row_reject = true,
+                TrafficVerdict::ProxyDirect => {
+                    row_proxy = true;
+                    row_direct = true;
+                }
+                TrafficVerdict::Mixed => {
+                    row_proxy = true;
+                    row_direct = true;
+                    row_reject = true;
+                }
+                TrafficVerdict::None => {}
+            }
+        }
+        let has_proxy = proxy_bytes > 0 || row_proxy;
+        let has_reject = row_reject;
+        let has_direct = row_direct || (direct_bytes > 0 && !row_reject);
+        let verdict = match TrafficVerdict::from_flags(has_proxy, has_direct, has_reject) {
+            TrafficVerdict::None => {
+                let fallback =
+                    classify_route_verdict(detail.group_raw.as_deref().unwrap_or(""), "");
+                if fallback != TrafficVerdict::None {
+                    fallback
+                } else {
+                    match scope {
+                        TrafficScope::Proxy => TrafficVerdict::Proxy,
+                        TrafficScope::Direct => TrafficVerdict::Direct,
+                        TrafficScope::All => TrafficVerdict::None,
+                    }
+                }
+            }
+            v => v,
+        };
+        let split =
+            (proxy_bytes.saturating_add(direct_bytes) > 0).then_some((proxy_bytes, direct_bytes));
+        return (verdict, split);
+    }
+
+    let fallback = classify_route_verdict(detail.group_raw.as_deref().unwrap_or(""), "");
+    let verdict = if fallback != TrafficVerdict::None {
+        fallback
+    } else {
+        match scope {
+            TrafficScope::Proxy => TrafficVerdict::Proxy,
+            TrafficScope::Direct => TrafficVerdict::Direct,
+            TrafficScope::All => TrafficVerdict::None,
+        }
+    };
+    (verdict, None)
+}
+
+fn format_detail_copy(
+    detail: &TrafficDetailState,
+    scope: TrafficScope,
+    language: Language,
+) -> String {
     let mut lines = Vec::new();
     for (dim, value) in [
         (TrafficGroupBy::App, detail.app_label.as_str()),
@@ -594,6 +1166,20 @@ fn format_detail_copy(detail: &TrafficDetailState, language: Language) -> String
         if !value.is_empty() {
             lines.push(format!("{}: {value}", dim_label(dim, language)));
         }
+    }
+    let (verdict, split) = summarize_detail_routing(detail, scope);
+    let (verdict_label, _) = verdict.badge(language);
+    if !verdict_label.is_empty() {
+        lines.push(format!("Route: {verdict_label}"));
+    }
+    if let Some((proxy_bytes, direct_bytes)) = split
+        && proxy_bytes.saturating_add(direct_bytes) > 0
+    {
+        lines.push(format!(
+            "Proxy: {} | Direct: {}",
+            bytes(proxy_bytes),
+            bytes(direct_bytes)
+        ));
     }
     let total = detail.download.saturating_add(detail.upload);
     lines.push(format!("Total: {} ({})", bytes(total), detail.share_text));
@@ -910,6 +1496,7 @@ impl App {
             .then_some(row.raw_host)
             .or_else(|| self.traffic.filter_host.clone());
 
+        let core_v2 = envelope.core_v2;
         let labels = &envelope.profile_labels;
         let app_label = if has_app {
             row.app
@@ -933,7 +1520,14 @@ impl App {
         } else {
             group_raw
                 .as_deref()
-                .map(|raw| resolve_group_label(raw, language).0)
+                .map(|raw| {
+                    resolve_group_label_with_policy(
+                        raw,
+                        policy_raw.as_deref().unwrap_or(""),
+                        language,
+                    )
+                    .0
+                })
                 .unwrap_or_default()
         };
         let policy_label = if has_policy {
@@ -1058,18 +1652,19 @@ impl App {
             let (from, to) = self.traffic.range.resolve_dates(today);
             let scope = self.traffic.scope;
 
-            let build_query = |dim: TrafficGroupBy| TrafficLedgerQuery {
-                group_by: vec![dim],
-                from: Some(from.clone()),
-                to: Some(to.clone()),
-                app: app_raw.clone(),
-                group: group_raw.clone(),
-                policy: policy_raw.clone(),
-                source: source_raw.clone(),
-                host: host_raw.clone(),
-                interface: None,
-                traffic_scope: scope,
-                limit: Some(DETAIL_QUERY_LIMIT),
+            let build_query = |dim: TrafficGroupBy| {
+                build_detail_breakdown_query(
+                    dim,
+                    core_v2,
+                    from.clone(),
+                    to.clone(),
+                    scope,
+                    app_raw.clone(),
+                    group_raw.clone(),
+                    policy_raw.clone(),
+                    source_raw.clone(),
+                    host_raw.clone(),
+                )
             };
             let first_query = build_query(first_dim);
             let second_query = secondary_dim.map(build_query);
@@ -1669,12 +2264,18 @@ impl App {
                 let down: u64 = prepared.iter().map(|row| row.download).sum();
                 let up: u64 = prepared.iter().map(|row| row.upload).sum();
                 let reqs: u64 = prepared.iter().map(|row| row.requests).sum();
-                let (proxy_str, direct_str, split) = if self.traffic.has_dim(TrafficGroupBy::Group)
-                {
+                let has_group = self.traffic.has_dim(TrafficGroupBy::Group);
+                let has_policy = self.traffic.has_dim(TrafficGroupBy::Policy);
+                let (proxy_str, direct_str, split) = if has_group || has_policy {
                     let direct_bytes: u64 = prepared
                         .iter()
                         .filter(|row| {
-                            row.raw_group.is_empty() || row.raw_group.eq_ignore_ascii_case("DIRECT")
+                            let verdict = classify_route_verdict(
+                                if has_group { &row.raw_group } else { "" },
+                                if has_policy { &row.raw_policy } else { "" },
+                            );
+                            matches!(verdict, TrafficVerdict::Direct | TrafficVerdict::Reject)
+                                || (verdict == TrafficVerdict::None && row.raw_group.is_empty())
                         })
                         .map(|row| row.total)
                         .sum();
@@ -1803,7 +2404,7 @@ impl App {
         data.set_modal_can_accept(false);
         data.set_modal_danger(false);
         data.set_modal_error(detail.error.as_deref().unwrap_or("").into());
-        data.set_modal_copy(format_detail_copy(detail, language).into());
+        data.set_modal_copy(format_detail_copy(detail, self.traffic.scope, language).into());
 
         data.set_traffic_detail_app(detail.app_label.as_str().into());
         data.set_traffic_detail_app_raw(detail.app_raw.as_deref().unwrap_or("").into());
@@ -1817,6 +2418,24 @@ impl App {
         data.set_traffic_detail_host_raw(detail.host_raw.as_deref().unwrap_or("").into());
 
         let detail_total = detail.download.saturating_add(detail.upload);
+        let (verdict, split) = summarize_detail_routing(detail, self.traffic.scope);
+        let (verdict_label, verdict_tone) = verdict.badge(language);
+        data.set_traffic_detail_verdict(verdict_label.into());
+        data.set_traffic_detail_verdict_tone(verdict_tone);
+        if let Some((proxy_bytes, direct_bytes)) = split
+            && proxy_bytes.saturating_add(direct_bytes) > 0
+        {
+            data.set_traffic_detail_proxy(bytes(proxy_bytes).into());
+            data.set_traffic_detail_direct(bytes(direct_bytes).into());
+            data.set_traffic_detail_proxy_fraction(share_fraction(
+                proxy_bytes,
+                proxy_bytes.saturating_add(direct_bytes),
+            ));
+        } else {
+            data.set_traffic_detail_proxy("".into());
+            data.set_traffic_detail_direct("".into());
+            data.set_traffic_detail_proxy_fraction(-1.0);
+        }
         data.set_traffic_detail_total(bytes(detail_total).into());
         data.set_traffic_detail_download(bytes(detail.download).into());
         data.set_traffic_detail_upload(bytes(detail.upload).into());
@@ -1845,6 +2464,8 @@ impl App {
                         breakdown_items(
                             dim,
                             breakdown.primary_report.as_ref(),
+                            detail.group_raw.as_deref(),
+                            detail.policy_raw.as_deref(),
                             &self.profiles,
                             &breakdown.profile_labels,
                             language,
@@ -1863,6 +2484,8 @@ impl App {
                         breakdown_items(
                             dim,
                             breakdown.secondary_report.as_ref(),
+                            detail.group_raw.as_deref(),
+                            detail.policy_raw.as_deref(),
                             &self.profiles,
                             &breakdown.profile_labels,
                             language,
@@ -2434,5 +3057,416 @@ mod tests {
         assert_eq!(data.get_traffic_detail_rule_hint_tone(), 2);
         assert!(data.get_traffic_detail_rule_hint().contains("系统代理/PAC"));
         assert!(data.get_traffic_detail_rule_target_groups().row_count() >= 2);
+    }
+
+    #[test]
+    fn detail_breakdown_query_enriches_route_dimensions_only_when_v2_and_policy_unfixed() {
+        let q_host = build_detail_breakdown_query(
+            TrafficGroupBy::Host,
+            true,
+            "2026-12-10".into(),
+            "2026-12-17".into(),
+            TrafficScope::All,
+            Some("Antigravity.app".into()),
+            None,
+            None,
+            None,
+            None,
+        );
+        assert_eq!(
+            q_host.group_by,
+            vec![
+                TrafficGroupBy::Host,
+                TrafficGroupBy::Group,
+                TrafficGroupBy::Policy
+            ]
+        );
+        assert_eq!(q_host.limit, Some(DETAIL_ROUTE_QUERY_LIMIT));
+
+        let q_fixed_group = build_detail_breakdown_query(
+            TrafficGroupBy::Host,
+            true,
+            "2026-12-10".into(),
+            "2026-12-17".into(),
+            TrafficScope::All,
+            Some("Antigravity.app".into()),
+            Some("Proxy".into()),
+            None,
+            None,
+            None,
+        );
+        assert_eq!(
+            q_fixed_group.group_by,
+            vec![TrafficGroupBy::Host, TrafficGroupBy::Policy]
+        );
+        assert_eq!(q_fixed_group.limit, Some(DETAIL_ROUTE_QUERY_LIMIT));
+
+        let q_v1 = build_detail_breakdown_query(
+            TrafficGroupBy::Host,
+            false,
+            "2026-12-10".into(),
+            "2026-12-17".into(),
+            TrafficScope::All,
+            Some("Antigravity.app".into()),
+            None,
+            None,
+            None,
+            None,
+        );
+        assert_eq!(q_v1.group_by, vec![TrafficGroupBy::Host]);
+        assert_eq!(q_v1.limit, Some(DETAIL_QUERY_LIMIT));
+
+        let q_fixed_policy = build_detail_breakdown_query(
+            TrafficGroupBy::Host,
+            true,
+            "2026-12-10".into(),
+            "2026-12-17".into(),
+            TrafficScope::All,
+            Some("Antigravity.app".into()),
+            Some("DIRECT".into()),
+            Some("DIRECT".into()),
+            None,
+            None,
+        );
+        assert_eq!(q_fixed_policy.group_by, vec![TrafficGroupBy::Host]);
+        assert_eq!(q_fixed_policy.limit, Some(DETAIL_QUERY_LIMIT));
+    }
+
+    #[test]
+    fn app_only_detail_shows_mixed_verdict_and_per_host_proxy_direct_reject_badges() {
+        let mut app = ui_tests::fixture(Page::Traffic);
+        app.settings.traffic_stats_enabled = true;
+        let _ = app.apply_traffic_preset(1); // [App]
+        assert_eq!(app.traffic.dimensions, vec![TrafficGroupBy::App]);
+
+        let envelope = TrafficLedgerEnvelope {
+            enabled: true,
+            record_hosts: true,
+            record_apps: true,
+            running: true,
+            core_v2: true,
+            db_size_bytes: 1024,
+            profile_labels: BTreeMap::new(),
+            report: Some(TrafficLedgerReport {
+                enabled: true,
+                from: "2026-12-10".into(),
+                to: "2026-12-17".into(),
+                by: Some(TrafficGroupBy::App),
+                group_by: vec![TrafficGroupBy::App],
+                upload: 1024,
+                download: 9 * 1024,
+                requests: 12,
+                proxy_upload: 512,
+                proxy_download: 6 * 1024,
+                direct_upload: 512,
+                direct_download: 3 * 1024,
+                db_size_bytes: 1024,
+                others: None,
+                rows: vec![TrafficLedgerRow {
+                    app: "agy".into(),
+                    upload: 1024,
+                    download: 9 * 1024,
+                    requests: 12,
+                    ..Default::default()
+                }],
+            }),
+        };
+        app.traffic.envelope = Some(envelope);
+        let data = UiData::default();
+        app.present_traffic(&data);
+
+        let row_id = data
+            .get_traffic_rows()
+            .row_data(0)
+            .unwrap()
+            .row_id
+            .to_string();
+        let _ = app.open_traffic_detail(&row_id);
+        let generation = app.traffic.detail.as_ref().unwrap().generation;
+
+        let host_report = TrafficLedgerReport {
+            enabled: true,
+            from: "2026-12-10".into(),
+            to: "2026-12-17".into(),
+            by: Some(TrafficGroupBy::Host),
+            group_by: vec![
+                TrafficGroupBy::Host,
+                TrafficGroupBy::Group,
+                TrafficGroupBy::Policy,
+            ],
+            upload: 1024,
+            download: 9 * 1024,
+            requests: 12,
+            proxy_upload: 512,
+            proxy_download: 6 * 1024,
+            direct_upload: 512,
+            direct_download: 3 * 1024,
+            db_size_bytes: 1024,
+            others: None,
+            rows: vec![
+                TrafficLedgerRow {
+                    host: "googleapis.com".into(),
+                    group: "Proxy".into(),
+                    policy: "🇺🇸 US-01".into(),
+                    source: "sub-us".into(),
+                    download: 4 * 1024,
+                    upload: 256,
+                    requests: 4,
+                    ..Default::default()
+                },
+                TrafficLedgerRow {
+                    host: "142.250.190.78".into(),
+                    group: "DIRECT".into(),
+                    policy: "DIRECT".into(),
+                    source: "".into(),
+                    download: 2 * 1024,
+                    upload: 256,
+                    requests: 3,
+                    ..Default::default()
+                },
+                TrafficLedgerRow {
+                    host: "antigravity.dev".into(),
+                    group: "Proxy".into(),
+                    policy: "🇺🇸 US-01".into(),
+                    source: "sub-us".into(),
+                    download: 2 * 1024,
+                    upload: 256,
+                    requests: 1,
+                    ..Default::default()
+                },
+                TrafficLedgerRow {
+                    host: "antigravity.dev".into(),
+                    group: "DIRECT".into(),
+                    policy: "DIRECT".into(),
+                    source: "".into(),
+                    download: 1024,
+                    upload: 256,
+                    requests: 1,
+                    ..Default::default()
+                },
+                TrafficLedgerRow {
+                    host: "ads.example.com".into(),
+                    group: "REJECT".into(),
+                    policy: "REJECT".into(),
+                    source: "".into(),
+                    download: 0,
+                    upload: 0,
+                    requests: 3,
+                    ..Default::default()
+                },
+            ],
+        };
+
+        let mut host_report_proxy_direct = host_report.clone();
+        host_report_proxy_direct.rows.pop();
+
+        app.accept_traffic_detail(
+            generation,
+            Ok(DetailBreakdown {
+                primary_dim: Some(TrafficGroupBy::Host),
+                primary_report: Some(host_report),
+                secondary_dim: Some(TrafficGroupBy::Policy),
+                secondary_report: None,
+                profile_labels: BTreeMap::new(),
+            }),
+        );
+        app.present_traffic_detail(&data, Language::SimplifiedChinese);
+
+        assert_eq!(data.get_traffic_detail_verdict(), "混合路由");
+        assert_eq!(data.get_traffic_detail_verdict_tone(), 2);
+        assert_eq!(
+            data.get_traffic_detail_proxy(),
+            bytes(6 * 1024 + 512).as_str()
+        );
+        assert_eq!(
+            data.get_traffic_detail_direct(),
+            bytes(3 * 1024 + 512).as_str()
+        );
+        assert!(data.get_traffic_detail_proxy_fraction() > 0.6);
+
+        let items = data.get_traffic_detail_primary();
+        assert_eq!(items.row_count(), 4);
+
+        let item0 = items.row_data(0).unwrap();
+        assert_eq!(item0.label, "googleapis.com");
+        assert_eq!(item0.verdict_label, "代理");
+        assert_eq!(item0.verdict_tone, 0);
+        assert_eq!(item0.subtitle, "Proxy · 🇺🇸 US-01");
+
+        let item1 = items.row_data(1).unwrap();
+        assert_eq!(item1.label, "antigravity.dev");
+        assert_eq!(item1.verdict_label, "代理 / 直连");
+        assert_eq!(item1.verdict_tone, 2);
+        assert!(item1.subtitle.contains("🇺🇸 US-01"));
+        assert!(item1.subtitle.contains("直连"));
+
+        let item2 = items.row_data(2).unwrap();
+        assert_eq!(item2.label, "142.250.190.78");
+        assert_eq!(item2.verdict_label, "直连");
+        assert_eq!(item2.verdict_tone, 1);
+        assert_eq!(item2.subtitle, "DIRECT");
+
+        let item3 = items.row_data(3).unwrap();
+        assert_eq!(item3.label, "ads.example.com");
+        assert_eq!(item3.verdict_label, "拦截");
+        assert_eq!(item3.verdict_tone, 3);
+        assert_eq!(item3.subtitle, "REJECT");
+
+        app.present_traffic_detail(&data, Language::English);
+        assert_eq!(data.get_traffic_detail_verdict(), "Mixed");
+        let items_en = data.get_traffic_detail_primary();
+        assert_eq!(items_en.row_data(0).unwrap().verdict_label, "Proxy");
+        assert_eq!(
+            items_en.row_data(1).unwrap().verdict_label,
+            "Proxy / Direct"
+        );
+        assert_eq!(items_en.row_data(2).unwrap().verdict_label, "Direct");
+        assert_eq!(items_en.row_data(3).unwrap().verdict_label, "Blocked");
+
+        // Without REJECT traffic, summary verdict is ProxyDirect ("代理 / 直连" / "Proxy / Direct").
+        app.accept_traffic_detail(
+            generation,
+            Ok(DetailBreakdown {
+                primary_dim: Some(TrafficGroupBy::Host),
+                primary_report: Some(host_report_proxy_direct),
+                secondary_dim: Some(TrafficGroupBy::Policy),
+                secondary_report: None,
+                profile_labels: BTreeMap::new(),
+            }),
+        );
+        app.present_traffic_detail(&data, Language::SimplifiedChinese);
+        assert_eq!(data.get_traffic_detail_verdict(), "代理 / 直连");
+        assert_eq!(data.get_traffic_detail_verdict_tone(), 2);
+        app.present_traffic_detail(&data, Language::English);
+        assert_eq!(data.get_traffic_detail_verdict(), "Proxy / Direct");
+    }
+
+    #[test]
+    fn fixed_policy_detail_and_direct_node_group_label_classify_routes_accurately() {
+        let mut app = ui_tests::fixture(Page::Traffic);
+        app.settings.traffic_stats_enabled = true;
+        // Preset 0: [App, Group, Policy]
+        let envelope = TrafficLedgerEnvelope {
+            enabled: true,
+            record_hosts: true,
+            record_apps: true,
+            running: true,
+            core_v2: true,
+            db_size_bytes: 2048,
+            profile_labels: BTreeMap::new(),
+            report: Some(TrafficLedgerReport {
+                enabled: true,
+                from: "2026-12-10".into(),
+                to: "2026-12-17".into(),
+                by: Some(TrafficGroupBy::App),
+                group_by: vec![
+                    TrafficGroupBy::App,
+                    TrafficGroupBy::Group,
+                    TrafficGroupBy::Policy,
+                ],
+                upload: 1024,
+                download: 7 * 1024,
+                requests: 10,
+                proxy_upload: 512,
+                proxy_download: 4 * 1024,
+                direct_upload: 512,
+                direct_download: 3 * 1024,
+                db_size_bytes: 2048,
+                others: None,
+                rows: vec![
+                    TrafficLedgerRow {
+                        app: "agy".into(),
+                        group: "".into(),
+                        policy: "🇺🇸 US-01".into(),
+                        source: "sub-us".into(),
+                        download: 4 * 1024,
+                        upload: 512,
+                        requests: 5,
+                        ..Default::default()
+                    },
+                    TrafficLedgerRow {
+                        app: "agy".into(),
+                        group: "Proxy".into(),
+                        policy: "DIRECT".into(),
+                        source: "".into(),
+                        download: 3 * 1024,
+                        upload: 512,
+                        requests: 5,
+                        ..Default::default()
+                    },
+                ],
+            }),
+        };
+        app.traffic.envelope = Some(envelope);
+        let data = UiData::default();
+        app.present_traffic(&data);
+
+        // Direct-node proxy rule shows "直选节点" (not "直连 / 内置") with proxy tone 1.
+        let row0 = data.get_traffic_rows().row_data(0).unwrap();
+        assert_eq!(row0.group.as_str(), "直选节点");
+        assert_eq!(row0.group_tone, 1);
+
+        // Named group resolving to DIRECT gets green direct tone 2.
+        let row1 = data.get_traffic_rows().row_data(1).unwrap();
+        assert_eq!(row1.group.as_str(), "Proxy");
+        assert_eq!(row1.group_tone, 2);
+
+        // English table label for direct-node rule.
+        app.presentation_language = Language::English;
+        app.present_traffic(&data);
+        assert_eq!(
+            data.get_traffic_rows().row_data(0).unwrap().group.as_str(),
+            "Direct node"
+        );
+        app.presentation_language = Language::SimplifiedChinese;
+        app.present_traffic(&data);
+
+        // Open detail on row1 (fixed policy DIRECT inside Proxy group); single-dim [Host] inherits verdict.
+        let row1_id = data
+            .get_traffic_rows()
+            .row_data(1)
+            .unwrap()
+            .row_id
+            .to_string();
+        let _ = app.open_traffic_detail(&row1_id);
+        let generation = app.traffic.detail.as_ref().unwrap().generation;
+        app.accept_traffic_detail(
+            generation,
+            Ok(DetailBreakdown {
+                primary_dim: Some(TrafficGroupBy::Host),
+                primary_report: Some(TrafficLedgerReport {
+                    enabled: true,
+                    from: "2026-12-10".into(),
+                    to: "2026-12-17".into(),
+                    by: Some(TrafficGroupBy::Host),
+                    group_by: vec![TrafficGroupBy::Host],
+                    upload: 512,
+                    download: 3 * 1024,
+                    requests: 5,
+                    direct_upload: 512,
+                    direct_download: 3 * 1024,
+                    rows: vec![TrafficLedgerRow {
+                        host: "1.1.1.1".into(),
+                        download: 3 * 1024,
+                        upload: 512,
+                        requests: 5,
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }),
+                secondary_dim: None,
+                secondary_report: None,
+                profile_labels: BTreeMap::new(),
+            }),
+        );
+        app.present_traffic_detail(&data, Language::SimplifiedChinese);
+
+        assert_eq!(data.get_traffic_detail_verdict(), "直连");
+        assert_eq!(data.get_traffic_detail_verdict_tone(), 1);
+        let item = data.get_traffic_detail_primary().row_data(0).unwrap();
+        assert_eq!(item.label, "1.1.1.1");
+        assert_eq!(item.verdict_label, "直连");
+        assert_eq!(item.verdict_tone, 1);
+        assert_eq!(item.subtitle, "Proxy · DIRECT");
     }
 }

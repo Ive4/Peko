@@ -1533,6 +1533,210 @@ async fn desktop_application_rules_linux_stop_retry_waits_after_tun_is_already_o
     );
 }
 
+#[tokio::test]
+async fn desktop_application_rules_process_name_and_directory_skip_missing_image_binary() {
+    use peko_client_core::desktop_application_rules::GLOBAL_PROFILE_ID;
+    let (root, mut engine, id) = fixture();
+    let controller = attach(&mut engine, &id).await;
+    let doc = engine
+        .desktop_application_rules_document(GLOBAL_PROFILE_ID)
+        .await
+        .unwrap();
+
+    let missing_winapps = r"C:\Program Files\WindowsApps\Example.App_1.0.0_x64__abc\App.exe";
+    let dir_root = root.path().join("Suite");
+    std::fs::create_dir_all(&dir_root).unwrap();
+    let missing_under_dir = dir_root.join("app-2.0").join("tool.exe");
+
+    let rules = vec![
+        Rule {
+            image_path: missing_winapps.into(),
+            match_mode: MatchMode::ProcessName,
+            match_directory: None,
+            target: Target {
+                kind: TargetKind::Direct,
+                ..Target::default()
+            },
+            reject_missing: true,
+            group: None,
+        },
+        Rule {
+            image_path: missing_under_dir.to_str().unwrap().into(),
+            match_mode: MatchMode::DirectoryImage,
+            match_directory: Some(dir_root.to_str().unwrap().into()),
+            target: Target {
+                kind: TargetKind::Direct,
+                ..Target::default()
+            },
+            reject_missing: true,
+            group: None,
+        },
+    ];
+    let receipt = engine
+        .save_desktop_application_rules(Change {
+            profile: GLOBAL_PROFILE_ID.into(),
+            expected_source_digest: doc.source_digest,
+            expected_rules_revision: doc.rules_revision,
+            rules,
+            default_target: Default::default(),
+            default_reject_missing: true,
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(receipt.rules.len(), 2);
+    assert_eq!(receipt.rules[0].image_path, missing_winapps);
+    let compiled = controller.lock().unwrap().yaml["local-application-rules"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_owned())
+        .collect::<Vec<_>>();
+    assert!(compiled.iter().any(|r| r.contains(r"App\.exe\z")));
+    assert!(compiled.iter().any(|r| r.contains(r"tool\.exe\z")));
+}
+
+#[tokio::test]
+async fn desktop_application_rules_save_failure_logs_to_buffer_and_client_events() {
+    let (root, mut engine, id) = fixture();
+    let controller = attach(&mut engine, &id).await;
+    let doc = engine
+        .desktop_application_rules_document(&id)
+        .await
+        .unwrap();
+    controller.lock().unwrap().rejected_reloads = 1;
+    let image = root.path().join("MyApp.exe");
+    std::fs::copy(std::env::current_exe().unwrap(), &image).unwrap();
+    let err = engine
+        .save_desktop_application_rules(Change {
+            profile: id.clone(),
+            expected_source_digest: doc.source_digest,
+            expected_rules_revision: doc.rules_revision,
+            rules: vec![reject(image.to_str().unwrap().into())],
+            default_target: Default::default(),
+            default_reject_missing: true,
+        })
+        .await
+        .unwrap_err();
+    assert!(format!("{err:#}").contains("400 Bad Request"));
+    assert!(
+        engine
+            .logs
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|line| line.contains("保存应用规则失败（commit_and_reload）")),
+        "{:?}",
+        engine.logs.lock().unwrap()
+    );
+    let events = std::fs::read_to_string(
+        root.path()
+            .join(peko_client_core::support::CLIENT_EVENTS_FILE),
+    )
+    .unwrap();
+    assert!(
+        events.contains("save_desktop_application_rules"),
+        "{events}"
+    );
+    assert!(events.contains("commit_and_reload"), "{events}");
+}
+
+#[tokio::test]
+async fn desktop_application_rules_global_save_does_not_reapply_profile_extension() {
+    use peko_client_core::config::profile_extensions::{
+        ExtensionMode, ProfileExtension, ScriptApproval,
+    };
+    use peko_client_core::desktop_application_rules::GLOBAL_PROFILE_ID;
+
+    let (_root, mut engine, id) = fixture();
+    engine.settings.desktop_application_rules.clear();
+    let controller = attach(&mut engine, &id).await;
+    let draft = ProfileExtension {
+        mode: ExtensionMode::Script,
+        script: Some(ScriptApproval {
+            script_id: uuid::Uuid::new_v4(),
+            content_sha256: "a".repeat(64),
+        }),
+        ..Default::default()
+    };
+    let composed = "proxies: [{name: ExtLeaf, type: socks5, server: 192.0.2.1, port: 1080}]\nrules: ['MATCH,ExtLeaf']\n";
+    let applied = engine
+        .store
+        .persist_profile_extension(&id, RAW, draft, composed, std::collections::BTreeMap::new())
+        .unwrap();
+    engine
+        .settings
+        .profile_extensions
+        .insert(id.clone(), Arc::new(applied));
+    engine.store.save_settings(&engine.settings).unwrap();
+
+    let doc = engine
+        .desktop_application_rules_document(GLOBAL_PROFILE_ID)
+        .await
+        .unwrap();
+    let rule = Rule {
+        image_path: "IME".into(),
+        match_mode: MatchMode::ProcessName,
+        match_directory: None,
+        target: Target {
+            kind: TargetKind::Direct,
+            ..Target::default()
+        },
+        reject_missing: true,
+        group: None,
+    };
+    engine
+        .save_desktop_application_rules(Change {
+            profile: GLOBAL_PROFILE_ID.into(),
+            expected_source_digest: doc.source_digest,
+            expected_rules_revision: doc.rules_revision,
+            rules: vec![rule],
+            default_target: Default::default(),
+            default_reject_missing: true,
+        })
+        .await
+        .unwrap()
+        .unwrap();
+
+    let after = engine
+        .desktop_application_rules_document(GLOBAL_PROFILE_ID)
+        .await
+        .unwrap();
+    assert_eq!(after.status, Status::Applied);
+    let state = controller.lock().unwrap();
+    assert!(
+        state.yaml["proxies"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .any(|proxy| proxy["name"].as_str() == Some("ExtLeaf")),
+        "global save with composed extension payload must apply cleanly"
+    );
+}
+
+#[test]
+fn desktop_application_windows_win32_path_normalization_and_windowsapps_detection() {
+    assert_eq!(
+        desktop_application::normalize_windows_win32_path(
+            r"\\?\C:\Program Files\WindowsApps\App_1.0_x64__abc\App.exe"
+        )
+        .unwrap(),
+        r"C:\Program Files\WindowsApps\App_1.0_x64__abc\App.exe"
+    );
+    assert_eq!(
+        desktop_application::normalize_windows_win32_path(r"\\?\UNC\server\share\Tools\app.exe")
+            .unwrap(),
+        r"\\server\share\Tools\app.exe"
+    );
+    assert!(desktop_application::normalize_windows_win32_path(r"C:\Apps\..\app.exe").is_err());
+    assert!(desktop_application::is_windows_apps_exe(
+        r"C:\Program Files\WindowsApps\App_1.0_x64__abc\App.exe"
+    ));
+    assert!(!desktop_application::is_windows_apps_exe(
+        r"C:\Program Files\WindowsApps\App_1.0_x64__abc\AppxManifest.xml"
+    ));
+}
+
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn desktop_application_rules_linux_stop_reaps_nonzero_child_and_reports_failure() {

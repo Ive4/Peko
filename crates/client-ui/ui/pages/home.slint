@@ -31,7 +31,7 @@ component ProxyMethodIndicator inherits Rectangle {
     accessible-label: root.label;
     accessible-action-default => { if root.interactive { root.clicked(); } }
     forward-focus: key-scope;
-    min-width: 0px; preferred-width: indicator-content.preferred-width; horizontal-stretch: 1;
+    min-width: 0px; horizontal-stretch: 0;
     border-radius: 7px;
     border-width: 1px;
     border-color: root.interactive && root.keyboard-focus && key-scope.has-focus ? Theme.ink
@@ -45,28 +45,19 @@ component ProxyMethodIndicator inherits Rectangle {
         : root.interactive && area.has-hover ? Theme.chrome-hover : transparent;
     opacity: root.enabled ? 1 : (root.active ? 0.72 : 0.48);
     animate background, border-color, opacity { duration: Motion.fast; enabled: Motion.active; }
-    indicator-content := HorizontalLayout {
-        x: 0px; y: root.press-offset; width: parent.width; height: parent.height;
-        padding-left: 4px; padding-right: 4px;
-        spacing: 4px; alignment: center; cross-axis-alignment: center;
-        Rectangle {
-            width: 7px; height: 7px; border-radius: 3.5px;
-            horizontal-stretch: 0; vertical-stretch: 0;
-            background: root.error ? Theme.danger
-                : root.active && root.enabled ? Theme.success
-                : root.active ? Theme.muted
-                : Theme.muted.with-alpha(0.32);
-            animate background { duration: Motion.fast; enabled: Motion.active; }
-        }
-        Label {
-            text: root.label;
-            font-size: Theme.detail-size;
-            font-weight: root.active || root.error ? 600 : 400;
-            color: root.error ? Theme.danger
-                : root.active && root.enabled ? Theme.ink
-                : root.active ? Theme.secondary
-                : Theme.secondary;
-        }
+    Label {
+        x: 0px;
+        y: root.press-offset;
+        width: parent.width;
+        height: parent.height;
+        text: root.label;
+        font-size: Theme.detail-size;
+        font-weight: root.active || root.error ? 600 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: root.error ? Theme.danger
+            : root.active && root.enabled ? Theme.success
+            : Theme.secondary;
     }
     key-scope := FocusScope {
         enabled: root.interactive;
@@ -98,6 +89,7 @@ component ProxyMethodBar inherits Rectangle {
     in property <bool> enabled: true;
     in property <length> available-width: 220px;
     callback toggled(string);
+    property <length> item-width: max(0px, (root.available-width - 6px - 6px) / 3);
     if UiGeometry.enabled: GeometryTarget {
         key: "proxy-method-bar";
         bounds: [root.absolute-position.x, root.absolute-position.y, root.width, root.height];
@@ -111,19 +103,19 @@ component ProxyMethodBar inherits Rectangle {
     HorizontalLayout {
         padding: 3px; spacing: 3px; cross-axis-alignment: center;
         ProxyMethodIndicator {
-            height: parent.height - 6px; label: @tr("系统");
+            width: root.item-width; height: parent.height - 6px; label: @tr("系统");
             geometry-key: "proxy-toggle:system";
             active: root.system-active; error: root.system-error; enabled: root.enabled;
             clicked => { root.toggled("system"); }
         }
         ProxyMethodIndicator {
-            height: parent.height - 6px; label: "TUN";
+            width: root.item-width; height: parent.height - 6px; label: "TUN";
             geometry-key: "proxy-toggle:tun";
             active: root.tun-active; error: root.tun-error; enabled: root.enabled;
             clicked => { root.toggled("tun"); }
         }
         ProxyMethodIndicator {
-            height: parent.height - 6px; label: "PAC";
+            width: root.item-width; height: parent.height - 6px; label: "PAC";
             geometry-key: "proxy-toggle:pac";
             active: root.pac-active; error: root.pac-error; enabled: root.enabled;
             clicked => { root.toggled("pac"); }
@@ -240,6 +232,7 @@ component HomePowerButton inherits Rectangle {
     in property <bool> connected;
     in property <bool> starting: false;
     in property <bool> reloading: false;
+    in property <bool> retry: false;
     in property <bool> enabled: true;
     in property <string> label;
     in property <string> geometry-key;
@@ -248,79 +241,82 @@ component HomePowerButton inherits Rectangle {
     property <bool> keyboard-focus: false;
     property <bool> pressed: root.interactive && area.pressed;
     property <length> press-offset: root.pressed ? 1px : 0px;
-    property <color> fg: Theme.seasonal ? Theme.ink
-        : root.starting ? Theme.warning
-        : root.reloading ? Theme.accent
-        : root.connected ? Theme.success-ink
-        : Theme.primary-ink;
     animate press-offset { duration: Motion.fast; easing: ease-out; enabled: Motion.active; }
     if UiGeometry.enabled && root.geometry-key != "": GeometryTarget {
         key: root.geometry-key;
         bounds: [root.absolute-position.x, root.absolute-position.y, root.width, root.height];
     }
-    height: max(38px, Theme.control-height + 2px);
-    width: max(96px * Theme.text-scale, button-content.preferred-width + 4px);
+    height: max(44px, Theme.control-height + 8px);
+    width: self.height;
     horizontal-stretch: 0;
     vertical-stretch: 0;
-    border-radius: 11px;
-    background: Theme.seasonal
-        ? (root.connected ? Theme.pack-palette.primary-bottom : root.pressed ? Theme.chrome-active : Theme.accent-wash)
-        : root.starting ? Theme.warning-wash
-        : root.reloading ? Theme.accent-wash
-        : root.connected ? (root.pressed ? Theme.success-fill.darker(0.12) : root.interactive && area.has-hover ? Theme.success-fill.brighter(0.08) : Theme.success-fill)
-        : (root.pressed ? Theme.primary.darker(0.15) : root.interactive && area.has-hover ? Theme.primary.brighter(0.08) : Theme.primary-fill);
-    border-width: 1px;
+    border-radius: self.width / 2;
+    background: root.starting
+        ? (Theme.seasonal ? Theme.accent-wash : Theme.warning-wash)
+        : root.reloading
+            ? Theme.accent-wash
+            : root.retry
+                ? (Theme.seasonal ? (root.pressed ? Theme.chrome-active : Theme.accent-wash) : (root.pressed ? Theme.danger.with-alpha(0.24) : root.interactive && area.has-hover ? Theme.danger.with-alpha(0.18) : Theme.danger-wash))
+                : root.connected
+                    ? (Theme.seasonal ? Theme.pack-palette.primary-bottom : (root.pressed ? Theme.success-fill.darker(0.12) : root.interactive && area.has-hover ? Theme.success-fill.brighter(0.08) : Theme.success-fill))
+                    : (Theme.seasonal ? (root.pressed ? Theme.chrome-active : Theme.accent-wash) : (root.pressed ? Theme.accent.with-alpha(0.22) : root.interactive && area.has-hover ? Theme.accent.with-alpha(0.16) : Theme.accent-wash));
+    border-width: !root.starting && !root.reloading && !root.retry && !root.connected && !Theme.seasonal ? 1.5px : 1px;
     border-color: root.interactive && root.keyboard-focus && keys.has-focus ? Theme.ink
-        : Theme.seasonal ? (root.connected ? Theme.trim : Theme.muted)
-        : root.starting ? Theme.warning.with-alpha(0.42)
-        : root.reloading ? Theme.accent.with-alpha(0.42)
-        : root.connected ? Theme.success-edge
-        : Theme.primary-edge;
+        : root.starting ? (Theme.seasonal ? Theme.trim : Theme.warning.with-alpha(0.42))
+        : root.reloading ? (Theme.seasonal ? Theme.trim : Theme.accent.with-alpha(0.42))
+        : root.retry ? (Theme.seasonal ? Theme.trim : Theme.danger.with-alpha(0.45))
+        : root.connected ? (Theme.seasonal ? Theme.trim : Theme.success-edge)
+        : Theme.seasonal ? Theme.muted
+        : (root.interactive && area.has-hover ? Theme.accent : Theme.accent.with-alpha(0.48));
     opacity: root.enabled || root.starting || root.reloading ? 1 : 0.45;
-    drop-shadow-blur: Theme.seasonal || root.starting || root.reloading ? 0px : 12px;
-    drop-shadow-offset-y: Theme.seasonal || root.starting || root.reloading ? 0px : 2px;
-    drop-shadow-color: Theme.seasonal || root.starting || root.reloading ? transparent
-        : root.connected ? Theme.success.transparentize(0.68)
-        : Theme.primary.transparentize(0.70);
+    drop-shadow-blur: Theme.seasonal || root.starting || root.reloading || root.retry || !root.connected ? 0px : 14px;
+    drop-shadow-offset-y: Theme.seasonal || root.starting || root.reloading || root.retry || !root.connected ? 0px : 2px;
+    drop-shadow-color: Theme.seasonal || root.starting || root.reloading || root.retry || !root.connected ? transparent
+        : Theme.success.transparentize(0.64);
     animate background, border-color, opacity { duration: Motion.control; enabled: Motion.active; }
     accessible-role: button;
     accessible-enabled: root.interactive;
     accessible-label: root.label;
     accessible-action-default => { if root.interactive { root.clicked(); } }
     forward-focus: keys;
-    button-content := HorizontalLayout {
-        x: 0px; y: root.press-offset;
-        width: parent.width; height: parent.height;
-        padding-left: 14px; padding-right: 14px;
-        spacing: 6px;
-        alignment: center;
-        cross-axis-alignment: center;
-        if !root.starting && !root.reloading: PowerGlyph {
-            width: 15px * Theme.text-scale; height: self.width;
-            horizontal-stretch: 0; vertical-stretch: 0;
-            stroke: root.fg;
-        }
-        if root.starting: CoreStartSpinner {
-            size: 15px * Theme.text-scale;
-            show-core: false;
-            stroke-width: 1.8px;
-            fill: Theme.seasonal ? Theme.trim : Theme.warning;
-            track: (Theme.seasonal ? Theme.trim : Theme.warning).with-alpha(0.22);
-        }
-        if !root.starting && root.reloading: CoreReloadSpinner {
-            size: 15px * Theme.text-scale;
-            stroke-width: 1.8px;
-            fill: root.fg;
-            track: root.fg.with-alpha(0.24);
-        }
-        Label {
-            text: root.label;
-            font-size: Theme.detail-size;
-            font-weight: 600;
-            color: root.fg;
-            horizontal-stretch: 0;
-            wrap: no-wrap;
-        }
+    if root.starting: CoreStartSpinner {
+        x: 0px; y: 0px;
+        size: parent.width;
+        show-core: false;
+        stroke-width: max(2px, parent.width * 0.055);
+        fill: Theme.seasonal ? Theme.trim : Theme.warning;
+        track: (Theme.seasonal ? Theme.trim : Theme.warning).with-alpha(0.20);
+    }
+    if root.starting: PowerGlyph {
+        property <angle> pulse-angle: Motion.active ? mod(animation-tick(), 1200ms) / 1200ms * 360deg : 90deg;
+        width: parent.width * 0.42; height: self.width;
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+        stroke: Theme.seasonal ? Theme.ink : Theme.warning;
+        opacity: Motion.active ? 0.55 + 0.45 * (0.5 + 0.5 * sin(self.pulse-angle)) : 1;
+    }
+    if !root.starting && root.reloading: CoreReloadSpinner {
+        size: parent.width * 0.48;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        stroke-width: max(2px, self.size * 0.11);
+        fill: Theme.seasonal ? Theme.ink : Theme.accent;
+        track: (Theme.seasonal ? Theme.ink : Theme.accent).with-alpha(0.24);
+    }
+    if !root.starting && !root.reloading && root.retry: Image {
+        source: @image-url("../icons/refresh.svg");
+        colorize: Theme.seasonal ? Theme.ink : Theme.danger;
+        width: parent.width * 0.46; height: self.width;
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2 + root.press-offset;
+    }
+    if !root.starting && !root.reloading && !root.retry && root.connected: PowerGlyph {
+        width: parent.width * 0.46; height: self.width;
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2 + root.press-offset;
+        stroke: Theme.seasonal ? Theme.ink : Theme.success-ink;
+    }
+    if !root.starting && !root.reloading && !root.retry && !root.connected: PowerGlyph {
+        width: parent.width * 0.46; height: self.width;
+        x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2 + root.press-offset;
+        stroke: Theme.seasonal ? Theme.ink : Theme.accent;
     }
     keys := FocusScope {
         enabled: root.interactive;
@@ -470,6 +466,7 @@ component HomeHeroPanel inherits Panel {
                         connected: UiData.running;
                         starting: UiData.core-starting;
                         reloading: UiData.core-reloading;
+                        retry: UiData.retry-core;
                         label: root.power-label;
                         enabled: root.power-enabled;
                         clicked => {
@@ -700,12 +697,11 @@ export component HomePage inherits PageSurface {
         ? max(240px, (root.width - 14px) / 2 - 18px)
         : max(180px, root.width - 22px);
     property <bool> stacked-footer: Theme.text-scale > 1.25 || root.hero-controls-width < 300px * Theme.text-scale;
-    property <length> mode-choice-width: root.stacked-footer
+    property <length> footer-bar-width: root.stacked-footer
         ? root.hero-controls-width
-        : max(136px, (root.hero-controls-width - 8px) * 0.45);
-    property <length> proxy-bar-width: root.stacked-footer
-        ? root.hero-controls-width
-        : max(164px, root.hero-controls-width - 8px - root.mode-choice-width);
+        : max(140px, (root.hero-controls-width - 8px) / 2);
+    property <length> mode-choice-width: root.footer-bar-width;
+    property <length> proxy-bar-width: root.footer-bar-width;
     property <string> route-summary: UiData.proxy-tun && UiData.proxy-system ? @tr("TUN + 系统代理")
         : UiData.proxy-tun && UiData.proxy-pac ? @tr("TUN + PAC")
         : UiData.proxy-tun ? @tr("TUN 全局接管")

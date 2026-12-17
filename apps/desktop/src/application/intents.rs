@@ -39,7 +39,6 @@ fn allowed_during_protection(intent: Intent, value: &str) -> bool {
             | Intent::ApplicationRulesPickerSearch
             | Intent::ApplicationRulesPickerRefresh
             | Intent::ApplicationRulesRevert
-            | Intent::ApplicationRulesRefresh
             | Intent::ConnectionRouteApp
             | Intent::TrafficDetailRouteApp
             | Intent::ProxySubFilter
@@ -140,7 +139,11 @@ fn allowed_during_protection(intent: Intent, value: &str) -> bool {
             | Intent::SameIpMergePreviewRefresh
             | Intent::BrowserExtensionStatus
             | Intent::BrowserExtensionOpenRepo
-    ) || (intent == Intent::ClaudeProtection && value == "false")
+            | Intent::PluginFilter
+    ) || (intent == Intent::ApplicationRulesRefresh && value != "reapply")
+        || (intent == Intent::ClaudeProtection && value == "false")
+        || (intent == Intent::PluginAction
+            && matches!(value, "open-dir" | "open-root" | "open-repo"))
 }
 
 impl App {
@@ -317,7 +320,13 @@ impl App {
             }
             Intent::ApplicationRulesRemove => Message::ApplicationRules(A::Remove(a.into())),
             Intent::ApplicationRulesRevert => Message::ApplicationRules(A::Revert),
-            Intent::ApplicationRulesRefresh => Message::ApplicationRules(A::Refresh),
+            Intent::ApplicationRulesRefresh => {
+                if a == "reapply" {
+                    Message::ApplicationRules(A::Reapply)
+                } else {
+                    Message::ApplicationRules(A::Refresh)
+                }
+            }
             Intent::ApplicationCaptureOpen => Message::ApplicationCapture(AC::Open),
             Intent::ApplicationCaptureMode => Message::ApplicationCapture(AC::Mode(a.into())),
             Intent::ApplicationCaptureSearch => Message::ApplicationCapture(AC::Search(a.into())),
@@ -910,6 +919,20 @@ impl App {
             Intent::BrowserExtensionInstall => Message::BrowserExtensionInstall,
             Intent::BrowserExtensionUninstall => Message::BrowserExtensionUninstall,
             Intent::BrowserExtensionOpenRepo => Message::BrowserExtensionOpenRepo,
+            Intent::PluginSource => {
+                self.plugins.source_input = a.into();
+                self.plugins.error.clear();
+                return Task::none();
+            }
+            Intent::PluginFilter => {
+                self.plugins.filter = match a {
+                    "import_plugin" | "browser_extension" | "generic" => a.to_owned(),
+                    _ => "all".to_owned(),
+                };
+                return Task::none();
+            }
+            Intent::PluginAction => return self.handle_plugin_page_action(a, b),
+            Intent::PluginSwitchRef => return self.handle_plugin_switch_ref(a, b),
             Intent::Copy => Message::Copy(a.into()),
             Intent::Quit => return self.request_exit(),
             Intent::FocusSearch => Message::Key(runtime::keyboard::Event::KeyPressed {

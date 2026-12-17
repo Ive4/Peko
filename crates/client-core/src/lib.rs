@@ -27,6 +27,7 @@ pub mod ip_check;
 pub mod ip_report;
 #[path = "storage/legacy_selections.rs"]
 pub mod legacy_selections;
+pub mod plugins;
 pub mod messages {
     use crate::config::Language;
     include!(concat!(env!("OUT_DIR"), "/messages.rs"));

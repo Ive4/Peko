@@ -1724,6 +1724,7 @@ impl App {
         self.present_application_capture(data);
         self.present_doctor(data);
         self.present_traffic(data);
+        self.present_plugins(data);
         self.present_dialog(data);
     }
 

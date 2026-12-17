@@ -1,7 +1,7 @@
 import { ControlAccess } from "components/control-access.slint";
 import { YamlDocument } from "components/yaml-document.slint";
-import { DetailItem, FakeIpExclusionItem, SameIpProtocolItem, SameIpMergePreviewItem, NodeItem, NodePair, GroupItem, LbGroupListItem, LbSourceCheckItem, LbMemberHealthItem, ProfileItem, ImportPluginItem, PluginFieldItem, ConnectionItem, RuleItem, ApplicationRuleItem, RunningProcessItem, ApplicationCaptureItem, LogItem, ReportItem, OverviewItem, CategoryItem, DoctorCategoryItem, DoctorCheckItem, DoctorFixItem, TrafficTableRow, TrafficChipItem, TrafficDetailItem, TargetOptionItem, TargetCategoryItem } from "models.slint";
-export { DetailItem, FakeIpExclusionItem, SameIpProtocolItem, SameIpMergePreviewItem, NodeItem, NodePair, GroupItem, LbGroupListItem, LbSourceCheckItem, LbMemberHealthItem, ProfileItem, ImportPluginItem, PluginFieldItem, ConnectionItem, RuleItem, ApplicationRuleItem, RunningProcessItem, ApplicationCaptureItem, LogItem, ReportItem, OverviewItem, CategoryItem, DoctorCategoryItem, DoctorCheckItem, DoctorFixItem, TrafficTableRow, TrafficChipItem, TrafficDetailItem, TargetOptionItem, TargetCategoryItem } from "models.slint";
+import { DetailItem, FakeIpExclusionItem, SameIpProtocolItem, SameIpMergePreviewItem, NodeItem, NodePair, GroupItem, LbGroupListItem, LbSourceCheckItem, LbMemberHealthItem, ProfileItem, ImportPluginItem, PluginFieldItem, ManagedPluginItem, ConnectionItem, RuleItem, ApplicationRuleItem, RunningProcessItem, ApplicationCaptureItem, LogItem, ReportItem, OverviewItem, CategoryItem, DoctorCategoryItem, DoctorCheckItem, DoctorFixItem, TrafficTableRow, TrafficChipItem, TrafficDetailItem, TargetOptionItem, TargetCategoryItem } from "models.slint";
+export { DetailItem, FakeIpExclusionItem, SameIpProtocolItem, SameIpMergePreviewItem, NodeItem, NodePair, GroupItem, LbGroupListItem, LbSourceCheckItem, LbMemberHealthItem, ProfileItem, ImportPluginItem, PluginFieldItem, ManagedPluginItem, ConnectionItem, RuleItem, ApplicationRuleItem, RunningProcessItem, ApplicationCaptureItem, LogItem, ReportItem, OverviewItem, CategoryItem, DoctorCategoryItem, DoctorCheckItem, DoctorFixItem, TrafficTableRow, TrafficChipItem, TrafficDetailItem, TargetOptionItem, TargetCategoryItem } from "models.slint";
 
 // Presentation values only. Rust owns validation, effects and saved settings.
 export enum Intent {
@@ -74,6 +74,7 @@ export enum Intent {
     traffic-detail-rule-target, traffic-detail-rule-save, traffic-detail-route-app,
     traffic-clear-request,
     browser-extension-status, browser-extension-install, browser-extension-uninstall, browser-extension-open-repo,
+    plugin-source, plugin-filter, plugin-action, plugin-switch-ref,
 }
 export struct Choice { id: string, label: string }
 export struct ConnectionRecordItem { id: string, host: string, detail: string, outcome: string, rule: string, policy: string, outbound: string }
@@ -129,6 +130,7 @@ export global UiData {
     in-out property <length> scroll-dialog;
     in-out property <length> scroll-navigation;
     in-out property <length> scroll-traffic;
+    in-out property <length> scroll-plugins;
     in-out property <int> accent;
     in-out property <int> theme-pack-revision;
     in-out property <bool> theme-pack-enabled: true;
@@ -613,6 +615,11 @@ export global UiData {
     in-out property <string> traffic-detail-upload;
     in-out property <string> traffic-detail-share;
     in-out property <float> traffic-detail-down-fraction: -1;
+    in-out property <string> traffic-detail-verdict;
+    in-out property <int> traffic-detail-verdict-tone: 4;
+    in-out property <string> traffic-detail-proxy;
+    in-out property <string> traffic-detail-direct;
+    in-out property <float> traffic-detail-proxy-fraction: -1;
     in-out property <string> traffic-detail-connections;
     in-out property <bool> traffic-detail-busy;
     in-out property <string> traffic-detail-primary-title;
@@ -642,4 +649,16 @@ export global UiData {
     in-out property <string> browser-ext-repo-url;
     in-out property <string> browser-ext-feedback;
     in-out property <bool> browser-ext-error;
+    in-out property <string> browser-ext-local-path;
+    in-out property <string> browser-ext-version;
+    in-out property <[ManagedPluginItem]> managed-plugins;
+    in-out property <string> plugins-source-input;
+    in-out property <string> plugins-filter: "all";
+    in-out property <bool> plugins-busy;
+    in-out property <bool> plugins-checking;
+    in-out property <string> plugins-error;
+    in-out property <string> plugins-status;
+    in-out property <string> plugins-update-count;
+    in-out property <int> plugins-total-count;
+    in-out property <int> plugins-installed-count;
 }

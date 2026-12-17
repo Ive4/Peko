@@ -6,6 +6,7 @@ import {
     ActionButton, Badge, Field, Select, Toggle, Divider,
 } from "../components/controls.slint";
 import { TargetSelect } from "../components/desktop-target-select.slint";
+import { DiagnosticActions } from "../components/notice.slint";
 
 export component ApplicationProxyPage inherits PageSurface {
     property <bool> options-open: false;
@@ -98,6 +99,7 @@ export component ApplicationProxyPage inherits PageSurface {
                             }
                             Badge {
                                 text: UiData.application-rules-status-tone == 1 ? @tr("已生效")
+                                    : (UiData.application-rules-paused-action == "reapply" || UiData.application-rules-paused-action == "unconfirmed") ? @tr("待确认")
                                     : UiData.application-rules-status-tone == 2 ? @tr("已暂停")
                                     : @tr("未生效");
                                 tone: UiData.application-rules-status-tone;
@@ -148,6 +150,15 @@ export component ApplicationProxyPage inherits PageSurface {
                                 enabled: UiData.ready && !UiData.working && !UiData.protected && !UiData.protection-pending;
                                 clicked => { UiActions.dispatch(Intent.mode, "0", ""); }
                             }
+                            if UiData.application-rules-paused-action == "reapply": ActionButton {
+                                geometry-key: "app-proxy-reapply";
+                                text: @tr("重新应用");
+                                compact: true;
+                                primary: true;
+                                busy: UiData.application-rules-busy;
+                                enabled: UiData.ready && !UiData.working && !UiData.protected && !UiData.protection-pending && UiData.application-rules-writable && !UiData.application-rules-dirty;
+                                clicked => { UiActions.dispatch(Intent.application-rules-refresh, "reapply", ""); }
+                            }
                         }
 
                         if UiData.application-rules-combined-hint != "": Paragraph {
@@ -156,10 +167,14 @@ export component ApplicationProxyPage inherits PageSurface {
                             color: Theme.warning;
                         }
 
-                        if UiData.application-rules-error != "": Paragraph {
-                            text: UiData.application-rules-error;
-                            font-size: Theme.detail-size;
-                            color: Theme.danger;
+                        if UiData.application-rules-error != "": VerticalLayout {
+                            spacing: Theme.content-gap;
+                            Paragraph {
+                                text: UiData.application-rules-error;
+                                font-size: Theme.detail-size;
+                                color: Theme.danger;
+                            }
+                            DiagnosticActions { context: UiData.application-rules-error; }
                         }
                     }
 

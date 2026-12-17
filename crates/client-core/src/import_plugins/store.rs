@@ -269,7 +269,7 @@ fn validate_profile_id(profile_id: &str) -> Result<()> {
 }
 
 impl Store {
-    fn import_plugins_installed_dir(&self) -> Result<PathBuf> {
+    pub(crate) fn import_plugins_installed_dir(&self) -> Result<PathBuf> {
         ensure_safe_dir(&self.root, Path::new("import-plugins/installed"))
     }
 
@@ -398,6 +398,7 @@ impl Store {
             bail!("未安装导入插件：{plugin_id}");
         }
         fs::remove_dir_all(&plugin_dir)?;
+        let _ = crate::plugins::store::remove_registry_entry_if_present(self, plugin_id);
         Ok(())
     }
 

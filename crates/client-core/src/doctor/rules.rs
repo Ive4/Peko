@@ -837,11 +837,23 @@ pub fn check_profile_state(
 }
 
 #[derive(Deserialize)]
+struct StartupStageRecord {
+    #[serde(default)]
+    stage: String,
+    #[serde(default)]
+    elapsed_ms: u64,
+}
+
+#[derive(Deserialize)]
 struct StartupRecord {
     #[serde(default)]
     started_at: String,
     #[serde(default)]
     state: String,
+    #[serde(default)]
+    elapsed_ms: u64,
+    #[serde(default)]
+    stages: Vec<StartupStageRecord>,
     #[serde(default)]
     failed_stage: Option<String>,
     #[serde(default)]
@@ -1041,6 +1053,671 @@ pub fn check_startup_failure(
     )
     .with_evidence(evidence)
     .with_remediation(remediation)
+}
+
+fn startup_stage_label(stage: &str, language: Language) -> &str {
+    match stage {
+        "prepare" => language.text("启动准备", "Startup prepare"),
+        "prepare_network_helper" => {
+            language.text("网络服务 / Helper 检查", "Network service / helper prep")
+        }
+        "prepare_tun_session" => language.text("TUN 会话授权", "TUN session authorization"),
+        "reserve_controller_port" => language.text("分配控制端口", "Reserve controller port"),
+        "reserve_direct_port" => language.text("分配直连下载端口", "Reserve direct port"),
+        "probe_mixed_port" => language.text("检测本地代理端口", "Probe mixed port"),
+        "generate_config" => language.text("生成合成配置", "Generate config payload"),
+        "validate_config" => language.text("启动前配置校验", "Pre-start config validation"),
+        "write_config" => language.text("写入运行配置", "Write runtime config"),
+        "inspect_host_network" => language.text("读取宿主网络路由", "Inspect host network"),
+        "launch_core" => language.text("拉起内核进程", "Launch core process"),
+        "check_controller" => language.text(
+            "等待内核就绪（配置 / Geo / DNS 加载）",
+            "Wait for controller readiness (config / Geo / DNS load)",
+        ),
+        "restore_network_mode" => language.text("恢复代理与 TUN 接管", "Restore proxy / TUN mode"),
+        "wait_for_crashed_core" => {
+            language.text("等待异常退出内核清理", "Wait for crashed core cleanup")
+        }
+        other => other,
+    }
+}
+
+pub fn check_startup_performance(root: &Path, language: Language) -> CheckResult {
+    const STARTUP_SLOW_TOTAL_MS: u64 = 3_000;
+    const STARTUP_SLOW_STAGE_MS: u64 = 1_500;
+
+    let started = Instant::now();
+    let title = language.text("启动耗时与瓶颈阶段", "Startup timing & bottlenecks");
+    let latest_path = root.join("core-startup.json");
+
+    let record = match read_json(&latest_path) {
+        Ok(value) => serde_json::from_value::<StartupRecord>(value).ok(),
+        Err(error) if is_not_found(&error) => None,
+        Err(_) => None,
+    };
+
+    let Some(record) = record else {
+        return CheckResult::pass(
+            "runtime.startup_performance",
+            Category::Runtime,
+            title,
+            language.text(
+                "尚无最近一次本机启动耗时记录。",
+                "No recent local startup timing record is available yet.",
+            ),
+            elapsed_ms(started),
+        );
+    };
+
+    let mut stages: Vec<&StartupStageRecord> = record.stages.iter().collect();
+    stages.sort_by_key(|a| std::cmp::Reverse(a.elapsed_ms));
+
+    let mut evidence = vec![
+        EvidenceEntry::new("total_ms", record.elapsed_ms.to_string()),
+        EvidenceEntry::new("state", &record.state),
+    ];
+    for stage in stages.iter().filter(|s| s.elapsed_ms > 0).take(6) {
+        evidence.push(EvidenceEntry::new(
+            startup_stage_label(&stage.stage, language),
+            format!("{} ms", stage.elapsed_ms),
+        ));
+    }
+
+    let slowest = stages.first().copied();
+    let slow_total = record.elapsed_ms >= STARTUP_SLOW_TOTAL_MS;
+    let slow_stage = slowest.is_some_and(|s| s.elapsed_ms >= STARTUP_SLOW_STAGE_MS);
+
+    if !slow_total && !slow_stage {
+        let summary = match (language, slowest) {
+            (Language::SimplifiedChinese, Some(top)) => format!(
+                "最近一次本机启动总耗时 {} ms（主要耗时：{} · {} ms）。",
+                record.elapsed_ms,
+                startup_stage_label(&top.stage, language),
+                top.elapsed_ms
+            ),
+            (Language::SimplifiedChinese, None) => {
+                format!("最近一次本机启动总耗时 {} ms。", record.elapsed_ms)
+            }
+            (_, Some(top)) => format!(
+                "Latest local startup took {} ms (top stage: {} · {} ms).",
+                record.elapsed_ms,
+                startup_stage_label(&top.stage, language),
+                top.elapsed_ms
+            ),
+            (_, None) => format!("Latest local startup took {} ms.", record.elapsed_ms),
+        };
+        return CheckResult::pass(
+            "runtime.startup_performance",
+            Category::Runtime,
+            title,
+            summary,
+            elapsed_ms(started),
+        )
+        .with_evidence(evidence);
+    }
+
+    let (top_stage_id, top_label, top_ms) =
+        slowest.map_or(("", language.text("未知阶段", "unknown"), 0), |stage| {
+            (
+                stage.stage.as_str(),
+                startup_stage_label(&stage.stage, language),
+                stage.elapsed_ms,
+            )
+        });
+
+    let (action, remediation_summary, steps) = match top_stage_id {
+        "check_controller" | "validate_config" | "generate_config" => (
+            ActionKind::OpenGlobalOverride,
+            language.text(
+                "主要耗时在内核加载配置/DNS/规则集阶段。请查看「配置慢项分析」，清理慢速 DoH 域名、未缓存的远程规则集或超大规则列表。",
+                "Most time was spent loading core config/DNS/rule-providers. Check the slow-config findings and remove unreachable DoH hosts or oversized rule sets.",
+            ),
+            vec![
+                language
+                    .text(
+                        "开启「包含在线回环检测」并重新体检，定位具体的慢速或超时 DNS 域名。",
+                        "Enable online checks and rerun Doctor to measure exact DNS upstream hostnames.",
+                    )
+                    .to_owned(),
+                language
+                    .text(
+                        "在「全局覆写」或订阅配置中移除冗余/不可达的 nameserver-policy DoH 条目，或精简大型远程 rule-providers。",
+                        "Remove unreachable nameserver-policy DoH hosts or heavy remote rule-providers via Global Override or subscriptions.",
+                    )
+                    .to_owned(),
+            ],
+        ),
+        "restore_network_mode" | "prepare_network_helper" | "prepare_tun_session" => (
+            ActionKind::OpenSettingsNetwork,
+            language.text(
+                "主要耗时在系统代理 / TUN 虚拟网卡与权限准备阶段；若无需全局接管，可改用系统代理或 PAC 模式加速启动。",
+                "Most time was spent preparing TUN/system proxy. Switching to System Proxy or PAC avoids TUN interface initialization overhead.",
+            ),
+            vec![
+                language
+                    .text(
+                        "在「设置 → 网络」确认是否必须开机即启用 TUN。",
+                        "Review whether TUN mode is required at startup under Settings -> Network.",
+                    )
+                    .to_owned(),
+            ],
+        ),
+        _ => (
+            ActionKind::OpenSubscriptions,
+            language.text(
+                "启动耗时偏长，请结合下方各阶段耗时与「配置慢项分析」排查具体配置或网络原因。",
+                "Startup took longer than expected; review the per-stage timings and config performance check.",
+            ),
+            vec![
+                language
+                    .text(
+                        "运行在线体检确认 DNS 与规则集加载是否阻塞。",
+                        "Run online Doctor checks to test DNS and rule-provider reachability.",
+                    )
+                    .to_owned(),
+            ],
+        ),
+    };
+
+    let summary = match language {
+        Language::SimplifiedChinese => format!(
+            "最近一次本机启动较慢（总计 {} ms），主要卡在「{top_label}」（{top_ms} ms）。",
+            record.elapsed_ms
+        ),
+        _ => format!(
+            "Latest local startup was slow ({} ms total); bottleneck: {top_label} ({top_ms} ms).",
+            record.elapsed_ms
+        ),
+    };
+
+    CheckResult::issue(
+        "runtime.startup_performance",
+        Category::Runtime,
+        title,
+        Status::Warn,
+        summary,
+        "startup_slow",
+        elapsed_ms(started),
+    )
+    .with_evidence(evidence)
+    .with_remediation(Remediation {
+        tier: FixTier::Manual,
+        fix_id: None,
+        action,
+        action_target: None,
+        summary: remediation_summary.to_owned(),
+        steps,
+        command: Some("peko-cli doctor --online".into()),
+        blocked_reason: None,
+    })
+}
+
+fn parse_dns_upstream_hostname(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("system")
+        || trimmed.starts_with("dhcp://")
+        || trimmed.starts_with("rcode://")
+    {
+        return None;
+    }
+    let without_fragment = trimmed.split('#').next().unwrap_or(trimmed);
+    let without_query = without_fragment
+        .split('?')
+        .next()
+        .unwrap_or(without_fragment);
+    let after_scheme = without_query
+        .split_once("://")
+        .map_or(without_query, |(_, rest)| rest);
+    let authority = after_scheme.split('/').next().unwrap_or(after_scheme);
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, hp)| hp);
+    let host = if let Some(bracketed) = host_port.strip_prefix('[') {
+        bracketed.split(']').next().unwrap_or("")
+    } else if let Some((h, port)) = host_port.rsplit_once(':')
+        && port.chars().all(|c| c.is_ascii_digit())
+    {
+        h
+    } else {
+        host_port
+    };
+    let host = host.trim().trim_end_matches('.');
+    if host.is_empty()
+        || host.eq_ignore_ascii_case("localhost")
+        || host.parse::<std::net::IpAddr>().is_ok()
+    {
+        return None;
+    }
+    Some(host.to_ascii_lowercase())
+}
+
+pub fn extract_dns_upstream_hostnames(doc: &yaml_serde::Value) -> Vec<(String, String)> {
+    let Some(dns) = doc.get("dns").and_then(yaml_serde::Value::as_mapping) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut push_url = |section: &str, url: &str| {
+        if let Some(host) = parse_dns_upstream_hostname(url)
+            && seen.insert((host.clone(), section.to_owned()))
+        {
+            out.push((host, section.to_owned()));
+        }
+    };
+
+    for section in [
+        "nameserver",
+        "fallback",
+        "proxy-server-nameserver",
+        "direct-nameserver",
+    ] {
+        if let Some(list) = dns.get(section).and_then(yaml_serde::Value::as_sequence) {
+            for item in list {
+                if let Some(url) = item.as_str() {
+                    push_url(section, url);
+                }
+            }
+        }
+    }
+
+    for section in ["nameserver-policy", "proxy-server-nameserver-policy"] {
+        if let Some(map) = dns.get(section).and_then(yaml_serde::Value::as_mapping) {
+            for (_, val) in map {
+                if let Some(url) = val.as_str() {
+                    push_url(section, url);
+                } else if let Some(list) = val.as_sequence() {
+                    for item in list {
+                        if let Some(url) = item.as_str() {
+                            push_url(section, url);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    out
+}
+
+fn provider_cache_file(
+    runtime_dir: &Path,
+    key: &str,
+    cfg: &yaml_serde::Mapping,
+) -> Option<std::path::PathBuf> {
+    if let Some(rel) = cfg.get("path").and_then(yaml_serde::Value::as_str)
+        && !rel.trim().is_empty()
+    {
+        let candidate = Path::new(rel.trim());
+        return Some(if candidate.is_absolute() {
+            candidate.to_path_buf()
+        } else {
+            runtime_dir.join(candidate)
+        });
+    }
+    Some(runtime_dir.join("ruleset").join(key))
+}
+
+pub fn check_config_performance(
+    root: &Path,
+    settings: Option<&Settings>,
+    language: Language,
+) -> CheckResult {
+    const LARGE_RULE_PROVIDER_BYTES: u64 = 1024 * 1024;
+    const MANY_INLINE_RULES: usize = 2_000;
+    const MANY_DNS_HOSTNAMES: usize = 3;
+
+    let started = Instant::now();
+    let title = language.text(
+        "配置慢项与阻塞风险分析",
+        "Config performance & slow-item analysis",
+    );
+    let runtime_dir = root.join("runtime");
+    let runtime_cfg = runtime_dir.join("config.yaml");
+
+    let raw_yaml = if let Ok(mut file) = open_regular(&runtime_cfg) {
+        let mut s = String::new();
+        std::io::Read::read_to_string(&mut file, &mut s)
+            .ok()
+            .map(|_| s)
+    } else if let Some(active_id) = settings.and_then(|s| s.active_profile.as_deref())
+        && let Ok(path) = (Store {
+            root: root.to_path_buf(),
+        })
+        .profile_path(active_id)
+        && let Ok(mut file) = open_regular(&path)
+    {
+        let mut s = String::new();
+        std::io::Read::read_to_string(&mut file, &mut s)
+            .ok()
+            .map(|_| s)
+    } else {
+        None
+    };
+
+    let Some(raw_yaml) = raw_yaml else {
+        return CheckResult::pass(
+            "storage.config_performance",
+            Category::Storage,
+            title,
+            language.text(
+                "尚未生成运行配置，暂无待排查的配置性能风险。",
+                "No generated runtime config yet; nothing to analyze.",
+            ),
+            elapsed_ms(started),
+        );
+    };
+
+    let Ok(doc) = yaml_serde::from_str::<yaml_serde::Value>(&raw_yaml) else {
+        return CheckResult::pass(
+            "storage.config_performance",
+            Category::Storage,
+            title,
+            language.text(
+                "配置解析失败（由配置校验项报告），已跳过性能扫描。",
+                "Skipped slow-item scan because config YAML did not parse.",
+            ),
+            elapsed_ms(started),
+        );
+    };
+
+    let dns_hosts = extract_dns_upstream_hostnames(&doc);
+    let mut policy_hosts = Vec::new();
+    let mut general_hosts = Vec::new();
+    let mut distinct_hosts = std::collections::BTreeSet::new();
+    for (host, section) in &dns_hosts {
+        distinct_hosts.insert(host.clone());
+        if section.contains("policy") {
+            policy_hosts.push(host.clone());
+        } else {
+            general_hosts.push(host.clone());
+        }
+    }
+
+    let mut uncached_rule_providers = Vec::new();
+    let mut large_rule_providers = Vec::new();
+    let mut total_rule_providers = 0usize;
+    if let Some(rp_map) = doc
+        .get("rule-providers")
+        .and_then(yaml_serde::Value::as_mapping)
+    {
+        total_rule_providers = rp_map.len();
+        for (name_val, cfg_val) in rp_map {
+            let Some(name) = name_val.as_str() else {
+                continue;
+            };
+            let Some(cfg) = cfg_val.as_mapping() else {
+                continue;
+            };
+            let ptype = cfg
+                .get("type")
+                .and_then(yaml_serde::Value::as_str)
+                .unwrap_or("");
+            if ptype == "http" {
+                if let Some(cache_path) = provider_cache_file(&runtime_dir, name, cfg) {
+                    match std::fs::symlink_metadata(&cache_path) {
+                        Ok(meta) if !meta.file_type().is_symlink() && meta.is_file() => {
+                            if meta.len() >= LARGE_RULE_PROVIDER_BYTES {
+                                large_rule_providers.push(format!(
+                                    "{name} ({:.1} MiB)",
+                                    meta.len() as f64 / (1024.0 * 1024.0)
+                                ));
+                            }
+                        }
+                        _ => {
+                            uncached_rule_providers.push(name.to_owned());
+                        }
+                    }
+                }
+            } else if ptype == "file"
+                && let Some(cache_path) = provider_cache_file(&runtime_dir, name, cfg)
+                && let Ok(meta) = std::fs::symlink_metadata(&cache_path)
+                && !meta.file_type().is_symlink()
+                && meta.is_file()
+                && meta.len() >= LARGE_RULE_PROVIDER_BYTES
+            {
+                large_rule_providers.push(format!(
+                    "{name} ({:.1} MiB)",
+                    meta.len() as f64 / (1024.0 * 1024.0)
+                ));
+            }
+        }
+    }
+
+    let mut uncached_proxy_providers = Vec::new();
+    if let Some(pp_map) = doc
+        .get("proxy-providers")
+        .and_then(yaml_serde::Value::as_mapping)
+    {
+        for (name_val, cfg_val) in pp_map {
+            let Some(name) = name_val.as_str() else {
+                continue;
+            };
+            let Some(cfg) = cfg_val.as_mapping() else {
+                continue;
+            };
+            let ptype = cfg
+                .get("type")
+                .and_then(yaml_serde::Value::as_str)
+                .unwrap_or("");
+            if ptype == "http"
+                && let Some(rel) = cfg.get("path").and_then(yaml_serde::Value::as_str)
+                && !rel.trim().is_empty()
+            {
+                let p = if Path::new(rel.trim()).is_absolute() {
+                    Path::new(rel.trim()).to_path_buf()
+                } else {
+                    runtime_dir.join(rel.trim())
+                };
+                if !std::fs::symlink_metadata(&p)
+                    .is_ok_and(|m| !m.file_type().is_symlink() && m.is_file())
+                {
+                    uncached_proxy_providers.push(name.to_owned());
+                }
+            }
+        }
+    }
+
+    let mut ech_hosts = std::collections::BTreeSet::new();
+    let mut ech_proxy_count = 0usize;
+    if let Some(proxies) = doc.get("proxies").and_then(yaml_serde::Value::as_sequence) {
+        for proxy in proxies {
+            let Some(map) = proxy.as_mapping() else {
+                continue;
+            };
+            if map.contains_key("reality-opts")
+                || map.get("type").and_then(yaml_serde::Value::as_str) == Some("dns")
+            {
+                continue;
+            }
+            let Some(ech) = map.get("ech-opts").and_then(yaml_serde::Value::as_mapping) else {
+                continue;
+            };
+            if ech.get("enable").and_then(yaml_serde::Value::as_bool) != Some(true)
+                || ech
+                    .get("config")
+                    .and_then(yaml_serde::Value::as_str)
+                    .is_some()
+            {
+                continue;
+            }
+            ech_proxy_count += 1;
+            if let Some(q) = ech
+                .get("query-server-name")
+                .and_then(yaml_serde::Value::as_str)
+                .or_else(|| map.get("server").and_then(yaml_serde::Value::as_str))
+            {
+                ech_hosts.insert(q.to_owned());
+            }
+        }
+    }
+
+    let inline_rule_count = doc
+        .get("rules")
+        .and_then(yaml_serde::Value::as_sequence)
+        .map_or(0, Vec::len);
+
+    let mut evidence = vec![
+        EvidenceEntry::new("dns_upstream_host_count", distinct_hosts.len().to_string()),
+        EvidenceEntry::new("rule_provider_count", total_rule_providers.to_string()),
+        EvidenceEntry::new("inline_rule_count", inline_rule_count.to_string()),
+    ];
+    let mut flagged = Vec::new();
+
+    if !policy_hosts.is_empty() {
+        let joined = policy_hosts.join(", ");
+        evidence.push(EvidenceEntry::new("dns_policy_hosts", &joined));
+        flagged.push(match language {
+            Language::SimplifiedChinese => format!("nameserver-policy 域名 DNS（{joined}）"),
+            _ => format!("nameserver-policy DNS hostnames ({joined})"),
+        });
+    }
+    if distinct_hosts.len() >= MANY_DNS_HOSTNAMES {
+        let joined = general_hosts.join(", ");
+        if !joined.is_empty() {
+            evidence.push(EvidenceEntry::new("dns_upstream_hosts", &joined));
+        }
+        flagged.push(match language {
+            Language::SimplifiedChinese => {
+                format!("{} 个需要域名解析的 DNS 上游", distinct_hosts.len())
+            }
+            _ => format!("{} DNS upstream hostnames", distinct_hosts.len()),
+        });
+    }
+    if !uncached_rule_providers.is_empty() {
+        let joined = uncached_rule_providers.join(", ");
+        evidence.push(EvidenceEntry::new("uncached_rule_providers", &joined));
+        flagged.push(match language {
+            Language::SimplifiedChinese => format!("未缓存远程 rule-providers（{joined}）"),
+            _ => format!("uncached remote rule-providers ({joined})"),
+        });
+    }
+    if !large_rule_providers.is_empty() {
+        let joined = large_rule_providers.join(", ");
+        evidence.push(EvidenceEntry::new("large_rule_providers", &joined));
+        flagged.push(match language {
+            Language::SimplifiedChinese => format!("大体积规则集（{joined}）"),
+            _ => format!("large rule-providers ({joined})"),
+        });
+    }
+    if !uncached_proxy_providers.is_empty() {
+        let joined = uncached_proxy_providers.join(", ");
+        evidence.push(EvidenceEntry::new("uncached_proxy_providers", &joined));
+        flagged.push(match language {
+            Language::SimplifiedChinese => format!("未缓存远程 proxy-providers（{joined}）"),
+            _ => format!("uncached remote proxy-providers ({joined})"),
+        });
+    }
+    if ech_proxy_count > 0 {
+        let hosts: Vec<String> = ech_hosts.into_iter().collect();
+        evidence.push(EvidenceEntry::new(
+            "ech_dns_proxies",
+            format!("{ech_proxy_count} ({})", hosts.join(", ")),
+        ));
+        flagged.push(match language {
+            Language::SimplifiedChinese => {
+                format!("{ech_proxy_count} 个需在线 DNS 查询的 ECH 节点")
+            }
+            _ => format!("{ech_proxy_count} ECH proxies querying DNS"),
+        });
+    }
+    if inline_rule_count >= MANY_INLINE_RULES {
+        flagged.push(match language {
+            Language::SimplifiedChinese => format!("{inline_rule_count} 条内联规则"),
+            _ => format!("{inline_rule_count} inline rules"),
+        });
+    }
+
+    if flagged.is_empty() {
+        return CheckResult::pass(
+            "storage.config_performance",
+            Category::Storage,
+            title,
+            language.text(
+                "当前配置未发现明显拖慢启动/重载的配置项。",
+                "No obvious slow startup or reload risks detected in the current config.",
+            ),
+            elapsed_ms(started),
+        )
+        .with_evidence(evidence);
+    }
+
+    let summary = match language {
+        Language::SimplifiedChinese => {
+            format!(
+                "检测到 {} 项可能拖慢启动/重载的配置：{}",
+                flagged.len(),
+                flagged.join("；")
+            )
+        }
+        _ => format!(
+            "Detected {} config item(s) that may slow startup/reloads: {}",
+            flagged.len(),
+            flagged.join("; ")
+        ),
+    };
+
+    let mut steps = Vec::new();
+    if !policy_hosts.is_empty() || distinct_hosts.len() >= MANY_DNS_HOSTNAMES {
+        steps.push(
+            language
+                .text(
+                    "开启「包含在线回环检测」测试上述 DNS 域名延迟，在「全局覆写」或「次订阅 DNS 合并」中移除失效的 nameserver-policy DoH 域名，或替换为 IP 形式上游。",
+                    "Enable online checks to benchmark DNS host latencies; remove unreachable nameserver-policy DoH hosts via Global Override or switch to IP-literal upstreams.",
+                )
+                .to_owned(),
+        );
+    }
+    if !uncached_rule_providers.is_empty() || !large_rule_providers.is_empty() {
+        steps.push(
+            language
+                .text(
+                    "未缓存或大体积远程规则集会在重载/冷启动时拉取或解析大量条目，可在不需要额外次订阅规则集时移除或精简。",
+                    "Uncached or large remote rule-providers add download/parse overhead on startup and reload; trim unused rule sets where possible.",
+                )
+                .to_owned(),
+        );
+    }
+    if ech_proxy_count > 0 {
+        steps.push(
+            language
+                .text(
+                    "含动态 ECH 的节点建议内联 ech-opts.config，以减少启动期 HTTPS 记录查询。",
+                    "Consider inlining ech-opts.config for ECH proxies to avoid startup HTTPS RR queries.",
+                )
+                .to_owned(),
+        );
+    }
+
+    let action = if !policy_hosts.is_empty() || distinct_hosts.len() >= MANY_DNS_HOSTNAMES {
+        ActionKind::OpenGlobalOverride
+    } else {
+        ActionKind::OpenSubscriptions
+    };
+
+    CheckResult::issue(
+        "storage.config_performance",
+        Category::Storage,
+        title,
+        Status::Warn,
+        summary,
+        "config_slow_items",
+        elapsed_ms(started),
+    )
+    .with_evidence(evidence)
+    .with_remediation(Remediation {
+        tier: FixTier::Manual,
+        fix_id: None,
+        action,
+        action_target: None,
+        summary: language
+            .text(
+                "根据下方检出的具体域名、规则集或节点项进行精简或替换，可显著加速启动与热切换。",
+                "Trim or replace the flagged DNS hosts, rule-providers, or ECH proxies below to speed up startup and reloads.",
+            )
+            .to_owned(),
+        steps,
+        command: Some("peko-cli doctor --online".into()),
+        blocked_reason: None,
+    })
 }
 
 pub fn check_protection_state(settings: Option<&Settings>, language: Language) -> CheckResult {
@@ -1378,7 +2055,134 @@ pub fn check_measurements(
     .with_evidence(evidence)
 }
 
+pub fn extract_dns_hostnames_from_runtime_config(root: &Path) -> Option<Vec<(String, String)>> {
+    let runtime_cfg = root.join("runtime").join("config.yaml");
+    let mut file = open_regular(&runtime_cfg).ok()?;
+    let mut s = String::new();
+    std::io::Read::read_to_string(&mut file, &mut s).ok()?;
+    let doc = yaml_serde::from_str::<yaml_serde::Value>(&s).ok()?;
+    Some(extract_dns_upstream_hostnames(&doc))
+}
+
 pub fn check_regular_file(path: &Path) -> anyhow::Result<Value> {
     let _ = open_regular(path)?;
     read_json(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn startup_performance_flags_slow_stage_and_passes_fast_startup() {
+        let dir = tempfile::tempdir().unwrap();
+        let fast = serde_json::json!({
+            "schema": 1,
+            "state": "succeeded",
+            "elapsed_ms": 620,
+            "stages": [
+                {"stage": "generate_config", "elapsed_ms": 40},
+                {"stage": "check_controller", "elapsed_ms": 510}
+            ]
+        });
+        std::fs::write(
+            dir.path().join("core-startup.json"),
+            serde_json::to_vec(&fast).unwrap(),
+        )
+        .unwrap();
+        let pass = check_startup_performance(dir.path(), Language::SimplifiedChinese);
+        assert_eq!(pass.status, Status::Pass);
+
+        let slow = serde_json::json!({
+            "schema": 1,
+            "state": "succeeded",
+            "elapsed_ms": 4800,
+            "stages": [
+                {"stage": "generate_config", "elapsed_ms": 50},
+                {"stage": "check_controller", "elapsed_ms": 4400}
+            ]
+        });
+        std::fs::write(
+            dir.path().join("core-startup.json"),
+            serde_json::to_vec(&slow).unwrap(),
+        )
+        .unwrap();
+        let warn = check_startup_performance(dir.path(), Language::English);
+        assert_eq!(warn.status, Status::Warn);
+        assert_eq!(warn.code.as_deref(), Some("startup_slow"));
+        assert!(warn.summary.contains("4800 ms"));
+        assert_eq!(
+            warn.remediation.as_ref().map(|r| r.action),
+            Some(ActionKind::OpenGlobalOverride)
+        );
+    }
+
+    #[test]
+    fn config_performance_extracts_hosts_and_detects_slow_items() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = dir.path().join("runtime");
+        std::fs::create_dir_all(runtime.join("ruleset")).unwrap();
+        std::fs::write(runtime.join("ruleset/big.mrs"), vec![1u8; 1_200_000]).unwrap();
+
+        let cfg = r#"
+proxies:
+  - name: ech-node
+    type: vless
+    server: ech.example.com
+    port: 443
+    ech-opts:
+      enable: true
+dns:
+  enable: true
+  nameserver:
+    - 119.29.29.29
+    - https://dns.quad9.net/dns-query
+  nameserver-policy:
+    '*.edu.example':
+      - https://doh.cm.edu.kg/dns-query
+      - 223.5.5.5
+rule-providers:
+  big:
+    type: http
+    path: ./ruleset/big.mrs
+    url: https://example.com/big.mrs
+  cold:
+    type: http
+    path: ./ruleset/cold.mrs
+    url: https://example.com/cold.mrs
+rules:
+  - MATCH,DIRECT
+"#;
+        std::fs::write(runtime.join("config.yaml"), cfg).unwrap();
+
+        let extracted = extract_dns_hostnames_from_runtime_config(dir.path()).unwrap();
+        assert!(extracted.contains(&("doh.cm.edu.kg".into(), "nameserver-policy".into())));
+        assert!(extracted.contains(&("dns.quad9.net".into(), "nameserver".into())));
+
+        let res = check_config_performance(dir.path(), None, Language::SimplifiedChinese);
+        assert_eq!(res.status, Status::Warn);
+        assert_eq!(res.code.as_deref(), Some("config_slow_items"));
+        let evidence_str = format!("{:?}", res.evidence);
+        assert!(evidence_str.contains("doh.cm.edu.kg"));
+        assert!(evidence_str.contains("cold"));
+        assert!(evidence_str.contains("big (1."));
+        assert!(evidence_str.contains("ech.example.com"));
+        // Raw subscription/provider URLs must never appear in Doctor output.
+        assert!(!evidence_str.contains("https://example.com/big.mrs"));
+        assert!(!res.summary.contains("https://example.com"));
+    }
+
+    #[test]
+    fn config_performance_passes_clean_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = dir.path().join("runtime");
+        std::fs::create_dir_all(&runtime).unwrap();
+        std::fs::write(
+            runtime.join("config.yaml"),
+            "dns:\n  enable: true\n  nameserver: [223.5.5.5, 119.29.29.29]\nrules:\n  - MATCH,DIRECT\n",
+        )
+        .unwrap();
+        let res = check_config_performance(dir.path(), None, Language::English);
+        assert_eq!(res.status, Status::Pass);
+    }
 }

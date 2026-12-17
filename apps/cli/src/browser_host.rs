@@ -226,6 +226,40 @@ fn encode_response_within_budget(mut response: HostResponse) -> Result<Vec<u8>> 
     encoded = serde_json::to_vec(&response)?;
 
     if encoded.len() > MAX_OUTGOING_BYTES {
+        if let Some(Value::Object(map)) = response.data.as_mut()
+            && let Some(Value::Array(items)) = map.get_mut("site_targets")
+        {
+            const MAX_BUDGET_SITE_TARGETS: usize = 300;
+            let is_priority = |item: &Value| {
+                item.get("kind")
+                    .and_then(Value::as_str)
+                    .is_some_and(|k| matches!(k, "profile" | "group" | "load_balance_group"))
+            };
+            let mut prioritized = Vec::with_capacity(MAX_BUDGET_SITE_TARGETS.min(items.len()));
+            for item in items.iter() {
+                if is_priority(item) {
+                    prioritized.push(item.clone());
+                    if prioritized.len() >= MAX_BUDGET_SITE_TARGETS {
+                        break;
+                    }
+                }
+            }
+            if prioritized.len() < MAX_BUDGET_SITE_TARGETS {
+                for item in items.iter() {
+                    if !is_priority(item) {
+                        prioritized.push(item.clone());
+                        if prioritized.len() >= MAX_BUDGET_SITE_TARGETS {
+                            break;
+                        }
+                    }
+                }
+            }
+            *items = prioritized;
+        }
+        encoded = serde_json::to_vec(&response)?;
+    }
+
+    if encoded.len() > MAX_OUTGOING_BYTES {
         let fallback = HostResponse::err(
             response.id,
             "response_too_large",
@@ -282,7 +316,10 @@ struct InspectPayload {
 struct SetSiteRulePayload {
     match_type: SiteMatchType,
     payload: String,
+    #[serde(default)]
     policy: String,
+    #[serde(default)]
+    target: Option<peko_client_core::application_rules::Target>,
     #[serde(default = "default_true")]
     close_connections: bool,
 }
@@ -446,6 +483,7 @@ async fn handle_request(store: &Store, request: HostRequest) -> HostResponse {
                     match_type: payload.match_type,
                     payload: payload.payload,
                     policy: payload.policy,
+                    target: payload.target,
                     close_connections: payload.close_connections,
                 },
             )

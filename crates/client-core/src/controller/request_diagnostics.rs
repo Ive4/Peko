@@ -141,7 +141,7 @@ impl Api {
                 if legacy_history_route(response).await? {
                     return Ok(None);
                 }
-                return Err(ApiResponseError(StatusCode::BAD_REQUEST).into());
+                return Err(ApiResponseError::status(StatusCode::BAD_REQUEST).into());
             }
             _ => decode_json(Self::checked(response).await?).await?,
         };

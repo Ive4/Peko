@@ -110,9 +110,43 @@ pub(super) struct Editor {
     refresh_after_save: bool,
     confirmed: bool,
     issue: Option<Issue>,
+    issue_detail: Option<String>,
+}
+
+fn sanitize_ui_error(raw: &str) -> Option<String> {
+    let sanitized = peko_client_core::support::sanitize_single_line_detail(raw, &[], true, 240);
+    (!sanitized.is_empty() && sanitized != "[已隐藏含凭据的日志行]").then_some(sanitized)
 }
 
 impl Editor {
+    fn set_issue(&mut self, issue: Issue, detail: Option<String>) {
+        self.issue = Some(issue);
+        self.issue_detail = detail;
+    }
+
+    fn clear_issue(&mut self) {
+        self.issue = None;
+        self.issue_detail = None;
+    }
+
+    fn error_text(&self, lang: Language) -> String {
+        if let Some(issue) = self.issue {
+            if let Some(detail) = self
+                .issue_detail
+                .as_deref()
+                .filter(|detail| !detail.is_empty())
+            {
+                let localized = peko_client_core::error_message::localize_diagnostic(detail, lang);
+                return format!("{}\n{localized}", issue.text(lang));
+            }
+            return issue.text(lang).to_owned();
+        }
+        self.editable_state()
+            .then(|| self.draft_issue())
+            .flatten()
+            .map_or_else(String::new, |issue| issue.text(lang).to_owned())
+    }
+
     fn dirty(&self) -> bool {
         self.state
             .as_ref()
@@ -128,7 +162,7 @@ impl Editor {
         self.state = Some(state);
         self.latest = None;
         self.confirmed = true;
-        self.issue = None;
+        self.clear_issue();
     }
 
     fn read(&mut self, state: CaptureState) {
@@ -143,7 +177,7 @@ impl Editor {
             })
         {
             self.latest = Some(state);
-            self.issue = Some(Issue::Conflict);
+            self.set_issue(Issue::Conflict, None);
             self.confirmed = false;
         } else if self.dirty() {
             self.state = Some(state);
@@ -152,7 +186,7 @@ impl Editor {
                 self.issue,
                 Some(Issue::Legacy | Issue::Load | Issue::ModeUnavailable)
             ) {
-                self.issue = None;
+                self.clear_issue();
             }
         } else {
             self.replace_state(state);
@@ -340,8 +374,8 @@ impl App {
                 editor.issue,
                 Some(Issue::Save | Issue::Conflict | Issue::Unconfirmed)
             ) => {}
-            Ok(None) => editor.issue = Some(Issue::Legacy),
-            _ => editor.issue = Some(Issue::Load),
+            Ok(None) => editor.set_issue(Issue::Legacy, None),
+            Err(error) => editor.set_issue(Issue::Load, sanitize_ui_error(&error)),
         }
     }
 
@@ -415,13 +449,13 @@ impl App {
                     editor.replace_state(state);
                 } else if let Some(state) = &editor.state {
                     editor.draft.clone_from(&state.snapshot.saved);
-                    editor.issue = None;
+                    editor.clear_issue();
                 }
                 return self.refresh_application_capture();
             }
             Event::Mode(mode) if writable => {
                 let Some(parsed) = parse_mode(&mode) else {
-                    editor.issue = Some(Issue::ModeUnavailable);
+                    editor.set_issue(Issue::ModeUnavailable, None);
                     return Task::none();
                 };
                 if editor
@@ -430,9 +464,9 @@ impl App {
                     .is_some_and(|state| state.capability.modes.contains(&parsed))
                 {
                     editor.draft.mode = parsed;
-                    editor.issue = None;
+                    editor.clear_issue();
                 } else {
-                    editor.issue = Some(Issue::ModeUnavailable);
+                    editor.set_issue(Issue::ModeUnavailable, None);
                 }
             }
             Event::Pick
@@ -446,14 +480,14 @@ impl App {
             }
             Event::Remove(id) if writable && editor.draft.mode != ScopeMode::All => {
                 editor.draft.app_ids.remove(&id);
-                editor.issue = None;
+                editor.clear_issue();
             }
             Event::Save if writable => {
                 if let Some(change) = editor.change() {
                     return self.save_application_capture(change);
                 }
                 if let Some(issue) = editor.draft_issue() {
-                    editor.issue = Some(issue);
+                    editor.set_issue(issue, None);
                 }
             }
             _ => {}
@@ -484,7 +518,7 @@ impl App {
         let issue = editor.issue;
         let report_pick_problem = |editor: &mut Editor, problem| {
             if !matches!(issue, Some(Issue::Conflict | Issue::Unconfirmed)) {
-                editor.issue = Some(problem);
+                editor.set_issue(problem, None);
             }
         };
         match result {
@@ -509,7 +543,7 @@ impl App {
                     editor.issue,
                     Some(Issue::Pick | Issue::InvalidPath | Issue::EmptyOnly)
                 ) {
-                    editor.issue = None;
+                    editor.clear_issue();
                 }
             }
         }
@@ -518,7 +552,7 @@ impl App {
     fn save_application_capture(&mut self, change: CaptureChange) -> Task<Message> {
         let editor = self.application_capture.editor.as_mut().unwrap();
         editor.saving = true;
-        editor.issue = None;
+        editor.clear_issue();
         let generation = self.application_capture.generation;
         let engine = self.engine.clone();
         Task::perform(
@@ -575,17 +609,17 @@ impl App {
                 }
                 editor.latest = observed;
                 editor.confirmed = false;
-                editor.issue = Some(Issue::Unconfirmed);
+                editor.set_issue(Issue::Unconfirmed, None);
             }
             Err(error)
                 if error.contains("Application capture changed")
                     || error.contains("refresh the scope") =>
             {
-                editor.issue = Some(Issue::Conflict);
+                editor.set_issue(Issue::Conflict, None);
                 return self.refresh_application_capture();
             }
-            Err(_) => {
-                editor.issue = Some(Issue::Save);
+            Err(error) => {
+                editor.set_issue(Issue::Save, sanitize_ui_error(&error));
                 return self.refresh_application_capture();
             }
         }
@@ -672,15 +706,9 @@ impl App {
     pub(super) fn present_application_capture_dialog(&self, data: &UiData, editor: &Editor) {
         let lang = self.presentation_language;
         let (description, status_text, applied) = self.application_capture_status(editor);
-        let active_issue = editor.issue.or_else(|| {
-            editor
-                .editable_state()
-                .then(|| editor.draft_issue())
-                .flatten()
-        });
         data.set_modal_title(messages::application_capture_title(lang).into());
         data.set_modal_description(description.into());
-        data.set_modal_error(active_issue.map_or("", |issue| issue.text(lang)).into());
+        data.set_modal_error(editor.error_text(lang).into());
         data.set_application_capture_status_text(status_text.into());
         data.set_application_capture_applied(applied.into());
         data.set_modal_accept(messages::application_capture_apply(lang).into());

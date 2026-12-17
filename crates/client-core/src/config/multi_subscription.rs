@@ -234,6 +234,76 @@ fn sanitize_component_name(name: &str) -> String {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct HttpRuleProviderKey {
+    url: String,
+    behavior: String,
+    format: String,
+    header: String,
+}
+
+fn canonical_yaml_string(val: &Value) -> String {
+    match val {
+        Value::Null => "null".into(),
+        Value::Bool(b) => b.to_string(),
+        Value::Number(n) => n.to_string(),
+        Value::String(s) => format!("{s:?}"),
+        Value::Sequence(seq) => {
+            let parts: Vec<String> = seq.iter().map(canonical_yaml_string).collect();
+            format!("[{}]", parts.join(","))
+        }
+        Value::Mapping(map) => {
+            let mut entries: Vec<(String, String)> = map
+                .iter()
+                .map(|(k, v)| (canonical_yaml_string(k), canonical_yaml_string(v)))
+                .collect();
+            entries.sort();
+            let parts: Vec<String> = entries
+                .into_iter()
+                .map(|(k, v)| format!("{k}:{v}"))
+                .collect();
+            format!("{{{}}}", parts.join(","))
+        }
+        Value::Tagged(tagged) => {
+            format!("!{}{}", tagged.tag, canonical_yaml_string(&tagged.value))
+        }
+    }
+}
+
+fn http_rule_provider_key(map: &Mapping) -> Option<HttpRuleProviderKey> {
+    if effective_value(map, "payload").is_some() {
+        return None;
+    }
+    let provider_type = effective_value(map, "type").and_then(Value::as_str);
+    let url = effective_value(map, "url")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|url| !url.is_empty())?;
+    let is_http =
+        provider_type.is_some_and(|t| t.eq_ignore_ascii_case("http")) || provider_type.is_none();
+    if !is_http {
+        return None;
+    }
+    let behavior = effective_value(map, "behavior")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    let format = effective_value(map, "format")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "yaml".to_owned());
+    let header = effective_value(map, "header")
+        .map(canonical_yaml_string)
+        .unwrap_or_default();
+    Some(HttpRuleProviderKey {
+        url: url.to_owned(),
+        behavior,
+        format,
+        header,
+    })
+}
+
 fn isolate_provider_path(map: &mut Mapping, prefix: &str, name: &str) {
     let provider_type = map.get(Value::from("type")).and_then(Value::as_str);
     if provider_type.is_some_and(|t| t.eq_ignore_ascii_case("inline")) {
@@ -397,7 +467,11 @@ fn split_top_level_commas(rule: &str) -> Vec<&str> {
     parts
 }
 
-fn rewrite_condition_rule_sets(condition: &str, prefix: &str) -> String {
+fn rewrite_condition_rule_sets(
+    condition: &str,
+    prefix: &str,
+    rule_provider_aliases: &BTreeMap<String, String>,
+) -> String {
     let bytes = condition.as_bytes();
     let mut out = String::with_capacity(condition.len() + 32);
     let mut i = 0usize;
@@ -421,7 +495,11 @@ fn rewrite_condition_rule_sets(condition: &str, prefix: &str) -> String {
                 let raw_name = &condition[name_start..i];
                 let trimmed = raw_name.trim();
                 if !trimmed.is_empty() {
-                    out.push_str(&prefix_name(prefix, trimmed));
+                    let resolved = rule_provider_aliases
+                        .get(trimmed)
+                        .cloned()
+                        .unwrap_or_else(|| prefix_name(prefix, trimmed));
+                    out.push_str(&resolved);
                 } else {
                     out.push_str(raw_name);
                 }
@@ -435,7 +513,11 @@ fn rewrite_condition_rule_sets(condition: &str, prefix: &str) -> String {
     out
 }
 
-pub(crate) fn rewrite_rule(rule: &str, prefix: &str) -> String {
+fn rewrite_rule(
+    rule: &str,
+    prefix: &str,
+    rule_provider_aliases: &BTreeMap<String, String>,
+) -> String {
     let mut parts: Vec<String> = split_top_level_commas(rule)
         .into_iter()
         .map(ToOwned::to_owned)
@@ -452,7 +534,7 @@ pub(crate) fn rewrite_rule(rule: &str, prefix: &str) -> String {
         }
         "SUB-RULE" => {
             if parts.len() >= 2 {
-                parts[1] = rewrite_condition_rule_sets(&parts[1], prefix);
+                parts[1] = rewrite_condition_rule_sets(&parts[1], prefix, rule_provider_aliases);
             }
             if parts.len() >= 3 {
                 let block = parts[2].trim();
@@ -465,7 +547,10 @@ pub(crate) fn rewrite_rule(rule: &str, prefix: &str) -> String {
             if parts.len() >= 2 {
                 let provider = parts[1].trim();
                 if !provider.is_empty() {
-                    parts[1] = prefix_name(prefix, provider);
+                    parts[1] = rule_provider_aliases
+                        .get(provider)
+                        .cloned()
+                        .unwrap_or_else(|| prefix_name(prefix, provider));
                 }
             }
             if parts.len() >= 3 {
@@ -474,7 +559,7 @@ pub(crate) fn rewrite_rule(rule: &str, prefix: &str) -> String {
         }
         "AND" | "OR" | "NOT" => {
             if parts.len() >= 2 {
-                parts[1] = rewrite_condition_rule_sets(&parts[1], prefix);
+                parts[1] = rewrite_condition_rule_sets(&parts[1], prefix, rule_provider_aliases);
             }
             if parts.len() >= 3 {
                 parts[2] = rewrite_target_name(prefix, &parts[2]);
@@ -487,6 +572,111 @@ pub(crate) fn rewrite_rule(rule: &str, prefix: &str) -> String {
         }
     }
     parts.join(",")
+}
+
+fn is_prefix_candidate_for_hash(candidate: &str, base: &str) -> bool {
+    if candidate == base {
+        return true;
+    }
+    let Some(suffix) = candidate
+        .strip_prefix(base)
+        .and_then(|rest| rest.strip_prefix('-'))
+    else {
+        return false;
+    };
+    !suffix.is_empty() && suffix.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+fn find_existing_synthesized_prefix(config: &Mapping, profile_id: &str) -> Option<String> {
+    let hash = crate::file_hash::hex(Sha256::digest(profile_id.as_bytes()));
+    let base = format!("peko-sub-{}", &hash[..8]);
+
+    let mut candidates = Vec::new();
+    for item in effective_value(config, "proxies")
+        .and_then(Value::as_sequence)
+        .into_iter()
+        .flatten()
+    {
+        let Some(map) = item.as_mapping() else {
+            continue;
+        };
+        let is_rematch = effective_value(map, "type")
+            .and_then(Value::as_str)
+            .is_some_and(|t| t.eq_ignore_ascii_case("rematch"));
+        if !is_rematch {
+            continue;
+        }
+        let Some(name) = effective_value(map, "name").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(candidate) = name.strip_suffix("-entry") else {
+            continue;
+        };
+        if !is_prefix_candidate_for_hash(candidate, &base) {
+            continue;
+        }
+        let expected_rules = format!("{candidate}-rules");
+        if effective_value(map, "target-sub-rule").and_then(Value::as_str)
+            == Some(expected_rules.as_str())
+        {
+            candidates.push(candidate.to_owned());
+        }
+    }
+
+    for candidate in candidates {
+        let prefix_dash = format!("{candidate}-");
+        let mut saw_any_source_id = false;
+        let mut matched_source_id = false;
+
+        for item in effective_value(config, "proxies")
+            .and_then(Value::as_sequence)
+            .into_iter()
+            .flatten()
+        {
+            let Some(map) = item.as_mapping() else {
+                continue;
+            };
+            let Some(name) = effective_value(map, "name").and_then(Value::as_str) else {
+                continue;
+            };
+            if !name.starts_with(&prefix_dash) {
+                continue;
+            }
+            if let Some(src) = effective_value(map, "source-id").and_then(Value::as_str) {
+                saw_any_source_id = true;
+                if src == profile_id {
+                    matched_source_id = true;
+                }
+            }
+        }
+
+        if let Some(providers) =
+            effective_value(config, "proxy-providers").and_then(Value::as_mapping)
+        {
+            for (k, v) in providers {
+                let Some(pname) = k.as_str() else {
+                    continue;
+                };
+                if !pname.starts_with(&prefix_dash) {
+                    continue;
+                }
+                if let Some(map) = v.as_mapping()
+                    && let Some(src) = effective_value(map, "source-id").and_then(Value::as_str)
+                {
+                    saw_any_source_id = true;
+                    if src == profile_id {
+                        matched_source_id = true;
+                    }
+                }
+            }
+        }
+
+        if matched_source_id || (!saw_any_source_id && candidate == base) {
+            return Some(candidate);
+        }
+    }
+
+    None
 }
 
 /// Synthesizes referenced secondary subscriptions into isolated namespaces inside `config`.
@@ -503,6 +693,19 @@ pub fn synthesize(
         return Ok(BTreeMap::new());
     }
     collect_occupied_names(config, occupied);
+    let mut known_http_rule_providers: BTreeMap<HttpRuleProviderKey, String> = BTreeMap::new();
+    if let Some(providers) = effective_value(config, "rule-providers").and_then(Value::as_mapping) {
+        for (k, v) in providers {
+            let (Some(name), Some(map)) = (k.as_str(), v.as_mapping()) else {
+                continue;
+            };
+            if let Some(key) = http_rule_provider_key(map) {
+                known_http_rule_providers
+                    .entry(key)
+                    .or_insert_with(|| name.to_owned());
+            }
+        }
+    }
     let mut synthesized = BTreeMap::new();
     let mut merged_proxies = Vec::new();
     let mut merged_groups = Vec::new();
@@ -521,6 +724,17 @@ pub fn synthesize(
         let Ok(outbounds) = extract_outbounds(&sec_map) else {
             continue;
         };
+        if let Some(existing_prefix) = find_existing_synthesized_prefix(config, sec.id) {
+            synthesized.insert(
+                sec.id.to_owned(),
+                SynthesizedProfile {
+                    entry_proxy: format!("{existing_prefix}-entry"),
+                    prefix: existing_prefix,
+                    outbounds,
+                },
+            );
+            continue;
+        }
         let prefix = allocate_prefix(sec.id, occupied);
 
         // 1. Proxies
@@ -788,7 +1002,8 @@ pub fn synthesize(
             merged_groups.push(Value::Mapping(cloned));
         }
 
-        // 4. Rule providers
+        // 4. Rule providers (reuse identical primary/earlier HTTP rule-providers to avoid redundant downloads)
+        let mut rule_provider_aliases: BTreeMap<String, String> = BTreeMap::new();
         if let Some(providers) =
             effective_value(&sec_map, "rule-providers").and_then(Value::as_mapping)
         {
@@ -796,16 +1011,29 @@ pub fn synthesize(
                 let Some(provider_name) = k.as_str() else {
                     continue;
                 };
-                let new_name = prefix_name(&prefix, provider_name);
-                occupied.insert(new_name.clone());
-                let cloned_val = if let Some(orig_map) = v.as_mapping() {
+                if let Some(orig_map) = v.as_mapping() {
                     let mut provider_map = flatten_merge_keys(orig_map);
+                    if let Some(key) = http_rule_provider_key(&provider_map)
+                        && let Some(existing_name) = known_http_rule_providers.get(&key)
+                    {
+                        rule_provider_aliases
+                            .insert(provider_name.to_owned(), existing_name.clone());
+                        continue;
+                    }
+                    let new_name = prefix_name(&prefix, provider_name);
+                    occupied.insert(new_name.clone());
                     isolate_provider_path(&mut provider_map, &prefix, provider_name);
-                    Value::Mapping(provider_map)
+                    if let Some(key) = http_rule_provider_key(&provider_map) {
+                        known_http_rule_providers
+                            .entry(key)
+                            .or_insert_with(|| new_name.clone());
+                    }
+                    merged_rule_providers.push((new_name, Value::Mapping(provider_map)));
                 } else {
-                    v.clone()
-                };
-                merged_rule_providers.push((new_name, cloned_val));
+                    let new_name = prefix_name(&prefix, provider_name);
+                    occupied.insert(new_name.clone());
+                    merged_rule_providers.push((new_name, v.clone()));
+                }
             }
         }
 
@@ -822,7 +1050,9 @@ pub fn synthesize(
                     Value::Sequence(
                         seq.iter()
                             .map(|entry| match entry.as_str() {
-                                Some(rule) => Value::from(rewrite_rule(rule, &prefix)),
+                                Some(rule) => {
+                                    Value::from(rewrite_rule(rule, &prefix, &rule_provider_aliases))
+                                }
                                 None => entry.clone(),
                             })
                             .collect(),
@@ -842,7 +1072,7 @@ pub fn synthesize(
             .into_iter()
             .flatten()
             .map(|entry| match entry.as_str() {
-                Some(rule) => Value::from(rewrite_rule(rule, &prefix)),
+                Some(rule) => Value::from(rewrite_rule(rule, &prefix, &rule_provider_aliases)),
                 None => entry.clone(),
             })
             .collect();
@@ -858,11 +1088,13 @@ pub fn synthesize(
         entry.insert(Value::from("reject-missing"), Value::from(true));
         merged_proxies.push(Value::Mapping(entry));
 
-        // 8. Collect non-conflicting dns.nameserver-policy entries
-        if let Some(policy) = effective_value(&sec_map, "dns")
-            .and_then(Value::as_mapping)
-            .and_then(|dns| effective_value(dns, "nameserver-policy"))
-            .and_then(Value::as_mapping)
+        // 8. Collect non-conflicting dns.nameserver-policy entries unless the
+        // secondary subscription explicitly disabled its own DNS block (`enable: false`),
+        // preserving minimal split-DNS `nameserver-policy` blocks where `enable` is omitted.
+        if let Some(dns) = effective_value(&sec_map, "dns").and_then(Value::as_mapping)
+            && effective_value(dns, "enable").and_then(Value::as_bool) != Some(false)
+            && let Some(policy) =
+                effective_value(dns, "nameserver-policy").and_then(Value::as_mapping)
         {
             for (k, v) in policy {
                 merged_dns_policies.push((k.clone(), v.clone()));
@@ -953,6 +1185,7 @@ mod tests {
     use crate::config::parse_profile;
     use sha2::{Digest, Sha256};
     use std::collections::BTreeSet;
+    use yaml_serde::Value;
 
     #[test]
     fn strip_secondary_prefix_removes_matching_hash_prefix_only() {
@@ -1106,6 +1339,261 @@ rules:
         assert_eq!(
             scoped_pool["path"].as_str(),
             Some(format!("peko-sub/{prefix}/etc/bad.yaml").as_str())
+        );
+    }
+
+    #[test]
+    fn synthesize_is_idempotent_when_called_multiple_times_for_same_profile() {
+        let primary_raw = "proxies:\n  - { name: P1, type: socks5, server: 127.0.0.1, port: 1080 }\nproxy-groups:\n  - { name: Proxy, type: select, proxies: [P1] }\nrules:\n  - MATCH,Proxy\n";
+        let secondary_raw = "proxies:\n  - { name: SecNode, type: socks5, server: 127.0.0.2, port: 1081 }\nproxy-groups:\n  - { name: SecGroup, type: select, proxies: [SecNode] }\nrules:\n  - MATCH,SecGroup\n";
+        let mut config = parse_profile(primary_raw).unwrap();
+        let referenced = BTreeSet::from(["sec-repeat".to_owned()]);
+        let secs = [SecondaryProfile {
+            id: "sec-repeat",
+            name: "Second",
+            raw: secondary_raw,
+        }];
+        let mut occupied1 = BTreeSet::new();
+        let first = synthesize(&mut config, &referenced, &secs, &mut occupied1).unwrap();
+        let count_proxies_1 = config["proxies"].as_sequence().unwrap().len();
+        let count_groups_1 = config["proxy-groups"].as_sequence().unwrap().len();
+        let count_sub_rules_1 = config["sub-rules"].as_mapping().unwrap().len();
+
+        let mut occupied2 = BTreeSet::new();
+        let second = synthesize(&mut config, &referenced, &secs, &mut occupied2).unwrap();
+        assert_eq!(first["sec-repeat"].prefix, second["sec-repeat"].prefix);
+        assert_eq!(
+            first["sec-repeat"].entry_proxy,
+            second["sec-repeat"].entry_proxy
+        );
+        assert_eq!(
+            config["proxies"].as_sequence().unwrap().len(),
+            count_proxies_1
+        );
+        assert_eq!(
+            config["proxy-groups"].as_sequence().unwrap().len(),
+            count_groups_1
+        );
+        assert_eq!(
+            config["sub-rules"].as_mapping().unwrap().len(),
+            count_sub_rules_1
+        );
+    }
+
+    #[test]
+    fn synthesize_reuses_identical_primary_http_rule_provider() {
+        let primary_raw = r#"
+proxies:
+  - { name: P1, type: socks5, server: 127.0.0.1, port: 1080 }
+proxy-groups:
+  - { name: Proxy, type: select, proxies: [P1] }
+rule-providers:
+  adblock_extra:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://example.com/adblock_extra.mrs
+    path: ./ruleset/adblock_extra.mrs
+    interval: 86400
+rules:
+  - RULE-SET,adblock_extra,REJECT
+  - MATCH,Proxy
+"#;
+        let secondary_raw = r#"
+proxies:
+  - { name: S1, type: socks5, server: 127.0.0.2, port: 1081 }
+proxy-groups:
+  - { name: SecGroup, type: select, proxies: [S1] }
+rule-providers:
+  adblock_extra:
+    type: http
+    behavior: domain
+    format: mrs
+    url: https://example.com/adblock_extra.mrs
+    path: ./ruleset/adblock_extra.mrs
+    interval: 43200
+  custom_extra:
+    type: http
+    behavior: classical
+    format: text
+    url: https://example.com/custom.list
+    path: ./ruleset/custom.list
+  diff_format_extra:
+    type: http
+    behavior: domain
+    format: yaml
+    url: https://example.com/adblock_extra.mrs
+    path: ./ruleset/adblock_extra.yaml
+rules:
+  - RULE-SET,adblock_extra,REJECT
+  - AND,((RULE-SET,adblock_extra),(NETWORK,TCP)),REJECT
+  - RULE-SET,custom_extra,SecGroup
+  - RULE-SET,diff_format_extra,REJECT
+  - MATCH,SecGroup
+"#;
+        let mut config = parse_profile(primary_raw).unwrap();
+        let referenced = BTreeSet::from(["sec-shared".to_owned()]);
+        let secs = [SecondaryProfile {
+            id: "sec-shared",
+            name: "SubC",
+            raw: secondary_raw,
+        }];
+        let mut occupied = BTreeSet::new();
+        let res = synthesize(&mut config, &referenced, &secs, &mut occupied).unwrap();
+        let prefix = &res["sec-shared"].prefix;
+
+        let rule_providers = config["rule-providers"].as_mapping().unwrap();
+        assert!(rule_providers.contains_key(Value::from("adblock_extra")));
+        assert!(
+            !rule_providers.contains_key(Value::from(format!("{prefix}-adblock_extra"))),
+            "identical HTTP rule-provider must reuse primary entry instead of creating isolated copy"
+        );
+        let custom_key = format!("{prefix}-custom_extra");
+        assert!(rule_providers.contains_key(Value::from(custom_key.as_str())));
+        assert_eq!(
+            rule_providers[Value::from(custom_key.as_str())]["path"].as_str(),
+            Some(format!("peko-sub/{prefix}/ruleset/custom.list").as_str())
+        );
+        let diff_fmt_key = format!("{prefix}-diff_format_extra");
+        assert!(
+            rule_providers.contains_key(Value::from(diff_fmt_key.as_str())),
+            "different format must remain isolated"
+        );
+
+        let rules_block = config["sub-rules"][format!("{prefix}-rules")]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert!(rules_block.contains(&"RULE-SET,adblock_extra,REJECT"));
+        assert!(rules_block.contains(&"AND,((RULE-SET,adblock_extra),(NETWORK,TCP)),REJECT"));
+        let expected_custom = format!("RULE-SET,{prefix}-custom_extra,{prefix}-SecGroup");
+        assert!(
+            rules_block.contains(&expected_custom.as_str()),
+            "{rules_block:?}"
+        );
+        let expected_diff_fmt = format!("RULE-SET,{prefix}-diff_format_extra,REJECT");
+        assert!(
+            rules_block.contains(&expected_diff_fmt.as_str()),
+            "{rules_block:?}"
+        );
+    }
+
+    #[test]
+    fn secondary_dns_nameserver_policy_skipped_when_dns_explicitly_disabled() {
+        let primary_raw = r#"
+dns:
+  enable: true
+  nameserver:
+    - https://dns.alidns.com/dns-query
+proxies:
+  - name: PrimaryNode
+    type: direct
+rules:
+  - MATCH,PrimaryNode
+"#;
+        let disabled_dns_raw = r#"
+dns:
+  enable: false
+  nameserver-policy:
+    onezz.top:
+      - https://doh.cm.edu.kg/CMLiussss
+proxies:
+  - name: SecNodeA
+    type: direct
+rules:
+  - MATCH,SecNodeA
+"#;
+        let omitted_enable_raw = r#"
+dns:
+  nameserver-policy:
+    omitted.example:
+      - https://doh.omitted.example/dns-query
+proxies:
+  - name: SecNodeB
+    type: direct
+rules:
+  - MATCH,SecNodeB
+"#;
+        let mut config = parse_profile(primary_raw).unwrap();
+        let referenced = BTreeSet::from(["sec-disabled".to_owned(), "sec-omitted".to_owned()]);
+        let secs = [
+            SecondaryProfile {
+                id: "sec-disabled",
+                name: "SubDisabled",
+                raw: disabled_dns_raw,
+            },
+            SecondaryProfile {
+                id: "sec-omitted",
+                name: "SubOmitted",
+                raw: omitted_enable_raw,
+            },
+        ];
+        let mut occupied = BTreeSet::new();
+        let _ = synthesize(&mut config, &referenced, &secs, &mut occupied).unwrap();
+        let policy = config["dns"]["nameserver-policy"].as_mapping().unwrap();
+        assert_eq!(
+            policy.get(Value::from("onezz.top")),
+            None,
+            "secondary profiles with dns.enable: false must not inject nameserver-policy"
+        );
+        assert_eq!(
+            policy.get(Value::from("omitted.example")),
+            Some(&Value::Sequence(vec![Value::from(
+                "https://doh.omitted.example/dns-query"
+            )])),
+            "minimal secondary dns.nameserver-policy blocks omitting enable should still merge"
+        );
+    }
+
+    #[test]
+    fn secondary_dns_nameserver_policy_merges_non_conflicting_entries_when_dns_enabled() {
+        let primary_raw = r#"
+dns:
+  enable: true
+  nameserver-policy:
+    primary.example:
+      - 223.5.5.5
+proxies:
+  - name: PrimaryNode
+    type: direct
+rules:
+  - MATCH,PrimaryNode
+"#;
+        let enabled_dns_raw = r#"
+dns:
+  enable: true
+  nameserver-policy:
+    primary.example:
+      - 9.9.9.9
+    sec.example:
+      - 1.1.1.1
+proxies:
+  - name: SecNode
+    type: direct
+rules:
+  - MATCH,SecNode
+"#;
+        let mut config = parse_profile(primary_raw).unwrap();
+        let referenced = BTreeSet::from(["sec-enabled".to_owned()]);
+        let secs = [SecondaryProfile {
+            id: "sec-enabled",
+            name: "SubEnabled",
+            raw: enabled_dns_raw,
+        }];
+        let mut occupied = BTreeSet::new();
+        let _ = synthesize(&mut config, &referenced, &secs, &mut occupied).unwrap();
+        let policy = config["dns"]["nameserver-policy"].as_mapping().unwrap();
+        assert_eq!(
+            policy.get(Value::from("primary.example")),
+            Some(&Value::Sequence(vec![Value::from("223.5.5.5")])),
+            "primary nameserver-policy must take precedence"
+        );
+        assert_eq!(
+            policy.get(Value::from("sec.example")),
+            Some(&Value::Sequence(vec![Value::from("1.1.1.1")])),
+            "non-conflicting secondary nameserver-policy should merge when dns.enable is true"
         );
     }
 }

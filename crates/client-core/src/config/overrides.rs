@@ -185,12 +185,17 @@ impl GlobalOverride {
         Ok(parsed)
     }
 
-    pub(super) fn apply(&self, map: &mut Mapping) -> Result<()> {
+    pub fn apply(&self, map: &mut Mapping) -> Result<()> {
+        self.apply_with_counts(map)?;
+        Ok(())
+    }
+
+    pub fn apply_with_counts(&self, map: &mut Mapping) -> Result<usize> {
         if self.rule_providers.is_empty()
             && self.prepend_rules.is_empty()
             && self.append_rules.is_empty()
         {
-            return Ok(());
+            return Ok(0);
         }
         let mut providers = match map.remove("rule-providers") {
             None | Some(Value::Null) if self.rule_providers.is_empty() => None,
@@ -276,6 +281,7 @@ impl GlobalOverride {
             fallback..fallback,
             self.append_rules.iter().cloned().map(Value::from),
         );
+        let prepended_count = self.prepend_rules.len();
         combined.splice(..0, self.prepend_rules.iter().cloned().map(Value::from));
         if let Some(providers) = providers {
             map.insert(Value::from("rule-providers"), Value::Mapping(providers));
@@ -283,7 +289,7 @@ impl GlobalOverride {
         if !combined.is_empty() {
             map.insert(Value::from("rules"), Value::Sequence(combined));
         }
-        Ok(())
+        Ok(prepended_count)
     }
 }
 
@@ -405,5 +411,37 @@ rule-providers:
                 .is_none()
         );
         assert!(change.checked(&store, false).is_err());
+    }
+
+    #[test]
+    fn apply_with_counts_reports_only_prepend_rule_count() {
+        let mut map = super::super::parse_profile(
+            "proxies: []\nrules:\n  - DOMAIN,sub.test,DIRECT\n  - MATCH,DIRECT\n",
+        )
+        .unwrap();
+        let overrides = GlobalOverride::parse(
+            "prepend-rules: ['DOMAIN,p1.test,DIRECT', 'DOMAIN,p2.test,REJECT']\n\
+             append-rules: ['DOMAIN,a1.test,DIRECT', 'DOMAIN,a2.test,REJECT']\n",
+        )
+        .unwrap();
+        let count = overrides.apply_with_counts(&mut map).unwrap();
+        assert_eq!(count, 2);
+        let rules: Vec<&str> = map["rules"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        assert_eq!(
+            rules,
+            vec![
+                "DOMAIN,p1.test,DIRECT",
+                "DOMAIN,p2.test,REJECT",
+                "DOMAIN,sub.test,DIRECT",
+                "DOMAIN,a1.test,DIRECT",
+                "DOMAIN,a2.test,REJECT",
+                "MATCH,DIRECT",
+            ]
+        );
     }
 }

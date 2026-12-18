@@ -595,6 +595,11 @@ pub struct Settings {
     pub traffic_stats_record_apps: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub browser_site_rules: Vec<crate::rule_manager::BrowserSiteRule>,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::rule_manager::RoutingPipelineOrder::is_default"
+    )]
+    pub routing_pipeline_order: crate::rule_manager::RoutingPipelineOrder,
 }
 
 impl Default for Settings {
@@ -666,6 +671,7 @@ impl Default for Settings {
             traffic_stats_record_hosts: true,
             traffic_stats_record_apps: true,
             browser_site_rules: Vec::new(),
+            routing_pipeline_order: crate::rule_manager::RoutingPipelineOrder::default(),
         }
     }
 }
@@ -1513,6 +1519,13 @@ pub fn runtime_config_mapping_with_extensions(
     )
 }
 
+#[derive(Debug, Clone)]
+pub struct CompiledRuntimeConfig {
+    pub mapping: Mapping,
+    pub pinned_len: usize,
+    pub global_site_len: usize,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn runtime_config_mapping_with_secondary(
     raw: &str,
@@ -1525,6 +1538,32 @@ pub fn runtime_config_mapping_with_secondary(
     profile_id: Option<&str>,
     secondary_profiles: &[multi_subscription::SecondaryProfile<'_>],
 ) -> Result<Mapping> {
+    Ok(runtime_config_with_secondary_segments(
+        raw,
+        settings,
+        rules,
+        builtin,
+        global_override,
+        sets,
+        load_balance,
+        profile_id,
+        secondary_profiles,
+    )?
+    .mapping)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn runtime_config_with_secondary_segments(
+    raw: &str,
+    settings: &Settings,
+    rules: Option<&crate::rule_manager::ProfileRules>,
+    builtin: bool,
+    global_override: Option<&overrides::GlobalOverride>,
+    sets: Option<rule_sets::RuleSetView<'_>>,
+    load_balance: Option<LoadBalanceView<'_>>,
+    profile_id: Option<&str>,
+    secondary_profiles: &[multi_subscription::SecondaryProfile<'_>],
+) -> Result<CompiledRuntimeConfig> {
     settings.validate()?;
     let sets = sets.filter(|view| !view.bindings.is_empty());
     let mut map = parse_profile_yaml(raw, sets.is_some())?;
@@ -1533,9 +1572,11 @@ pub fn runtime_config_mapping_with_secondary(
     } else if !builtin {
         apply_rules_for(&mut map, &settings.rule_overrides, settings.geo_source)?;
     }
-    if !builtin && let Some(global_override) = global_override {
-        global_override.apply(&mut map)?;
-    }
+    let override_prepend_len = if !builtin && let Some(global_override) = global_override {
+        global_override.apply_with_counts(&mut map)?
+    } else {
+        0
+    };
     if let Some(lb) = load_balance.filter(|view| !view.groups.is_empty()) {
         load_balance_groups::inject_load_balance_groups_with_policy(
             &mut map,
@@ -1547,16 +1588,47 @@ pub fn runtime_config_mapping_with_secondary(
         )?;
     }
     if let Some(sets) = sets {
-        rule_sets::inject_rule_sets(&mut map, sets)?;
+        // Keep GlobalOverride.prepend-rules intact at the top even if it contains MATCH
+        // or the subscription omits MATCH: inject rule-sets only into the tail.
+        if override_prepend_len > 0 {
+            let mut prepended = match map.remove(Value::from("rules")) {
+                None | Some(Value::Null) => Vec::new(),
+                Some(Value::Sequence(mut seq)) => {
+                    let count = override_prepend_len.min(seq.len());
+                    let rest = seq.split_off(count);
+                    if !rest.is_empty() {
+                        map.insert(Value::from("rules"), Value::Sequence(rest));
+                    }
+                    seq
+                }
+                _ => bail!("订阅 rules 必须是规则列表"),
+            };
+            rule_sets::inject_rule_sets(&mut map, sets)?;
+            let remaining = match map.remove(Value::from("rules")) {
+                None | Some(Value::Null) => Vec::new(),
+                Some(Value::Sequence(seq)) => seq,
+                _ => bail!("订阅 rules 必须是规则列表"),
+            };
+            prepended.extend(remaining);
+            if !prepended.is_empty() {
+                map.insert(Value::from("rules"), Value::Sequence(prepended));
+            }
+        } else {
+            rule_sets::inject_rule_sets(&mut map, sets)?;
+        }
     }
-    if !settings.browser_site_rules.is_empty() {
-        crate::rule_manager::apply_browser_site_rules_with_context(
+    let site_counts = if !settings.browser_site_rules.is_empty() {
+        crate::rule_manager::apply_browser_site_rules_segmented(
             &mut map,
             &settings.browser_site_rules,
             profile_id,
             secondary_profiles,
-        )?;
-    }
+        )?
+    } else {
+        crate::rule_manager::AppliedSiteRuleCounts::default()
+    };
+    let pinned_len = site_counts.pinned;
+    let global_site_len = site_counts.global + override_prepend_len;
     // Preserve the rule admission default used before Meow 0.30.0-f3.
     let strict = map.entry(Value::from("strict")).or_insert(Value::Null);
     if strict.is_null() {
@@ -1722,7 +1794,11 @@ pub fn runtime_config_mapping_with_secondary(
         &mut map,
         settings.udp || settings.claude_protection.is_some(),
     )?;
-    Ok(map)
+    Ok(CompiledRuntimeConfig {
+        mapping: map,
+        pinned_len,
+        global_site_len,
+    })
 }
 
 /// Learn unknown HTTP/SNI/QUIC hostnames without rewriting established destinations.
@@ -2118,6 +2194,10 @@ mod tests {
             ("traffic_stats_enabled", json!(true)),
             ("traffic_stats_record_hosts", json!(false)),
             ("traffic_stats_record_apps", json!(false)),
+            (
+                "routing_pipeline_order",
+                json!("app_default_before_global_site"),
+            ),
         ] {
             let mut proposed = serde_json::to_value(&appearance).unwrap();
             proposed[key] = value;
@@ -3813,18 +3893,21 @@ mod bounded_profile_tests {
                     rule: "DOMAIN-SUFFIX,github.com,DIRECT".into(),
                     enabled: true,
                     target: None,
+                    scope: crate::rule_manager::SiteRuleScope::Global,
                 },
                 crate::rule_manager::BrowserSiteRule {
                     id: uuid::Uuid::new_v4().to_string(),
                     rule: "DOMAIN-SUFFIX,only-sub.example,Proxy".into(),
                     enabled: true,
                     target: None,
+                    scope: crate::rule_manager::SiteRuleScope::Global,
                 },
                 crate::rule_manager::BrowserSiteRule {
                     id: uuid::Uuid::new_v4().to_string(),
                     rule: "DOMAIN-SUFFIX,disabled.example,REJECT".into(),
                     enabled: false,
                     target: None,
+                    scope: crate::rule_manager::SiteRuleScope::Global,
                 },
             ],
             ..Settings::default()
@@ -3922,6 +4005,7 @@ mod bounded_profile_tests {
                     rule: "DOMAIN-SUFFIX,claude.ai,SecSub".into(),
                     enabled: true,
                     target: Some(profile_target),
+                    scope: crate::rule_manager::SiteRuleScope::Global,
                 },
                 crate::rule_manager::BrowserSiteRule {
                     id: uuid::Uuid::new_v4().to_string(),
@@ -3934,6 +4018,7 @@ mod bounded_profile_tests {
                         fingerprint: sec_node_target.fingerprint,
                         profile_id: sec_id.into(),
                     }),
+                    scope: crate::rule_manager::SiteRuleScope::Global,
                 },
             ],
             ..Settings::default()
@@ -3971,5 +4056,151 @@ mod bounded_profile_tests {
         assert!(rules[1].starts_with("DOMAIN,api.openai.com,peko-sub-"));
         assert!(rules[1].ends_with("-SecNode"));
         assert_eq!(rules[2], "MATCH,Proxy");
+    }
+
+    #[test]
+    fn runtime_config_with_secondary_segments_splits_pinned_global_and_subscription_precisely() {
+        use super::rule_sets::{
+            Behavior, Binding, Format, RuleSet, RuleSetId, RuleSetSource, RuleSetView,
+        };
+        use crate::rule_manager::{BrowserSiteRule, RoutingPipelineOrder, SiteRuleScope};
+
+        let raw = "proxies:\n  - { name: P1, type: http, server: 127.0.0.1, port: 8080 }\n\
+                   proxy-groups:\n  - { name: Proxy, type: select, proxies: [P1] }\n\
+                   rules:\n  - DOMAIN,sub.example,Proxy\n  - MATCH,Proxy\n";
+        let global_override = overrides::GlobalOverride::parse(
+            "prepend-rules:\n  - DOMAIN,override-pre.example,DIRECT\n\
+             append-rules:\n  - DOMAIN,override-app.example,REJECT\n",
+        )
+        .unwrap();
+        let set = RuleSet {
+            id: RuleSetId(uuid::Uuid::from_u128(42)),
+            label: "CustomSet".into(),
+            source: RuleSetSource::LocalSnapshot,
+            format: Format::Yaml,
+            behavior: Behavior::Domain,
+            revision: None,
+            preset: None,
+        };
+        let bindings = [Binding {
+            set_id: set.id,
+            target: "Proxy".into(),
+        }];
+        let view = RuleSetView {
+            sets: std::slice::from_ref(&set),
+            bindings: &bindings,
+        };
+        let settings = Settings {
+            routing_pipeline_order: RoutingPipelineOrder::AppDefaultBeforeGlobalSite,
+            browser_site_rules: vec![
+                BrowserSiteRule {
+                    id: uuid::Uuid::from_u128(1).to_string(),
+                    rule: "DOMAIN,global-1.example,DIRECT".into(),
+                    enabled: true,
+                    target: None,
+                    scope: SiteRuleScope::Global,
+                },
+                BrowserSiteRule {
+                    id: uuid::Uuid::from_u128(2).to_string(),
+                    rule: "DOMAIN,app-only.example,REJECT".into(),
+                    enabled: true,
+                    target: None,
+                    scope: SiteRuleScope::App {
+                        app: "chrome.exe".into(),
+                    },
+                },
+                BrowserSiteRule {
+                    id: uuid::Uuid::from_u128(3).to_string(),
+                    rule: "DOMAIN,pinned-1.example,REJECT".into(),
+                    enabled: true,
+                    target: None,
+                    scope: SiteRuleScope::Pinned,
+                },
+            ],
+            ..Settings::default()
+        };
+
+        let compiled = runtime_config_with_secondary_segments(
+            raw,
+            &settings,
+            None,
+            false,
+            Some(&global_override),
+            Some(view),
+            None,
+            None,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(compiled.pinned_len, 1);
+        assert_eq!(compiled.global_site_len, 2);
+        let rules: Vec<&str> = compiled.mapping["rules"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        assert_eq!(
+            &rules[..compiled.pinned_len],
+            &["DOMAIN,pinned-1.example,REJECT"]
+        );
+        assert_eq!(
+            &rules[compiled.pinned_len..compiled.pinned_len + compiled.global_site_len],
+            &[
+                "DOMAIN,global-1.example,DIRECT",
+                "DOMAIN,override-pre.example,DIRECT",
+            ]
+        );
+        assert_eq!(
+            &rules[compiled.pinned_len + compiled.global_site_len..],
+            &[
+                "DOMAIN,sub.example,Proxy",
+                "DOMAIN,override-app.example,REJECT",
+                &format!("RULE-SET,peko-set-{},Proxy", set.id.0),
+                "MATCH,Proxy",
+            ]
+        );
+
+        // Even if prepend-rules itself contains MATCH, rule-sets must never split prepend-rules.
+        let match_in_prepend = overrides::GlobalOverride::parse(
+            "prepend-rules:\n  - MATCH,DIRECT\n  - DOMAIN,after-match-pre.example,DIRECT\n",
+        )
+        .unwrap();
+        let edge = runtime_config_with_secondary_segments(
+            raw,
+            &settings,
+            None,
+            false,
+            Some(&match_in_prepend),
+            Some(view),
+            None,
+            None,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(edge.pinned_len, 1);
+        assert_eq!(edge.global_site_len, 3);
+        let edge_rules: Vec<&str> = edge.mapping["rules"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        assert_eq!(
+            &edge_rules[edge.pinned_len..edge.pinned_len + edge.global_site_len],
+            &[
+                "DOMAIN,global-1.example,DIRECT",
+                "MATCH,DIRECT",
+                "DOMAIN,after-match-pre.example,DIRECT",
+            ]
+        );
+        assert_eq!(
+            &edge_rules[edge.pinned_len + edge.global_site_len..],
+            &[
+                "DOMAIN,sub.example,Proxy",
+                &format!("RULE-SET,peko-set-{},Proxy", set.id.0),
+                "MATCH,Proxy",
+            ]
+        );
     }
 }

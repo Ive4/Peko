@@ -208,6 +208,7 @@ impl App {
                     | Intent::GeoSource
                     | Intent::Ipv6
                     | Intent::Udp
+                    | Intent::RoutingPipelineOrder
             ))
         {
             return Task::none();
@@ -1000,6 +1001,26 @@ impl App {
             Intent::PluginStoreSourceRemove => return self.remove_plugin_store_source(a),
             Intent::PluginAction => return self.handle_plugin_page_action(a, b),
             Intent::PluginSwitchRef => return self.handle_plugin_switch_ref(a, b),
+            Intent::RoutingPipelineOrder => {
+                use peko_client_core::rule_manager::RoutingPipelineOrder;
+                let language = self.presentation_language;
+                let Some(order) = RoutingPipelineOrder::from_str_id(a).or_else(|| {
+                    RoutingPipelineOrder::ALL.into_iter().find(|candidate| {
+                        application_rules_view::routing_pipeline_order_label(*candidate, language)
+                            == a
+                            || application_rules_view::routing_pipeline_order_label(
+                                *candidate,
+                                Language::SimplifiedChinese,
+                            ) == a
+                    })
+                }) else {
+                    return Task::none();
+                };
+                if order == self.settings.routing_pipeline_order {
+                    return Task::none();
+                }
+                Message::Action(Action::RoutingPipelineOrder(order))
+            }
             Intent::Copy => Message::Copy(a.into()),
             Intent::Quit => return self.request_exit(),
             Intent::FocusSearch => Message::Key(runtime::keyboard::Event::KeyPressed {

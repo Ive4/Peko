@@ -2867,8 +2867,8 @@ msgstr "Keep subscription direct/reject rules and route only proxy traffic throu
 msgid "应用专属规则"
 msgstr "Per-app exception rules"
 
-msgid "域名 / IP / 端口，如 play.googleapis.com"
-msgstr "Domain, IP, or port (e.g. play.googleapis.com)"
+msgid "域名 / IP / 端口 / 规则集，如 play.googleapis.com"
+msgstr "Domain, IP, port, or rule-set (e.g. play.googleapis.com)"
 
 msgid "针对当前网站"
 msgstr "Current host"
@@ -2989,4 +2989,19 @@ msgstr "1. Download and extract the extension from the GitHub repo or Releases b
 
 msgid "仓库"
 msgstr "Repo"
+
+msgid "路由生效顺序"
+msgstr "Routing pipeline order"
+
+msgid "{} 块管线"
+msgstr "{} pipeline blocks"
+
+msgid "收起顺序"
+msgstr "Collapse order"
+
+msgid "展开顺序"
+msgstr "Expand order"
+
+msgid "按自上而下顺序匹配：命中「应用分流」块的「强制出口」会截断后续块；「遵循规则」仅改写底部订阅中的代理出口。"
+msgstr "Matched top to bottom: Force Outbound truncates remaining blocks at App Routing; Follow Rules only rewrites proxy targets in the bottom Subscription block."
 

@@ -26,7 +26,7 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc
 tempfile = { workspace = true }
 uuid = { workspace = true }
 futures-util = { workspace = true }
-flclash-profile-codec = { git = "https://github.com/Ive4/meow-rs.git", rev = "aaa93f73dc5aa215503c54ea4730aebf5f84a111" }
+flclash-profile-codec = { git = "https://github.com/Ive4/meow-rs.git", rev = "d99da7a84e3ad91196c09a53c44b4aaf531ff2fa" }
 zeroize = "1"
 same-file = "1"
 sha2 = { workspace = true }

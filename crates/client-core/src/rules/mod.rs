@@ -1,7 +1,7 @@
 //! Per-subscription edits. Original YAML is never rewritten; identities survive
 //! subscription updates without copying the subscription's rule text into settings.
 use crate::config::{Language, SUBSCRIPTION_RULES, Settings, parse_profile};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -97,6 +97,103 @@ pub struct CustomRule {
     pub enabled: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PolicyBlock {
+    Pinned,
+    AppSite,
+    GlobalSite,
+    AppDefault,
+    Subscription,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoutingPipelineOrder {
+    #[default]
+    Default,
+    AppDefaultBeforeGlobalSite,
+    GlobalSiteBeforeAppSite,
+}
+
+impl RoutingPipelineOrder {
+    pub const ALL: [Self; 3] = [
+        Self::Default,
+        Self::AppDefaultBeforeGlobalSite,
+        Self::GlobalSiteBeforeAppSite,
+    ];
+
+    pub const fn blocks(&self) -> [PolicyBlock; 5] {
+        match self {
+            Self::Default => [
+                PolicyBlock::Pinned,
+                PolicyBlock::AppSite,
+                PolicyBlock::GlobalSite,
+                PolicyBlock::AppDefault,
+                PolicyBlock::Subscription,
+            ],
+            Self::AppDefaultBeforeGlobalSite => [
+                PolicyBlock::Pinned,
+                PolicyBlock::AppSite,
+                PolicyBlock::AppDefault,
+                PolicyBlock::GlobalSite,
+                PolicyBlock::Subscription,
+            ],
+            Self::GlobalSiteBeforeAppSite => [
+                PolicyBlock::Pinned,
+                PolicyBlock::GlobalSite,
+                PolicyBlock::AppSite,
+                PolicyBlock::AppDefault,
+                PolicyBlock::Subscription,
+            ],
+        }
+    }
+
+    pub const fn is_default(&self) -> bool {
+        matches!(self, Self::Default)
+    }
+
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::AppDefaultBeforeGlobalSite => "app_default_before_global_site",
+            Self::GlobalSiteBeforeAppSite => "global_site_before_app_site",
+        }
+    }
+
+    pub fn from_str_id(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().replace('-', "_").as_str() {
+            "default" => Some(Self::Default),
+            "app_default_before_global_site" => Some(Self::AppDefaultBeforeGlobalSite),
+            "global_site_before_app_site" => Some(Self::GlobalSiteBeforeAppSite),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SiteRuleScope {
+    Pinned,
+    #[default]
+    Global,
+    App {
+        app: String,
+    },
+}
+
+impl SiteRuleScope {
+    pub fn is_global(&self) -> bool {
+        matches!(self, Self::Global)
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AppliedSiteRuleCounts {
+    pub pinned: usize,
+    pub global: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BrowserSiteRule {
     pub id: String,
@@ -104,9 +201,11 @@ pub struct BrowserSiteRule {
     pub enabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<crate::application_rules::Target>,
+    #[serde(default, skip_serializing_if = "SiteRuleScope::is_global")]
+    pub scope: SiteRuleScope,
 }
 
-/// Validate a slice of `BrowserSiteRule` entries (limit, unique UUIDs, syntax, and optional target).
+/// Validate a slice of `BrowserSiteRule` entries (limit, unique UUIDs, syntax, optional target, and scope).
 pub fn validate_browser_site_rule_list(rules: &[BrowserSiteRule]) -> Result<()> {
     if rules.len() > CUSTOM_RULE_LIMIT {
         bail!("自定义规则不能超过 {CUSTOM_RULE_LIMIT} 条");
@@ -121,6 +220,18 @@ pub fn validate_browser_site_rule_list(rules: &[BrowserSiteRule]) -> Result<()> 
         if let Some(target) = &rule.target {
             crate::application_rules::validate_target(target)?;
         }
+        if let SiteRuleScope::App { app } = &rule.scope {
+            let trimmed = app.trim();
+            ensure!(
+                !trimmed.is_empty()
+                    && trimmed.chars().count() <= 128
+                    && app.len() <= 512
+                    && !app.chars().any(char::is_control)
+                    && !trimmed.contains(['/', '\\'])
+                    && !matches!(trimmed, "." | ".."),
+                "站点规则所属应用名称无效"
+            );
+        }
     }
     Ok(())
 }
@@ -130,9 +241,16 @@ pub fn referenced_browser_site_profiles(
     rules: &[BrowserSiteRule],
     active_profile: Option<&str>,
 ) -> BTreeSet<String> {
+    collect_referenced_site_profiles(rules.iter().filter(|r| r.enabled), active_profile)
+}
+
+fn collect_referenced_site_profiles<'a>(
+    rules: impl Iterator<Item = &'a BrowserSiteRule>,
+    active_profile: Option<&str>,
+) -> BTreeSet<String> {
     use crate::application_rules::TargetKind;
     let mut ids = BTreeSet::new();
-    for rule in rules.iter().filter(|r| r.enabled) {
+    for rule in rules {
         let Some(target) = &rule.target else {
             continue;
         };
@@ -148,7 +266,7 @@ pub fn referenced_browser_site_profiles(
     ids
 }
 
-fn rewrite_site_rule_policy(raw: &str, new_policy: &str) -> Result<String> {
+pub(crate) fn rewrite_site_rule_policy(raw: &str, new_policy: &str) -> Result<String> {
     let parsed = parts(raw)?;
     if parsed.policy == new_policy {
         return Ok(raw.to_owned());
@@ -691,12 +809,94 @@ pub fn apply_browser_site_rules_with_context(
     active_profile_id: Option<&str>,
     secondary_profiles: &[crate::config::multi_subscription::SecondaryProfile<'_>],
 ) -> Result<()> {
+    apply_browser_site_rules_segmented(map, rules, active_profile_id, secondary_profiles)?;
+    Ok(())
+}
+
+fn compile_global_browser_site_rule(
+    rule: &BrowserSiteRule,
+    map: &Mapping,
+    active_profile_id: Option<&str>,
+    synthesized: &BTreeMap<String, crate::config::multi_subscription::SynthesizedProfile>,
+    targets: &BTreeSet<String>,
+) -> Result<Option<Value>> {
     use crate::application_rules::TargetKind;
-    validate_browser_site_rule_list(rules)?;
-    if !rules.iter().any(|r| r.enabled) {
-        return Ok(());
+    let parsed = parts(&rule.rule)?;
+    if parsed.kind == "RULE-SET" {
+        let provider_ok = map
+            .get("rule-providers")
+            .and_then(Value::as_mapping)
+            .is_some_and(|providers| providers.contains_key(Value::from(parsed.payload)));
+        if !provider_ok {
+            return Ok(None);
+        }
     }
-    let referenced = referenced_browser_site_profiles(rules, active_profile_id);
+    if let Some(target) = &rule.target {
+        let resolved_policy = match target.kind {
+            TargetKind::Follow => None,
+            TargetKind::Direct => Some("DIRECT".to_owned()),
+            TargetKind::Reject => Some("REJECT".to_owned()),
+            TargetKind::Profile => {
+                if Some(target.profile_id.as_str()) == active_profile_id {
+                    None
+                } else {
+                    synthesized
+                        .get(&target.profile_id)
+                        .map(|sub| sub.entry_proxy.clone())
+                }
+            }
+            TargetKind::LoadBalanceGroup => {
+                targets.contains(&target.name).then(|| target.name.clone())
+            }
+            TargetKind::Group | TargetKind::Node => {
+                if target.profile_id.is_empty()
+                    || Some(target.profile_id.as_str()) == active_profile_id
+                {
+                    targets.contains(&target.name).then(|| target.name.clone())
+                } else {
+                    synthesized
+                        .get(&target.profile_id)
+                        .and_then(|sub| sub.namespaced_target(target))
+                }
+            }
+        };
+        return Ok(match resolved_policy {
+            Some(policy) => Some(Value::from(rewrite_site_rule_policy(&rule.rule, &policy)?)),
+            None => None,
+        });
+    }
+
+    let policy_ok = if parsed.kind == "SUB-RULE" {
+        map.get("sub-rules")
+            .and_then(|value| value.get(parsed.policy))
+            .is_some()
+    } else {
+        targets.contains(parsed.policy)
+    };
+    Ok(policy_ok.then(|| Value::from(rule.rule.as_str())))
+}
+
+/// Prepend `Pinned` (index `0..pinned`) and `Global` (index `pinned..pinned+global`)
+/// browser site rules into `rules:`. `App`-scoped rules never enter global `rules:`.
+pub fn apply_browser_site_rules_segmented(
+    map: &mut Mapping,
+    rules: &[BrowserSiteRule],
+    active_profile_id: Option<&str>,
+    secondary_profiles: &[crate::config::multi_subscription::SecondaryProfile<'_>],
+) -> Result<AppliedSiteRuleCounts> {
+    validate_browser_site_rule_list(rules)?;
+    let has_global_or_pinned = rules
+        .iter()
+        .any(|r| r.enabled && !matches!(r.scope, SiteRuleScope::App { .. }));
+    if !has_global_or_pinned {
+        return Ok(AppliedSiteRuleCounts::default());
+    }
+    let referenced = collect_referenced_site_profiles(
+        rules
+            .iter()
+            .filter(|r| r.enabled && !matches!(r.scope, SiteRuleScope::App { .. })),
+        active_profile_id,
+    );
     let synthesized = if referenced.is_empty() {
         BTreeMap::new()
     } else {
@@ -724,73 +924,46 @@ pub fn apply_browser_site_rules_with_context(
         ])
         .map(str::to_owned)
         .collect();
-    let mut prepended = Vec::new();
-    for rule in rules.iter().filter(|rule| rule.enabled) {
-        if let Some(target) = &rule.target {
-            let resolved_policy = match target.kind {
-                TargetKind::Follow => None,
-                TargetKind::Direct => Some("DIRECT".to_owned()),
-                TargetKind::Reject => Some("REJECT".to_owned()),
-                TargetKind::Profile => {
-                    if Some(target.profile_id.as_str()) == active_profile_id {
-                        None
-                    } else {
-                        synthesized
-                            .get(&target.profile_id)
-                            .map(|sub| sub.entry_proxy.clone())
-                    }
-                }
-                TargetKind::LoadBalanceGroup => {
-                    targets.contains(&target.name).then(|| target.name.clone())
-                }
-                TargetKind::Group | TargetKind::Node => {
-                    if target.profile_id.is_empty()
-                        || Some(target.profile_id.as_str()) == active_profile_id
-                    {
-                        targets.contains(&target.name).then(|| target.name.clone())
-                    } else {
-                        synthesized
-                            .get(&target.profile_id)
-                            .and_then(|sub| sub.namespaced_target(target))
-                    }
-                }
-            };
-            if let Some(policy) = resolved_policy {
-                prepended.push(Value::from(rewrite_site_rule_policy(&rule.rule, &policy)?));
-            }
-            continue;
-        }
-
-        let parsed = parts(&rule.rule)?;
-        let policy_ok = if parsed.kind == "SUB-RULE" {
-            map.get("sub-rules")
-                .and_then(|value| value.get(parsed.policy))
-                .is_some()
-        } else {
-            targets.contains(parsed.policy)
-        };
-        let provider_ok = if parsed.kind == "RULE-SET" {
-            map.get("rule-providers")
-                .and_then(Value::as_mapping)
-                .is_some_and(|providers| providers.contains_key(Value::from(parsed.payload)))
-        } else {
-            true
-        };
-        if policy_ok && provider_ok {
-            prepended.push(Value::from(rule.rule.as_str()));
+    let mut pinned_rules = Vec::new();
+    let mut global_rules = Vec::new();
+    for rule in rules
+        .iter()
+        .filter(|rule| rule.enabled && matches!(rule.scope, SiteRuleScope::Pinned))
+    {
+        if let Some(line) =
+            compile_global_browser_site_rule(rule, map, active_profile_id, &synthesized, &targets)?
+        {
+            pinned_rules.push(line);
         }
     }
-    if prepended.is_empty() {
-        return Ok(());
+    for rule in rules
+        .iter()
+        .filter(|rule| rule.enabled && matches!(rule.scope, SiteRuleScope::Global))
+    {
+        if let Some(line) =
+            compile_global_browser_site_rule(rule, map, active_profile_id, &synthesized, &targets)?
+        {
+            global_rules.push(line);
+        }
+    }
+    let counts = AppliedSiteRuleCounts {
+        pinned: pinned_rules.len(),
+        global: global_rules.len(),
+    };
+    if counts.pinned == 0 && counts.global == 0 {
+        return Ok(counts);
     }
     let existing = match map.remove("rules") {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::Sequence(existing)) => existing,
         _ => bail!("订阅 rules 必须是规则列表"),
     };
+    let mut prepended = Vec::with_capacity(counts.pinned + counts.global + existing.len());
+    prepended.extend(pinned_rules);
+    prepended.extend(global_rules);
     prepended.extend(existing);
     map.insert(Value::from("rules"), Value::Sequence(prepended));
-    Ok(())
+    Ok(counts)
 }
 
 #[cfg(test)]
@@ -980,5 +1153,240 @@ mod tests {
         assert!(ensure_unique_enabled(&rows, " DOMAIN,a.test,DIRECT ", None).is_err());
         assert!(ensure_unique_enabled(&rows, "DOMAIN,b.test,DIRECT", None).is_ok());
         assert!(ensure_unique_enabled(&rows, "DOMAIN,a.test,DIRECT", Some(&rows[1].id)).is_ok());
+    }
+
+    #[test]
+    fn pipeline_order_and_site_rule_scope_contracts_and_validation() {
+        use PolicyBlock::*;
+        assert_eq!(
+            RoutingPipelineOrder::Default.blocks(),
+            [Pinned, AppSite, GlobalSite, AppDefault, Subscription]
+        );
+        assert_eq!(
+            RoutingPipelineOrder::AppDefaultBeforeGlobalSite.blocks(),
+            [Pinned, AppSite, AppDefault, GlobalSite, Subscription]
+        );
+        assert_eq!(
+            RoutingPipelineOrder::GlobalSiteBeforeAppSite.blocks(),
+            [Pinned, GlobalSite, AppSite, AppDefault, Subscription]
+        );
+        assert!(RoutingPipelineOrder::Default.is_default());
+        assert!(!RoutingPipelineOrder::AppDefaultBeforeGlobalSite.is_default());
+        for order in RoutingPipelineOrder::ALL {
+            assert_eq!(
+                RoutingPipelineOrder::from_str_id(order.as_str()),
+                Some(order)
+            );
+            let encoded = serde_json::to_string(&order).unwrap();
+            let decoded: RoutingPipelineOrder = serde_json::from_str(&encoded).unwrap();
+            assert_eq!(decoded, order);
+        }
+        assert_eq!(
+            RoutingPipelineOrder::from_str_id("app-default-before-global-site"),
+            Some(RoutingPipelineOrder::AppDefaultBeforeGlobalSite)
+        );
+        assert_eq!(RoutingPipelineOrder::from_str_id("unknown"), None);
+
+        // Legacy JSON without `scope` defaults to Global; Global omits `scope` on serialization.
+        let legacy: BrowserSiteRule = serde_json::from_value(serde_json::json!({
+            "id": uuid::Uuid::from_u128(1).to_string(),
+            "rule": "DOMAIN,example.test,DIRECT",
+            "enabled": true
+        }))
+        .unwrap();
+        assert_eq!(legacy.scope, SiteRuleScope::Global);
+        let serialized_legacy = serde_json::to_value(&legacy).unwrap();
+        assert!(serialized_legacy.get("scope").is_none());
+
+        let app_rule = BrowserSiteRule {
+            id: uuid::Uuid::from_u128(2).to_string(),
+            rule: "DOMAIN,app.test,DIRECT".into(),
+            enabled: true,
+            target: None,
+            scope: SiteRuleScope::App {
+                app: "Google Chrome".into(),
+            },
+        };
+        let app_json = serde_json::to_value(&app_rule).unwrap();
+        assert_eq!(app_json["scope"]["kind"], "app");
+        assert_eq!(app_json["scope"]["app"], "Google Chrome");
+        assert_eq!(
+            serde_json::from_value::<BrowserSiteRule>(app_json).unwrap(),
+            app_rule
+        );
+
+        let max_len_rule = BrowserSiteRule {
+            scope: SiteRuleScope::App {
+                app: "网".repeat(128),
+            },
+            ..app_rule.clone()
+        };
+        validate_browser_site_rule_list(&[max_len_rule]).unwrap();
+
+        for bad_app in [
+            "",
+            "   ",
+            "\t\n",
+            "bad/path",
+            r"bad\path",
+            ".",
+            "..",
+            "bad\x07app",
+            &"a".repeat(129),
+        ] {
+            let bad = BrowserSiteRule {
+                scope: SiteRuleScope::App {
+                    app: bad_app.into(),
+                },
+                ..app_rule.clone()
+            };
+            assert!(
+                validate_browser_site_rule_list(&[bad]).is_err(),
+                "{bad_app:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn segmented_browser_site_rules_order_pinned_before_global_and_exclude_app_scope() {
+        let sec_id = "22345678-1234-4234-8234-123456789abc";
+        let sec_raw = "proxies:\n  - {name: SecNode, type: socks5, server: 10.0.0.2, port: 1080}\nrules:\n  - MATCH,SecNode\n";
+        let primary_raw = "proxies:\n  - {name: NodeA, type: socks5, server: 10.0.0.1, port: 1080}\nrules:\n  - DOMAIN,sub.test,DIRECT\n  - MATCH,NodeA\n";
+        let mut map = parse_profile(primary_raw).unwrap();
+        let rules = vec![
+            BrowserSiteRule {
+                id: uuid::Uuid::from_u128(1).to_string(),
+                rule: "DOMAIN,global-first.test,DIRECT".into(),
+                enabled: true,
+                target: None,
+                scope: SiteRuleScope::Global,
+            },
+            BrowserSiteRule {
+                id: uuid::Uuid::from_u128(2).to_string(),
+                rule: "DOMAIN,app-only.test,SecSub".into(),
+                enabled: true,
+                target: Some(crate::application_rules::Target {
+                    kind: crate::application_rules::TargetKind::Profile,
+                    name: "SecSub".into(),
+                    profile_id: sec_id.into(),
+                    ..Default::default()
+                }),
+                scope: SiteRuleScope::App {
+                    app: "chrome.exe".into(),
+                },
+            },
+            BrowserSiteRule {
+                id: uuid::Uuid::from_u128(3).to_string(),
+                rule: "DOMAIN,pinned.test,REJECT".into(),
+                enabled: true,
+                target: None,
+                scope: SiteRuleScope::Pinned,
+            },
+            BrowserSiteRule {
+                id: uuid::Uuid::from_u128(4).to_string(),
+                rule: "DOMAIN,missing-policy.test,Missing".into(),
+                enabled: true,
+                target: None,
+                scope: SiteRuleScope::Pinned,
+            },
+        ];
+
+        let counts = apply_browser_site_rules_segmented(
+            &mut map,
+            &rules,
+            None,
+            &[crate::config::multi_subscription::SecondaryProfile {
+                id: sec_id,
+                name: "SecSub",
+                raw: sec_raw,
+            }],
+        )
+        .unwrap();
+        assert_eq!(
+            counts,
+            AppliedSiteRuleCounts {
+                pinned: 1,
+                global: 1
+            }
+        );
+        let emitted: Vec<&str> = map["rules"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        assert_eq!(
+            emitted,
+            vec![
+                "DOMAIN,pinned.test,REJECT",
+                "DOMAIN,global-first.test,DIRECT",
+                "DOMAIN,sub.test,DIRECT",
+                "MATCH,NodeA",
+            ]
+        );
+        // App-scoped secondary profile must NOT be synthesized into the global config.
+        assert_eq!(map["proxies"].as_sequence().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn site_routing_upsert_and_eval_respect_scopes() {
+        let mut browser_rules = vec![
+            BrowserSiteRule {
+                id: uuid::Uuid::from_u128(10).to_string(),
+                rule: "DOMAIN,shared.test,REJECT".into(),
+                enabled: true,
+                target: None,
+                scope: SiteRuleScope::Pinned,
+            },
+            BrowserSiteRule {
+                id: uuid::Uuid::from_u128(11).to_string(),
+                rule: "DOMAIN,app-only.test,REJECT".into(),
+                enabled: true,
+                target: None,
+                scope: SiteRuleScope::App {
+                    app: "chrome.exe".into(),
+                },
+            },
+        ];
+
+        // Global upsert must not overwrite Pinned or App entries for the same host.
+        let outcome = crate::site_routing::upsert_browser_site_rule(
+            &mut browser_rules,
+            "DOMAIN,shared.test,DIRECT".into(),
+            None,
+        )
+        .unwrap();
+        assert!(!outcome.updated);
+        assert_eq!(browser_rules.len(), 3);
+        assert_eq!(browser_rules[0].scope, SiteRuleScope::Global);
+        assert_eq!(browser_rules[1].scope, SiteRuleScope::Pinned);
+
+        // Evaluating shared.test prefers Pinned over Global; app-only.test is ignored.
+        let doc = document(&["MATCH,DIRECT"]);
+        let (rows, _) = doc.rows(&ProfileRules::default());
+        let shared_eval = crate::site_routing::evaluate_site_rules(
+            "rule",
+            &browser_rules,
+            &rows,
+            &[],
+            &[],
+            "shared.test",
+            None,
+        );
+        assert_eq!(
+            shared_eval.verdict,
+            crate::site_routing::RouteVerdict::Reject
+        );
+
+        let app_eval = crate::site_routing::evaluate_site_rules(
+            "rule",
+            &browser_rules,
+            &rows,
+            &[],
+            &[],
+            "app-only.test",
+            None,
+        );
+        assert_eq!(app_eval.verdict, crate::site_routing::RouteVerdict::Direct);
     }
 }

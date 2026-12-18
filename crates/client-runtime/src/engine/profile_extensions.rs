@@ -49,6 +49,8 @@ pub(super) struct PreparedProfileExtension {
     baseline: [u8; 32],
     materials: ExtensionMaterials,
     payload: String,
+    pinned_len: usize,
+    global_site_len: usize,
     preview: ProfileExtensionPreviewResult,
 }
 
@@ -169,12 +171,12 @@ impl Engine {
                 &mut disconnected,
             )
             .await?;
-        let (payload, resources, directory, api) = {
+        let ((payload, pinned_len, global_site_len), resources, directory, api) = {
             let owner = shared.lock().await;
             job.ensure_current(&disconnected)?;
             owner.require_current_extension(&profile_id, &draft, expected, baseline)?;
             (
-                owner.extension_payload(&profile_id, &materials.source)?,
+                owner.extension_payload_segments(&profile_id, &materials.source)?,
                 owner.resources.clone(),
                 owner.store.runtime(),
                 owner.running().then(|| owner.api.clone()),
@@ -199,6 +201,8 @@ impl Engine {
             baseline,
             materials,
             payload,
+            pinned_len,
+            global_site_len,
             preview: preview.clone(),
         });
         Ok(preview)
@@ -228,9 +232,12 @@ impl Engine {
         let _transition = self.store.protection_transition_lock()?;
         let original =
             self.require_current_extension(profile_id, &draft, expected, pending.baseline)?;
+        let (fresh_payload, pinned_len, global_site_len) =
+            self.extension_payload_segments(profile_id, &pending.materials.source)?;
         ensure!(
-            self.extension_payload(profile_id, &pending.materials.source)
-                .is_ok_and(|payload| payload == pending.payload),
+            fresh_payload == pending.payload
+                && pinned_len == pending.pinned_len
+                && global_site_len == pending.global_site_len,
             STALE
         );
 
@@ -255,11 +262,13 @@ impl Engine {
             .active_profile
             .clone()
             .filter(|id| id == profile_id);
-        let payload = super::ProfilePayload::compile(
+        let payload = super::ProfilePayload::compile_with_segments(
             &self.store,
             Some(self.profiles.as_slice()),
             &pending.materials.source,
             pending.payload.clone(),
+            pinned_len,
+            global_site_len,
             &settings,
             profile_id,
             self.desktop_rule_ingress(),
@@ -407,6 +416,10 @@ impl Engine {
     }
 
     fn extension_payload(&self, id: &str, source: &str) -> Result<String> {
+        Ok(self.extension_payload_segments(id, source)?.0)
+    }
+
+    fn extension_payload_segments(&self, id: &str, source: &str) -> Result<(String, usize, usize)> {
         let catalog = Catalog::load(&self.store.root)?;
         for binding in catalog.view(id).bindings {
             catalog
@@ -418,7 +431,7 @@ impl Engine {
             self.settings.global_override_enabled,
             false,
         )?;
-        let payload = Self::compiled_profile_payload(
+        let (payload, pinned_len, global_site_len) = Self::compiled_profile_payload_segments(
             &self.store,
             source,
             &self.settings,
@@ -426,6 +439,7 @@ impl Engine {
             false,
             over.as_ref(),
             &catalog,
+            Some(self.profiles.as_slice()),
         )?;
         let raw = read_profile(&self.store.profile_path(id)?)?;
         let previous = self
@@ -433,7 +447,7 @@ impl Engine {
             .profile_extension_source(id, &raw, &self.settings)
             .unwrap_or(std::borrow::Cow::Borrowed(&raw));
         validate_profile_extension_references(&previous, &payload)?;
-        Ok(payload)
+        Ok((payload, pinned_len, global_site_len))
     }
 
     pub(super) async fn validate_profile_extension_payload(&self, payload: &str) -> Result<()> {

@@ -80,6 +80,7 @@ export enum Intent {
     browser-extension-status, browser-extension-install, browser-extension-uninstall, browser-extension-open-repo,
     plugin-source, plugin-filter, plugin-action, plugin-switch-ref,
     plugin-tab, plugin-search, plugin-store-refresh, plugin-store-source-input, plugin-store-source-add, plugin-store-source-remove,
+    routing-pipeline-order,
 }
 export struct Choice { id: string, label: string }
 export struct ConnectionRecordItem { id: string, host: string, detail: string, outcome: string, rule: string, policy: string, outbound: string, process: string, app-name: string }
@@ -252,6 +253,12 @@ export global UiData {
     in-out property <string> application-rules-paused-action;
     in-out property <string> application-rules-combined-hint;
     in-out property <string> application-rules-error;
+    in-out property <string> routing-pipeline-order: "default";
+    in-out property <string> routing-pipeline-order-label;
+    in-out property <[string]> routing-pipeline-order-options;
+    in-out property <[string]> routing-pipeline-order-values;
+    in-out property <[string]> routing-pipeline-blocks;
+    in-out property <string> routing-pipeline-ingress-summary;
     in-out property <string> application-rules-filter: "all";
     in-out property <string> application-rules-default-chain;
     in-out property <bool> application-rules-picker-open;

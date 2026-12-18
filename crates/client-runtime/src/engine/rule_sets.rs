@@ -53,7 +53,7 @@ fn compile_catalog_payload(
     let source = store.profile_extension_source(profile_id, &raw, settings)?;
     let overrides =
         overrides::GlobalOverride::applied(store, settings.global_override_enabled, builtin)?;
-    let ordinary = Engine::compiled_profile_payload(
+    let (ordinary, pinned_len, global_site_len) = Engine::compiled_profile_payload_segments(
         store,
         &source,
         settings,
@@ -61,9 +61,18 @@ fn compile_catalog_payload(
         builtin,
         overrides.as_ref(),
         catalog,
+        Some(profiles),
     )?;
-    super::ProfilePayload::compile(
-        store, None, &source, ordinary, settings, profile_id, ingress,
+    super::ProfilePayload::compile_with_segments(
+        store,
+        Some(profiles),
+        &source,
+        ordinary,
+        pinned_len,
+        global_site_len,
+        settings,
+        profile_id,
+        ingress,
     )
 }
 

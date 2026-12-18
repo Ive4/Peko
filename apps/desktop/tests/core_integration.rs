@@ -1357,3 +1357,9 @@ async fn application_outbound_uses_exact_image_path() {
 async fn application_outbound_client() {
     application_outbound::client().await;
 }
+
+#[tokio::test]
+#[ignore = "Requires a candidate Meow binary with local-app-loopback-ingress capability via MEOW_TEST_RESOURCES"]
+async fn application_outbound_loopback_http_and_socks5_without_tun() {
+    application_outbound::check_loopback().await;
+}

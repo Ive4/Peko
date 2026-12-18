@@ -489,18 +489,24 @@ pub fn evaluate_site_rules(
     let mut effective_rules: Vec<(Option<&str>, Option<&Target>, &str)> = Vec::with_capacity(
         browser_rules.len() + global_prepend.len() + enabled_rows.len() + global_append.len(),
     );
-    for rule in browser_rules.iter().filter(|rule| {
-        rule.enabled
-            && rule
-                .target
-                .as_ref()
-                .is_none_or(|t| t.kind != TargetKind::Follow)
-    }) {
-        effective_rules.push((
-            Some(rule.id.as_str()),
-            rule.target.as_ref(),
-            rule.rule.as_str(),
-        ));
+    for scope_filter in [
+        |s: &rule_manager::SiteRuleScope| matches!(s, rule_manager::SiteRuleScope::Pinned),
+        |s: &rule_manager::SiteRuleScope| matches!(s, rule_manager::SiteRuleScope::Global),
+    ] {
+        for rule in browser_rules.iter().filter(|rule| {
+            rule.enabled
+                && scope_filter(&rule.scope)
+                && rule
+                    .target
+                    .as_ref()
+                    .is_none_or(|t| t.kind != TargetKind::Follow)
+        }) {
+            effective_rules.push((
+                Some(rule.id.as_str()),
+                rule.target.as_ref(),
+                rule.rule.as_str(),
+            ));
+        }
     }
     for raw in global_prepend {
         effective_rules.push((None, None, raw.as_str()));
@@ -778,9 +784,10 @@ pub fn upsert_browser_site_rule(
     let target_key = rule_target_key(&raw);
 
     let existing_index = target_key.as_ref().and_then(|key| {
-        rules
-            .iter()
-            .position(|item| rule_target_key(&item.rule).as_ref() == Some(key))
+        rules.iter().position(|item| {
+            item.scope == rule_manager::SiteRuleScope::Global
+                && rule_target_key(&item.rule).as_ref() == Some(key)
+        })
     });
 
     if let Some(index) = existing_index {
@@ -806,6 +813,7 @@ pub fn upsert_browser_site_rule(
             rule: raw.clone(),
             enabled: true,
             target,
+            scope: rule_manager::SiteRuleScope::Global,
         },
     );
     rule_manager::validate_browser_site_rule_list(rules)?;

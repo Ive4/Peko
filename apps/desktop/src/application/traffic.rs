@@ -2611,11 +2611,22 @@ impl App {
                 );
                 if tone == 2 {
                     (status, 2)
-                } else if self.snapshot.running
-                    && self.snapshot.tun
-                    && (self.snapshot.system_proxy || self.snapshot.pac)
+                } else if self.snapshot.running && (self.snapshot.system_proxy || self.snapshot.pac)
                 {
-                    (messages::application_rules_combined_proxy_hint(language), 2)
+                    if detail
+                        .rule_doc
+                        .as_ref()
+                        .is_some_and(|doc| doc.loopback_ingress_supported)
+                    {
+                        (
+                            messages::application_rules_unified_ingress_hint(language),
+                            1,
+                        )
+                    } else if self.snapshot.tun {
+                        (messages::application_rules_combined_proxy_hint(language), 2)
+                    } else {
+                        ("", 4)
+                    }
                 } else {
                     ("", 4)
                 }
@@ -2824,6 +2835,7 @@ pub(super) fn build_detail_rule_save_change(
         default_target: doc.default_target.clone(),
         default_reject_missing: doc.default_reject_missing,
         default_route_mode: doc.default_route_mode,
+        close_connections: true,
     })
 }
 
@@ -2885,6 +2897,7 @@ pub(super) fn build_detail_host_rule_change(
         default_target: doc.default_target.clone(),
         default_reject_missing: doc.default_reject_missing,
         default_route_mode: doc.default_route_mode,
+        close_connections: true,
     })
 }
 
@@ -3059,6 +3072,11 @@ mod tests {
             default_route_mode: RouteMode::default(),
             targets: targets.clone(),
             status: Status::NoRules,
+            loopback_ingress_supported: false,
+            routing_pipeline_order: Default::default(),
+            pinned_site_rules_count: 0,
+            global_site_rules_count: 0,
+            app_site_rules_count: 0,
         };
         app.accept_traffic_detail_rule(generation, Ok(Some(doc)));
         app.present_traffic_detail(&data, Language::SimplifiedChinese);
@@ -3114,6 +3132,11 @@ mod tests {
             default_route_mode: RouteMode::default(),
             targets: targets.clone(),
             status: Status::Applied,
+            loopback_ingress_supported: false,
+            routing_pipeline_order: Default::default(),
+            pinned_site_rules_count: 0,
+            global_site_rules_count: 0,
+            app_site_rules_count: 0,
         };
         let receipt = Receipt {
             profile: "fixture".into(),
@@ -3203,6 +3226,11 @@ mod tests {
             default_route_mode: RouteMode::default(),
             targets,
             status: Status::NoRules,
+            loopback_ingress_supported: false,
+            routing_pipeline_order: Default::default(),
+            pinned_site_rules_count: 0,
+            global_site_rules_count: 0,
+            app_site_rules_count: 0,
         };
         app.accept_traffic_detail_rule(generation, Ok(Some(doc)));
 
@@ -3280,6 +3308,11 @@ mod tests {
             default_route_mode: RouteMode::default(),
             targets,
             status: Status::Applied,
+            loopback_ingress_supported: false,
+            routing_pipeline_order: Default::default(),
+            pinned_site_rules_count: 0,
+            global_site_rules_count: 0,
+            app_site_rules_count: 0,
         };
         app.accept_traffic_detail_rule(generation, Ok(Some(doc)));
         app.present_traffic_detail(&data, Language::SimplifiedChinese);

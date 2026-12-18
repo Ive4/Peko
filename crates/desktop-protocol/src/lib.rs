@@ -90,7 +90,7 @@ impl<T: Clone> List<T> {
 }
 include!(concat!(env!("OUT_DIR"), "/contract.rs"));
 
-pub const PROTOCOL: u32 = 63;
+pub const PROTOCOL: u32 = 64;
 pub const LIMIT: usize = 8 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Size {
@@ -771,6 +771,7 @@ mod tests {
             Intent::ImportPluginField,
             Intent::ImportPluginClearSecret,
             Intent::ImportPluginReauth,
+            Intent::RoutingPipelineOrder,
         ] {
             let encoded = encode(&UiEvent::Intent {
                 revision: 8,
@@ -1014,6 +1015,26 @@ mod tests {
         data.set_plugins_update_count("1".into());
         data.set_plugins_total_count(1);
         data.set_plugins_installed_count(1);
+        data.set_routing_pipeline_order("app_default_before_global_site".into());
+        data.set_routing_pipeline_order_label("App default before global site".into());
+        data.set_routing_pipeline_order_options(
+            vec![
+                "Default (site before app default)".into(),
+                "App default before global site".into(),
+            ]
+            .into(),
+        );
+        data.set_routing_pipeline_order_values(
+            vec!["default".into(), "app_default_before_global_site".into()].into(),
+        );
+        data.set_routing_pipeline_blocks(
+            vec![
+                "1. Pinned override · 1 enabled".into(),
+                "2. App site rules · 2 enabled".into(),
+            ]
+            .into(),
+        );
+        data.set_routing_pipeline_ingress_summary("TUN ingress only".into());
         let packet = HostPacket::Frame {
             data: data.snapshot(),
             view_ready: true,
@@ -1023,6 +1044,22 @@ mod tests {
         else {
             panic!("wrong packet")
         };
+        assert_eq!(
+            decoded.routing_pipeline_order,
+            "app_default_before_global_site"
+        );
+        assert_eq!(
+            decoded.routing_pipeline_order_label,
+            "App default before global site"
+        );
+        assert_eq!(decoded.routing_pipeline_order_options.row_count(), 2);
+        assert_eq!(decoded.routing_pipeline_order_values.row_count(), 2);
+        assert_eq!(decoded.routing_pipeline_blocks.row_count(), 2);
+        assert_eq!(
+            decoded.routing_pipeline_blocks.row_data(0).unwrap(),
+            "1. Pinned override · 1 enabled"
+        );
+        assert_eq!(decoded.routing_pipeline_ingress_summary, "TUN ingress only");
         assert!(decoded.tray_speed_hide_icon);
         assert!(decoded.tray_speed_hide_icon_supported);
         assert_eq!(decoded.scroll_plugins, -42.0);

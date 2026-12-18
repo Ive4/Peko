@@ -147,7 +147,9 @@ pub(super) struct State {
     pub(super) editor: Option<Editor>,
     pub(super) generation: u64,
     pub(super) poll_unconfirmed: bool,
-    request: u64,
+    pub(super) loopback_ingress_supported: bool,
+    pub(super) override_prepend_rules_count: usize,
+    pub(super) request: u64,
     picker_request: u64,
     pending_add_process: Option<String>,
 }
@@ -159,6 +161,7 @@ pub(super) struct LiveContext {
     running: bool,
     proxy_mode: ProxyMode,
     mode: String,
+    routing_pipeline_order: peko_client_core::rule_manager::RoutingPipelineOrder,
     protected: bool,
     poll_unconfirmed: bool,
 }
@@ -375,6 +378,7 @@ impl Editor {
             default_target: self.default_target.clone(),
             default_reject_missing: self.default_reject_missing,
             default_route_mode: self.default_route_mode,
+            close_connections: true,
         })
     }
 
@@ -398,6 +402,7 @@ impl Editor {
             default_target: doc.default_target.clone(),
             default_reject_missing: doc.default_reject_missing,
             default_route_mode: doc.default_route_mode,
+            close_connections: true,
         })
     }
 
@@ -414,6 +419,7 @@ impl App {
             running: self.snapshot.running,
             proxy_mode: self.snapshot.proxy_mode(),
             mode: self.snapshot.mode.clone(),
+            routing_pipeline_order: self.settings.routing_pipeline_order,
             protected: self.settings.claude_protection.is_some(),
             poll_unconfirmed: self.application_rules.poll_unconfirmed,
         })
@@ -436,26 +442,63 @@ impl App {
         editor.loading = Some(request);
         let profile = editor.profile.clone();
         let engine = self.engine.clone();
-        Task::perform(
-            async move {
-                let Some(engine) = engine else {
-                    return Ok(None);
-                };
-                let engine = engine.lock().await;
-                if !engine.supports_desktop_application_rules_document() {
-                    return Ok(None);
+        let read_doc = Task::perform(
+            {
+                let engine = engine.clone();
+                async move {
+                    let Some(engine) = engine else {
+                        return Ok(None);
+                    };
+                    let engine = engine.lock().await;
+                    if !engine.supports_desktop_application_rules_document() {
+                        return Ok(None);
+                    }
+                    engine
+                        .desktop_application_rules_document(&profile)
+                        .await
+                        .map(Some)
+                        .map_err(|error| format!("{error:#}"))
                 }
-                engine
-                    .desktop_application_rules_document(&profile)
-                    .await
-                    .map(Some)
-                    .map_err(|error| format!("{error:#}"))
             },
             move |result| Message::ApplicationRulesLoaded(request, result),
-        )
+        );
+        let Some(engine) = engine else {
+            return read_doc;
+        };
+        let override_count = Task::perform(
+            async move {
+                let engine = engine.lock().await;
+                if !engine.settings.global_override_enabled {
+                    return 0;
+                }
+                let active_builtin =
+                    engine.settings.active_profile.as_deref().is_some_and(|id| {
+                        engine.profiles.iter().any(|p| p.id == id && p.is_default())
+                    });
+                if active_builtin {
+                    return 0;
+                }
+                if !engine.is_remote() {
+                    return active_override_prepend_count(&engine);
+                }
+                engine
+                    .global_override_document()
+                    .await
+                    .ok()
+                    .and_then(|doc| {
+                        peko_client_core::config::overrides::GlobalOverride::parse(&doc.text).ok()
+                    })
+                    .map_or(0, |ov| ov.prepend_rules().len())
+            },
+            move |count| Message::ApplicationRulesOverridePrependCount(request, count),
+        );
+        Task::batch([read_doc, override_count])
     }
 
     pub(super) fn finish_application_rules_read(&mut self, request: u64, result: ReadResult) {
+        if let Ok(Some(doc)) = &result {
+            self.application_rules.loopback_ingress_supported = doc.loopback_ingress_supported;
+        }
         let Some(editor) = self
             .application_rules
             .editor
@@ -1241,6 +1284,7 @@ impl App {
                     && receipt.default_reject_missing == doc.default_reject_missing
                     && receipt.default_route_mode == doc.default_route_mode =>
             {
+                self.application_rules.loopback_ingress_supported = doc.loopback_ingress_supported;
                 if editor
                     .document
                     .as_ref()
@@ -1251,6 +1295,10 @@ impl App {
                 editor.replace_document(doc);
             }
             Ok((_, observed)) => {
+                if let Some(doc) = &observed {
+                    self.application_rules.loopback_ingress_supported =
+                        doc.loopback_ingress_supported;
+                }
                 editor.latest = observed.filter(|doc| doc.profile == editor.profile);
                 editor.confirmed = false;
                 editor.set_issue(Issue::Unconfirmed, None);
@@ -1662,19 +1710,28 @@ impl App {
             data.get_application_rules_rows(),
             rows,
         ));
+        let loopback_ingress_supported = document
+            .map_or(self.application_rules.loopback_ingress_supported, |doc| {
+                doc.loopback_ingress_supported
+            });
+        self.present_routing_pipeline(data, document, loopback_ingress_supported);
         if let Some(editor) = editor {
             let (status, applied, tone, paused_action) =
                 self.application_rules_status_detail(editor);
             let error_text = editor.error_text(lang);
             let can_save = self.application_rules_writable(editor) && editor.can_save();
-            let combined_hint = if self.snapshot.running
-                && self.snapshot.tun
-                && (self.snapshot.system_proxy || self.snapshot.pac)
-            {
-                messages::application_rules_combined_proxy_hint(lang)
-            } else {
-                ""
-            };
+            let combined_hint =
+                if self.snapshot.running && (self.snapshot.system_proxy || self.snapshot.pac) {
+                    if loopback_ingress_supported {
+                        messages::application_rules_unified_ingress_hint(lang)
+                    } else if self.snapshot.tun {
+                        messages::application_rules_combined_proxy_hint(lang)
+                    } else {
+                        ""
+                    }
+                } else {
+                    ""
+                };
             data.set_application_rules_status_text(status.into());
             data.set_application_rules_status_tone(tone);
             data.set_application_rules_paused_action(paused_action.into());
@@ -1691,6 +1748,140 @@ impl App {
             data.set_application_rules_can_save(false);
             data.set_application_rules_applied("".into());
         }
+    }
+
+    fn present_routing_pipeline(
+        &self,
+        data: &UiData,
+        document: Option<&Document>,
+        loopback_ingress_supported: bool,
+    ) {
+        use peko_client_core::{
+            desktop_application_rules::effective_rules_and_default,
+            rule_manager::{PolicyBlock, RoutingPipelineOrder, SiteRuleScope},
+        };
+        let lang = self.presentation_language;
+        let order = self.settings.routing_pipeline_order;
+        let order_values: Vec<peko_desktop_protocol::Text> = RoutingPipelineOrder::ALL
+            .into_iter()
+            .map(|candidate| candidate.as_str().into())
+            .collect();
+        let order_options: Vec<peko_desktop_protocol::Text> = RoutingPipelineOrder::ALL
+            .into_iter()
+            .map(|candidate| routing_pipeline_order_label(candidate, lang).into())
+            .collect();
+        data.set_routing_pipeline_order(order.as_str().into());
+        data.set_routing_pipeline_order_label(routing_pipeline_order_label(order, lang).into());
+        data.set_routing_pipeline_order_values(presentation::model(
+            data.get_routing_pipeline_order_values(),
+            order_values,
+        ));
+        data.set_routing_pipeline_order_options(presentation::model(
+            data.get_routing_pipeline_order_options(),
+            order_options,
+        ));
+        let ingress_summary = if loopback_ingress_supported {
+            messages::routing_pipeline_ingress_unified(lang)
+        } else {
+            messages::routing_pipeline_ingress_tun_only(lang)
+        };
+        data.set_routing_pipeline_ingress_summary(ingress_summary.into());
+
+        let (pinned_site_count, global_site_count, app_site_count) =
+            if !self.settings.browser_site_rules.is_empty() {
+                let mut pinned = 0usize;
+                let mut global = 0usize;
+                let mut app = 0usize;
+                for rule in self
+                    .settings
+                    .browser_site_rules
+                    .iter()
+                    .filter(|r| r.enabled)
+                {
+                    match rule.scope {
+                        SiteRuleScope::Pinned => pinned += 1,
+                        SiteRuleScope::Global => global += 1,
+                        SiteRuleScope::App { .. } => app += 1,
+                    }
+                }
+                (pinned, global, app)
+            } else if let Some(doc) = document {
+                (
+                    doc.pinned_site_rules_count,
+                    doc.global_site_rules_count,
+                    doc.app_site_rules_count,
+                )
+            } else {
+                (0, 0, 0)
+            };
+
+        let active_profile = self
+            .settings
+            .active_profile
+            .as_deref()
+            .unwrap_or(GLOBAL_PROFILE_ID);
+        let (settings_rules, settings_default) =
+            effective_rules_and_default(&self.settings, active_profile);
+        let (custom_rules_count, app_default_rules_count) =
+            if !settings_rules.is_empty() || settings_default.is_some() {
+                let custom: usize = settings_rules.iter().map(|r| r.custom_rules.len()).sum();
+                let default_entry =
+                    usize::from(settings_default.as_ref().is_some_and(|d| !d.is_follow()));
+                (custom, settings_rules.len() + default_entry)
+            } else if let Some(ed) = self
+                .application_rules
+                .editor
+                .as_ref()
+                .filter(|ed| ed.profile == active_profile || ed.profile == GLOBAL_PROFILE_ID)
+            {
+                let custom: usize = ed.draft.iter().map(|r| r.custom_rules.len()).sum();
+                let default_entry = usize::from(ed.default_target.kind != TargetKind::Follow);
+                (custom, ed.draft.len() + default_entry)
+            } else {
+                (0, 0)
+            };
+
+        let active_builtin = self
+            .settings
+            .active_profile
+            .as_deref()
+            .is_some_and(|id| self.profiles.iter().any(|p| p.id == id && p.is_default()));
+        let override_prepend_count = if self.settings.global_override_enabled && !active_builtin {
+            self.application_rules.override_prepend_rules_count
+        } else {
+            0
+        };
+
+        let blocks: Vec<peko_desktop_protocol::Text> = order
+            .blocks()
+            .into_iter()
+            .map(|block| match block {
+                PolicyBlock::Pinned => {
+                    messages::routing_pipeline_block_pinned(lang, pinned_site_count).into()
+                }
+                PolicyBlock::AppSite => messages::routing_pipeline_block_app_site(
+                    lang,
+                    custom_rules_count + app_site_count,
+                )
+                .into(),
+                PolicyBlock::GlobalSite => messages::routing_pipeline_block_global_site(
+                    lang,
+                    global_site_count + override_prepend_count,
+                )
+                .into(),
+                PolicyBlock::AppDefault => {
+                    messages::routing_pipeline_block_app_default(lang, app_default_rules_count)
+                        .into()
+                }
+                PolicyBlock::Subscription => {
+                    messages::routing_pipeline_block_subscription(lang).into()
+                }
+            })
+            .collect();
+        data.set_routing_pipeline_blocks(presentation::model(
+            data.get_routing_pipeline_blocks(),
+            blocks,
+        ));
     }
 
     pub(super) fn present_application_rules_dialog(&self, data: &UiData, editor: &Editor) {
@@ -1755,7 +1946,7 @@ impl App {
             Status::Applied if is_global && self.settings.active_profile.is_none() => {
                 (messages::application_rules_inactive(lang), "", 2, "")
             }
-            Status::Applied if !self.snapshot.tun => {
+            Status::Applied if !self.snapshot.tun && !doc.loopback_ingress_supported => {
                 (messages::application_rules_tun_required(lang), "", 2, "tun")
             }
             Status::Applied if !self.snapshot.mode.eq_ignore_ascii_case("rule") => {
@@ -2096,4 +2287,39 @@ fn sanitize_search_query(query: String) -> String {
         .chars()
         .filter(|ch| !ch.is_control() && !('\u{f700}'..='\u{f7ff}').contains(ch))
         .collect()
+}
+
+pub(super) fn routing_pipeline_order_label(
+    order: peko_client_core::rule_manager::RoutingPipelineOrder,
+    lang: Language,
+) -> &'static str {
+    use peko_client_core::rule_manager::RoutingPipelineOrder;
+    match order {
+        RoutingPipelineOrder::Default => messages::routing_pipeline_order_default(lang),
+        RoutingPipelineOrder::AppDefaultBeforeGlobalSite => {
+            messages::routing_pipeline_order_app_default_first(lang)
+        }
+        RoutingPipelineOrder::GlobalSiteBeforeAppSite => {
+            messages::routing_pipeline_order_global_site_first(lang)
+        }
+    }
+}
+
+pub(super) fn active_override_prepend_count(engine: &Engine) -> usize {
+    if !engine.settings.global_override_enabled {
+        return 0;
+    }
+    let builtin = engine
+        .settings
+        .active_profile
+        .as_deref()
+        .is_some_and(|id| engine.profiles.iter().any(|p| p.id == id && p.is_default()));
+    peko_client_core::config::overrides::GlobalOverride::applied(
+        &engine.store,
+        engine.settings.global_override_enabled,
+        builtin,
+    )
+    .ok()
+    .flatten()
+    .map_or(0, |ov| ov.prepend_rules().len())
 }

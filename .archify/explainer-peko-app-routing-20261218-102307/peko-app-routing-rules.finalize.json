@@ -1,0 +1,579 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "explainer",
+  "quality": "showcase",
+  "startedAt": "2026-12-18T02:32:09.529Z",
+  "specification": {
+    "path": "/Users/ive4/Projects/Peko/.archify/explainer-peko-app-routing-20261218-102307/candidate.archify.md",
+    "sha256": "9a7cb8842ff6c2fffde9c907fcaf9bc9305b201777f7cf95a381c59a1ed94ce3",
+    "bytes": 13070
+  },
+  "artifact": {
+    "path": "/Users/ive4/Projects/Peko/.archify/explainer-peko-app-routing-20261218-102307/peko-app-routing-rules.html",
+    "sha256": "61c41a2e3fb2a1e52c72e66211bd8875173b16bd3ae0bad8fe6eda4143fc45bb",
+    "bytes": 1499376
+  },
+  "stages": {
+    "browser-check": {
+      "status": "not-run",
+      "execution": "not-requested"
+    },
+    "validate": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": null,
+      "execution": "embedded-in-deliver",
+      "command": [
+        "/Users/ive4/.local/share/mise/installs/node/26.13.1/bin/node",
+        "/Users/ive4/.gemini/config/skills/archify/bin/archify.mjs",
+        "deliver",
+        "explainer",
+        "/Users/ive4/Projects/Peko/.archify/explainer-peko-app-routing-20261218-102307/candidate.archify.md",
+        "/Users/ive4/Projects/Peko/.archify/explainer-peko-app-routing-20261218-102307/peko-app-routing-rules.html",
+        "--quality",
+        "showcase",
+        "--repo-root",
+        "/Users/ive4/Projects/Peko",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "ok": true,
+        "command": "validate",
+        "specification": {
+          "sha256": "9a7cb8842ff6c2fffde9c907fcaf9bc9305b201777f7cf95a381c59a1ed94ce3",
+          "bytes": 13070
+        },
+        "validation": {
+          "checksPassed": 4,
+          "checkCount": 4,
+          "compositionProfile": "showcase",
+          "compositionStatus": "pass",
+          "errors": 0,
+          "warnings": 0
+        }
+      }
+    },
+    "deliver": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 456,
+      "command": [
+        "/Users/ive4/.local/share/mise/installs/node/26.13.1/bin/node",
+        "/Users/ive4/.gemini/config/skills/archify/bin/archify.mjs",
+        "deliver",
+        "explainer",
+        "/Users/ive4/Projects/Peko/.archify/explainer-peko-app-routing-20261218-102307/candidate.archify.md",
+        "/Users/ive4/Projects/Peko/.archify/explainer-peko-app-routing-20261218-102307/peko-app-routing-rules.html",
+        "--quality",
+        "showcase",
+        "--repo-root",
+        "/Users/ive4/Projects/Peko",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "receiptId": "18063ccf-210c-4744-82e1-562c996bae2a",
+        "ok": true,
+        "command": "deliver",
+        "type": "explainer",
+        "input": "/Users/ive4/Projects/Peko/.archify/explainer-peko-app-routing-20261218-102307/candidate.archify.md",
+        "output": "/Users/ive4/Projects/Peko/.archify/explainer-peko-app-routing-20261218-102307/peko-app-routing-rules.html",
+        "explainer": {
+          "preparedSha256": "9ccff1b06e3d7219121262497f432a97eb12ded891ec74fb6000c670c96a00b5",
+          "dependencies": [
+            {
+              "kind": "repository",
+              "id": "src-cond",
+              "path": "crates/client-core/src/desktop_application_rules.rs",
+              "revision": "f9a2a42e552d5752a352b251084be98d1af7a3fc",
+              "sha256": "2b9e5a02af130090a460474b97e6569edef80a1b1ad8b231440b6786d1963a15",
+              "bytes": 62960
+            },
+            {
+              "kind": "repository",
+              "id": "src-gate",
+              "path": "crates/client-core/src/desktop_application_rules.rs",
+              "revision": "f9a2a42e552d5752a352b251084be98d1af7a3fc",
+              "sha256": "2b9e5a02af130090a460474b97e6569edef80a1b1ad8b231440b6786d1963a15",
+              "bytes": 62960
+            },
+            {
+              "kind": "repository",
+              "id": "src-scope",
+              "path": "crates/client-core/src/desktop_application_rules.rs",
+              "revision": "f9a2a42e552d5752a352b251084be98d1af7a3fc",
+              "sha256": "2b9e5a02af130090a460474b97e6569edef80a1b1ad8b231440b6786d1963a15",
+              "bytes": 62960
+            },
+            {
+              "kind": "repository",
+              "id": "src-order",
+              "path": "crates/client-core/src/desktop_application_rules.rs",
+              "revision": "f9a2a42e552d5752a352b251084be98d1af7a3fc",
+              "sha256": "2b9e5a02af130090a460474b97e6569edef80a1b1ad8b231440b6786d1963a15",
+              "bytes": 62960
+            },
+            {
+              "kind": "repository",
+              "id": "src-compile",
+              "path": "crates/client-core/src/desktop_application_rules.rs",
+              "revision": "f9a2a42e552d5752a352b251084be98d1af7a3fc",
+              "sha256": "2b9e5a02af130090a460474b97e6569edef80a1b1ad8b231440b6786d1963a15",
+              "bytes": 62960
+            },
+            {
+              "kind": "repository",
+              "id": "src-default",
+              "path": "crates/client-core/src/desktop_application_rules.rs",
+              "revision": "f9a2a42e552d5752a352b251084be98d1af7a3fc",
+              "sha256": "2b9e5a02af130090a460474b97e6569edef80a1b1ad8b231440b6786d1963a15",
+              "bytes": 62960
+            },
+            {
+              "kind": "repository",
+              "id": "src-follow",
+              "path": "crates/client-core/src/desktop_application_rules.rs",
+              "revision": "f9a2a42e552d5752a352b251084be98d1af7a3fc",
+              "sha256": "2b9e5a02af130090a460474b97e6569edef80a1b1ad8b231440b6786d1963a15",
+              "bytes": 62960
+            },
+            {
+              "kind": "repository",
+              "id": "src-fp",
+              "path": "crates/client-core/src/desktop_application_rules.rs",
+              "revision": "f9a2a42e552d5752a352b251084be98d1af7a3fc",
+              "sha256": "2b9e5a02af130090a460474b97e6569edef80a1b1ad8b231440b6786d1963a15",
+              "bytes": 62960
+            },
+            {
+              "kind": "repository",
+              "id": "src-engine",
+              "path": "crates/client-runtime/src/engine/desktop_application.rs",
+              "revision": "f9a2a42e552d5752a352b251084be98d1af7a3fc",
+              "sha256": "1314e29cd25aa2cd2055d043fdaaa352362c3efef9a8c66168c632f2ec998b91",
+              "bytes": 34072
+            },
+            {
+              "kind": "repository",
+              "id": "src-status",
+              "path": "crates/client-runtime/src/engine/desktop_application.rs",
+              "revision": "f9a2a42e552d5752a352b251084be98d1af7a3fc",
+              "sha256": "1314e29cd25aa2cd2055d043fdaaa352362c3efef9a8c66168c632f2ec998b91",
+              "bytes": 34072
+            },
+            {
+              "kind": "repository",
+              "id": "src-banner",
+              "path": "apps/desktop/src/application/traffic.rs",
+              "revision": "f9a2a42e552d5752a352b251084be98d1af7a3fc",
+              "sha256": "1edd2e85801fafa7ec4f8b37fef14989e3b60acc4eec2667be2cfbd0fcf07386",
+              "bytes": 139953
+            },
+            {
+              "kind": "repository",
+              "id": "src-range",
+              "path": "apps/desktop/src/application/traffic.rs",
+              "revision": "f9a2a42e552d5752a352b251084be98d1af7a3fc",
+              "sha256": "1edd2e85801fafa7ec4f8b37fef14989e3b60acc4eec2667be2cfbd0fcf07386",
+              "bytes": 139953
+            },
+            {
+              "kind": "diagram-spec",
+              "id": "bypass-flow",
+              "inline": true,
+              "sha256": "fbcbe02b89cca3c98939b9da657dd203495ad16a5276ffd266a5a4ed947b40ac",
+              "bytes": 2097
+            },
+            {
+              "kind": "diagram-spec",
+              "id": "rule-pipeline",
+              "inline": true,
+              "sha256": "36704a7b057afc1c27bce4a9f8bc5929c276a255c6c7888d2100abfbb4473280",
+              "bytes": 2242
+            }
+          ]
+        },
+        "specification": {
+          "sha256": "9a7cb8842ff6c2fffde9c907fcaf9bc9305b201777f7cf95a381c59a1ed94ce3",
+          "bytes": 13070
+        },
+        "artifact": {
+          "sha256": "61c41a2e3fb2a1e52c72e66211bd8875173b16bd3ae0bad8fe6eda4143fc45bb",
+          "bytes": 1499376
+        },
+        "validation": {
+          "checksPassed": 4,
+          "checkCount": 4,
+          "compositionProfile": "showcase",
+          "compositionStatus": "pass",
+          "errors": 0,
+          "warnings": 0
+        },
+        "updateNotice": {
+          "embedded": true,
+          "installedVersion": "3.3.4",
+          "availableVersion": "3.3.5"
+        },
+        "update": {
+          "status": "unavailable",
+          "installedVersion": null,
+          "availableVersion": null,
+          "releaseNotes": null,
+          "checkedAt": null,
+          "source": null,
+          "noticeRequired": false,
+          "noticeText": null,
+          "reason": "disabled"
+        }
+      }
+    },
+    "check": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 224,
+      "command": [
+        "/Users/ive4/.local/share/mise/installs/node/26.13.1/bin/node",
+        "/Users/ive4/.gemini/config/skills/archify/bin/archify.mjs",
+        "check",
+        "/Users/ive4/Projects/Peko/.archify/explainer-peko-app-routing-20261218-102307/peko-app-routing-rules.html",
+        "--require-provenance"
+      ],
+      "receipt": {
+        "ok": true,
+        "file": "/Users/ive4/Projects/Peko/.archify/explainer-peko-app-routing-20261218-102307/peko-app-routing-rules.html",
+        "family": "explainer",
+        "artifact": {
+          "sha256": "61c41a2e3fb2a1e52c72e66211bd8875173b16bd3ae0bad8fe6eda4143fc45bb",
+          "bytes": 1499376
+        },
+        "checks": [
+          {
+            "name": "explainer_structure",
+            "ok": true,
+            "details": [
+              "108 unique DOM IDs"
+            ]
+          },
+          {
+            "name": "explainer_payload_identity",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "explainer_dependencies",
+            "ok": true,
+            "details": [
+              "14 frozen dependencies"
+            ]
+          },
+          {
+            "name": "explainer_native_diagrams",
+            "ok": true,
+            "details": [
+              "bypass-flow: pass",
+              "rule-pipeline: pass"
+            ]
+          }
+        ],
+        "composition": {
+          "schemaVersion": 1,
+          "profile": "showcase",
+          "status": "pass",
+          "summary": {
+            "errors": 0,
+            "warnings": 0
+          },
+          "issues": [],
+          "nativeDiagrams": [
+            {
+              "id": "bypass-flow",
+              "receipt": {
+                "ok": true,
+                "file": "/var/folders/1x/g4cjr5fd20b3z6qxn0v0vp900000gn/T/archify-explainer-check-eLugYC/child.html",
+                "artifact": {
+                  "sha256": "ba03e85dc9b312fd06545a790db4b12b2984180ade072a6812027105a12679e1",
+                  "bytes": 932789
+                },
+                "checks": [
+                  {
+                    "name": "single_svg",
+                    "ok": true,
+                    "details": [
+                      "found 1 <svg> block(s)"
+                    ]
+                  },
+                  {
+                    "name": "finite_svg",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "orthogonal_arrows",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "label_route_clearance",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "relationship_crossings",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "relationship_corridors",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "container_border_runs",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "route_rhythm",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "legend_clearance",
+                    "ok": true,
+                    "details": []
+                  }
+                ],
+                "composition": {
+                  "schemaVersion": 1,
+                  "profile": "showcase",
+                  "status": "pass",
+                  "summary": {
+                    "errors": 0,
+                    "warnings": 0
+                  },
+                  "metrics": {
+                    "properCrossings": 0,
+                    "resolvedCrossovers": 0,
+                    "ambiguousCorridors": 0,
+                    "arrowheadCollisions": 0,
+                    "containerBorderRuns": 0,
+                    "labelRouteClearanceIssues": 0,
+                    "labelCanvasOverflowIssues": 0,
+                    "minLabelRouteClearance": 16,
+                    "desktopReadabilityIssues": 0,
+                    "viewportHeightIssues": 0,
+                    "minProjectedNodeTextPx": 8,
+                    "maxBends": 0,
+                    "routesOverSuggestedBends": 0,
+                    "maxStretch": 1,
+                    "routesOverSuggestedStretch": 0,
+                    "minSegmentPx": 8,
+                    "minInteriorSegmentPx": null,
+                    "shortSegmentCount": 4,
+                    "shortEndpointSegmentCount": 4,
+                    "shortInteriorSegmentCount": 0,
+                    "microSegmentCount": 0
+                  },
+                  "suggestedLimits": {
+                    "bendsPerRelationship": 2,
+                    "stretch": 1.35,
+                    "segmentPx": 16,
+                    "microSegmentPx": 8
+                  },
+                  "routeReview": {
+                    "crossings": [],
+                    "detours": []
+                  },
+                  "leadingSpace": {
+                    "measured": false,
+                    "reviewSuggested": false
+                  },
+                  "desktopReadability": {
+                    "budgetBasis": "legacy-930",
+                    "readerContract": "declared-wide-v1",
+                    "availableDiagramWidth": 930,
+                    "actualBudgetPx": 930,
+                    "limit": "legacy",
+                    "requestedTargetPx": null,
+                    "requestedTargetMet": null,
+                    "hardFloorPx": 6,
+                    "hardFloorMet": true,
+                    "minimumOwner": {
+                      "kind": "edge",
+                      "id": "agy_app-to-mixed_in-1",
+                      "from": "agy_app",
+                      "to": "mixed_in"
+                    },
+                    "minimumSourceTextPx": 8,
+                    "minimumProjectedTextPx": 8,
+                    "semanticTextCount": 12
+                  },
+                  "issues": []
+                }
+              }
+            },
+            {
+              "id": "rule-pipeline",
+              "receipt": {
+                "ok": true,
+                "file": "/var/folders/1x/g4cjr5fd20b3z6qxn0v0vp900000gn/T/archify-explainer-check-i4UtjS/child.html",
+                "artifact": {
+                  "sha256": "23e7b8f0760b9892096b42af2cfadb27c43d9e2412c6037d6e7a7a02b78a9676",
+                  "bytes": 934253
+                },
+                "checks": [
+                  {
+                    "name": "single_svg",
+                    "ok": true,
+                    "details": [
+                      "found 1 <svg> block(s)"
+                    ]
+                  },
+                  {
+                    "name": "finite_svg",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "orthogonal_arrows",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "label_route_clearance",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "relationship_crossings",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "relationship_corridors",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "container_border_runs",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "route_rhythm",
+                    "ok": true,
+                    "details": []
+                  },
+                  {
+                    "name": "legend_clearance",
+                    "ok": true,
+                    "details": []
+                  }
+                ],
+                "composition": {
+                  "schemaVersion": 1,
+                  "profile": "showcase",
+                  "status": "pass",
+                  "summary": {
+                    "errors": 0,
+                    "warnings": 0
+                  },
+                  "metrics": {
+                    "properCrossings": 0,
+                    "resolvedCrossovers": 0,
+                    "ambiguousCorridors": 0,
+                    "arrowheadCollisions": 0,
+                    "containerBorderRuns": 0,
+                    "labelRouteClearanceIssues": 0,
+                    "labelCanvasOverflowIssues": 0,
+                    "minLabelRouteClearance": 19,
+                    "desktopReadabilityIssues": 0,
+                    "viewportHeightIssues": 0,
+                    "minProjectedNodeTextPx": 8,
+                    "maxBends": 0,
+                    "routesOverSuggestedBends": 0,
+                    "maxStretch": 1,
+                    "routesOverSuggestedStretch": 0,
+                    "minSegmentPx": 8,
+                    "minInteriorSegmentPx": null,
+                    "shortSegmentCount": 2,
+                    "shortEndpointSegmentCount": 2,
+                    "shortInteriorSegmentCount": 0,
+                    "microSegmentCount": 0
+                  },
+                  "suggestedLimits": {
+                    "bendsPerRelationship": 2,
+                    "stretch": 1.35,
+                    "segmentPx": 16,
+                    "microSegmentPx": 8
+                  },
+                  "routeReview": {
+                    "crossings": [],
+                    "detours": []
+                  },
+                  "leadingSpace": {
+                    "measured": false,
+                    "reviewSuggested": false
+                  },
+                  "desktopReadability": {
+                    "budgetBasis": "legacy-930",
+                    "readerContract": "declared-wide-v1",
+                    "availableDiagramWidth": 930,
+                    "actualBudgetPx": 930,
+                    "limit": "legacy",
+                    "requestedTargetPx": null,
+                    "requestedTargetMet": null,
+                    "hardFloorPx": 6,
+                    "hardFloorMet": true,
+                    "minimumOwner": {
+                      "kind": "edge",
+                      "id": "app_fallback-to-app_exit-1",
+                      "from": "app_fallback",
+                      "to": "app_exit"
+                    },
+                    "minimumSourceTextPx": 8,
+                    "minimumProjectedTextPx": 8,
+                    "semanticTextCount": 14
+                  },
+                  "issues": []
+                }
+              }
+            }
+          ]
+        },
+        "diagnostics": [],
+        "provenance": "current",
+        "deliveryReceiptId": "18063ccf-210c-4744-82e1-562c996bae2a"
+      }
+    }
+  },
+  "browserCheck": {
+    "requested": false,
+    "ran": false
+  },
+  "diagnostics": [],
+  "evidence": {
+    "receipt": "/Users/ive4/Projects/Peko/.archify/explainer-peko-app-routing-20261218-102307/peko-app-routing-rules.finalize.json",
+    "summaryReceipt": "/Users/ive4/Projects/Peko/.archify/explainer-peko-app-routing-20261218-102307/peko-app-routing-rules.finalize-summary.json"
+  },
+  "visualReview": "not-requested",
+  "finishedAt": "2026-12-18T02:32:10.300Z",
+  "durationMs": 770,
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.3.4",
+    "availableVersion": "3.3.5",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.3.5",
+    "severity": "normal",
+    "summary": "Fixes the macOS Chrome disk leak in visual-check, speeds up Architecture routing ~28%, adds Thai locale, and ships Light-DOM Explainer and layout updates.",
+    "checkedAt": "2026-12-18T02:30:43.644Z",
+    "source": "cache",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.3.4 → 3.3.5. A previous check at 2026-12-18T02:30:43.644Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.3.5. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:9bd02384334090925b39bd08475b08853969c123bd8d120e85eefcc11c903277"
+  }
+}

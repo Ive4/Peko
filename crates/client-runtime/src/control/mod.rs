@@ -138,6 +138,8 @@ pub struct DesktopApplicationRulesChange {
     pub default_reject_missing: bool,
     #[serde(default)]
     pub default_route_mode: peko_client_core::application_rules::RouteMode,
+    #[serde(default = "default_reject_missing_true")]
+    pub close_connections: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -184,6 +186,16 @@ pub struct DesktopApplicationRulesDocument {
     pub default_route_mode: peko_client_core::application_rules::RouteMode,
     pub targets: Vec<peko_client_core::application_rules::Target>,
     pub status: DesktopApplicationRulesStatus,
+    #[serde(default)]
+    pub loopback_ingress_supported: bool,
+    #[serde(default)]
+    pub routing_pipeline_order: peko_client_core::rule_manager::RoutingPipelineOrder,
+    #[serde(default)]
+    pub pinned_site_rules_count: usize,
+    #[serde(default)]
+    pub global_site_rules_count: usize,
+    #[serde(default)]
+    pub app_site_rules_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -413,6 +425,9 @@ pub enum Command {
     DesktopApplicationRules {
         change: DesktopApplicationRulesChange,
     },
+    SetRoutingPipelineOrder {
+        order: peko_client_core::rule_manager::RoutingPipelineOrder,
+    },
     ListRunningProcesses,
     GlobalOverrideDocument,
     SubscriptionSource {
@@ -528,6 +543,8 @@ pub enum Command {
         url: Option<String>,
         #[serde(default)]
         sub_hosts: Vec<String>,
+        #[serde(default)]
+        caller_app: Option<String>,
     },
     BrowserSiteRuleSet {
         match_type: peko_client_core::site_routing::SiteMatchType,
@@ -538,6 +555,10 @@ pub enum Command {
         target: Option<peko_client_core::application_rules::Target>,
         #[serde(default = "default_true")]
         close_connections: bool,
+        #[serde(default)]
+        scope: Option<peko_client_core::rule_manager::SiteRuleScope>,
+        #[serde(default)]
+        caller_app: Option<String>,
     },
     BrowserSiteRuleRemove {
         rule_id: String,
@@ -782,6 +803,7 @@ impl Command {
             | Self::RuleSetRemove { .. }
             | Self::LoadBalanceSave { .. }
             | Self::DesktopApplicationRules { .. }
+            | Self::SetRoutingPipelineOrder { .. }
             | Self::ApplicationCapture { .. }
             | Self::SaveRules { .. }
             | Self::SaveGlobalOverride { .. }
@@ -1439,5 +1461,120 @@ mod tests {
         let cleared: Value = desktop_traffic_request(&shared, clear_cmd).await.unwrap();
         assert_eq!(cleared["cleared"], Value::Bool(true));
         assert!(!db_dir.join("traffic.db").exists());
+    }
+
+    #[test]
+    fn route_c_protocol_extensions_preserve_legacy_wire_compatibility() {
+        use peko_client_core::claude_check::protection::{Previous, Protection};
+        use peko_client_core::rule_manager::{RoutingPipelineOrder, SiteRuleScope};
+        use std::sync::Arc;
+
+        let legacy_change: DesktopApplicationRulesChange =
+            serde_json::from_value(serde_json::json!({
+                "profile": "fixture",
+                "expected_source_digest": "src",
+                "expected_rules_revision": "rev",
+                "rules": []
+            }))
+            .unwrap();
+        assert!(legacy_change.close_connections);
+
+        let legacy_doc: DesktopApplicationRulesDocument =
+            serde_json::from_value(serde_json::json!({
+                "profile": "fixture",
+                "source_digest": "src",
+                "rules_revision": "rev",
+                "applied_rules_revision": null,
+                "rules": [],
+                "targets": [],
+                "status": "applied"
+            }))
+            .unwrap();
+        assert!(!legacy_doc.loopback_ingress_supported);
+        assert_eq!(
+            legacy_doc.routing_pipeline_order,
+            RoutingPipelineOrder::Default
+        );
+        assert_eq!(legacy_doc.pinned_site_rules_count, 0);
+        assert_eq!(legacy_doc.global_site_rules_count, 0);
+        assert_eq!(legacy_doc.app_site_rules_count, 0);
+
+        let legacy_inspect: Command = serde_json::from_value(serde_json::json!({
+            "command": "browser-inspect",
+            "host": "example.com"
+        }))
+        .unwrap();
+        assert!(matches!(
+            legacy_inspect,
+            Command::BrowserInspect {
+                caller_app: None,
+                ..
+            }
+        ));
+
+        let legacy_set_site: Command = serde_json::from_value(serde_json::json!({
+            "command": "browser-site-rule-set",
+            "match_type": "domain-suffix",
+            "payload": "example.com",
+            "policy": "DIRECT"
+        }))
+        .unwrap();
+        assert!(matches!(
+            legacy_set_site,
+            Command::BrowserSiteRuleSet {
+                scope: None,
+                caller_app: None,
+                ..
+            }
+        ));
+
+        let pipeline_cmd = Command::SetRoutingPipelineOrder {
+            order: RoutingPipelineOrder::AppDefaultBeforeGlobalSite,
+        };
+        let encoded = serde_json::to_value(&pipeline_cmd).unwrap();
+        let decoded: Command = serde_json::from_value(encoded).unwrap();
+        assert!(matches!(
+            decoded,
+            Command::SetRoutingPipelineOrder {
+                order: RoutingPipelineOrder::AppDefaultBeforeGlobalSite
+            }
+        ));
+
+        let protected = Settings {
+            active_profile: Some("fixture".into()),
+            claude_protection: Some(Arc::new(Protection::new(
+                "fixture".into(),
+                "node".into(),
+                Previous {
+                    mode: "rule".into(),
+                    proxy_mode: ProxyMode::Off,
+                    selectors: Default::default(),
+                },
+            ))),
+            ..Default::default()
+        };
+        assert!(decoded.check_protection(&protected).is_err());
+
+        let scoped_cmd = Command::BrowserSiteRuleSet {
+            match_type: peko_client_core::site_routing::SiteMatchType::DomainSuffix,
+            payload: "example.com".into(),
+            policy: "DIRECT".into(),
+            target: None,
+            close_connections: true,
+            scope: Some(SiteRuleScope::App {
+                app: "Google Chrome".into(),
+            }),
+            caller_app: Some("Google Chrome".into()),
+        };
+        let roundtrip: Command =
+            serde_json::from_value(serde_json::to_value(&scoped_cmd).unwrap()).unwrap();
+        assert!(matches!(
+            roundtrip,
+            Command::BrowserSiteRuleSet {
+                scope: Some(SiteRuleScope::App { .. }),
+                caller_app: Some(_),
+                ..
+            }
+        ));
     }
 }

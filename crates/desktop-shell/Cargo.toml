@@ -37,8 +37,8 @@ tray-icon = { version = "=0.26.1", default-features = false }
 block2 = "0.6"
 # Reuse the bindings already used by tray-icon; keep AppKit on the GUI thread.
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSStatusItem", "NSStatusBarButton", "NSImage", "NSWindow", "NSView", "NSScreen", "NSOpenPanel", "NSPanel", "NSSavePanel", "block2"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSObject", "NSThread", "NSString", "NSURL", "NSArray", "NSBundle"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAppearance", "NSApplication", "NSAttributedString", "NSBitmapImageRep", "NSButton", "NSColor", "NSFont", "NSFontDescriptor", "NSGraphics", "NSGraphicsContext", "NSImage", "NSImageRep", "NSOpenPanel", "NSPanel", "NSResponder", "NSSavePanel", "NSScreen", "NSStatusBarButton", "NSStatusItem", "NSStringDrawing", "NSView", "NSWindow", "block2", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSDictionary", "NSGeometry", "NSObject", "NSString", "NSThread", "NSURL", "objc2-core-foundation"] }
 
 objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "UNUserNotificationCenter", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationTrigger", "block2"] }
 

@@ -2509,3 +2509,188 @@ fn home_connections_align_four_left_columns_matching_connections_page() {
     );
     window.hide().unwrap();
 }
+
+#[test]
+fn application_proxy_pipeline_card_renders_ordered_blocks_and_dispatches_selection() {
+    use peko_client_ui as desktop;
+
+    let (adapter, clock) = headless(950, 700);
+    let window = desktop::AppWindow::new().unwrap();
+    let data = window.global::<desktop::UiData>();
+    data.set_page(10);
+    data.set_ready(true);
+    data.set_running(true);
+    data.set_application_rules_profile("global".into());
+    data.set_application_rules_profile_label("全局生效".into());
+    data.set_application_rules_profile_ids(
+        Rc::new(slint::VecModel::from(vec![slint::SharedString::from(
+            "global",
+        )]))
+        .into(),
+    );
+    data.set_application_rules_profile_options(
+        Rc::new(slint::VecModel::from(vec![slint::SharedString::from(
+            "全局生效",
+        )]))
+        .into(),
+    );
+    data.set_routing_pipeline_order("default".into());
+    data.set_routing_pipeline_order_label("默认：网站规则优先于应用默认".into());
+    data.set_routing_pipeline_order_options(
+        Rc::new(slint::VecModel::from(vec![
+            slint::SharedString::from("默认：网站规则优先于应用默认"),
+            slint::SharedString::from("先应用默认，再全局网站"),
+            slint::SharedString::from("全局网站优先于应用网站"),
+        ]))
+        .into(),
+    );
+    data.set_routing_pipeline_order_values(
+        Rc::new(slint::VecModel::from(vec![
+            slint::SharedString::from("default"),
+            slint::SharedString::from("app_default_before_global_site"),
+            slint::SharedString::from("global_site_before_app_site"),
+        ]))
+        .into(),
+    );
+    data.set_routing_pipeline_ingress_summary(
+        "当前内核仅对 TUN 入站生效（系统代理/PAC 本地回环未纳入应用分流）".into(),
+    );
+    data.set_routing_pipeline_blocks(
+        Rc::new(slint::VecModel::from(vec![
+            slint::SharedString::from("置顶覆写块 · 1 条启用"),
+            slint::SharedString::from("应用内网站块 · 2 条启用"),
+            slint::SharedString::from("全局网站与覆写块 · 3 条启用"),
+            slint::SharedString::from(
+                "应用分流块 · 4 条启用 · 强制出口在此截断后续块；遵循规则仅改写底部订阅代理出口",
+            ),
+            slint::SharedString::from("订阅规则块 · 兜底匹配"),
+        ]))
+        .into(),
+    );
+
+    let targets = Rc::new(RefCell::new(std::collections::BTreeMap::new()));
+    let measured = targets.clone();
+    let geometry = window.global::<desktop::UiGeometry>();
+    geometry.set_enabled(true);
+    geometry.on_measured(move |key, bounds| {
+        let bounds: Vec<f32> = bounds.iter().collect();
+        if let [x, y, width, height] = bounds.as_slice()
+            && *width > 0.0
+            && *height > 0.0
+        {
+            measured
+                .borrow_mut()
+                .insert(key.to_string(), [*x, *y, *width, *height]);
+        }
+    });
+    let events = Rc::new(RefCell::new(Vec::<(desktop::Intent, String, String)>::new()));
+    let sink = events.clone();
+    window
+        .global::<desktop::UiActions>()
+        .on_dispatch(move |intent, a, b| sink.borrow_mut().push((intent, a.into(), b.into())));
+
+    let render_and_measure = |width: u32, height: u32| {
+        adapter.set_size(slint::PhysicalSize::new(width, height));
+        advance(&clock, Duration::from_millis(300));
+        frame(&adapter, width as usize, height as usize);
+        targets.borrow_mut().clear();
+        geometry.set_revision(geometry.get_revision().wrapping_add(1));
+        frame(&adapter, width as usize, height as usize);
+    };
+    let click_pos = |position: LogicalPosition| {
+        for event in [
+            WindowEvent::PointerPressed {
+                position,
+                button: PointerEventButton::Left,
+            },
+            WindowEvent::PointerReleased {
+                position,
+                button: PointerEventButton::Left,
+            },
+        ] {
+            window.window().dispatch_event(event);
+        }
+    };
+
+    window.show().unwrap();
+    render_and_measure(950, 760);
+
+    {
+        let bounds = targets.borrow();
+        let selector = bounds["app-proxy-pipeline-order"];
+        assert!(selector[2] > 0.0 && selector[3] > 0.0);
+        assert!(selector[0] >= 0.0 && selector[0] + selector[2] <= 950.0);
+        assert!(!bounds.contains_key("app-proxy-pipeline-block:0"));
+    }
+
+    let toggle = targets.borrow()["app-proxy-pipeline-toggle"];
+    click_pos(LogicalPosition::new(
+        toggle[0] + toggle[2] / 2.0,
+        toggle[1] + toggle[3] / 2.0,
+    ));
+    render_and_measure(950, 760);
+
+    {
+        let bounds = targets.borrow();
+        let ingress = bounds["app-proxy-pipeline-ingress"];
+        let mut previous_bottom = ingress[1] + ingress[3];
+        for idx in 0..5 {
+            let block = bounds[&format!("app-proxy-pipeline-block:{idx}")];
+            assert!(
+                block[2] > 0.0 && block[3] > 0.0,
+                "pipeline block {idx} empty: {block:?}"
+            );
+            assert!(
+                block[1] >= previous_bottom - 0.5,
+                "pipeline block {idx} out of vertical order: block={block:?}, previous_bottom={previous_bottom}"
+            );
+            previous_bottom = block[1] + block[3];
+        }
+    }
+
+    let trigger = targets.borrow()["app-proxy-pipeline-order"];
+    click_pos(LogicalPosition::new(
+        trigger[0] + trigger[2] / 2.0,
+        trigger[1] + trigger[3] / 2.0,
+    ));
+    render_and_measure(950, 760);
+
+    let (popup, option) = {
+        let bounds = targets.borrow();
+        (
+            bounds["popup:app-proxy-pipeline-order"],
+            bounds["option:app-proxy-pipeline-order/1"],
+        )
+    };
+    let popup_x = popup[0].clamp(0.0, (950.0 - popup[2]).max(0.0));
+    let popup_y = popup[1].clamp(0.0, (760.0 - popup[3]).max(0.0));
+    click_pos(LogicalPosition::new(
+        popup_x + option[0] + option[2] / 2.0,
+        popup_y + option[1] + option[3] / 2.0,
+    ));
+
+    assert_eq!(
+        events.borrow().as_slice(),
+        &[(
+            desktop::Intent::RoutingPipelineOrder,
+            "app_default_before_global_site".into(),
+            String::new()
+        )]
+    );
+
+    let toggle = targets.borrow()["app-proxy-pipeline-toggle"];
+    click_pos(LogicalPosition::new(
+        toggle[0] + toggle[2] / 2.0,
+        toggle[1] + toggle[3] / 2.0,
+    ));
+    render_and_measure(950, 760);
+    assert!(!targets.borrow().contains_key("app-proxy-pipeline-block:0"));
+
+    render_and_measure(500, 760);
+    let compact_selector = targets.borrow()["app-proxy-pipeline-order"];
+    assert!(
+        compact_selector[0] >= 0.0 && compact_selector[0] + compact_selector[2] <= 500.0,
+        "compact pipeline select clipped: {compact_selector:?}"
+    );
+    window.hide().unwrap();
+}

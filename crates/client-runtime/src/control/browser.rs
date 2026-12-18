@@ -7,13 +7,16 @@ use peko_client_core::{
     api::{ConfigStatus, Connections, HistoryQuery, Proxies},
     application_rules::{Target, TargetKind},
     config::{
-        AccentColor, Profile, ThemeMode, multi_subscription, overrides::GlobalOverride,
+        AccentColor, Profile, Settings, ThemeMode, multi_subscription, overrides::GlobalOverride,
         parse_profile,
     },
     connection::hostname as connection_hostname,
-    desktop_application_rules,
+    desktop_application_rules::{self, RouteMode, Rule},
     pac_rules::Decision,
-    rule_manager::{self, BrowserSiteRule, ProfileRules, Row, Source},
+    rule_manager::{
+        self, BrowserSiteRule, PolicyBlock, ProfileRules, RoutingPipelineOrder, Row, SiteRuleScope,
+        Source,
+    },
     site_routing::{self, RouteVerdict, RuleCertainty, RuleMatchKind, SiteMatchType},
 };
 use serde::{Deserialize, Serialize};
@@ -81,6 +84,10 @@ pub struct BrowserCustomRule {
     pub target: Option<Target>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub target_label: String,
+    #[serde(default)]
+    pub scope: SiteRuleScope,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule_layer: Option<PolicyBlock>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -156,6 +163,12 @@ pub struct BrowserSiteReport {
     pub live_download: u64,
     pub recent_history: Vec<BrowserHistoryItem>,
     pub matching_custom_rules: Vec<BrowserCustomRule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caller_app: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matched_scope: Option<SiteRuleScope>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule_layer: Option<PolicyBlock>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -207,6 +220,10 @@ pub struct BrowserInspectReply {
     pub profiles: Vec<BrowserProfileSummary>,
     #[serde(default)]
     pub site_targets: Vec<BrowserSiteTarget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caller_app: Option<String>,
+    #[serde(default)]
+    pub routing_pipeline_order: RoutingPipelineOrder,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -263,6 +280,8 @@ fn format_custom_rule_parts(
         position,
         target: None,
         target_label: String::new(),
+        scope: SiteRuleScope::Global,
+        rule_layer: None,
     }
 }
 
@@ -399,13 +418,15 @@ fn format_custom_rule(position: usize, row: &Row) -> Option<BrowserCustomRule> {
         return None;
     }
     let id = row.id.strip_prefix("c:")?.to_owned();
-    Some(format_custom_rule_parts(
+    let mut item = format_custom_rule_parts(
         id,
         row.raw.as_ref().to_owned(),
         row.enabled,
         row.duplicate,
         position,
-    ))
+    );
+    item.rule_layer = Some(PolicyBlock::Subscription);
+    Some(item)
 }
 
 fn browser_rule_policy_supported(rule: &str, policies: &[String]) -> bool {
@@ -423,14 +444,16 @@ fn browser_rule_supported(
     active_profile_id: Option<&str>,
 ) -> bool {
     if let Some(target) = &rule.target {
+        let is_app_scope = matches!(rule.scope, SiteRuleScope::App { .. });
         return match target.kind {
-            TargetKind::Follow => false,
+            TargetKind::Follow => is_app_scope,
             TargetKind::Direct | TargetKind::Reject => true,
             TargetKind::Profile => {
-                Some(target.profile_id.as_str()) != active_profile_id
-                    && raw_targets
-                        .iter()
-                        .any(|candidate| target.matches(candidate))
+                (is_app_scope && Some(target.profile_id.as_str()) == active_profile_id)
+                    || (Some(target.profile_id.as_str()) != active_profile_id
+                        && raw_targets
+                            .iter()
+                            .any(|candidate| target.matches(candidate)))
             }
             TargetKind::LoadBalanceGroup => raw_targets.iter().any(|candidate| {
                 candidate.kind == TargetKind::LoadBalanceGroup && candidate.name == target.name
@@ -586,13 +609,744 @@ fn http_url_host(url: &str) -> Option<String> {
     }
 }
 
+fn normalize_caller_app(caller_app: Option<String>) -> Option<String> {
+    caller_app
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+}
+
+fn strip_app_suffix(name: &str) -> &str {
+    if name.len() > 4 && name.as_bytes()[name.len() - 4..].eq_ignore_ascii_case(b".app") {
+        &name[..name.len() - 4]
+    } else {
+        name
+    }
+}
+
+fn app_scope_matches(rule_app: &str, caller_app: &str) -> bool {
+    let a = rule_app.trim();
+    let b = caller_app.trim();
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    let a_stem = strip_app_suffix(a);
+    let b_stem = strip_app_suffix(b);
+    a.eq_ignore_ascii_case(b)
+        || a.eq_ignore_ascii_case(b_stem)
+        || a_stem.eq_ignore_ascii_case(b)
+        || a_stem.eq_ignore_ascii_case(b_stem)
+}
+
+fn same_site_rule_scope(left: &SiteRuleScope, right: &SiteRuleScope) -> bool {
+    match (left, right) {
+        (SiteRuleScope::Pinned, SiteRuleScope::Pinned)
+        | (SiteRuleScope::Global, SiteRuleScope::Global) => true,
+        (SiteRuleScope::App { app: left }, SiteRuleScope::App { app: right }) => {
+            app_scope_matches(left, right)
+        }
+        _ => false,
+    }
+}
+
+fn policy_block_for_scope(scope: &SiteRuleScope) -> PolicyBlock {
+    match scope {
+        SiteRuleScope::Pinned => PolicyBlock::Pinned,
+        SiteRuleScope::Global => PolicyBlock::GlobalSite,
+        SiteRuleScope::App { .. } => PolicyBlock::AppSite,
+    }
+}
+
+fn resolve_site_rule_scope(
+    scope: Option<SiteRuleScope>,
+    caller_app: Option<&str>,
+) -> Result<SiteRuleScope> {
+    match scope {
+        None => Ok(SiteRuleScope::Global),
+        Some(SiteRuleScope::Pinned) => Ok(SiteRuleScope::Pinned),
+        Some(SiteRuleScope::Global) => Ok(SiteRuleScope::Global),
+        Some(SiteRuleScope::App { app }) => {
+            let trimmed = app.trim();
+            let resolved = if !trimmed.is_empty() {
+                trimmed.to_owned()
+            } else if let Some(caller) = caller_app.map(str::trim).filter(|s| !s.is_empty()) {
+                caller.to_owned()
+            } else {
+                anyhow::bail!("指定应用作用域规则时必须提供有效的应用名称");
+            };
+            ensure!(
+                !resolved.chars().any(char::is_control),
+                "站点规则所属应用名称无效"
+            );
+            Ok(SiteRuleScope::App { app: resolved })
+        }
+    }
+}
+
+fn upsert_scoped_browser_site_rule(
+    rules: &mut Vec<BrowserSiteRule>,
+    raw: String,
+    target: Option<Target>,
+    scope: SiteRuleScope,
+) -> Result<site_routing::UpsertOutcome> {
+    rule_manager::parts(&raw)?;
+    let target_key = site_routing::rule_target_key(&raw);
+
+    let existing_index = target_key.as_ref().and_then(|key| {
+        rules.iter().position(|item| {
+            same_site_rule_scope(&item.scope, &scope)
+                && site_routing::rule_target_key(&item.rule).as_ref() == Some(key)
+        })
+    });
+
+    if let Some(index) = existing_index {
+        let mut item = rules.remove(index);
+        item.rule = raw.clone();
+        item.enabled = true;
+        item.target = target;
+        item.scope = scope;
+        let id = item.id.clone();
+        rules.insert(0, item);
+        rule_manager::validate_browser_site_rule_list(rules)?;
+        return Ok(site_routing::UpsertOutcome {
+            id,
+            rule: raw,
+            updated: true,
+        });
+    }
+
+    let id = uuid::Uuid::new_v4().to_string();
+    rules.insert(
+        0,
+        BrowserSiteRule {
+            id: id.clone(),
+            rule: raw.clone(),
+            enabled: true,
+            target,
+            scope,
+        },
+    );
+    rule_manager::validate_browser_site_rule_list(rules)?;
+    Ok(site_routing::UpsertOutcome {
+        id,
+        rule: raw,
+        updated: false,
+    })
+}
+
+struct PipelineEvaluation {
+    eval: site_routing::SiteRuleEvaluation,
+    matched_scope: Option<SiteRuleScope>,
+    rule_layer: Option<PolicyBlock>,
+    matched_target: Option<Target>,
+}
+
+fn merge_opaque(acc: &mut Vec<String>, extra: &[String]) {
+    for label in extra {
+        if acc.len() >= 16 {
+            break;
+        }
+        if !acc.contains(label) {
+            acc.push(label.clone());
+        }
+    }
+}
+
+fn finalize_pipeline_eval(
+    mut eval: site_routing::SiteRuleEvaluation,
+    mut acc_opaque: Vec<String>,
+    matched_scope: Option<SiteRuleScope>,
+    rule_layer: Option<PolicyBlock>,
+    matched_target: Option<Target>,
+) -> PipelineEvaluation {
+    merge_opaque(&mut acc_opaque, &eval.intervening_opaque);
+    eval.intervening_opaque = acc_opaque;
+    if !eval.intervening_opaque.is_empty() {
+        eval.certainty = RuleCertainty::Approximate;
+    }
+    PipelineEvaluation {
+        eval,
+        matched_scope,
+        rule_layer,
+        matched_target,
+    }
+}
+
+fn synthetic_rule_for_host(host: &str, target: &Target) -> BrowserSiteRule {
+    let raw = if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        match ip {
+            std::net::IpAddr::V4(_) => format!("IP-CIDR,{host}/32,DIRECT,no-resolve"),
+            std::net::IpAddr::V6(_) => format!("IP-CIDR6,{host}/128,DIRECT,no-resolve"),
+        }
+    } else {
+        format!("DOMAIN,{host},DIRECT")
+    };
+    BrowserSiteRule {
+        id: String::new(),
+        rule: raw,
+        enabled: true,
+        target: Some(target.clone()),
+        scope: SiteRuleScope::Global,
+    }
+}
+
+fn evaluate_target_decision(
+    target: &Target,
+    rule_kind: &str,
+    rule_payload: &str,
+    host: &str,
+    proxies: Option<&Proxies>,
+) -> site_routing::SiteRuleEvaluation {
+    let synthetic = synthetic_rule_for_host(host, target);
+    let mut eval =
+        site_routing::evaluate_site_rules("rule", &[synthetic], &[], &[], &[], host, proxies);
+    eval.rule_kind = rule_kind.to_owned();
+    eval.rule_payload = rule_payload.to_owned();
+    eval.matched_custom_id = None;
+    eval
+}
+
+fn is_effective_follow_target(target: &Target, active_profile_id: Option<&str>) -> bool {
+    target.kind == TargetKind::Follow
+        || (target.kind == TargetKind::Profile
+            && active_profile_id.is_some_and(|id| id == target.profile_id))
+}
+
+fn sorted_matching_app_rule<'a>(eff_rules: &'a [Rule], app: &str) -> Option<&'a Rule> {
+    let mut matches: Vec<&Rule> = eff_rules
+        .iter()
+        .filter(|rule| desktop_application_rules::rule_matches_browser_scope(rule, app))
+        .collect();
+    matches.sort_by_key(|rule| match rule.match_mode {
+        desktop_application_rules::MatchMode::ExactPath => (0u8, 0usize),
+        desktop_application_rules::MatchMode::DirectoryImage => (
+            1u8,
+            usize::MAX - rule.match_directory.as_deref().map_or(0, str::len),
+        ),
+        desktop_application_rules::MatchMode::ProcessName => (2u8, 0usize),
+    });
+    matches.into_iter().next()
+}
+
+fn is_builtin_policy_target(name: &str) -> bool {
+    matches!(
+        name,
+        "DIRECT" | "REJECT" | "REJECT-DROP" | "COMPATIBLE" | "PASS" | "PASS-RULE"
+    )
+}
+
+fn evaluate_subscription_block(
+    rows: &[Row],
+    global_append: &[String],
+    host: &str,
+    proxies: Option<&Proxies>,
+    follow_override_target: Option<&Target>,
+    accumulated_opaque: Vec<String>,
+) -> PipelineEvaluation {
+    let mut eval =
+        site_routing::evaluate_site_rules("rule", &[], rows, &[], global_append, host, proxies);
+    if !eval.rule_kind.is_empty() {
+        let matched_target = if let Some(override_target) = follow_override_target
+            && !is_builtin_policy_target(&eval.policy)
+        {
+            let prev_certainty = eval.certainty;
+            let prev_opaque = std::mem::take(&mut eval.intervening_opaque);
+            let prev_kind = std::mem::take(&mut eval.rule_kind);
+            let prev_payload = std::mem::take(&mut eval.rule_payload);
+            let mut updated =
+                evaluate_target_decision(override_target, &prev_kind, &prev_payload, host, proxies);
+            updated.certainty = prev_certainty;
+            updated.intervening_opaque = prev_opaque;
+            eval = updated;
+            Some(override_target.clone())
+        } else {
+            None
+        };
+        return finalize_pipeline_eval(
+            eval,
+            accumulated_opaque,
+            None,
+            Some(PolicyBlock::Subscription),
+            matched_target,
+        );
+    }
+    if let Some(override_target) = follow_override_target {
+        let eval = evaluate_target_decision(override_target, "MATCH", "", host, proxies);
+        return finalize_pipeline_eval(
+            eval,
+            accumulated_opaque,
+            None,
+            Some(PolicyBlock::Subscription),
+            Some(override_target.clone()),
+        );
+    }
+    finalize_pipeline_eval(eval, accumulated_opaque, None, None, None)
+}
+
+fn evaluate_global_site_block(
+    active_browser_rules: &[BrowserSiteRule],
+    global_prepend: &[String],
+    host: &str,
+    proxies: Option<&Proxies>,
+    accumulated_opaque: &mut Vec<String>,
+) -> Option<PipelineEvaluation> {
+    let global_rules: Vec<BrowserSiteRule> = active_browser_rules
+        .iter()
+        .filter(|r| matches!(r.scope, SiteRuleScope::Global))
+        .cloned()
+        .collect();
+    let eval = site_routing::evaluate_site_rules(
+        "rule",
+        &global_rules,
+        &[],
+        global_prepend,
+        &[],
+        host,
+        proxies,
+    );
+    if !eval.rule_kind.is_empty() {
+        let matched_target = eval
+            .matched_custom_id
+            .as_deref()
+            .and_then(|id| global_rules.iter().find(|r| r.id == id))
+            .and_then(|r| r.target.clone());
+        return Some(finalize_pipeline_eval(
+            eval,
+            std::mem::take(accumulated_opaque),
+            Some(SiteRuleScope::Global),
+            Some(PolicyBlock::GlobalSite),
+            matched_target,
+        ));
+    }
+    merge_opaque(accumulated_opaque, &eval.intervening_opaque);
+    None
+}
+
+#[allow(clippy::too_many_arguments)]
+fn evaluate_follow_tail(
+    pipeline_order: RoutingPipelineOrder,
+    active_browser_rules: &[BrowserSiteRule],
+    global_prepend: &[String],
+    rows: &[Row],
+    global_append: &[String],
+    host: &str,
+    proxies: Option<&Proxies>,
+    mut accumulated_opaque: Vec<String>,
+) -> PipelineEvaluation {
+    if matches!(
+        pipeline_order,
+        RoutingPipelineOrder::Default | RoutingPipelineOrder::AppDefaultBeforeGlobalSite
+    ) && let Some(hit) = evaluate_global_site_block(
+        active_browser_rules,
+        global_prepend,
+        host,
+        proxies,
+        &mut accumulated_opaque,
+    ) {
+        return hit;
+    }
+
+    evaluate_subscription_block(rows, global_append, host, proxies, None, accumulated_opaque)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn evaluate_pipeline_site_rules(
+    mode: &str,
+    settings: &Settings,
+    active_profile_id: Option<&str>,
+    active_browser_rules: &[BrowserSiteRule],
+    rows: &[Row],
+    global_prepend: &[String],
+    global_append: &[String],
+    host: &str,
+    proxies: Option<&Proxies>,
+    caller_app: Option<&str>,
+) -> PipelineEvaluation {
+    if mode.eq_ignore_ascii_case("direct") || mode.eq_ignore_ascii_case("global") {
+        let eval = site_routing::evaluate_site_rules(mode, &[], &[], &[], &[], host, proxies);
+        return PipelineEvaluation {
+            eval,
+            matched_scope: None,
+            rule_layer: None,
+            matched_target: None,
+        };
+    }
+
+    let profile_key = active_profile_id.unwrap_or(desktop_application_rules::GLOBAL_PROFILE_ID);
+    let (eff_rules, eff_default) =
+        desktop_application_rules::effective_rules_and_default(settings, profile_key);
+    let eff_default = eff_default.filter(|d| {
+        !(d.target.kind == TargetKind::Profile
+            && active_profile_id == Some(d.target.profile_id.as_str()))
+    });
+    let caller = caller_app.map(str::trim).filter(|s| !s.is_empty());
+    let matched_app_rule = caller.and_then(|app| sorted_matching_app_rule(&eff_rules, app));
+
+    let mut accumulated_opaque = Vec::new();
+    let mut follow_override_target: Option<Target> = None;
+
+    for block in settings.routing_pipeline_order.blocks() {
+        match block {
+            PolicyBlock::Pinned => {
+                let pinned: Vec<BrowserSiteRule> = active_browser_rules
+                    .iter()
+                    .filter(|r| matches!(r.scope, SiteRuleScope::Pinned))
+                    .cloned()
+                    .collect();
+                let eval = site_routing::evaluate_site_rules(
+                    "rule",
+                    &pinned,
+                    &[],
+                    &[],
+                    &[],
+                    host,
+                    proxies,
+                );
+                if !eval.rule_kind.is_empty() {
+                    let matched_target = eval
+                        .matched_custom_id
+                        .as_deref()
+                        .and_then(|id| pinned.iter().find(|r| r.id == id))
+                        .and_then(|r| r.target.clone());
+                    return finalize_pipeline_eval(
+                        eval,
+                        accumulated_opaque,
+                        Some(SiteRuleScope::Pinned),
+                        Some(PolicyBlock::Pinned),
+                        matched_target,
+                    );
+                }
+                merge_opaque(&mut accumulated_opaque, &eval.intervening_opaque);
+            }
+            PolicyBlock::AppSite => {
+                if let Some(app) = caller
+                    && settings.claude_protection.is_none()
+                {
+                    if let Some(app_rule) = matched_app_rule {
+                        for cr in &app_rule.custom_rules {
+                            let kind = cr.normalized_kind();
+                            let payload = cr.normalized_value();
+                            match site_routing::rule_matches_host(&kind, payload, host) {
+                                RuleMatchKind::Match => {
+                                    if is_effective_follow_target(&cr.target, active_profile_id) {
+                                        return evaluate_follow_tail(
+                                            settings.routing_pipeline_order,
+                                            active_browser_rules,
+                                            global_prepend,
+                                            rows,
+                                            global_append,
+                                            host,
+                                            proxies,
+                                            accumulated_opaque,
+                                        );
+                                    }
+                                    let eval = evaluate_target_decision(
+                                        &cr.target, &kind, payload, host, proxies,
+                                    );
+                                    return finalize_pipeline_eval(
+                                        eval,
+                                        accumulated_opaque,
+                                        Some(SiteRuleScope::App {
+                                            app: app.to_owned(),
+                                        }),
+                                        Some(PolicyBlock::AppSite),
+                                        Some(cr.target.clone()),
+                                    );
+                                }
+                                RuleMatchKind::NoMatch => {}
+                                RuleMatchKind::Opaque => {
+                                    let label = if payload.is_empty() {
+                                        kind
+                                    } else {
+                                        format!("{kind},{payload}")
+                                    };
+                                    merge_opaque(&mut accumulated_opaque, &[label]);
+                                }
+                            }
+                        }
+                    }
+
+                    for rule in active_browser_rules {
+                        let SiteRuleScope::App { app: rule_app } = &rule.scope else {
+                            continue;
+                        };
+                        if !app_scope_matches(rule_app, app) {
+                            continue;
+                        }
+                        let Ok(parts) = rule_manager::parts(&rule.rule) else {
+                            continue;
+                        };
+                        match site_routing::rule_matches_host(parts.kind, parts.payload, host) {
+                            RuleMatchKind::Match => {
+                                if let Some(target) = &rule.target
+                                    && is_effective_follow_target(target, active_profile_id)
+                                {
+                                    return evaluate_follow_tail(
+                                        settings.routing_pipeline_order,
+                                        active_browser_rules,
+                                        global_prepend,
+                                        rows,
+                                        global_append,
+                                        host,
+                                        proxies,
+                                        accumulated_opaque,
+                                    );
+                                }
+                                let mut eval = if let Some(target) = &rule.target {
+                                    evaluate_target_decision(
+                                        target,
+                                        parts.kind,
+                                        parts.payload,
+                                        host,
+                                        proxies,
+                                    )
+                                } else {
+                                    let mut clone = rule.clone();
+                                    clone.scope = SiteRuleScope::Global;
+                                    site_routing::evaluate_site_rules(
+                                        "rule",
+                                        &[clone],
+                                        &[],
+                                        &[],
+                                        &[],
+                                        host,
+                                        proxies,
+                                    )
+                                };
+                                eval.matched_custom_id = Some(rule.id.clone());
+                                return finalize_pipeline_eval(
+                                    eval,
+                                    accumulated_opaque,
+                                    Some(rule.scope.clone()),
+                                    Some(PolicyBlock::AppSite),
+                                    rule.target.clone(),
+                                );
+                            }
+                            RuleMatchKind::NoMatch => {}
+                            RuleMatchKind::Opaque => {
+                                let label = if parts.payload.is_empty() {
+                                    parts.kind.to_owned()
+                                } else {
+                                    format!("{},{}", parts.kind, parts.payload)
+                                };
+                                merge_opaque(&mut accumulated_opaque, &[label]);
+                            }
+                        }
+                    }
+                }
+            }
+            PolicyBlock::GlobalSite => {
+                if let Some(hit) = evaluate_global_site_block(
+                    active_browser_rules,
+                    global_prepend,
+                    host,
+                    proxies,
+                    &mut accumulated_opaque,
+                ) {
+                    return hit;
+                }
+            }
+            PolicyBlock::AppDefault => {
+                if let Some(app) = caller
+                    && settings.claude_protection.is_none()
+                {
+                    if let Some(app_rule) = matched_app_rule {
+                        if !is_effective_follow_target(&app_rule.target, active_profile_id) {
+                            let terminates = app_rule.route_mode == RouteMode::ForceOutbound
+                                || !desktop_application_rules::supports_route_mode(
+                                    &app_rule.target.kind,
+                                );
+                            if terminates {
+                                let eval = evaluate_target_decision(
+                                    &app_rule.target,
+                                    "PROCESS-NAME",
+                                    app,
+                                    host,
+                                    proxies,
+                                );
+                                return finalize_pipeline_eval(
+                                    eval,
+                                    accumulated_opaque,
+                                    Some(SiteRuleScope::App {
+                                        app: app.to_owned(),
+                                    }),
+                                    Some(PolicyBlock::AppDefault),
+                                    Some(app_rule.target.clone()),
+                                );
+                            }
+                            follow_override_target = Some(app_rule.target.clone());
+                        }
+                    } else if let Some(def) = eff_default.as_ref()
+                        && !def.is_follow()
+                    {
+                        let terminates = def.route_mode == RouteMode::ForceOutbound
+                            || !desktop_application_rules::supports_route_mode(&def.target.kind);
+                        if terminates {
+                            let eval =
+                                evaluate_target_decision(&def.target, "MATCH", "", host, proxies);
+                            return finalize_pipeline_eval(
+                                eval,
+                                accumulated_opaque,
+                                None,
+                                Some(PolicyBlock::AppDefault),
+                                Some(def.target.clone()),
+                            );
+                        }
+                        follow_override_target = Some(def.target.clone());
+                    }
+                }
+            }
+            PolicyBlock::Subscription => {
+                return evaluate_subscription_block(
+                    rows,
+                    global_append,
+                    host,
+                    proxies,
+                    follow_override_target.as_ref(),
+                    accumulated_opaque,
+                );
+            }
+        }
+    }
+
+    evaluate_subscription_block(
+        rows,
+        global_append,
+        host,
+        proxies,
+        follow_override_target.as_ref(),
+        accumulated_opaque,
+    )
+}
+
+fn rule_kind_payload_matches(raw: &str, live_rule: &str, live_payload: &str) -> bool {
+    let Ok(parts) = rule_manager::parts(raw) else {
+        return false;
+    };
+    parts.kind.eq_ignore_ascii_case(live_rule.trim()) && parts.payload.trim() == live_payload.trim()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn map_live_rule_layer(
+    mode: &str,
+    live_rule: &str,
+    live_payload: &str,
+    conn_process: Option<&str>,
+    caller_app: Option<&str>,
+    settings: &Settings,
+    active_profile_id: Option<&str>,
+    active_browser_rules: &[BrowserSiteRule],
+    global_prepend: &[String],
+    rows: &[Row],
+    global_append: &[String],
+    fallback_eval: &PipelineEvaluation,
+) -> (Option<SiteRuleScope>, Option<PolicyBlock>) {
+    if mode.eq_ignore_ascii_case("direct") || mode.eq_ignore_ascii_case("global") {
+        return (None, None);
+    }
+    let effective_app = conn_process
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| caller_app.map(str::trim).filter(|s| !s.is_empty()));
+    if live_rule.eq_ignore_ascii_case("LOCAL-APPLICATION-RULES") {
+        return (
+            effective_app.map(|app| SiteRuleScope::App {
+                app: app.to_owned(),
+            }),
+            Some(PolicyBlock::AppDefault),
+        );
+    }
+
+    let profile_key = active_profile_id.unwrap_or(desktop_application_rules::GLOBAL_PROFILE_ID);
+    let (eff_rules, _) =
+        desktop_application_rules::effective_rules_and_default(settings, profile_key);
+    let matched_app_rule = effective_app.and_then(|app| sorted_matching_app_rule(&eff_rules, app));
+
+    for block in settings.routing_pipeline_order.blocks() {
+        match block {
+            PolicyBlock::Pinned => {
+                if active_browser_rules.iter().any(|r| {
+                    matches!(r.scope, SiteRuleScope::Pinned)
+                        && rule_kind_payload_matches(&r.rule, live_rule, live_payload)
+                }) {
+                    return (Some(SiteRuleScope::Pinned), Some(PolicyBlock::Pinned));
+                }
+            }
+            PolicyBlock::AppSite => {
+                if let Some(app) = effective_app {
+                    if let Some(app_rule) = matched_app_rule
+                        && app_rule.custom_rules.iter().any(|cr| {
+                            cr.normalized_kind().eq_ignore_ascii_case(live_rule.trim())
+                                && cr.normalized_value() == live_payload.trim()
+                        })
+                    {
+                        return (
+                            Some(SiteRuleScope::App {
+                                app: app.to_owned(),
+                            }),
+                            Some(PolicyBlock::AppSite),
+                        );
+                    }
+                    if let Some(found) = active_browser_rules.iter().find(|r| {
+                        matches!(&r.scope, SiteRuleScope::App { app: rule_app } if app_scope_matches(rule_app, app))
+                            && rule_kind_payload_matches(&r.rule, live_rule, live_payload)
+                    }) {
+                        return (Some(found.scope.clone()), Some(PolicyBlock::AppSite));
+                    }
+                }
+            }
+            PolicyBlock::GlobalSite => {
+                let in_global = active_browser_rules.iter().any(|r| {
+                    matches!(r.scope, SiteRuleScope::Global)
+                        && rule_kind_payload_matches(&r.rule, live_rule, live_payload)
+                }) || global_prepend
+                    .iter()
+                    .any(|raw| rule_kind_payload_matches(raw, live_rule, live_payload));
+                if in_global {
+                    return (Some(SiteRuleScope::Global), Some(PolicyBlock::GlobalSite));
+                }
+            }
+            PolicyBlock::AppDefault => {}
+            PolicyBlock::Subscription => {
+                let in_sub = rows
+                    .iter()
+                    .filter(|row| row.enabled)
+                    .any(|row| rule_kind_payload_matches(&row.raw, live_rule, live_payload))
+                    || global_append
+                        .iter()
+                        .any(|raw| rule_kind_payload_matches(raw, live_rule, live_payload));
+                if in_sub {
+                    return (None, Some(PolicyBlock::Subscription));
+                }
+            }
+        }
+    }
+
+    if !live_rule.trim().is_empty() {
+        if fallback_eval.rule_layer.is_some()
+            && fallback_eval
+                .eval
+                .rule_kind
+                .eq_ignore_ascii_case(live_rule.trim())
+        {
+            return (
+                fallback_eval.matched_scope.clone(),
+                fallback_eval.rule_layer,
+            );
+        }
+        return (None, Some(PolicyBlock::Subscription));
+    }
+    (None, None)
+}
+
 pub(super) async fn inspect(
     shared: &Arc<Mutex<Engine>>,
     owner: Owner,
     host: Option<String>,
     url: Option<String>,
     sub_hosts: Vec<String>,
+    caller_app: Option<String>,
 ) -> Result<BrowserInspectReply> {
+    let caller_app = normalize_caller_app(caller_app);
     let target_host = url
         .as_deref()
         .and_then(http_url_host)
@@ -834,6 +1588,8 @@ pub(super) async fn inspect(
                 false,
                 idx + 1,
             );
+            item.scope = rule.scope.clone();
+            item.rule_layer = Some(policy_block_for_scope(&rule.scope));
             if let Some(target) = &rule.target {
                 item.target_label = format_target_label(target, &all_profiles, active_profile_id);
                 item.target = Some(target.clone());
@@ -992,11 +1748,37 @@ pub(super) async fn inspect(
         let root_domain = site_routing::registrable_domain(site_host);
         let is_ip = site_routing::is_ip_literal(site_host);
 
-        let matching_live_full: Vec<&peko_client_core::api::Connection> = all_connections
+        let host_live: Vec<&peko_client_core::api::Connection> = all_connections
             .iter()
             .copied()
             .filter(|conn| connection_matches_host(connection_hostname(conn), site_host))
             .collect();
+        let matching_live_full: Vec<&peko_client_core::api::Connection> =
+            if let Some(caller) = caller_app.as_deref() {
+                let caller_exact: Vec<&peko_client_core::api::Connection> = host_live
+                    .iter()
+                    .copied()
+                    .filter(|conn| {
+                        crate::engine::desktop_application::connection_matches_app_scope(
+                            &conn.metadata,
+                            caller,
+                        )
+                    })
+                    .collect();
+                if !caller_exact.is_empty() {
+                    caller_exact
+                } else {
+                    host_live
+                        .into_iter()
+                        .filter(|conn| {
+                            conn.metadata.process.trim().is_empty()
+                                && conn.metadata.process_path.trim().is_empty()
+                        })
+                        .collect()
+                }
+            } else {
+                host_live
+            };
         let live_count = matching_live_full.len();
         let live_upload: u64 = matching_live_full.iter().map(|c| c.upload).sum();
         let live_download: u64 = matching_live_full.iter().map(|c| c.download).sum();
@@ -1007,13 +1789,22 @@ pub(super) async fn inspect(
             .map(|c| map_connection(c, &all_profiles))
             .collect();
 
-        let recent_history: Vec<BrowserHistoryItem> = history
+        let recent_history_with_proc: Vec<(Option<String>, BrowserHistoryItem)> = history
             .as_ref()
             .map(|page| {
                 page.entries
                     .iter()
                     .filter(|entry| {
                         connection_matches_host(connection_hostname(&entry.connection), site_host)
+                            && caller_app.as_deref().is_none_or(|caller| {
+                                let proc_name = entry.connection.metadata.process.trim();
+                                let proc_path = entry.connection.metadata.process_path.trim();
+                                (proc_name.is_empty() && proc_path.is_empty())
+                                    || crate::engine::desktop_application::connection_matches_app_scope(
+                                        &entry.connection.metadata,
+                                        caller,
+                                    )
+                            })
                     })
                     .take(MAX_HISTORY_ITEMS)
                     .map(|entry| {
@@ -1035,39 +1826,59 @@ pub(super) async fn inspect(
                             .unwrap_or_else(|| {
                                 chains.last().cloned().unwrap_or_else(|| policy.clone())
                             });
-                        BrowserHistoryItem {
-                            seq: entry.seq,
-                            host: connection_hostname(&entry.connection).to_owned(),
-                            outcome: entry
-                                .diagnostic
-                                .as_ref()
-                                .map(|d| format!("{:?}", d.outcome))
-                                .unwrap_or_default(),
-                            outbound,
-                            policy,
-                            chains,
-                            rule: entry.connection.rule.as_str().to_owned(),
-                            rule_payload: entry.connection.rule_payload.as_str().to_owned(),
-                            start: entry.connection.start.as_ref().to_owned(),
-                        }
+                        let proc_opt = (!entry.connection.metadata.process.trim().is_empty())
+                            .then(|| entry.connection.metadata.process.as_str().to_owned());
+                        (
+                            proc_opt,
+                            BrowserHistoryItem {
+                                seq: entry.seq,
+                                host: connection_hostname(&entry.connection).to_owned(),
+                                outcome: entry
+                                    .diagnostic
+                                    .as_ref()
+                                    .map(|d| format!("{:?}", d.outcome))
+                                    .unwrap_or_default(),
+                                outbound,
+                                policy,
+                                chains,
+                                rule: entry.connection.rule.as_str().to_owned(),
+                                rule_payload: entry.connection.rule_payload.as_str().to_owned(),
+                                start: entry.connection.start.as_ref().to_owned(),
+                            },
+                        )
                     })
                     .collect()
             })
             .unwrap_or_default();
+        let recent_history: Vec<BrowserHistoryItem> = recent_history_with_proc
+            .iter()
+            .map(|(_, item)| item.clone())
+            .collect();
 
-        let evaluation = site_routing::evaluate_site_rules(
+        let pipeline_eval = evaluate_pipeline_site_rules(
             &mode,
+            &settings,
+            active_profile_id,
             &active_browser_rules,
             &rows,
             &global_prepend,
             &global_append,
             site_host,
             proxies.as_ref(),
+            caller_app.as_deref(),
         );
 
         let matching_custom_rules: Vec<BrowserCustomRule> = custom_rules
             .iter()
             .filter(|item| {
+                if let SiteRuleScope::App { app } = &item.scope {
+                    let Some(caller) = caller_app.as_deref() else {
+                        return false;
+                    };
+                    if !app_scope_matches(app, caller) {
+                        return false;
+                    }
+                }
                 let kind = item.kind.as_str();
                 matches!(
                     site_routing::rule_matches_host(kind, &item.payload, site_host),
@@ -1092,11 +1903,27 @@ pub(super) async fn inspect(
             effective_rule_payload,
             certainty_note,
             intervening_opaque,
+            matched_scope,
+            rule_layer,
         ) = if let Some(latest) = live_connections.first() {
             let chains = latest.chains.clone();
             let policy = latest.policy.clone();
             let outbound = latest.outbound.clone();
             let verdict = site_routing::verdict_from_chain(&chains, &policy);
+            let (matched_scope, rule_layer) = map_live_rule_layer(
+                &mode,
+                &latest.rule,
+                &latest.rule_payload,
+                (!latest.process.trim().is_empty()).then_some(latest.process.as_str()),
+                caller_app.as_deref(),
+                &settings,
+                active_profile_id,
+                &active_browser_rules,
+                &global_prepend,
+                &rows,
+                &global_append,
+                &pipeline_eval,
+            );
             (
                 verdict,
                 "live".to_owned(),
@@ -1107,12 +1934,28 @@ pub(super) async fn inspect(
                 latest.rule_payload.clone(),
                 None,
                 Vec::new(),
+                matched_scope,
+                rule_layer,
             )
-        } else if let Some(latest) = recent_history.first() {
+        } else if let Some((proc_name, latest)) = recent_history_with_proc.first() {
             let chains = latest.chains.clone();
             let policy = latest.policy.clone();
             let outbound = latest.outbound.clone();
             let verdict = site_routing::verdict_from_chain(&chains, &policy);
+            let (matched_scope, rule_layer) = map_live_rule_layer(
+                &mode,
+                &latest.rule,
+                &latest.rule_payload,
+                proc_name.as_deref(),
+                caller_app.as_deref(),
+                &settings,
+                active_profile_id,
+                &active_browser_rules,
+                &global_prepend,
+                &rows,
+                &global_append,
+                &pipeline_eval,
+            );
             (
                 verdict,
                 "history".to_owned(),
@@ -1123,16 +1966,15 @@ pub(super) async fn inspect(
                 latest.rule_payload.clone(),
                 None,
                 Vec::new(),
+                matched_scope,
+                rule_layer,
             )
         } else if !running {
+            let evaluation = &pipeline_eval.eval;
             let mut chains = format_display_chains(&evaluation.chains, &all_profiles);
             let mut policy = format_display_outbound(&evaluation.policy, &all_profiles);
             let mut outbound = format_display_outbound(&evaluation.outbound, &all_profiles);
-            if let Some(matched_id) = evaluation.matched_custom_id.as_deref()
-                && let Some(matched_target) = active_browser_rules
-                    .iter()
-                    .find(|r| r.id == matched_id)
-                    .and_then(|r| r.target.as_ref())
+            if let Some(matched_target) = pipeline_eval.matched_target.as_ref()
                 && (matched_target.kind == TargetKind::Profile
                     || (!matched_target.profile_id.is_empty()
                         && active_profile_id != Some(matched_target.profile_id.as_str())))
@@ -1148,24 +1990,30 @@ pub(super) async fn inspect(
                 policy,
                 chains,
                 outbound,
-                evaluation.rule_kind,
-                evaluation.rule_payload,
+                evaluation.rule_kind.clone(),
+                evaluation.rule_payload.clone(),
                 Some("核心未运行，以下为基于当前规则的静态预估".to_owned()),
-                evaluation.intervening_opaque,
+                evaluation.intervening_opaque.clone(),
+                pipeline_eval.matched_scope.clone(),
+                pipeline_eval.rule_layer,
             )
         } else if mode.eq_ignore_ascii_case("direct") || mode.eq_ignore_ascii_case("global") {
+            let evaluation = &pipeline_eval.eval;
             (
                 evaluation.verdict,
                 "mode".to_owned(),
                 format_display_outbound(&evaluation.policy, &all_profiles),
                 format_display_chains(&evaluation.chains, &all_profiles),
                 format_display_outbound(&evaluation.outbound, &all_profiles),
-                evaluation.rule_kind,
-                evaluation.rule_payload,
+                evaluation.rule_kind.clone(),
+                evaluation.rule_payload.clone(),
                 None,
                 Vec::new(),
+                None,
+                None,
             )
         } else {
+            let evaluation = &pipeline_eval.eval;
             let (source, note) = match evaluation.certainty {
                 RuleCertainty::Exact => ("rule_exact".to_owned(), None),
                 RuleCertainty::Approximate => (
@@ -1180,11 +2028,7 @@ pub(super) async fn inspect(
             let mut chains = format_display_chains(&evaluation.chains, &all_profiles);
             let mut policy = format_display_outbound(&evaluation.policy, &all_profiles);
             let mut outbound = format_display_outbound(&evaluation.outbound, &all_profiles);
-            if let Some(matched_id) = evaluation.matched_custom_id.as_deref()
-                && let Some(matched_target) = active_browser_rules
-                    .iter()
-                    .find(|r| r.id == matched_id)
-                    .and_then(|r| r.target.as_ref())
+            if let Some(matched_target) = pipeline_eval.matched_target.as_ref()
                 && matched_target.kind == TargetKind::Profile
             {
                 let label = format_target_label(matched_target, &all_profiles, active_profile_id);
@@ -1198,10 +2042,12 @@ pub(super) async fn inspect(
                 policy,
                 chains,
                 outbound,
-                evaluation.rule_kind,
-                evaluation.rule_payload,
+                evaluation.rule_kind.clone(),
+                evaluation.rule_payload.clone(),
                 note,
-                evaluation.intervening_opaque,
+                evaluation.intervening_opaque.clone(),
+                pipeline_eval.matched_scope.clone(),
+                pipeline_eval.rule_layer,
             )
         };
 
@@ -1225,6 +2071,9 @@ pub(super) async fn inspect(
             live_download,
             recent_history,
             matching_custom_rules,
+            caller_app: caller_app.clone(),
+            matched_scope,
+            rule_layer,
         }
     });
 
@@ -1261,6 +2110,14 @@ pub(super) async fn inspect(
             let bytes_total: u64 = live_for_sub.iter().map(|c| c.upload + c.download).sum();
 
             let matching_custom = custom_rules.iter().find(|item| {
+                if let SiteRuleScope::App { app } = &item.scope {
+                    let Some(caller) = caller_app.as_deref() else {
+                        return false;
+                    };
+                    if !app_scope_matches(app, caller) {
+                        return false;
+                    }
+                }
                 item.enabled
                     && matches!(
                         site_routing::rule_matches_host(&item.kind, &item.payload, &sub_host),
@@ -1290,15 +2147,19 @@ pub(super) async fn inspect(
                     custom_rule_id: matching_custom.map(|c| c.id.clone()),
                 }
             } else {
-                let eval = site_routing::evaluate_site_rules(
+                let pipeline_sub = evaluate_pipeline_site_rules(
                     &mode,
+                    &settings,
+                    active_profile_id,
                     &active_browser_rules,
                     &rows,
                     &global_prepend,
                     &global_append,
                     &sub_host,
                     proxies.as_ref(),
+                    caller_app.as_deref(),
                 );
+                let eval = pipeline_sub.eval;
                 let evidence_source = if !running {
                     "stopped"
                 } else if mode.eq_ignore_ascii_case("direct") || mode.eq_ignore_ascii_case("global")
@@ -1312,11 +2173,7 @@ pub(super) async fn inspect(
                 let mut chains = format_display_chains(&eval.chains, &all_profiles);
                 let mut policy = format_display_outbound(&eval.policy, &all_profiles);
                 let mut outbound = format_display_outbound(&eval.outbound, &all_profiles);
-                if let Some(matched_id) = eval.matched_custom_id.as_deref()
-                    && let Some(matched_target) = active_browser_rules
-                        .iter()
-                        .find(|r| r.id == matched_id)
-                        .and_then(|r| r.target.as_ref())
+                if let Some(matched_target) = pipeline_sub.matched_target.as_ref()
                     && (matched_target.kind == TargetKind::Profile
                         || (!running
                             && !matched_target.profile_id.is_empty()
@@ -1363,6 +2220,8 @@ pub(super) async fn inspect(
         custom_rules,
         profiles: profiles_summary,
         site_targets,
+        caller_app,
+        routing_pipeline_order: settings.routing_pipeline_order,
     })
 }
 
@@ -1373,6 +2232,7 @@ fn default_policies() -> Vec<String> {
         .collect()
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn set_site_rule(
     shared: &Arc<Mutex<Engine>>,
     match_type: SiteMatchType,
@@ -1380,7 +2240,11 @@ pub(super) async fn set_site_rule(
     policy: String,
     target: Option<Target>,
     close_connections: bool,
+    scope: Option<SiteRuleScope>,
+    caller_app: Option<String>,
 ) -> Result<BrowserRuleMutationReply> {
+    let caller_app = normalize_caller_app(caller_app);
+    let resolved_scope = resolve_site_rule_scope(scope, caller_app.as_deref())?;
     let (outcome, profile_id, api, running) = {
         let mut engine = shared.lock().await;
         engine.settings.require_mutable()?;
@@ -1508,8 +2372,12 @@ pub(super) async fn set_site_rule(
             (raw, None)
         };
         let mut browser_rules = engine.settings.browser_site_rules.clone();
-        let outcome =
-            site_routing::upsert_browser_site_rule(&mut browser_rules, raw, stored_target)?;
+        let outcome = upsert_scoped_browser_site_rule(
+            &mut browser_rules,
+            raw,
+            stored_target,
+            resolved_scope.clone(),
+        )?;
         engine.save_browser_site_rules(browser_rules).await?;
         engine.invalidate_views();
         (
@@ -1521,7 +2389,13 @@ pub(super) async fn set_site_rule(
     };
 
     let closed_connections = if close_connections && running {
-        close_matching_connections(&api, &outcome.rule).await
+        close_matching_connections(
+            &api,
+            &outcome.rule,
+            Some(&resolved_scope),
+            caller_app.as_deref(),
+        )
+        .await
     } else {
         0
     };
@@ -1545,11 +2419,11 @@ pub(super) async fn remove_site_rule(
         engine.settings.require_mutable()?;
         let profile_id = engine.settings.active_profile.clone();
         let mut browser_rules = engine.settings.browser_site_rules.clone();
-        let (removed_id, removed_rule_raw) = if let Some(removed) =
+        let (removed_id, removed_rule_raw, removed_scope) = if let Some(removed) =
             site_routing::remove_browser_site_rule(&mut browser_rules, &rule_id)
         {
             engine.save_browser_site_rules(browser_rules).await?;
-            (removed.id, removed.rule)
+            (removed.id, removed.rule, Some(removed.scope))
         } else {
             let active_id = profile_id.clone().context("尚未选择活跃订阅配置")?;
             let document = engine.rule_document(&active_id)?;
@@ -1567,11 +2441,11 @@ pub(super) async fn remove_site_rule(
             draft.order.retain(|id| id != &order_key);
             draft.validate()?;
             engine.save_profile_rules(&active_id, draft).await?;
-            (removed.id, removed.rule)
+            (removed.id, removed.rule, None)
         };
         engine.invalidate_views();
         (
-            (removed_id, removed_rule_raw),
+            (removed_id, removed_rule_raw, removed_scope),
             profile_id.unwrap_or_default(),
             engine.api.clone(),
             engine.running(),
@@ -1579,7 +2453,7 @@ pub(super) async fn remove_site_rule(
     };
 
     let closed_connections = if close_connections && running {
-        close_matching_connections(&api, &removed_rule.1).await
+        close_matching_connections(&api, &removed_rule.1, removed_rule.2.as_ref(), None).await
     } else {
         0
     };
@@ -1615,6 +2489,7 @@ pub(super) async fn toggle_site_rule(
             let snapshot = (
                 browser_rules[index].id.clone(),
                 browser_rules[index].rule.clone(),
+                Some(browser_rules[index].scope.clone()),
             );
             engine.save_browser_site_rules(browser_rules).await?;
             snapshot
@@ -1642,6 +2517,7 @@ pub(super) async fn toggle_site_rule(
             let snapshot = (
                 draft.custom[index].id.clone(),
                 draft.custom[index].rule.clone(),
+                None,
             );
             draft.validate()?;
             engine.save_profile_rules(&active_id, draft).await?;
@@ -1657,7 +2533,7 @@ pub(super) async fn toggle_site_rule(
     };
 
     let closed_connections = if close_connections && running {
-        close_matching_connections(&api, &toggled_rule.1).await
+        close_matching_connections(&api, &toggled_rule.1, toggled_rule.2.as_ref(), None).await
     } else {
         0
     };
@@ -1671,7 +2547,12 @@ pub(super) async fn toggle_site_rule(
     })
 }
 
-async fn close_matching_connections(api: &peko_client_core::api::Api, rule: &str) -> usize {
+async fn close_matching_connections(
+    api: &peko_client_core::api::Api,
+    rule: &str,
+    scope: Option<&SiteRuleScope>,
+    caller_app: Option<&str>,
+) -> usize {
     let Ok(Ok(conns)) = tokio::time::timeout(
         Duration::from_secs(2),
         api.get::<Connections>("connections"),
@@ -1680,10 +2561,21 @@ async fn close_matching_connections(api: &peko_client_core::api::Api, rule: &str
     else {
         return 0;
     };
+    let scoped_app = match scope {
+        Some(SiteRuleScope::App { app }) => {
+            let trimmed = app.trim();
+            (!trimmed.is_empty()).then_some(trimmed).or(caller_app)
+        }
+        _ => None,
+    };
     let mut closed = 0usize;
     for conn in &conns.connections {
         let host = connection_hostname(conn);
-        if !host.is_empty()
+        let app_matches = scoped_app.is_none_or(|app| {
+            crate::engine::desktop_application::connection_matches_app_scope(&conn.metadata, app)
+        });
+        if app_matches
+            && !host.is_empty()
             && site_routing::rule_matches_connection_host(rule, host)
             && tokio::time::timeout(Duration::from_secs(1), api.close_connection(&conn.id))
                 .await
@@ -1734,6 +2626,7 @@ mod tests {
             Some("gist.github.com".into()),
             Some("https://gist.github.com/test".into()),
             vec!["avatars.githubusercontent.com".into()],
+            None,
         )
         .await
         .unwrap();
@@ -1753,6 +2646,8 @@ mod tests {
             "DIRECT".into(),
             None,
             true,
+            None,
+            None,
         )
         .await
         .unwrap();
@@ -1766,6 +2661,7 @@ mod tests {
             Some("gist.github.com".into()),
             None,
             vec![],
+            None,
         )
         .await
         .unwrap();
@@ -1785,6 +2681,7 @@ mod tests {
             Some("gist.github.com".into()),
             None,
             vec![],
+            None,
         )
         .await
         .unwrap();
@@ -1795,7 +2692,7 @@ mod tests {
             .unwrap();
         assert!(removed.updated);
         assert!(
-            inspect(&shared, Owner::Daemon, None, None, vec![])
+            inspect(&shared, Owner::Daemon, None, None, vec![], None)
                 .await
                 .unwrap()
                 .custom_rules
@@ -1807,6 +2704,7 @@ mod tests {
             None,
             Some("chrome://extensions".into()),
             vec![],
+            None,
         )
         .await
         .unwrap();
@@ -1835,6 +2733,7 @@ mod tests {
                 host: Some("github.com".into()),
                 url: None,
                 sub_hosts: vec![],
+                caller_app: None,
             },
             Owner::Daemon,
             None,
@@ -1850,6 +2749,8 @@ mod tests {
                 policy: "DIRECT".into(),
                 target: None,
                 close_connections: true,
+                scope: None,
+                caller_app: None,
             },
             Owner::Daemon,
             None,
@@ -1893,6 +2794,8 @@ mod tests {
             "DIRECT".into(),
             None,
             true,
+            None,
+            None,
         )
         .await
         .unwrap();
@@ -1904,6 +2807,7 @@ mod tests {
             Some("gist.github.com".into()),
             None,
             vec![],
+            None,
         )
         .await
         .unwrap();
@@ -1947,6 +2851,7 @@ mod tests {
             Some("claude.ai".into()),
             None,
             vec![],
+            None,
         )
         .await
         .unwrap();
@@ -1994,6 +2899,8 @@ mod tests {
                 profile_id: sec_profile_target.profile_id,
             }),
             true,
+            None,
+            None,
         )
         .await
         .unwrap();
@@ -2011,6 +2918,8 @@ mod tests {
                 profile_id: sec_node_target.profile_id,
             }),
             true,
+            None,
+            None,
         )
         .await
         .unwrap();
@@ -2021,6 +2930,7 @@ mod tests {
             Some("claude.ai".into()),
             None,
             vec![],
+            None,
         )
         .await
         .unwrap();
@@ -2039,6 +2949,7 @@ mod tests {
             Some("api.openai.com".into()),
             None,
             vec![],
+            None,
         )
         .await
         .unwrap();
@@ -2054,5 +2965,488 @@ mod tests {
         assert!(compiled.ordinary.contains("peko-sub-"));
         assert!(compiled.ordinary.contains("-entry"));
         assert!(compiled.ordinary.contains("-SecNode"));
+    }
+
+    #[tokio::test]
+    async fn pipeline_order_and_scoped_site_rules_evaluate_and_dedup_cleanly() {
+        use peko_client_core::desktop_application_rules::{AppCustomRule, GLOBAL_PROFILE_ID};
+
+        let (_dir, shared, primary_id) = test_engine_with_profile();
+
+        // 1. Add Global, Chrome App, Arc App, and Pinned rules for the same payload without cross-scope overwrite.
+        let global_res = set_site_rule(
+            &shared,
+            SiteMatchType::DomainSuffix,
+            "example.com".into(),
+            "Proxy".into(),
+            None,
+            false,
+            Some(SiteRuleScope::Global),
+            None,
+        )
+        .await
+        .unwrap();
+        let chrome_res = set_site_rule(
+            &shared,
+            SiteMatchType::DomainSuffix,
+            "example.com".into(),
+            "REJECT".into(),
+            None,
+            false,
+            Some(SiteRuleScope::App { app: String::new() }),
+            Some("Google Chrome".into()),
+        )
+        .await
+        .unwrap();
+        let arc_res = set_site_rule(
+            &shared,
+            SiteMatchType::DomainSuffix,
+            "example.com".into(),
+            "DIRECT".into(),
+            None,
+            false,
+            Some(SiteRuleScope::App { app: "Arc".into() }),
+            Some("Arc".into()),
+        )
+        .await
+        .unwrap();
+        assert_ne!(global_res.rule_id, chrome_res.rule_id);
+        assert_ne!(chrome_res.rule_id, arc_res.rule_id);
+        assert!(!global_res.updated && !chrome_res.updated && !arc_res.updated);
+
+        // Updating Chrome rule updates in-place without clobbering Global or Arc.
+        let chrome_upd = set_site_rule(
+            &shared,
+            SiteMatchType::DomainSuffix,
+            "example.com".into(),
+            "DIRECT".into(),
+            None,
+            false,
+            Some(SiteRuleScope::App {
+                app: "Google Chrome".into(),
+            }),
+            Some("Google Chrome".into()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(chrome_upd.rule_id, chrome_res.rule_id);
+        assert!(chrome_upd.updated);
+
+        // Missing app name on Scope::App must error.
+        let err = set_site_rule(
+            &shared,
+            SiteMatchType::DomainSuffix,
+            "bad.example".into(),
+            "DIRECT".into(),
+            None,
+            false,
+            Some(SiteRuleScope::App { app: String::new() }),
+            None,
+        )
+        .await
+        .unwrap_err();
+        assert!(err.to_string().contains("应用名称"));
+
+        // 2. Verify order sensitivity: Default -> Chrome hits AppSite (DIRECT),
+        //    GlobalSiteBeforeAppSite -> Chrome hits GlobalSite (Proxy),
+        //    Pinned -> beats everything!
+        let chrome_default = inspect(
+            &shared,
+            Owner::Daemon,
+            Some("sub.example.com".into()),
+            None,
+            vec![],
+            Some("Google Chrome".into()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            chrome_default.routing_pipeline_order,
+            RoutingPipelineOrder::Default
+        );
+        let site = chrome_default.site.unwrap();
+        assert_eq!(site.effective_policy, "DIRECT");
+        assert_eq!(site.rule_layer, Some(PolicyBlock::AppSite));
+        assert_eq!(
+            site.matched_scope,
+            Some(SiteRuleScope::App {
+                app: "Google Chrome".into(),
+            })
+        );
+        assert_eq!(site.caller_app.as_deref(), Some("Google Chrome"));
+
+        {
+            let mut engine = shared.lock().await;
+            engine
+                .set_routing_pipeline_order(RoutingPipelineOrder::GlobalSiteBeforeAppSite)
+                .await
+                .unwrap();
+        }
+        let chrome_global_first = inspect(
+            &shared,
+            Owner::Daemon,
+            Some("sub.example.com".into()),
+            None,
+            vec![],
+            Some("Google Chrome".into()),
+        )
+        .await
+        .unwrap();
+        let site = chrome_global_first.site.unwrap();
+        assert_eq!(site.effective_policy, "Proxy");
+        assert_eq!(site.rule_layer, Some(PolicyBlock::GlobalSite));
+        assert_eq!(site.matched_scope, Some(SiteRuleScope::Global));
+
+        let pinned_res = set_site_rule(
+            &shared,
+            SiteMatchType::DomainSuffix,
+            "example.com".into(),
+            "REJECT".into(),
+            None,
+            false,
+            Some(SiteRuleScope::Pinned),
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(!pinned_res.updated);
+        let pinned_win = inspect(
+            &shared,
+            Owner::Daemon,
+            Some("sub.example.com".into()),
+            None,
+            vec![],
+            Some("Google Chrome".into()),
+        )
+        .await
+        .unwrap();
+        let site = pinned_win.site.unwrap();
+        assert_eq!(site.effective_policy, "REJECT");
+        assert_eq!(site.rule_layer, Some(PolicyBlock::Pinned));
+        assert_eq!(site.matched_scope, Some(SiteRuleScope::Pinned));
+
+        // 3. Test AppDefault ForceOutbound vs FollowRules and AppDefaultBeforeGlobalSite.
+        {
+            let mut engine = shared.lock().await;
+            engine.settings.browser_site_rules.clear();
+            let mut app_rule = Rule::exact(
+                "/Applications/Google Chrome.app",
+                Target {
+                    kind: TargetKind::Group,
+                    name: "Proxy".into(),
+                    provider: String::new(),
+                    fingerprint: String::new(),
+                    profile_id: String::new(),
+                },
+                true,
+            );
+            app_rule.match_mode = desktop_application_rules::MatchMode::ProcessName;
+            app_rule.route_mode = RouteMode::ForceOutbound;
+            app_rule.custom_rules.push(AppCustomRule {
+                kind: "DOMAIN".into(),
+                value: "appcustom.test".into(),
+                target: Target {
+                    kind: TargetKind::Direct,
+                    name: String::new(),
+                    provider: String::new(),
+                    fingerprint: String::new(),
+                    profile_id: String::new(),
+                },
+                reject_missing: true,
+            });
+            engine
+                .settings
+                .desktop_application_rules
+                .insert(GLOBAL_PROFILE_ID.into(), Arc::new(vec![app_rule]));
+            engine.settings.routing_pipeline_order =
+                RoutingPipelineOrder::AppDefaultBeforeGlobalSite;
+            std::fs::write(
+                engine.store.profile_path(&primary_id).unwrap(),
+                "proxies:\n  - {name: NodeA, type: ss, server: 1.1.1.1, port: 8388, cipher: aes-128-gcm, password: secret}\nproxy-groups:\n  - {name: Proxy, type: select, proxies: [NodeA]}\n  - {name: AltGroup, type: select, proxies: [NodeA]}\nrules:\n  - DOMAIN,direct-site.test,DIRECT\n  - DOMAIN,sub-proxy.test,AltGroup\n  - MATCH,AltGroup\n",
+            )
+            .unwrap();
+        }
+        set_site_rule(
+            &shared,
+            SiteMatchType::Domain,
+            "global.test".into(),
+            "DIRECT".into(),
+            None,
+            false,
+            Some(SiteRuleScope::Global),
+            None,
+        )
+        .await
+        .unwrap();
+
+        // ForceOutbound terminates BEFORE GlobalSite when order is AppDefaultBeforeGlobalSite.
+        let force_global = inspect(
+            &shared,
+            Owner::Daemon,
+            Some("global.test".into()),
+            None,
+            vec![],
+            Some("Google Chrome".into()),
+        )
+        .await
+        .unwrap()
+        .site
+        .unwrap();
+        assert_eq!(force_global.effective_policy, "Proxy");
+        assert_eq!(force_global.rule_layer, Some(PolicyBlock::AppDefault));
+
+        // App custom_rules terminate in AppSite before AppDefault.
+        let app_custom = inspect(
+            &shared,
+            Owner::Daemon,
+            Some("appcustom.test".into()),
+            None,
+            vec![],
+            Some("Google Chrome".into()),
+        )
+        .await
+        .unwrap()
+        .site
+        .unwrap();
+        assert_eq!(app_custom.effective_policy, "DIRECT");
+        assert_eq!(app_custom.rule_layer, Some(PolicyBlock::AppSite));
+
+        // Switch Chrome rule to FollowRules -> GlobalSite wins for global.test, DIRECT stays DIRECT in Subscription,
+        // and AltGroup in Subscription is rewritten to Proxy!
+        {
+            let mut engine = shared.lock().await;
+            let rules = Arc::make_mut(
+                engine
+                    .settings
+                    .desktop_application_rules
+                    .get_mut(GLOBAL_PROFILE_ID)
+                    .unwrap(),
+            );
+            rules[0].route_mode = RouteMode::FollowRules;
+        }
+        let follow_global = inspect(
+            &shared,
+            Owner::Daemon,
+            Some("global.test".into()),
+            None,
+            vec![],
+            Some("Google Chrome".into()),
+        )
+        .await
+        .unwrap()
+        .site
+        .unwrap();
+        assert_eq!(follow_global.effective_policy, "DIRECT");
+        assert_eq!(follow_global.rule_layer, Some(PolicyBlock::GlobalSite));
+
+        let follow_direct_sub = inspect(
+            &shared,
+            Owner::Daemon,
+            Some("direct-site.test".into()),
+            None,
+            vec![],
+            Some("Google Chrome".into()),
+        )
+        .await
+        .unwrap()
+        .site
+        .unwrap();
+        assert_eq!(follow_direct_sub.effective_policy, "DIRECT");
+        assert_eq!(
+            follow_direct_sub.rule_layer,
+            Some(PolicyBlock::Subscription)
+        );
+
+        let follow_rewritten_sub = inspect(
+            &shared,
+            Owner::Daemon,
+            Some("sub-proxy.test".into()),
+            None,
+            vec![],
+            Some("Google Chrome".into()),
+        )
+        .await
+        .unwrap()
+        .site
+        .unwrap();
+        assert_eq!(follow_rewritten_sub.effective_policy, "Proxy");
+        assert_eq!(
+            follow_rewritten_sub.rule_layer,
+            Some(PolicyBlock::Subscription)
+        );
+    }
+
+    #[tokio::test]
+    async fn app_site_follow_target_reenters_follow_tail_across_all_pipeline_orders() {
+        use peko_client_core::desktop_application_rules::{AppCustomRule, GLOBAL_PROFILE_ID};
+
+        let (_dir, shared, primary_id) = test_engine_with_profile();
+        {
+            let mut engine = shared.lock().await;
+            std::fs::write(
+                engine.store.profile_path(&primary_id).unwrap(),
+                "proxies:\n  - {name: NodeA, type: ss, server: 1.1.1.1, port: 8388, cipher: aes-128-gcm, password: secret}\nproxy-groups:\n  - {name: Proxy, type: select, proxies: [NodeA]}\n  - {name: SubTail, type: select, proxies: [NodeA]}\nrules:\n  - MATCH,SubTail\n",
+            )
+            .unwrap();
+
+            // ForceOutbound AppDefault would send everything to Proxy unless Follow jumps to follow_tail.
+            let mut app_rule = Rule::exact(
+                "/Applications/Google Chrome.app",
+                Target {
+                    kind: TargetKind::Group,
+                    name: "Proxy".into(),
+                    provider: String::new(),
+                    fingerprint: String::new(),
+                    profile_id: String::new(),
+                },
+                true,
+            );
+            app_rule.match_mode = desktop_application_rules::MatchMode::ProcessName;
+            app_rule.route_mode = RouteMode::ForceOutbound;
+            app_rule.custom_rules = vec![
+                AppCustomRule {
+                    kind: "DOMAIN".into(),
+                    value: "custom-follow-global.test".into(),
+                    target: Target::default(),
+                    reject_missing: true,
+                },
+                AppCustomRule {
+                    kind: "DOMAIN".into(),
+                    value: "custom-follow-sub.test".into(),
+                    target: Target::default(),
+                    reject_missing: true,
+                },
+            ];
+            engine
+                .settings
+                .desktop_application_rules
+                .insert(GLOBAL_PROFILE_ID.into(), Arc::new(vec![app_rule]));
+
+            engine.settings.browser_site_rules = vec![
+                BrowserSiteRule {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    rule: "DOMAIN,site-follow-global.test,DIRECT".into(),
+                    enabled: true,
+                    target: Some(Target::default()),
+                    scope: SiteRuleScope::App {
+                        app: "Google Chrome".into(),
+                    },
+                },
+                BrowserSiteRule {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    rule: "DOMAIN,site-follow-sub.test,DIRECT".into(),
+                    enabled: true,
+                    target: Some(Target::default()),
+                    scope: SiteRuleScope::App {
+                        app: "Google Chrome".into(),
+                    },
+                },
+                BrowserSiteRule {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    rule: "DOMAIN,custom-follow-global.test,DIRECT".into(),
+                    enabled: true,
+                    target: None,
+                    scope: SiteRuleScope::Global,
+                },
+                BrowserSiteRule {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    rule: "DOMAIN,site-follow-global.test,DIRECT".into(),
+                    enabled: true,
+                    target: None,
+                    scope: SiteRuleScope::Global,
+                },
+            ];
+        }
+
+        // Default & AppDefaultBeforeGlobalSite: Follow in both AppCustomRule and SiteRuleScope::App
+        // evaluates GlobalSite first (hitting DIRECT/GlobalSite), then Subscription (SubTail/Subscription),
+        // never falling into ForceOutbound AppDefault (Proxy).
+        for order in [
+            RoutingPipelineOrder::Default,
+            RoutingPipelineOrder::AppDefaultBeforeGlobalSite,
+        ] {
+            {
+                shared.lock().await.settings.routing_pipeline_order = order;
+            }
+            for host in ["custom-follow-global.test", "site-follow-global.test"] {
+                let site = inspect(
+                    &shared,
+                    Owner::Daemon,
+                    Some(host.into()),
+                    None,
+                    vec![],
+                    Some("Google Chrome".into()),
+                )
+                .await
+                .unwrap()
+                .site
+                .unwrap();
+                assert_eq!(site.effective_policy, "DIRECT", "{order:?} / {host}");
+                assert_eq!(
+                    site.rule_layer,
+                    Some(PolicyBlock::GlobalSite),
+                    "{order:?} / {host}"
+                );
+                assert_eq!(site.matched_scope, Some(SiteRuleScope::Global));
+            }
+            for host in ["custom-follow-sub.test", "site-follow-sub.test"] {
+                let site = inspect(
+                    &shared,
+                    Owner::Daemon,
+                    Some(host.into()),
+                    None,
+                    vec![],
+                    Some("Google Chrome".into()),
+                )
+                .await
+                .unwrap()
+                .site
+                .unwrap();
+                assert_eq!(site.effective_policy, "SubTail", "{order:?} / {host}");
+                assert_eq!(
+                    site.rule_layer,
+                    Some(PolicyBlock::Subscription),
+                    "{order:?} / {host}"
+                );
+            }
+        }
+
+        // GlobalSiteBeforeAppSite: follow_tail evaluates only Subscription (verified directly on helper,
+        // and via full inspect for sub-only hosts bypassing ForceOutbound AppDefault).
+        {
+            shared.lock().await.settings.routing_pipeline_order =
+                RoutingPipelineOrder::GlobalSiteBeforeAppSite;
+        }
+        let sub_only_eval = evaluate_follow_tail(
+            RoutingPipelineOrder::GlobalSiteBeforeAppSite,
+            &[],
+            &["DOMAIN,custom-follow-global.test,REJECT".into()],
+            &[],
+            &[],
+            "custom-follow-global.test",
+            None,
+            Vec::new(),
+        );
+        assert_eq!(sub_only_eval.rule_layer, None);
+
+        for host in ["custom-follow-sub.test", "site-follow-sub.test"] {
+            let site = inspect(
+                &shared,
+                Owner::Daemon,
+                Some(host.into()),
+                None,
+                vec![],
+                Some("Google Chrome".into()),
+            )
+            .await
+            .unwrap()
+            .site
+            .unwrap();
+            assert_eq!(
+                site.effective_policy, "SubTail",
+                "GlobalSiteBeforeAppSite / {host}"
+            );
+            assert_eq!(site.rule_layer, Some(PolicyBlock::Subscription));
+        }
     }
 }

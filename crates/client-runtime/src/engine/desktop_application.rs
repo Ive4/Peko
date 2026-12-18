@@ -3,11 +3,15 @@ use crate::control::{
     DesktopApplicationRulesChange, DesktopApplicationRulesDocument, DesktopApplicationRulesReceipt,
     DesktopApplicationRulesStatus as Status,
 };
-use peko_client_core::api::Text;
+use peko_client_core::api::{Connection, Connections, Metadata, Text, VersionCapabilities};
 use peko_client_core::config::multi_subscription::SecondaryProfile;
 use peko_client_core::desktop_application_rules::{self as rules, DefaultOutbound, Rule};
+use peko_client_core::rule_manager::{self, BrowserSiteRule, RoutingPipelineOrder, SiteRuleScope};
+use peko_client_core::site_routing::rule_matches_connection_host;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+pub(super) const CAPABILITY_LOCAL_APP_LOOPBACK_INGRESS: &str = "local-app-loopback-ingress";
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct AppliedRules {
@@ -15,12 +19,20 @@ pub(super) struct AppliedRules {
     source_digest: String,
     rules_revision: String,
     capture_generation: Option<uuid::Uuid>,
+    loopback_ingress: bool,
 }
 
 #[derive(Clone)]
 pub(super) struct RuntimeReceipt {
     digest: String,
     rules: Option<AppliedRules>,
+}
+
+#[derive(Default)]
+pub(crate) struct RuntimeReceiptState {
+    receipt: Option<RuntimeReceipt>,
+    loopback_ingress_supported: bool,
+    probed_binary: Option<(PathBuf, u64, u64, u32, bool)>,
 }
 
 impl RuntimeReceipt {
@@ -51,7 +63,31 @@ pub(crate) struct ProfilePayload {
 pub(super) enum RuleIngress {
     Unavailable,
     Tun,
+    TunAndLoopback,
     Capture(uuid::Uuid),
+}
+
+pub(super) fn has_enabled_app_scoped_site_rules(settings: &Settings) -> bool {
+    settings.browser_site_rules.iter().any(|rule| {
+        rule.enabled && matches!(&rule.scope, SiteRuleScope::App { app } if !app.trim().is_empty())
+    })
+}
+
+pub(super) fn site_rule_scope_counts(rules: &[BrowserSiteRule]) -> (usize, usize, usize) {
+    let mut pinned = 0usize;
+    let mut global = 0usize;
+    let mut app = 0usize;
+    for rule in rules {
+        if !rule.enabled {
+            continue;
+        }
+        match &rule.scope {
+            SiteRuleScope::Pinned => pinned += 1,
+            SiteRuleScope::Global => global += 1,
+            SiteRuleScope::App { .. } => app += 1,
+        }
+    }
+    (pinned, global, app)
 }
 
 impl ProfilePayload {
@@ -63,11 +99,14 @@ impl ProfilePayload {
         }
     }
 
-    pub(super) fn compile(
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn compile_with_segments(
         store: &Store,
         profiles: Option<&[Profile]>,
         raw: &str,
         ordinary: String,
+        pinned_len: usize,
+        global_site_len: usize,
         settings: &Settings,
         id: &str,
         ingress: RuleIngress,
@@ -75,20 +114,27 @@ impl ProfilePayload {
         let (app_rules, default_outbound) = rules::effective_rules_and_default(settings, id);
         let active = ingress != RuleIngress::Unavailable
             && settings.claude_protection.is_none()
-            && (!app_rules.is_empty() || default_outbound.is_some());
+            && (!app_rules.is_empty()
+                || default_outbound.is_some()
+                || has_enabled_app_scoped_site_rules(settings));
         let (rule_tun, receipt) = if active {
             // Keep the ordinary configuration intact, including its groups. A live
             // profile commit chooses the variant after reading the controller state.
             let mut eligible = settings.clone();
             eligible.run_mode = "rule".into();
-            let (ingress, capture_generation) = match ingress {
+            let (core_ingress, capture_generation, loopback_ingress) = match ingress {
                 RuleIngress::Unavailable => unreachable!("binding requires a trusted ingress"),
-                RuleIngress::Tun => (rules::Ingress::Tun, None),
+                RuleIngress::Tun => (rules::Ingress::Tun, None, false),
+                RuleIngress::TunAndLoopback => (rules::Ingress::TunAndLoopback, None, true),
                 RuleIngress::Capture(generation) => {
-                    (rules::Ingress::ManagedApplication, Some(generation))
+                    (rules::Ingress::ManagedApplication, Some(generation), false)
                 }
             };
-            let referenced = rules::referenced_secondary_profiles_for_settings(settings, id);
+            let mut referenced = rules::referenced_secondary_profiles_for_settings(settings, id);
+            referenced.extend(rule_manager::referenced_browser_site_profiles(
+                &settings.browser_site_rules,
+                Some(id),
+            ));
             let loaded_secondary = load_secondary_profiles(store, profiles, id, Some(&referenced));
             let secondary_views: Vec<SecondaryProfile<'_>> = loaded_secondary
                 .iter()
@@ -98,22 +144,38 @@ impl ProfilePayload {
                     raw: sec_raw.as_str(),
                 })
                 .collect();
-            let yaml = rules::runtime_for_ingress_with_context(
+            let pipeline = rules::PipelineCompileContext {
+                pipeline_order: settings.routing_pipeline_order,
+                pinned_len,
+                global_site_len,
+                app_scoped_site_rules: &settings.browser_site_rules,
+            };
+            let maybe_yaml = rules::runtime_for_ingress_with_pipeline(
                 raw,
                 &ordinary,
                 &eligible,
                 id,
-                ingress,
+                core_ingress,
                 &secondary_views,
+                pipeline,
             )?;
             let default_for_rev = default_outbound.unwrap_or_default();
             let receipt = AppliedRules {
                 profile: id.into(),
                 source_digest: digest(raw),
-                rules_revision: revision(&app_rules, &default_for_rev)?,
+                rules_revision: effective_applied_revision(
+                    &app_rules,
+                    &default_for_rev,
+                    &settings.browser_site_rules,
+                    settings.routing_pipeline_order,
+                )?,
                 capture_generation,
+                loopback_ingress,
             };
-            ((yaml != ordinary).then_some(yaml), Some(receipt))
+            match maybe_yaml {
+                Some(yaml) if yaml != ordinary => (Some(yaml), Some(receipt)),
+                _ => (None, None),
+            }
         } else {
             (None, None)
         };
@@ -140,9 +202,10 @@ impl ProfilePayload {
             .cloned()
     }
 
-    fn applies(&self, mode: &str, tun: bool) -> bool {
+    pub(super) fn applies(&self, mode: &str, tun: bool) -> bool {
         self.receipt.as_ref().is_some_and(|receipt| {
-            mode.eq_ignore_ascii_case("rule") && (tun != receipt.capture_generation.is_some())
+            mode.eq_ignore_ascii_case("rule")
+                && (receipt.loopback_ingress || tun != receipt.capture_generation.is_some())
         })
     }
 
@@ -158,10 +221,9 @@ pub(super) async fn validate_staged_application_rules_with(
     private: bool,
 ) -> Result<()> {
     if let Some(yaml) = &payload.rule_tun {
-        let tun = payload
-            .receipt
-            .as_ref()
-            .is_none_or(|receipt| receipt.capture_generation.is_none());
+        let tun = payload.receipt.as_ref().is_none_or(|receipt| {
+            receipt.capture_generation.is_none() && !receipt.loopback_ingress
+        });
         validation
             .validate_candidate(&live_yaml(yaml, "rule", tun)?, runtime, private)
             .await?;
@@ -177,7 +239,6 @@ pub(super) fn live_yaml(raw: &str, mode: &str, tun: bool) -> Result<String> {
     rule_sets::emit_payload(&yaml, managed)
 }
 
-#[cfg(any(windows, test))]
 pub(super) fn normalize_windows_win32_path(path: &str) -> Result<String> {
     let trimmed = path.trim();
     let converted = if let Some(unc) = trimmed.strip_prefix(r"\\?\UNC\") {
@@ -360,6 +421,53 @@ fn revision(rules: &[Rule], default_outbound: &DefaultOutbound) -> Result<String
     Ok(peko_client_core::file_hash::hex(Sha256::digest(bytes)))
 }
 
+fn effective_applied_revision(
+    rules: &[Rule],
+    default_outbound: &DefaultOutbound,
+    browser_site_rules: &[BrowserSiteRule],
+    pipeline_order: RoutingPipelineOrder,
+) -> Result<String> {
+    let enabled_app_sites: Vec<&BrowserSiteRule> = browser_site_rules
+        .iter()
+        .filter(|rule| {
+            rule.enabled
+                && matches!(&rule.scope, SiteRuleScope::App { app } if !app.trim().is_empty())
+        })
+        .collect();
+    let bytes = serde_json::to_vec(&(rules, default_outbound, enabled_app_sites, pipeline_order))?;
+    Ok(peko_client_core::file_hash::hex(Sha256::digest(bytes)))
+}
+
+async fn probe_loopback_ingress_binary(core: &Path) -> Option<bool> {
+    if !core.is_file() {
+        return None;
+    }
+    let mut command = Engine::validation_for_core(core);
+    command
+        .arg("--capabilities")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = command.spawn().ok()?;
+    let stdout = child.stdout.take()?;
+    let stderr = child.stderr.take()?;
+    let (status, out_bytes, _) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::try_join!(child.wait(), capture_output(stdout), capture_output(stderr))
+    })
+    .await
+    .ok()?
+    .ok()?;
+    if !status.success() {
+        return Some(false);
+    }
+    let parsed: VersionCapabilities = serde_json::from_slice(&out_bytes).ok()?;
+    Some(
+        parsed
+            .capabilities
+            .iter()
+            .any(|cap| cap == CAPABILITY_LOCAL_APP_LOOPBACK_INGRESS),
+    )
+}
+
 pub(crate) fn load_secondary_profiles(
     store: &Store,
     profiles: Option<&[Profile]>,
@@ -409,11 +517,79 @@ impl Engine {
         None
     }
 
+    pub fn loopback_ingress_supported(&self) -> bool {
+        self.runtime_receipt
+            .lock()
+            .expect("runtime config receipt")
+            .loopback_ingress_supported
+    }
+
+    pub(super) fn set_loopback_ingress_supported(&self, supported: bool) {
+        self.runtime_receipt
+            .lock()
+            .expect("runtime config receipt")
+            .loopback_ingress_supported = supported;
+    }
+
+    pub(super) fn update_loopback_ingress_from_capabilities(
+        &self,
+        caps: &VersionCapabilities,
+    ) -> bool {
+        let supported = caps
+            .capabilities
+            .iter()
+            .any(|cap| cap == CAPABILITY_LOCAL_APP_LOOPBACK_INGRESS);
+        self.set_loopback_ingress_supported(supported);
+        supported
+    }
+
+    pub(super) async fn refresh_loopback_ingress_from_binary(&self) -> bool {
+        let core = match self.core() {
+            Ok(path) => path,
+            Err(_) => return self.loopback_ingress_supported(),
+        };
+        let Ok(meta) = std::fs::metadata(&core) else {
+            return self.loopback_ingress_supported();
+        };
+        let len = meta.len();
+        let (mtime_secs, mtime_nanos) = meta
+            .modified()
+            .ok()
+            .and_then(|ts| ts.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or((0, 0), |dur| (dur.as_secs(), dur.subsec_nanos()));
+        {
+            let mut state = self.runtime_receipt.lock().expect("runtime config receipt");
+            if let Some((cached_path, cached_len, cached_secs, cached_nanos, cached_supported)) =
+                &state.probed_binary
+                && *cached_path == core
+                && *cached_len == len
+                && *cached_secs == mtime_secs
+                && *cached_nanos == mtime_nanos
+            {
+                let supported = *cached_supported;
+                state.loopback_ingress_supported = supported;
+                return supported;
+            }
+        }
+        if let Some(supported) = probe_loopback_ingress_binary(&core).await {
+            let mut state = self.runtime_receipt.lock().expect("runtime config receipt");
+            state.loopback_ingress_supported = supported;
+            state.probed_binary = Some((core, len, mtime_secs, mtime_nanos, supported));
+            supported
+        } else {
+            self.loopback_ingress_supported()
+        }
+    }
+
     pub(super) fn desktop_rule_ingress(&self) -> RuleIngress {
         if let Some(generation) = self.managed_capture_generation() {
             RuleIngress::Capture(generation)
         } else if self.desktop_qualified() {
-            RuleIngress::Tun
+            if self.loopback_ingress_supported() {
+                RuleIngress::TunAndLoopback
+            } else {
+                RuleIngress::Tun
+            }
         } else {
             RuleIngress::Unavailable
         }
@@ -423,11 +599,15 @@ impl Engine {
         self.runtime_receipt
             .lock()
             .expect("runtime config receipt")
+            .receipt
             .clone()
     }
 
     pub(super) fn set_runtime_receipt(&self, receipt: Option<RuntimeReceipt>) {
-        *self.runtime_receipt.lock().expect("runtime config receipt") = receipt;
+        self.runtime_receipt
+            .lock()
+            .expect("runtime config receipt")
+            .receipt = receipt;
     }
 
     pub(super) fn desktop_qualified(&self) -> bool {
@@ -445,9 +625,10 @@ impl Engine {
         tun: bool,
     ) -> Result<bool> {
         let managed = self.managed_capture_generation().is_some();
+        let loopback = !managed && self.desktop_qualified() && self.loopback_ingress_supported();
         if !(self.desktop_qualified() || managed)
             || self.settings.claude_protection.is_some()
-            || tun == managed
+            || (!loopback && tun == managed)
             || !mode.eq_ignore_ascii_case("rule")
             || (current.mode.eq_ignore_ascii_case("rule") && current.tun.enable == tun)
         {
@@ -465,6 +646,7 @@ impl Engine {
             .is_some_and(|receipt| receipt.rules.is_none())
             && eff_rules.is_empty()
             && eff_default.is_none()
+            && !has_enabled_app_scoped_site_rules(&self.settings)
         {
             return Ok(false);
         }
@@ -605,11 +787,13 @@ impl Engine {
                 self.remote_desktop_documents,
                 "请更新桌面后台以管理应用规则"
             );
-            return remote
+            let doc: DesktopApplicationRulesDocument = remote
                 .request(ControlCommand::DesktopApplicationRulesDocument {
                     profile: profile.into(),
                 })
-                .await;
+                .await?;
+            self.set_loopback_ingress_supported(doc.loopback_ingress_supported);
+            return Ok(doc);
         }
         let is_global = profile == rules::GLOBAL_PROFILE_ID;
         let base_profile_id = if is_global {
@@ -639,6 +823,16 @@ impl Engine {
         let rules_revision = revision(&rules, &default_outbound)?;
         let source_digest = digest(&raw);
         let capture_generation = self.managed_capture_generation();
+        if self.running() {
+            if let Ok(caps) = self.api.version_capabilities().await {
+                self.update_loopback_ingress_from_capabilities(&caps);
+            }
+        } else if !self.has_test_desktop() {
+            self.refresh_loopback_ingress_from_binary().await;
+        }
+        let (pinned_site_rules_count, global_site_rules_count, app_site_rules_count) =
+            site_rule_scope_counts(&self.settings.browser_site_rules);
+        let loopback_ingress_supported = self.loopback_ingress_supported();
         let active_matches = if is_global {
             self.settings.active_profile.is_some()
         } else {
@@ -655,16 +849,24 @@ impl Engine {
         } else {
             let active_id = self.settings.active_profile.as_deref().unwrap_or(profile);
             let live: ConfigStatus = self.api.get("configs").await?;
-            if live.tun.enable == capture_generation.is_some() {
+            let require_tun = capture_generation.is_some() || !loopback_ingress_supported;
+            if require_tun && live.tun.enable == capture_generation.is_some() {
                 Status::TunRequired
             } else if !live.mode.eq_ignore_ascii_case("rule") {
                 Status::RuleModeRequired
-            } else if rules.is_empty() && default_outbound.is_follow() {
+            } else if rules.is_empty() && default_outbound.is_follow() && app_site_rules_count == 0
+            {
                 Status::NoRules
             } else {
                 let (eff_rules, eff_default) =
                     rules::effective_rules_and_default(&self.settings, active_id);
-                let eff_revision = revision(&eff_rules, &eff_default.unwrap_or_default())?;
+                let eff_revision = effective_applied_revision(
+                    &eff_rules,
+                    &eff_default.unwrap_or_default(),
+                    &self.settings.browser_site_rules,
+                    self.settings.routing_pipeline_order,
+                )?;
+                let expect_loopback = capture_generation.is_none() && loopback_ingress_supported;
                 if !self
                     .runtime_receipt()
                     .and_then(|receipt| receipt.rules)
@@ -673,6 +875,7 @@ impl Engine {
                             && r.source_digest == source_digest
                             && r.rules_revision == eff_revision
                             && r.capture_generation == capture_generation
+                            && r.loopback_ingress == expect_loopback
                     })
                 {
                     Status::RuntimeUnconfirmed
@@ -710,6 +913,11 @@ impl Engine {
             default_route_mode: default_outbound.route_mode,
             targets: rules::targets_with_context(&raw, lb_groups, &secondary_views)?,
             status,
+            loopback_ingress_supported,
+            routing_pipeline_order: self.settings.routing_pipeline_order,
+            pinned_site_rules_count,
+            global_site_rules_count,
+            app_site_rules_count,
         })
     }
 
@@ -865,6 +1073,15 @@ impl Engine {
             default_reject_missing: normalized_default.reject_missing,
             default_route_mode: normalized_default.route_mode,
         };
+        let active_profile_before = self.settings.active_profile.clone();
+        let active_affected = active_profile_before
+            .as_deref()
+            .is_some_and(|active| is_global || active == id);
+        let prev_effective = active_profile_before
+            .as_deref()
+            .filter(|_| active_affected)
+            .map(|active| rules::effective_rules_and_default(&self.settings, active));
+        let close_connections = change.close_connections;
         let mut settings = self.settings.clone();
         if change.rules.is_empty() {
             settings.desktop_application_rules.remove(id);
@@ -907,7 +1124,331 @@ impl Engine {
         }
         self.settings = settings;
         self.invalidate_views();
+        if self.running()
+            && close_connections
+            && let Some((old_eff_rules, old_eff_default)) = prev_effective
+            && let Some(active) = active_profile_before.as_deref()
+        {
+            let (new_eff_rules, new_eff_default) =
+                rules::effective_rules_and_default(&self.settings, active);
+            self.close_affected_application_connections(
+                &old_eff_rules,
+                old_eff_default.as_ref(),
+                &new_eff_rules,
+                new_eff_default.as_ref(),
+            )
+            .await;
+        }
         Ok(Some(receipt))
+    }
+
+    pub(super) async fn close_affected_application_connections(
+        &self,
+        old_rules: &[Rule],
+        old_default: Option<&DefaultOutbound>,
+        new_rules: &[Rule],
+        new_default: Option<&DefaultOutbound>,
+    ) {
+        let old_norm = old_default.cloned().unwrap_or_default();
+        let new_norm = new_default.cloned().unwrap_or_default();
+        let default_changed = old_norm != new_norm;
+        let changed_rules = changed_desktop_rules(old_rules, new_rules);
+        if !default_changed && changed_rules.is_empty() {
+            return;
+        }
+        let Ok(conns) = self.api.get::<Connections>("connections").await else {
+            return;
+        };
+        for conn in conns.connections {
+            let affected = default_changed
+                || changed_rules
+                    .iter()
+                    .any(|rule| rule_matches_connection(rule, &conn.metadata));
+            if affected {
+                let _ = self.api.close_connection(&conn.id).await;
+            }
+        }
+    }
+
+    pub(super) async fn close_connections_for_pipeline_order_change(
+        &self,
+        old_order: RoutingPipelineOrder,
+        new_order: RoutingPipelineOrder,
+    ) {
+        if !self.running() || old_order == new_order {
+            return;
+        }
+        let Ok(conns) = self.api.get::<Connections>("connections").await else {
+            return;
+        };
+        let (eff_rules, eff_default) = self.settings.active_profile.as_deref().map_or_else(
+            || (Vec::new(), None),
+            |id| rules::effective_rules_and_default(&self.settings, id),
+        );
+        let default_competes_with_global = eff_default.as_ref().is_some_and(|d| !d.is_follow())
+            && (old_order == RoutingPipelineOrder::AppDefaultBeforeGlobalSite
+                || new_order == RoutingPipelineOrder::AppDefaultBeforeGlobalSite);
+        let enabled_app_names: Vec<&str> = self
+            .settings
+            .browser_site_rules
+            .iter()
+            .filter_map(|rule| match (rule.enabled, &rule.scope) {
+                (true, SiteRuleScope::App { app }) => {
+                    let trimmed = app.trim();
+                    (!trimmed.is_empty()).then_some(trimmed)
+                }
+                _ => None,
+            })
+            .collect();
+        let global_site_raws: Vec<&str> = self
+            .settings
+            .browser_site_rules
+            .iter()
+            .filter(|rule| rule.enabled && matches!(rule.scope, SiteRuleScope::Global))
+            .map(|rule| rule.rule.as_str())
+            .collect();
+        for conn in conns.connections {
+            let host = connection_effective_host(&conn);
+            let affected = default_competes_with_global
+                || eff_rules
+                    .iter()
+                    .any(|rule| rule_matches_connection(rule, &conn.metadata))
+                || enabled_app_names
+                    .iter()
+                    .any(|app| connection_matches_app_scope(&conn.metadata, app))
+                || (!host.is_empty()
+                    && global_site_raws
+                        .iter()
+                        .any(|raw| rule_matches_connection_host(raw, host)));
+            if affected {
+                let _ = self.api.close_connection(&conn.id).await;
+            }
+        }
+    }
+}
+
+fn is_windows_style_path(path: &str) -> bool {
+    let trimmed = path.trim();
+    trimmed.starts_with(r"\\")
+        || matches!(
+            trimmed.as_bytes(),
+            [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic()
+        )
+}
+
+fn canonicalize_if_possible(path: &str) -> String {
+    let p = Path::new(path);
+    if let Ok(canon) = std::fs::canonicalize(p) {
+        return canon.to_string_lossy().into_owned();
+    }
+    if let (Some(parent), Some(name)) = (p.parent(), p.file_name())
+        && let Ok(canon_parent) = std::fs::canonicalize(parent)
+    {
+        return canon_parent.join(name).to_string_lossy().into_owned();
+    }
+    path.to_owned()
+}
+
+fn normalize_path_for_compare(path: &str) -> String {
+    let trimmed = path.trim();
+    if is_windows_style_path(trimmed) {
+        let converted = normalize_windows_win32_path(trimmed).unwrap_or_else(|_| {
+            trimmed
+                .strip_prefix(r"\\?\")
+                .unwrap_or(trimmed)
+                .replace('/', r"\")
+        });
+        let trimmed_sep = converted.trim_end_matches('\\');
+        if trimmed_sep.is_empty() {
+            converted.to_ascii_lowercase()
+        } else {
+            trimmed_sep.to_ascii_lowercase()
+        }
+    } else if trimmed == "/" {
+        "/".to_owned()
+    } else {
+        let resolved = canonicalize_if_possible(trimmed);
+        let normalized = resolved.trim_end_matches('/');
+        if cfg!(target_os = "macos") {
+            normalized.to_ascii_lowercase()
+        } else {
+            normalized.to_owned()
+        }
+    }
+}
+
+fn strip_app_suffix(segment: &str) -> Option<&str> {
+    if segment.len() > 4 && segment.as_bytes()[segment.len() - 4..].eq_ignore_ascii_case(b".app") {
+        Some(&segment[..segment.len() - 4])
+    } else {
+        None
+    }
+}
+
+fn name_matches_app(candidate: &str, app: &str, app_stem: &str) -> bool {
+    let trimmed = candidate.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if trimmed.eq_ignore_ascii_case(app) || trimmed.eq_ignore_ascii_case(app_stem) {
+        return true;
+    }
+    strip_app_suffix(trimmed)
+        .is_some_and(|stem| stem.eq_ignore_ascii_case(app) || stem.eq_ignore_ascii_case(app_stem))
+}
+
+pub(crate) fn connection_matches_app_scope(metadata: &Metadata, app: &str) -> bool {
+    let app = app.trim();
+    if app.is_empty() {
+        return false;
+    }
+    let app_stem = strip_app_suffix(app).unwrap_or(app);
+    if name_matches_app(metadata.process.as_ref(), app, app_stem) {
+        return true;
+    }
+    if !metadata.process_path.trim().is_empty() {
+        let image = rules::image_name(&metadata.process_path);
+        if name_matches_app(image, app, app_stem) {
+            return true;
+        }
+        if rules::macos_app_bundle_name(&metadata.process_path)
+            .is_some_and(|bundle| name_matches_app(bundle, app, app_stem))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+pub(super) fn connection_effective_host(conn: &Connection) -> &str {
+    if !conn.metadata.host.is_empty() {
+        conn.metadata.host.as_ref()
+    } else if !conn.metadata.sniff_host.is_empty() {
+        conn.metadata.sniff_host.as_ref()
+    } else {
+        conn.metadata.destination_ip.as_ref()
+    }
+}
+
+fn rule_matcher_identity(rule: &Rule) -> (u8, String) {
+    match rule.match_mode {
+        rules::MatchMode::ExactPath => (0, normalize_path_for_compare(&rule.image_path)),
+        rules::MatchMode::DirectoryImage => {
+            let dir = rule
+                .match_directory
+                .as_deref()
+                .map(normalize_path_for_compare)
+                .unwrap_or_default();
+            let img = rules::image_name(&rule.image_path).to_ascii_lowercase();
+            (1, format!("{dir}\0{img}"))
+        }
+        rules::MatchMode::ProcessName => {
+            (2, rules::image_name(&rule.image_path).to_ascii_lowercase())
+        }
+    }
+}
+
+fn rule_routing_equal(left: &Rule, right: &Rule) -> bool {
+    left.match_mode == right.match_mode
+        && left.image_path == right.image_path
+        && left.match_directory == right.match_directory
+        && left.target == right.target
+        && left.reject_missing == right.reject_missing
+        && left.route_mode == right.route_mode
+        && left.custom_rules == right.custom_rules
+}
+
+fn changed_desktop_rules<'a>(old_rules: &'a [Rule], new_rules: &'a [Rule]) -> Vec<&'a Rule> {
+    let old_map: BTreeMap<(u8, String), &Rule> = old_rules
+        .iter()
+        .map(|rule| (rule_matcher_identity(rule), rule))
+        .collect();
+    let new_map: BTreeMap<(u8, String), &Rule> = new_rules
+        .iter()
+        .map(|rule| (rule_matcher_identity(rule), rule))
+        .collect();
+    let mut changed = Vec::new();
+    for (key, old_rule) in &old_map {
+        match new_map.get(key) {
+            None => changed.push(*old_rule),
+            Some(new_rule) if !rule_routing_equal(old_rule, new_rule) => {
+                changed.push(*new_rule);
+            }
+            Some(_) => {}
+        }
+    }
+    for (key, new_rule) in &new_map {
+        if !old_map.contains_key(key) {
+            changed.push(*new_rule);
+        }
+    }
+    changed
+}
+
+pub(super) fn rule_matches_connection(rule: &Rule, metadata: &Metadata) -> bool {
+    match rule.match_mode {
+        rules::MatchMode::ExactPath => {
+            let proc_path = metadata.process_path.trim();
+            if proc_path.is_empty() {
+                if let Some(bundle) = rules::macos_app_bundle_name(&rule.image_path) {
+                    return connection_matches_app_scope(metadata, bundle);
+                }
+                return false;
+            }
+            let norm_proc = normalize_path_for_compare(proc_path);
+            let norm_rule = normalize_path_for_compare(&rule.image_path);
+            if norm_proc == norm_rule {
+                return true;
+            }
+            if strip_app_suffix(&norm_rule).is_some() {
+                return norm_proc.starts_with(&format!("{norm_rule}/"));
+            }
+            false
+        }
+        rules::MatchMode::DirectoryImage => {
+            let proc_path = metadata.process_path.trim();
+            if proc_path.is_empty() {
+                return false;
+            }
+            let Some(dir) = rule.match_directory.as_deref() else {
+                return false;
+            };
+            let norm_dir = normalize_path_for_compare(dir);
+            let norm_proc = normalize_path_for_compare(proc_path);
+            let proc_img = rules::image_name(proc_path);
+            let rule_img = rules::image_name(&rule.image_path);
+            let name_matches = if is_windows_style_path(dir)
+                || is_windows_style_path(proc_path)
+                || cfg!(target_os = "macos")
+            {
+                proc_img.eq_ignore_ascii_case(rule_img)
+            } else {
+                proc_img == rule_img
+            };
+            if !name_matches {
+                return false;
+            }
+            let sep = if is_windows_style_path(&norm_dir) || is_windows_style_path(&norm_proc) {
+                '\\'
+            } else {
+                '/'
+            };
+            norm_proc == norm_dir || norm_proc.starts_with(&format!("{norm_dir}{sep}"))
+        }
+        rules::MatchMode::ProcessName => {
+            if !metadata.process.trim().is_empty()
+                && rules::rule_matches_browser_scope(rule, metadata.process.as_ref())
+            {
+                return true;
+            }
+            let proc_path = metadata.process_path.trim();
+            if proc_path.is_empty() {
+                return false;
+            }
+            rules::rule_matches_browser_scope(rule, rules::image_name(proc_path))
+                || rules::macos_app_bundle_name(proc_path)
+                    .is_some_and(|bundle| rules::rule_matches_browser_scope(rule, bundle))
+        }
     }
 }
 

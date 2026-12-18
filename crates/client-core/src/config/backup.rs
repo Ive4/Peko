@@ -199,6 +199,11 @@ pub struct PortableSettings {
         deserialize_with = "deserialize_bounded_vec::<_, _, CUSTOM_RULE_LIMIT>"
     )]
     pub browser_site_rules: Vec<BrowserSiteRule>,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::rule_manager::RoutingPipelineOrder::is_default"
+    )]
+    pub routing_pipeline_order: crate::rule_manager::RoutingPipelineOrder,
 }
 
 impl PortableSnapshot {
@@ -289,6 +294,7 @@ impl From<&Settings> for PortableSettings {
             traffic_stats_record_hosts: settings.traffic_stats_record_hosts,
             traffic_stats_record_apps: settings.traffic_stats_record_apps,
             browser_site_rules: settings.browser_site_rules.clone(),
+            routing_pipeline_order: settings.routing_pipeline_order,
         }
     }
 }
@@ -334,6 +340,7 @@ impl PortableSettings {
         settings
             .browser_site_rules
             .clone_from(&self.browser_site_rules);
+        settings.routing_pipeline_order = self.routing_pipeline_order;
     }
 
     fn validate(&self) -> Result<()> {
@@ -1220,6 +1227,7 @@ mod tests {
                 rule: "DOMAIN-SUFFIX,github.com,DIRECT".into(),
                 enabled: true,
                 target: None,
+                scope: crate::rule_manager::SiteRuleScope::Global,
             }],
             ..Settings::default()
         };
@@ -1249,6 +1257,76 @@ mod tests {
             settings.browser_site_rules
         );
         assert!(plan.affects_profile(&Settings::default(), &profile));
+        assert!(!plan.affects_profile(&settings, &profile));
+    }
+
+    #[test]
+    fn backup_round_trips_routing_pipeline_order_and_scoped_site_rules() {
+        use crate::rule_manager::{RoutingPipelineOrder, SiteRuleScope};
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().into()).unwrap();
+        let default_manifest =
+            serde_json::to_value(PortableSettings::from(&Settings::default())).unwrap();
+        assert!(default_manifest.get("routing_pipeline_order").is_none());
+
+        let settings = Settings {
+            routing_pipeline_order: RoutingPipelineOrder::GlobalSiteBeforeAppSite,
+            browser_site_rules: vec![
+                BrowserSiteRule {
+                    id: Uuid::from_u128(101).to_string(),
+                    rule: "DOMAIN,pin.example,DIRECT".into(),
+                    enabled: true,
+                    target: None,
+                    scope: SiteRuleScope::Pinned,
+                },
+                BrowserSiteRule {
+                    id: Uuid::from_u128(102).to_string(),
+                    rule: "DOMAIN,app.example,REJECT".into(),
+                    enabled: true,
+                    target: None,
+                    scope: SiteRuleScope::App {
+                        app: "Google Chrome".into(),
+                    },
+                },
+            ],
+            ..Settings::default()
+        };
+        let snapshot = PortableSnapshot::from_store(&store, &settings).unwrap();
+        let mut archive = Cursor::new(Vec::new());
+        write_zip(&mut archive, &snapshot).unwrap();
+        let decoded = read_zip(&mut archive).unwrap();
+        let plan = RestorePlan::new(
+            decoded,
+            RestoreScope::PortableSettingsAndProfiles,
+            &Settings::default(),
+            &[],
+            1,
+        )
+        .unwrap();
+        assert_eq!(
+            plan.settings.routing_pipeline_order,
+            RoutingPipelineOrder::GlobalSiteBeforeAppSite
+        );
+        assert_eq!(
+            plan.settings.browser_site_rules,
+            settings.browser_site_rules
+        );
+
+        let profile = crate::config::Profile {
+            id: FIRST_ID.into(),
+            name: "Fixture".into(),
+            source: "https://example.invalid".into(),
+            updated: 1,
+            usage: None,
+            builtin: false,
+            age_secret_key: None,
+        };
+        let only_order_diff = Settings {
+            browser_site_rules: settings.browser_site_rules.clone(),
+            ..Settings::default()
+        };
+        assert!(plan.affects_profile(&only_order_diff, &profile));
         assert!(!plan.affects_profile(&settings, &profile));
     }
 

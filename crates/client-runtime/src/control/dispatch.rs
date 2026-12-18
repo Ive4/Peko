@@ -445,8 +445,12 @@ fn dispatch_unlocked_queries<'a>(
                 host,
                 url,
                 sub_hosts,
+                caller_app,
             } => json_payload(
-                Box::pin(super::browser::inspect(shared, owner, host, url, sub_hosts)).await?,
+                Box::pin(super::browser::inspect(
+                    shared, owner, host, url, sub_hosts, caller_app,
+                ))
+                .await?,
             ),
             _ => unreachable!("unexpected command in dispatch_unlocked_queries"),
         }
@@ -640,6 +644,7 @@ async fn dispatch_locked_inner(
             | Command::Mode { .. }
             | Command::Proxy { .. }
             | Command::ProxySelection { .. }
+            | Command::SetRoutingPipelineOrder { .. }
             | Command::ApplicationCapture { .. }
             | Command::Protect { .. }
             | Command::Delay { .. }
@@ -760,6 +765,9 @@ async fn dispatch_locked_inner(
         }
         Command::DesktopApplicationRules { change } => {
             return json_payload(engine.save_desktop_application_rules(change).await?);
+        }
+        Command::SetRoutingPipelineOrder { order } => {
+            engine.set_routing_pipeline_order(order).await?;
         }
         Command::ListRunningProcesses => {
             return json_payload(engine.list_running_processes().await?);
@@ -1019,6 +1027,8 @@ async fn dispatch_locked_inner(
             policy,
             target,
             close_connections,
+            scope,
+            caller_app,
         } => {
             drop(engine);
             return json_payload(
@@ -1029,6 +1039,8 @@ async fn dispatch_locked_inner(
                     policy,
                     target,
                     close_connections,
+                    scope,
+                    caller_app,
                 ))
                 .await?,
             );

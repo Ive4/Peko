@@ -774,6 +774,8 @@ pub struct Metadata {
     pub network: Network,
     #[serde(default)]
     pub process: Text,
+    #[serde(default, alias = "processPath", deserialize_with = "null_default")]
+    pub process_path: String,
 }
 
 fn destination_port<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Text, D::Error> {
@@ -4098,5 +4100,36 @@ rules: ['MATCH,group']\n";
         assert_eq!(response_status(&server_err), Some(500));
 
         server.await.unwrap();
+    }
+
+    #[test]
+    fn connection_metadata_parses_process_path_aliases_and_defaults() {
+        let legacy: Metadata =
+            serde_json::from_str(r#"{"host":"a.test","process":"chrome"}"#).unwrap();
+        assert_eq!(legacy.process.as_str(), "chrome");
+        assert_eq!(legacy.process_path, "");
+
+        let null_path: Metadata =
+            serde_json::from_str(r#"{"host":"a.test","processPath":null}"#).unwrap();
+        assert_eq!(null_path.process_path, "");
+
+        let camel: Metadata = serde_json::from_str(
+            r#"{"host":"a.test","process":"chrome","processPath":"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            camel.process_path,
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+        );
+
+        let snake: Metadata = serde_json::from_str(
+            r#"{"host":"a.test","process":"chrome.exe","process_path":"C:\\Apps\\chrome.exe"}"#,
+        )
+        .unwrap();
+        assert_eq!(snake.process_path, r"C:\Apps\chrome.exe");
+
+        let round_trip: Metadata =
+            serde_json::from_str(&serde_json::to_string(&snake).unwrap()).unwrap();
+        assert_eq!(round_trip.process_path, r"C:\Apps\chrome.exe");
     }
 }

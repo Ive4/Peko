@@ -372,6 +372,7 @@ enum Message {
     FilePickStarted(desktop_view::Picker, FilePickSession),
     ApplicationRules(application_rules_view::Event),
     ApplicationRulesLoaded(u64, application_rules_view::ReadResult),
+    ApplicationRulesOverridePrependCount(u64, usize),
     RunningProcessesLoaded(u64, Result<Vec<peko::engine::RunningProcess>, String>),
     ConnectionRouteApp(String),
     ProxySubFilter(String),
@@ -725,6 +726,8 @@ struct App {
     mac_reopen_ready: bool,
     #[cfg(target_os = "macos")]
     last_mac_dock_status: Option<peko::icons::Status>,
+    #[cfg(target_os = "macos")]
+    last_mac_tray_visual: Option<peko::icons::TrayVisual>,
     site_queue: VecDeque<String>,
     interval_input: String,
     subscription_interval_input: String,
@@ -890,33 +893,47 @@ impl App {
         created: anyhow::Result<Engine>,
         mut tray_startup: Option<tray::Startup>,
     ) -> Self {
-        let (engine, settings, profiles, geo_status, application_capture, notice, error) =
-            match created {
-                Ok(engine) => {
-                    let settings = engine.settings.clone();
-                    let profiles = engine.profiles.clone();
-                    let geo_status = engine.geo_manifest.display_status();
-                    let application_capture = engine.application_capture_state();
-                    (
-                        Some(Arc::new(Mutex::new(engine))),
-                        settings,
-                        profiles,
-                        geo_status,
-                        application_capture,
-                        "内核与 Geo 数据已就绪，正在自动启动当前配置…".into(),
-                        false,
-                    )
-                }
-                Err(e) => (
-                    None,
-                    Settings::default(),
-                    vec![],
-                    String::new(),
-                    None,
-                    format!("初始化失败：{e:#}"),
-                    true,
-                ),
-            };
+        let (
+            engine,
+            settings,
+            profiles,
+            geo_status,
+            application_capture,
+            application_rules,
+            notice,
+            error,
+        ) = match created {
+            Ok(engine) => {
+                let settings = engine.settings.clone();
+                let profiles = engine.profiles.clone();
+                let geo_status = engine.geo_manifest.display_status();
+                let application_capture = engine.application_capture_state();
+                let mut application_rules = application_rules_view::State::default();
+                application_rules.loopback_ingress_supported = engine.loopback_ingress_supported();
+                application_rules.override_prepend_rules_count =
+                    application_rules_view::active_override_prepend_count(&engine);
+                (
+                    Some(Arc::new(Mutex::new(engine))),
+                    settings,
+                    profiles,
+                    geo_status,
+                    application_capture,
+                    application_rules,
+                    "内核与 Geo 数据已就绪，正在自动启动当前配置…".into(),
+                    false,
+                )
+            }
+            Err(e) => (
+                None,
+                Settings::default(),
+                vec![],
+                String::new(),
+                None,
+                application_rules_view::State::default(),
+                format!("初始化失败：{e:#}"),
+                true,
+            ),
+        };
         let mut tray_startup_report = serde_json::Value::Null;
         let (tray, tray_failure, notice, error) =
             match tray_startup.as_ref().and_then(tray::Startup::poll) {
@@ -956,7 +973,7 @@ impl App {
             backup_busy: false,
             backup_action: "",
             backup_receipt: None,
-            application_rules: application_rules_view::State::default(),
+            application_rules,
             proxy_sub_filter: String::new(),
             application_capture: application_capture_view::State::with_latest(application_capture),
             theme_pack_revision: 0,
@@ -1079,6 +1096,8 @@ impl App {
             mac_reopen_ready: false,
             #[cfg(target_os = "macos")]
             last_mac_dock_status: None,
+            #[cfg(target_os = "macos")]
+            last_mac_tray_visual: None,
             site_queue: VecDeque::new(),
             site_results: vec![],
             site_category: CategoryFilter::All,
@@ -1168,6 +1187,7 @@ impl App {
             | Action::Ipv6(_)
             | Action::Udp(_)
             | Action::SubscriptionGroupConflict(_)
+            | Action::RoutingPipelineOrder(_)
             | Action::LogLevel(_)
             | Action::TrafficStatsEnabled(_)
             | Action::TrafficStatsRecordHosts(_)
@@ -1509,6 +1529,7 @@ impl App {
                 | Action::ProxyMode(_)
                 | Action::ToggleProxy(_)
                 | Action::Select(_, _)
+                | Action::RoutingPipelineOrder(_)
         ) {
             self.reset_network_results();
             self.invalidate_connection_view();
@@ -1667,6 +1688,21 @@ impl App {
         )
     }
 
+    #[cfg(target_os = "macos")]
+    fn tray_visual(&self) -> peko::icons::TrayVisual {
+        let (starting, reloading, protected, error) = self.tray_activity();
+        peko::icons::tray_visual_from_state(
+            self.snapshot.running,
+            starting,
+            reloading,
+            self.snapshot.system_proxy,
+            self.snapshot.tun,
+            self.snapshot.pac,
+            protected,
+            error,
+        )
+    }
+
     fn update(&mut self, message: Message) -> Task<Message> {
         let startup_source = match &message {
             Message::ShowWindow(_) => "show_window",
@@ -1698,13 +1734,21 @@ impl App {
         let task = self.update_message(message);
         self.sync_tray_activity();
         #[cfg(target_os = "macos")]
-        let dock_status = {
+        let (dock_status, tray_visual_changed) = {
             let next = self.brand_status();
             let changed = self.last_mac_dock_status != Some(next);
             if changed {
                 self.last_mac_dock_status = Some(next);
             }
-            (changed && !pump).then_some(next)
+            let next_visual = self.tray_visual();
+            let visual_changed = self.last_mac_tray_visual != Some(next_visual);
+            if visual_changed {
+                self.last_mac_tray_visual = Some(next_visual);
+            }
+            (
+                (changed && !pump).then_some(next),
+                visual_changed && !pump && self.tray.is_some(),
+            )
         };
         self.trace_startup(startup_source);
         let task = if observe_network {
@@ -1722,6 +1766,7 @@ impl App {
         if pump {
             let status = self.brand_status();
             self.last_mac_dock_status = Some(status);
+            self.last_mac_tray_visual = Some(self.tray_visual());
             return Task::batch([
                 task,
                 desktop_runtime::native::call(move |_| {
@@ -1732,11 +1777,16 @@ impl App {
             ]);
         }
         #[cfg(target_os = "macos")]
-        if let Some(status) = dock_status {
+        if dock_status.is_some() || tray_visual_changed {
             return Task::batch([
                 task,
                 desktop_runtime::native::call(move |_| {
-                    mac_desktop::sync_dock_icon(status);
+                    if tray_visual_changed {
+                        tray::pump();
+                    }
+                    if let Some(status) = dock_status {
+                        mac_desktop::sync_dock_icon(status);
+                    }
                 })
                 .discard(),
             ]);
@@ -1796,6 +1846,11 @@ impl App {
             Message::ApplicationRules(event) => return self.application_rules_event(event),
             Message::ApplicationRulesLoaded(request, result) => {
                 self.finish_application_rules_read(request, result)
+            }
+            Message::ApplicationRulesOverridePrependCount(request, count) => {
+                if self.application_rules.request == request {
+                    self.application_rules.override_prepend_rules_count = count;
+                }
             }
             Message::RunningProcessesLoaded(request, result) => {
                 self.finish_running_processes_read(request, result)
@@ -1991,6 +2046,10 @@ impl App {
                                 self.updates.reset_channel();
                             }
                             self.settings = engine.settings.clone();
+                            self.application_rules.loopback_ingress_supported =
+                                engine.loopback_ingress_supported();
+                            self.application_rules.override_prepend_rules_count =
+                                application_rules_view::active_override_prepend_count(&engine);
                             self.presentation_language = self.settings.language.resolve_desktop();
                             if let Some(tray) = &self.tray {
                                 tray.update(&self.snapshot, self.presentation_language);
@@ -3827,7 +3886,22 @@ impl App {
                     || self.settings.traffic_stats_record_apps
                         != reply.settings.traffic_stats_record_apps
                     || self.snapshot.running != reply.running;
+                let override_context_changed = self.settings.global_override_enabled
+                    != reply.settings.global_override_enabled
+                    || self.settings.active_profile != reply.settings.active_profile;
                 self.settings = reply.settings;
+                if let Some(engine) = self.engine.as_ref().and_then(|e| e.try_lock().ok()) {
+                    self.application_rules.loopback_ingress_supported =
+                        engine.loopback_ingress_supported();
+                    if !self.settings.global_override_enabled {
+                        self.application_rules.override_prepend_rules_count = 0;
+                    } else if override_context_changed {
+                        self.application_rules.override_prepend_rules_count =
+                            application_rules_view::active_override_prepend_count(&engine);
+                    }
+                } else if !self.settings.global_override_enabled {
+                    self.application_rules.override_prepend_rules_count = 0;
+                }
                 if !self.settings.traffic_stats_enabled {
                     self.traffic.detail = None;
                 }

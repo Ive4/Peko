@@ -9,6 +9,8 @@ use tray_icon::{
     Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent,
     menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, Submenu},
 };
+#[cfg(target_os = "macos")]
+mod mac_render;
 mod startup_diagnostics;
 
 const NATIVE_START_TIMEOUT: Duration =
@@ -203,7 +205,7 @@ impl State {
         }
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    #[cfg(test)]
     fn status(&self) -> crate::icons::Status {
         crate::icons::status_from_state(
             self.running,
@@ -215,7 +217,6 @@ impl State {
         )
     }
 
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     fn visual(&self) -> crate::icons::TrayVisual {
         crate::icons::tray_visual_from_state(
             self.running,
@@ -241,9 +242,9 @@ fn tray_icon(visual: crate::icons::TrayVisual) -> Icon {
 }
 
 #[cfg(target_os = "macos")]
-fn mac_tray_icon(status: crate::icons::Status, frame: usize) -> Icon {
+fn mac_tray_icon(visual: crate::icons::TrayVisual, frame: usize, dark_menu_bar: bool) -> Icon {
     Icon::from_rgba(
-        crate::icons::macos_frame_rgba(status, frame),
+        crate::icons::macos_visual_frame_rgba(visual, frame, dark_menu_bar),
         crate::icons::MACOS_TRAY_SIZE,
         crate::icons::MACOS_TRAY_SIZE,
     )
@@ -285,23 +286,42 @@ fn update_icon(icon: &tray_icon::TrayIcon, visual: &mut crate::icons::TrayVisual
 #[cfg(target_os = "macos")]
 fn render_mac_icon(
     icon: &tray_icon::TrayIcon,
-    status: crate::icons::Status,
+    visual: crate::icons::TrayVisual,
     frame: usize,
     state: &State,
+    dark_menu_bar: bool,
+    speed_cache: &mut Option<mac_render::SpeedMaskCache>,
 ) {
     if let Some((up, down)) = state.speed {
-        let icon_frame = if state.hide_icon {
-            None
+        let cache = speed_cache.get_or_insert_with(mac_render::SpeedMaskCache::default);
+        let (mask, text_w, text_h) = cache.get_or_render(up, down);
+        if state.hide_icon {
+            let (rgba, w, h) =
+                crate::icons::macos_compose_speed_rgba(mask, text_w, text_h, [0, 0, 0], None);
+            if let Ok(image) = Icon::from_rgba(rgba, w, h) {
+                let _ = icon.set_icon_templated(Some(image));
+                return;
+            }
         } else {
-            Some((status, frame))
-        };
-        let (rgba, width, height) = crate::icons::macos_speed_rgba(up, down, icon_frame);
-        if let Ok(image) = Icon::from_rgba(rgba, width, height) {
-            let _ = icon.set_icon_templated(Some(image));
-            return;
+            let text_rgb = if dark_menu_bar {
+                [255, 255, 255]
+            } else {
+                [24, 24, 24]
+            };
+            let (rgba, w, h) = crate::icons::macos_compose_speed_rgba(
+                mask,
+                text_w,
+                text_h,
+                text_rgb,
+                Some((visual, frame, dark_menu_bar)),
+            );
+            if let Ok(image) = Icon::from_rgba(rgba, w, h) {
+                let _ = icon.set_icon(Some(image));
+                return;
+            }
         }
     }
-    let _ = icon.set_icon_templated(Some(mac_tray_icon(status, frame)));
+    let _ = icon.set_icon(Some(mac_tray_icon(visual, frame, dark_menu_bar)));
 }
 
 #[cfg(target_os = "macos")]
@@ -309,10 +329,13 @@ fn update_mac_icon(
     icon: &tray_icon::TrayIcon,
     animator: &mut crate::icons::MacTrayAnimator,
     state: &State,
+    dark_menu_bar: bool,
+    speed_cache: &mut Option<mac_render::SpeedMaskCache>,
 ) {
-    let _ = animator.sync(state.status(), Instant::now());
-    let (status, frame) = animator.current();
-    render_mac_icon(icon, status, frame, state);
+    let visual = state.visual();
+    let _ = animator.sync(visual.animation_status(), Instant::now());
+    let (_, frame) = animator.current();
+    render_mac_icon(icon, visual, frame, state, dark_menu_bar, speed_cache);
     update_title_and_tooltip(icon, state);
 }
 
@@ -405,6 +428,7 @@ impl Guard {
                 current.running = snapshot.running;
                 if !snapshot.running {
                     current.nodes = None;
+                    current.speed = None;
                 }
                 true
             }
@@ -839,9 +863,9 @@ fn create_native(
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false);
     // A text title beside the icon wastes scarce menu-bar space on notched Macs.
-    // AppKit template artwork follows the menu bar's light/dark appearance.
+    // The colored status icon adapts to light/dark menu bars alongside optional speed text.
     #[cfg(target_os = "macos")]
-    let builder = builder.with_icon_templated(mac_tray_icon(crate::icons::Status::Idle, 0));
+    let builder = builder.with_icon(mac_tray_icon(crate::icons::TrayVisual::Idle, 0, true));
     #[cfg(not(target_os = "macos"))]
     let builder = builder
         .with_title("Peko")
@@ -872,6 +896,8 @@ struct MacNative {
     updates: watch::Receiver<State>,
     stop: mpsc::Receiver<()>,
     retry_after: Instant,
+    last_dark_bar: bool,
+    speed_mask_cache: Option<mac_render::SpeedMaskCache>,
 }
 #[cfg(target_os = "macos")]
 thread_local! {
@@ -890,16 +916,34 @@ pub fn pump() {
             if !matches!(value.stop.try_recv(), Err(mpsc::TryRecvError::Empty)) {
                 *native = None;
             } else {
+                let dark_bar = mac_render::menu_bar_is_dark(&value.icon);
+                let appearance_changed = dark_bar != value.last_dark_bar;
+                value.last_dark_bar = dark_bar;
                 if value.updates.has_changed().unwrap_or(false) {
                     let state = value.updates.borrow_and_update().clone();
-                    update_mac_icon(&value.icon, &mut value.animator, &state);
+                    update_mac_icon(
+                        &value.icon,
+                        &mut value.animator,
+                        &state,
+                        dark_bar,
+                        &mut value.speed_mask_cache,
+                    );
                     value.checks.update(state);
                 } else {
                     let state = value.updates.borrow();
-                    if !(state.speed.is_some() && state.hide_icon)
-                        && let Some((status, frame)) = value.animator.poll(Instant::now())
-                    {
-                        render_mac_icon(&value.icon, status, frame, &state);
+                    if !(state.speed.is_some() && state.hide_icon) {
+                        let stepped = value.animator.poll(Instant::now());
+                        if stepped.is_some() || appearance_changed {
+                            let frame = stepped.unwrap_or_else(|| value.animator.current()).1;
+                            render_mac_icon(
+                                &value.icon,
+                                state.visual(),
+                                frame,
+                                &state,
+                                dark_bar,
+                                &mut value.speed_mask_cache,
+                            );
+                        }
                     }
                 }
                 let now = Instant::now();
@@ -968,12 +1012,24 @@ pub fn pump_animation() {
     );
     MAC_NATIVE.with_borrow_mut(|native| {
         if let Some(value) = native {
+            let dark_bar = mac_render::menu_bar_is_dark(&value.icon);
+            let appearance_changed = dark_bar != value.last_dark_bar;
+            value.last_dark_bar = dark_bar;
             let state = value.updates.borrow();
             if state.speed.is_some() && state.hide_icon {
                 return;
             }
-            if let Some((status, frame)) = value.animator.poll(Instant::now()) {
-                render_mac_icon(&value.icon, status, frame, &state);
+            let stepped = value.animator.poll(Instant::now());
+            if stepped.is_some() || appearance_changed {
+                let frame = stepped.unwrap_or_else(|| value.animator.current()).1;
+                render_mac_icon(
+                    &value.icon,
+                    state.visual(),
+                    frame,
+                    &state,
+                    dark_bar,
+                    &mut value.speed_mask_cache,
+                );
             }
         }
     });
@@ -994,6 +1050,14 @@ fn start(language: Language) -> anyhow::Result<Guard> {
         messages::tray_already_started(language)
     );
     let (icon, checks) = create_native(events(), language)?;
+    let last_dark_bar = mac_render::menu_bar_is_dark(&icon);
+    if !last_dark_bar {
+        let _ = icon.set_icon(Some(mac_tray_icon(
+            crate::icons::TrayVisual::Idle,
+            0,
+            false,
+        )));
+    }
     let (updates, receiver) = watch::channel(State::new(language));
     let (stop, stopped) = mpsc::channel();
     MAC_NATIVE.with_borrow_mut(|native| {
@@ -1007,6 +1071,8 @@ fn start(language: Language) -> anyhow::Result<Guard> {
             updates: receiver,
             stop: stopped,
             retry_after: Instant::now(),
+            last_dark_bar,
+            speed_mask_cache: None,
         })
     });
     Ok(Guard {
@@ -1211,5 +1277,36 @@ mod tests {
         let state = receiver.borrow_and_update().clone();
         assert!(!state.speed_enabled);
         assert_eq!(state.speed, None);
+    }
+
+    #[test]
+    fn guard_update_clears_stale_speed_when_core_stops() {
+        let (updates, mut receiver) = watch::channel(State::new(Language::English));
+        let guard = Guard {
+            shutdown: None,
+            updates,
+            thread_id: 0,
+        };
+        let mut snapshot = crate::engine::Snapshot {
+            running: true,
+            upload_rate: 2048,
+            download_rate: 8192,
+            ..Default::default()
+        };
+
+        guard.update(&snapshot, Language::English);
+        guard.speed(&snapshot, true, true);
+        let state = receiver.borrow_and_update().clone();
+        assert_eq!(state.speed, Some((2048, 8192)));
+
+        // Calling `update` with `running = false` must immediately restore the icon by
+        // clearing `speed`, even if `speed()` is not called separately afterwards.
+        snapshot.running = false;
+        guard.update(&snapshot, Language::English);
+        assert!(receiver.has_changed().unwrap());
+        let state = receiver.borrow_and_update().clone();
+        assert!(!state.running);
+        assert_eq!(state.speed, None);
+        assert_eq!(state.visual(), crate::icons::TrayVisual::Idle);
     }
 }

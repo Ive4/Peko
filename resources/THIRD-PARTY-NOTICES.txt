@@ -1,6 +1,6 @@
 Peko includes the following third-party software and data:
 
-Meow-rs source: https://github.com/Ive4/meow-rs/tree/aaa93f73dc5aa215503c54ea4730aebf5f84a111
+Meow-rs source: https://github.com/Ive4/meow-rs/tree/d99da7a84e3ad91196c09a53c44b4aaf531ff2fa
 Meow-rs version: 0.32.0-f0
 Meow-rs is distributed under the MIT license. The desktop package includes
 resources/Meow-LICENSE.txt and identifies the applied desktop source patch

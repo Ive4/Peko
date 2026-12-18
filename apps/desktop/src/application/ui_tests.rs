@@ -71,6 +71,11 @@ fn desktop_application_document(
         )
         .unwrap(),
         status,
+        loopback_ingress_supported: false,
+        routing_pipeline_order: Default::default(),
+        pinned_site_rules_count: 0,
+        global_site_rules_count: 0,
+        app_site_rules_count: 0,
     }
 }
 
@@ -12489,6 +12494,11 @@ fn traffic_detail_route_mode_host_quick_actions_and_follow_guard() {
         default_route_mode: RouteMode::FollowRules,
         targets: targets.clone(),
         status: Status::Applied,
+        loopback_ingress_supported: false,
+        routing_pipeline_order: Default::default(),
+        pinned_site_rules_count: 0,
+        global_site_rules_count: 0,
+        app_site_rules_count: 0,
     };
     app.accept_traffic_detail_rule(generation, Ok(Some(doc.clone())));
     app.present_traffic_detail(&data, Language::SimplifiedChinese);
@@ -12534,6 +12544,7 @@ fn traffic_detail_route_mode_host_quick_actions_and_follow_guard() {
         Language::SimplifiedChinese,
     )
     .unwrap();
+    assert!(keep_change.close_connections);
     assert_eq!(keep_change.rules.len(), 1);
     assert_eq!(keep_change.rules[0].target.kind, TargetKind::Follow);
     assert_eq!(keep_change.rules[0].custom_rules.len(), 1);
@@ -12550,6 +12561,7 @@ fn traffic_detail_route_mode_host_quick_actions_and_follow_guard() {
         Language::SimplifiedChinese,
     )
     .unwrap();
+    assert!(domain_change.close_connections);
     assert_eq!(domain_change.rules[0].custom_rules.len(), 1);
     assert_eq!(domain_change.rules[0].custom_rules[0].kind, "DOMAIN");
     assert_eq!(
@@ -12739,4 +12751,326 @@ fn diagnostics_hub_sidebar_and_tools_tabs_switch_pages() {
         ]
     );
     window.hide().unwrap();
+}
+
+#[test]
+fn routing_pipeline_presentation_reflects_all_orders_and_actual_rule_counts() {
+    use peko_client_core::{
+        application_rules::{Target, TargetKind},
+        desktop_application_rules::{AppCustomRule, MatchMode, Rule},
+        rule_manager::{BrowserSiteRule, RoutingPipelineOrder, SiteRuleScope},
+    };
+    use std::sync::Arc;
+
+    let data = peko_desktop_protocol::UiData::default();
+    let mut models = peko_desktop_protocol::models::ViewModels::default();
+    models.attach(&data);
+
+    let mut app = fixture(Page::ApplicationProxy);
+    app.settings.active_profile = Some("fixture".into());
+    app.settings.global_override_enabled = true;
+    app.application_rules.override_prepend_rules_count = 3;
+    app.settings.browser_site_rules = vec![
+        BrowserSiteRule {
+            id: "s-pinned".into(),
+            rule: "DOMAIN,pin.example,DIRECT".into(),
+            enabled: true,
+            target: Some(Target::default()),
+            scope: SiteRuleScope::Pinned,
+        },
+        BrowserSiteRule {
+            id: "s-global-1".into(),
+            rule: "DOMAIN,g1.example,DIRECT".into(),
+            enabled: true,
+            target: Some(Target::default()),
+            scope: SiteRuleScope::Global,
+        },
+        BrowserSiteRule {
+            id: "s-global-2".into(),
+            rule: "DOMAIN,g2.example,DIRECT".into(),
+            enabled: true,
+            target: Some(Target::default()),
+            scope: SiteRuleScope::Global,
+        },
+        BrowserSiteRule {
+            id: "s-global-disabled".into(),
+            rule: "DOMAIN,off.example,DIRECT".into(),
+            enabled: false,
+            target: Some(Target::default()),
+            scope: SiteRuleScope::Global,
+        },
+        BrowserSiteRule {
+            id: "s-app".into(),
+            rule: "DOMAIN,app.example,DIRECT".into(),
+            enabled: true,
+            target: Some(Target::default()),
+            scope: SiteRuleScope::App {
+                app: "chrome.exe".into(),
+            },
+        },
+    ];
+    let mut rule = Rule::exact(
+        r"C:\Apps\chrome.exe",
+        Target {
+            kind: TargetKind::Direct,
+            ..Default::default()
+        },
+        true,
+    );
+    rule.match_mode = MatchMode::ProcessName;
+    rule.custom_rules = vec![
+        AppCustomRule {
+            kind: "DOMAIN-SUFFIX".into(),
+            value: "example.com".into(),
+            target: Target::default(),
+            reject_missing: true,
+        },
+        AppCustomRule {
+            kind: "RULE-SET".into(),
+            value: "streaming".into(),
+            target: Target::default(),
+            reject_missing: true,
+        },
+    ];
+    app.settings
+        .desktop_application_rules
+        .insert("fixture".into(), Arc::new(vec![rule]));
+
+    let expected_pinned = "置顶覆写块（1 条启用）";
+    let expected_app_site = "应用内网站块（3 条启用）";
+    let expected_global_site = "全局网站与覆写块（5 条启用）";
+    let expected_app_default = "应用分流块（1 条生效）";
+    let expected_subscription = "订阅规则块";
+
+    for (order, expected_prefixes) in [
+        (
+            RoutingPipelineOrder::Default,
+            [
+                expected_pinned,
+                expected_app_site,
+                expected_global_site,
+                expected_app_default,
+                expected_subscription,
+            ],
+        ),
+        (
+            RoutingPipelineOrder::AppDefaultBeforeGlobalSite,
+            [
+                expected_pinned,
+                expected_app_site,
+                expected_app_default,
+                expected_global_site,
+                expected_subscription,
+            ],
+        ),
+        (
+            RoutingPipelineOrder::GlobalSiteBeforeAppSite,
+            [
+                expected_pinned,
+                expected_global_site,
+                expected_app_site,
+                expected_app_default,
+                expected_subscription,
+            ],
+        ),
+    ] {
+        app.settings.routing_pipeline_order = order;
+        app.present(&data, &mut models);
+
+        assert_eq!(data.get_routing_pipeline_order().as_str(), order.as_str());
+        assert_eq!(data.get_routing_pipeline_order_options().row_count(), 3);
+        assert_eq!(data.get_routing_pipeline_order_values().row_count(), 3);
+        assert_eq!(data.get_routing_pipeline_blocks().row_count(), 5);
+        for (idx, expected_prefix) in expected_prefixes.iter().enumerate() {
+            let rendered = data.get_routing_pipeline_blocks().row_data(idx).unwrap();
+            assert!(
+                rendered.contains(expected_prefix),
+                "order={order:?} block[{idx}] mismatch: {rendered}"
+            );
+            if *expected_prefix == expected_app_default {
+                assert!(
+                    rendered.contains("强制出口在此截断后续块")
+                        && rendered.contains("遵循规则仅改写底部订阅代理出口"),
+                    "AppDefault block missing routing semantics note: {rendered}"
+                );
+            }
+        }
+    }
+
+    // Disabling global_override_enabled excludes override prepend-rules from GlobalSite count.
+    app.settings.global_override_enabled = false;
+    app.present(&data, &mut models);
+    let global_block = data.get_routing_pipeline_blocks().row_data(1).unwrap();
+    assert!(
+        global_block.contains("全局网站与覆写块（2 条启用）"),
+        "expected only 2 global site rules when override disabled, got: {global_block}"
+    );
+}
+
+#[test]
+fn routing_pipeline_order_intent_dispatches_action_and_respects_claude_protection() {
+    use peko_client_core::rule_manager::RoutingPipelineOrder;
+    use peko_desktop_protocol::Intent;
+
+    let data = peko_desktop_protocol::UiData::default();
+    let mut models = peko_desktop_protocol::models::ViewModels::default();
+    models.attach(&data);
+
+    let mut app = fixture(Page::ApplicationProxy);
+    app.present(&data, &mut models);
+    app.busy = true;
+
+    // Selecting current value is a no-op.
+    let _ = app.intent(Intent::RoutingPipelineOrder, "default", "");
+    assert!(app.queued_actions.is_empty());
+
+    // Selecting each non-current value queues Action::RoutingPipelineOrder.
+    let _ = app.intent(
+        Intent::RoutingPipelineOrder,
+        "app_default_before_global_site",
+        "",
+    );
+    assert!(matches!(
+        app.queued_actions.pop_front(),
+        Some(Action::RoutingPipelineOrder(
+            RoutingPipelineOrder::AppDefaultBeforeGlobalSite
+        ))
+    ));
+
+    let label_global_first =
+        messages::routing_pipeline_order_global_site_first(Language::SimplifiedChinese);
+    let _ = app.intent(Intent::RoutingPipelineOrder, label_global_first, "");
+    assert!(matches!(
+        app.queued_actions.pop_front(),
+        Some(Action::RoutingPipelineOrder(
+            RoutingPipelineOrder::GlobalSiteBeforeAppSite
+        ))
+    ));
+
+    // Claude protection blocks switching pipeline order both in intent and command layers.
+    app.busy = false;
+    app.settings.claude_protection = Some(std::sync::Arc::new(
+        peko_client_core::protection::Protection::new(
+            "fixture".into(),
+            "node".into(),
+            peko_client_core::protection::Previous {
+                mode: "rule".into(),
+                proxy_mode: ProxyMode::Off,
+                selectors: Default::default(),
+            },
+        ),
+    ));
+    let _ = app.intent(
+        Intent::RoutingPipelineOrder,
+        "app_default_before_global_site",
+        "",
+    );
+    assert!(app.queued_actions.is_empty());
+    assert!(
+        !Action::RoutingPipelineOrder(RoutingPipelineOrder::Default).allowed_during_protection()
+    );
+}
+
+#[test]
+fn application_rules_and_traffic_hints_reflect_loopback_ingress_support() {
+    let data = peko_desktop_protocol::UiData::default();
+    let mut models = peko_desktop_protocol::models::ViewModels::default();
+    models.attach(&data);
+
+    let mut app = fixture(Page::ApplicationProxy);
+    app.settings.active_profile = Some("fixture".into());
+    app.snapshot.running = true;
+    app.snapshot.tun = true;
+    app.snapshot.system_proxy = true;
+    app.snapshot.mode = "rule".into();
+
+    let _ = app.open_application_rules_page();
+    let mut doc = desktop_applied_rules_document("r1");
+    doc.loopback_ingress_supported = false;
+    let _ = app.update(Message::ApplicationRulesLoaded(1, Ok(Some(doc.clone()))));
+    app.present(&data, &mut models);
+
+    assert!(
+        data.get_application_rules_combined_hint()
+            .contains("系统代理/PAC")
+            && data
+                .get_application_rules_combined_hint()
+                .contains("尚未纳入应用分流")
+    );
+    assert!(
+        data.get_routing_pipeline_ingress_summary()
+            .contains("仅对 TUN 入站生效")
+    );
+
+    let _ = app.refresh_application_rules();
+    doc.loopback_ingress_supported = true;
+    let _ = app.update(Message::ApplicationRulesLoaded(2, Ok(Some(doc.clone()))));
+    app.present(&data, &mut models);
+
+    assert!(
+        data.get_application_rules_combined_hint()
+            .contains("统一纳入应用分流")
+    );
+    assert!(
+        data.get_routing_pipeline_ingress_summary()
+            .contains("统一纳入应用分流")
+    );
+
+    // Traffic detail panel also respects loopback_ingress_supported.
+    app.page = Page::Traffic;
+    app.settings.traffic_stats_enabled = true;
+    app.traffic.envelope = Some(peko_client_runtime::control::TrafficLedgerEnvelope {
+        enabled: true,
+        record_hosts: true,
+        record_apps: true,
+        running: true,
+        core_v2: true,
+        db_size_bytes: 2 * 1024 * 1024,
+        profile_labels: [("fixture".into(), "Fixture".into())].into_iter().collect(),
+        report: Some(peko_client_core::api::TrafficLedgerReport {
+            enabled: true,
+            from: "2026-12-07".into(),
+            to: "2026-12-13".into(),
+            by: Some(peko_client_core::api::TrafficGroupBy::App),
+            group_by: vec![peko_client_core::api::TrafficGroupBy::App],
+            upload: 200,
+            download: 1_000,
+            requests: 4,
+            proxy_upload: 200,
+            proxy_download: 1_000,
+            direct_upload: 0,
+            direct_download: 0,
+            db_size_bytes: 2 * 1024 * 1024,
+            others: None,
+            rows: vec![peko_client_core::api::TrafficLedgerRow {
+                app: "chrome.exe".into(),
+                host: "play.googleapis.com".into(),
+                group: "Proxy".into(),
+                policy: "HK-01".into(),
+                source: "fixture".into(),
+                download: 1_000,
+                upload: 200,
+                requests: 4,
+                ..Default::default()
+            }],
+        }),
+    });
+    app.present_traffic(&data);
+    let row_id = data
+        .get_traffic_rows()
+        .row_data(0)
+        .unwrap()
+        .row_id
+        .to_string();
+    let _ = app.open_traffic_detail(&row_id);
+    let generation = app.traffic.detail.as_ref().unwrap().generation;
+    doc.loopback_ingress_supported = true;
+    app.accept_traffic_detail_rule(generation, Ok(Some(doc)));
+    app.present_traffic_detail(&data, Language::SimplifiedChinese);
+
+    assert_eq!(data.get_traffic_detail_rule_hint_tone(), 1);
+    assert!(
+        data.get_traffic_detail_rule_hint()
+            .contains("统一纳入应用分流")
+    );
 }

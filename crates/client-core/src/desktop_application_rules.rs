@@ -10,8 +10,8 @@ use yaml_serde::{Mapping, Value};
 
 pub use crate::application_rules::{DefaultOutbound, RouteMode, Target};
 
-pub const APP_CUSTOM_RULE_LIMIT: usize = 64;
-pub const APP_CUSTOM_RULE_KINDS: [&str; 9] = [
+pub const APP_CUSTOM_RULE_LIMIT: usize = 1000;
+pub const APP_CUSTOM_RULE_KINDS: [&str; 10] = [
     "DOMAIN",
     "DOMAIN-SUFFIX",
     "DOMAIN-KEYWORD",
@@ -21,6 +21,7 @@ pub const APP_CUSTOM_RULE_KINDS: [&str; 9] = [
     "GEOSITE",
     "GEOIP",
     "DST-PORT",
+    "RULE-SET",
 ];
 
 pub fn supports_route_mode(kind: &TargetKind) -> bool {
@@ -222,7 +223,21 @@ pub fn referenced_secondary_profiles_for_settings(
     current_profile: &str,
 ) -> BTreeSet<String> {
     let (rules, default_outbound) = effective_rules_and_default(settings, current_profile);
-    referenced_secondary_profiles(&rules, default_outbound.as_ref(), current_profile)
+    let mut ids = referenced_secondary_profiles(&rules, default_outbound.as_ref(), current_profile);
+    for site_rule in &settings.browser_site_rules {
+        if site_rule.enabled
+            && matches!(
+                site_rule.scope,
+                crate::rule_manager::SiteRuleScope::App { .. }
+            )
+            && let Some(target) = &site_rule.target
+            && !target.profile_id.is_empty()
+            && target.profile_id != current_profile
+        {
+            ids.insert(target.profile_id.clone());
+        }
+    }
+    ids
 }
 
 pub fn referenced_secondary_profiles(
@@ -289,6 +304,26 @@ fn process_name_bundle(path: &str) -> Option<&str> {
     macos_app_bundle_name(path).or_else(|| {
         (!path.contains(['/', '\\']) && valid_image_name(path))
             .then(|| strip_app_suffix(path).unwrap_or(path))
+    })
+}
+
+pub fn rule_matches_browser_scope(rule: &Rule, app: &str) -> bool {
+    let app = app.trim();
+    if app.is_empty() {
+        return false;
+    }
+    let app_stem = strip_app_suffix(app).unwrap_or(app);
+    let rule_name = image_name(&rule.image_path);
+    if rule_name.eq_ignore_ascii_case(app) || rule_name.eq_ignore_ascii_case(app_stem) {
+        return true;
+    }
+    if let Some(rule_stem) = strip_app_suffix(rule_name)
+        && (rule_stem.eq_ignore_ascii_case(app) || rule_stem.eq_ignore_ascii_case(app_stem))
+    {
+        return true;
+    }
+    macos_app_bundle_name(&rule.image_path).is_some_and(|bundle| {
+        bundle.eq_ignore_ascii_case(app) || bundle.eq_ignore_ascii_case(app_stem)
     })
 }
 
@@ -465,6 +500,12 @@ pub fn validate(rules: &[Rule]) -> Result<()> {
                     && !val.contains(','),
                 "例外规则匹配内容无效"
             );
+            if kind == "RULE-SET" {
+                ensure!(
+                    !val.chars().any(char::is_whitespace),
+                    "规则集名称不能包含空白字符"
+                );
+            }
             crate::rule_manager::parts(&compile_custom_rule_line(cr, "DIRECT"))?;
             validate_desktop_target(&cr.target)?;
         }
@@ -633,6 +674,7 @@ fn named_target_matches(
     source: &Outbounds<'_>,
     payload: &Outbounds<'_>,
     udp: bool,
+    allow_empty_fingerprint: bool,
 ) -> Result<bool> {
     let name = target.name.as_str();
     if !selectable_name(name) {
@@ -649,7 +691,9 @@ fn named_target_matches(
     if target.kind == TargetKind::Group {
         return Ok(true);
     }
-    if fingerprint(source)? != target.fingerprint {
+    if !(allow_empty_fingerprint && target.fingerprint.is_empty())
+        && fingerprint(source)? != target.fingerprint
+    {
         return Ok(false);
     }
     if source == payload {
@@ -682,8 +726,28 @@ pub fn runtime(
 pub enum Ingress {
     Unavailable,
     Tun,
+    TunAndLoopback,
     /// The owning native capture candidate has authorized its private Meow ingress.
     ManagedApplication,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct PipelineCompileContext<'a> {
+    pub pipeline_order: crate::rule_manager::RoutingPipelineOrder,
+    pub pinned_len: usize,
+    pub global_site_len: usize,
+    pub app_scoped_site_rules: &'a [crate::rule_manager::BrowserSiteRule],
+}
+
+impl Default for PipelineCompileContext<'_> {
+    fn default() -> Self {
+        Self {
+            pipeline_order: crate::rule_manager::RoutingPipelineOrder::Default,
+            pinned_len: 0,
+            global_site_len: 0,
+            app_scoped_site_rules: &[],
+        }
+    }
 }
 
 /// Compile for the trusted ingress of the owning candidate.
@@ -706,6 +770,54 @@ pub fn runtime_for_ingress_with_context(
     ingress: Ingress,
     secondary_profiles: &[SecondaryProfile<'_>],
 ) -> Result<String> {
+    Ok(runtime_for_ingress_with_pipeline(
+        source,
+        payload,
+        settings,
+        profile,
+        ingress,
+        secondary_profiles,
+        PipelineCompileContext::default(),
+    )?
+    .unwrap_or_else(|| payload.to_owned()))
+}
+
+struct EffectiveAppRule<'a> {
+    rule: Rule,
+    is_synthetic_carrier: bool,
+    injected_site_rules: Vec<&'a crate::rule_manager::BrowserSiteRule>,
+}
+
+enum AppDefaultStep<'a> {
+    Follow,
+    Terminate { dest: &'a str, udp_guard: bool },
+    FollowRules { dest: &'a str },
+}
+
+fn rule_provider_exists(config: &Mapping, name: &str) -> bool {
+    effective_value(config, "rule-providers")
+        .and_then(Value::as_mapping)
+        .is_some_and(|providers| providers.contains_key(Value::from(name)))
+}
+
+fn sub_rule_exists(config: &Mapping, name: &str) -> bool {
+    effective_value(config, "sub-rules")
+        .and_then(Value::as_mapping)
+        .is_some_and(|sub_rules| sub_rules.contains_key(Value::from(name)))
+}
+
+/// Compile for the trusted ingress using the 5-block ordered policy pipeline and
+/// optional `App`-scoped browser site rules. Returns `Ok(None)` when no local
+/// rules apply and the payload did not require stripping an untrusted table.
+pub fn runtime_for_ingress_with_pipeline(
+    source: &str,
+    payload: &str,
+    settings: &Settings,
+    profile: &str,
+    ingress: Ingress,
+    secondary_profiles: &[SecondaryProfile<'_>],
+    pipeline: PipelineCompileContext<'_>,
+) -> Result<Option<String>> {
     let managed = payload.starts_with(crate::config::rule_sets::MANAGED_HEADER);
     let mut config = crate::config::parse_profile_yaml(payload, managed).context("运行配置无效")?;
     let stripped = strip_untrusted_table(&mut config);
@@ -716,18 +828,16 @@ pub fn runtime_for_ingress_with_context(
             Ok(yaml_serde::to_string(config)?)
         }
     };
-    let unchanged = |config: &Mapping| {
+    let unchanged = |config: &Mapping| -> Result<Option<String>> {
         if stripped {
-            emit(config)
+            Ok(Some(emit(config)?))
         } else {
-            Ok(payload.to_owned())
+            Ok(None)
         }
     };
-    let kind = match ingress {
-        Ingress::Unavailable => return unchanged(&config),
-        Ingress::Tun => "TUN",
-        Ingress::ManagedApplication => "MANAGED-APPLICATION",
-    };
+    if ingress == Ingress::Unavailable {
+        return unchanged(&config);
+    }
     if settings.run_mode != "rule" || settings.claude_protection.is_some() {
         return unchanged(&config);
     }
@@ -742,10 +852,65 @@ pub fn runtime_for_ingress_with_context(
     {
         validate(profile_rules)?;
     }
+    if !pipeline.app_scoped_site_rules.is_empty() {
+        crate::rule_manager::validate_browser_site_rule_list(pipeline.app_scoped_site_rules)?;
+    }
+
     let (rules, default_outbound) = effective_rules_and_default(settings, profile);
     let default_outbound = default_outbound
         .filter(|d| !(d.target.kind == TargetKind::Profile && d.target.profile_id == profile));
-    if rules.is_empty() && default_outbound.is_none() {
+    let app_site_rules: Vec<(&crate::rule_manager::BrowserSiteRule, &str)> = pipeline
+        .app_scoped_site_rules
+        .iter()
+        .filter_map(|site_rule| match (site_rule.enabled, &site_rule.scope) {
+            (true, crate::rule_manager::SiteRuleScope::App { app }) => {
+                let trimmed = app.trim();
+                (!trimmed.is_empty()).then_some((site_rule, trimmed))
+            }
+            _ => None,
+        })
+        .collect();
+
+    let mut effective: Vec<EffectiveAppRule<'_>> = rules
+        .iter()
+        .cloned()
+        .map(|rule| EffectiveAppRule {
+            rule,
+            is_synthetic_carrier: false,
+            injected_site_rules: Vec::new(),
+        })
+        .collect();
+    for (_, app) in &app_site_rules {
+        let has_process_name_rule = effective.iter().any(|entry| {
+            entry.rule.match_mode == MatchMode::ProcessName
+                && rule_matches_browser_scope(&entry.rule, app)
+        });
+        if !has_process_name_rule {
+            effective.push(EffectiveAppRule {
+                rule: Rule {
+                    image_path: (*app).to_owned(),
+                    match_mode: MatchMode::ProcessName,
+                    match_directory: None,
+                    target: Target::default(),
+                    reject_missing: true,
+                    group: None,
+                    route_mode: RouteMode::default(),
+                    custom_rules: Vec::new(),
+                },
+                is_synthetic_carrier: true,
+                injected_site_rules: Vec::new(),
+            });
+        }
+    }
+    for entry in &mut effective {
+        for (site_rule, app) in &app_site_rules {
+            if rule_matches_browser_scope(&entry.rule, app) {
+                entry.injected_site_rules.push(*site_rule);
+            }
+        }
+    }
+
+    if effective.is_empty() && default_outbound.is_none() {
         return unchanged(&config);
     }
     if let Some(default_outbound) = default_outbound.as_ref() {
@@ -758,6 +923,21 @@ pub fn runtime_for_ingress_with_context(
         .flatten()
         .filter_map(|entry| entry.as_str().map(ToOwned::to_owned))
         .collect();
+    let pinned_end = pipeline.pinned_len.min(base_rules.len());
+    let global_site_end = pinned_end
+        .saturating_add(pipeline.global_site_len)
+        .min(base_rules.len());
+    let pinned_rules = &base_rules[..pinned_end];
+    let global_site_rules = &base_rules[pinned_end..global_site_end];
+    let subscription_rules = &base_rules[global_site_end..];
+    let follow_tail_rules = match pipeline.pipeline_order {
+        crate::rule_manager::RoutingPipelineOrder::Default
+        | crate::rule_manager::RoutingPipelineOrder::AppDefaultBeforeGlobalSite => {
+            &base_rules[pinned_end..]
+        }
+        crate::rule_manager::RoutingPipelineOrder::GlobalSiteBeforeAppSite => subscription_rules,
+    };
+
     let base_sub_rules: BTreeMap<String, Vec<String>> = effective_value(&config, "sub-rules")
         .and_then(Value::as_mapping)
         .into_iter()
@@ -786,7 +966,15 @@ pub fn runtime_for_ingress_with_context(
             }
         }
     }
-    let referenced = referenced_secondary_profiles(&rules, default_outbound.as_ref(), profile);
+    let mut referenced = referenced_secondary_profiles(&rules, default_outbound.as_ref(), profile);
+    for (site_rule, _) in &app_site_rules {
+        if let Some(target) = &site_rule.target
+            && !target.profile_id.is_empty()
+            && target.profile_id != profile
+        {
+            referenced.insert(target.profile_id.clone());
+        }
+    }
     let synthesized = multi_subscription::synthesize(
         &mut config,
         &referenced,
@@ -794,6 +982,23 @@ pub fn runtime_for_ingress_with_context(
         &mut occupied,
     )?;
     let payload_targets = outbounds(&config);
+    let raw_policy_targets: BTreeSet<String> = payload_targets
+        .keys()
+        .map(|name| (*name).to_owned())
+        .chain(
+            [
+                "DIRECT",
+                "REJECT",
+                "REJECT-DROP",
+                "COMPATIBLE",
+                "PASS",
+                "PASS-RULE",
+                "GLOBAL",
+            ]
+            .into_iter()
+            .map(str::to_owned),
+        )
+        .collect();
     let lb_group_names: BTreeSet<&str> = settings
         .load_balance_groups
         .get(profile)
@@ -812,20 +1017,21 @@ pub fn runtime_for_ingress_with_context(
     let mut outbound_sub_map_cache: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
     let mut main_entry: Option<String> = None;
 
-    let mut ordered: Vec<&Rule> = rules.iter().collect();
+    let mut ordered: Vec<EffectiveAppRule<'_>> = effective;
     // Evaluate more specific rules first so exact paths beat directory rules and
     // deeper directories beat shallower directories and catch-all process names.
-    ordered.sort_by_key(|rule| match rule.match_mode {
+    ordered.sort_by_key(|entry| match entry.rule.match_mode {
         MatchMode::ExactPath => (0u8, 0usize),
         MatchMode::DirectoryImage => (
             1u8,
-            usize::MAX - rule.match_directory.as_deref().map_or(0, str::len),
+            usize::MAX - entry.rule.match_directory.as_deref().map_or(0, str::len),
         ),
         MatchMode::ProcessName => (2u8, 0usize),
     });
 
     let mut resolve_destination = |target: &Target,
                                    reject_missing: bool,
+                                   allow_empty_fingerprint: bool,
                                    occupied: &mut BTreeSet<String>|
      -> Result<(Option<String>, bool)> {
         let (resolved_name, missing) = match target.kind {
@@ -856,6 +1062,7 @@ pub fn runtime_for_ingress_with_context(
                         &source_outbounds,
                         &payload_targets,
                         settings.udp,
+                        allow_empty_fingerprint,
                     )? {
                         (Some(target.name.clone()), false)
                     } else {
@@ -903,156 +1110,220 @@ pub fn runtime_for_ingress_with_context(
         Ok((Some(alias), false))
     };
 
-    for (position, rule) in ordered.iter().enumerate() {
-        let target = &rule.target;
-        let is_follow_active = target.kind == TargetKind::Follow
-            || (target.kind == TargetKind::Profile && target.profile_id == profile);
-        let condition = compile_condition(rule, kind);
-
-        if rule.custom_rules.is_empty() {
-            let destination = if is_follow_active {
-                let needs_pass = default_outbound.is_some()
-                    || ordered[position + 1..].iter().any(|broader| {
-                        let broader_follow = (broader.target.kind == TargetKind::Follow
-                            || (broader.target.kind == TargetKind::Profile
-                                && broader.target.profile_id == profile))
-                            && broader.custom_rules.is_empty();
-                        !broader_follow && rule_overlaps_broader(rule, broader)
-                    });
-                if needs_pass {
-                    "PASS".to_owned()
-                } else {
-                    continue;
-                }
-            } else {
-                match resolve_destination(target, rule.reject_missing, &mut occupied)?.0 {
-                    Some(dest) => dest,
-                    None => continue,
-                }
-            };
-            if supports_route_mode(&target.kind)
-                && rule.route_mode == RouteMode::FollowRules
-                && !matches!(destination.as_str(), "REJECT" | "PASS" | "DIRECT")
+    let mut compiled_app_sites: Vec<Vec<String>> = Vec::with_capacity(ordered.len());
+    for entry in &ordered {
+        let mut lines =
+            Vec::with_capacity(entry.rule.custom_rules.len() + entry.injected_site_rules.len());
+        for cr in &entry.rule.custom_rules {
+            if cr.normalized_kind() == "RULE-SET"
+                && !rule_provider_exists(&config, cr.normalized_value())
             {
-                let block_lines = build_follow_rules_block(
-                    &destination,
-                    &base_rules,
-                    &base_sub_rules,
-                    settings.udp,
-                    &mut outbound_sub_map_cache,
-                    &mut occupied,
-                    &mut app_sub_rules,
-                )?;
-                let entry = ensure_app_rematch(
-                    block_lines,
-                    &mut rematch_entries_by_rules,
-                    &mut occupied,
-                    &mut app_sub_rules,
-                    &mut app_proxies,
-                )?;
-                routes.push(format!("AND,({condition}),{entry}"));
-                if rule.reject_missing {
-                    routes.push(format!("AND,({condition}),REJECT"));
-                }
-            } else {
-                // The ordinary selector's UDP capability follows its member in Meow.
-                // Enforce the client preference directly in the managed rule table.
-                if !matches!(destination.as_str(), "REJECT" | "PASS") && !settings.udp {
-                    routes.push(format!("AND,({condition},(NETWORK,UDP)),REJECT"));
-                }
-                routes.push(format!("AND,({condition}),{destination}"));
-                if rule.reject_missing
-                    && !matches!(destination.as_str(), "REJECT" | "PASS")
-                    && matches!(
-                        target.kind,
-                        TargetKind::Node
-                            | TargetKind::Group
-                            | TargetKind::Profile
-                            | TargetKind::LoadBalanceGroup
-                    )
-                {
-                    // A lenient Meow build can drop a declared group or its single-member
-                    // alias. The managed matcher continues to this rule on a registry miss.
-                    routes.push(format!("AND,({condition}),REJECT"));
-                }
+                continue;
             }
-            continue;
-        }
-
-        // Case B: per-app exception rules precede the app's fallback policy inside a synthesized rematch block.
-        let mut block_lines = Vec::with_capacity(rule.custom_rules.len() + base_rules.len() + 2);
-        for cr in &rule.custom_rules {
             let cr_follow = cr.target.kind == TargetKind::Follow
                 || (cr.target.kind == TargetKind::Profile && cr.target.profile_id == profile);
             if cr_follow {
-                let entry = ensure_main_entry(
+                let main = ensure_main_entry(
                     &mut main_entry,
-                    &base_rules,
+                    follow_tail_rules,
                     &mut occupied,
                     &mut app_sub_rules,
                     &mut app_proxies,
                 )?;
-                block_lines.push(compile_custom_rule_line(cr, &entry));
+                lines.push(compile_custom_rule_line(cr, &main));
             } else if let Some(dest) =
-                resolve_destination(&cr.target, cr.reject_missing, &mut occupied)?.0
+                resolve_destination(&cr.target, cr.reject_missing, false, &mut occupied)?.0
             {
                 if !settings.udp
                     && supports_route_mode(&cr.target.kind)
                     && !matches!(dest.as_str(), "REJECT" | "DIRECT" | "PASS")
                 {
-                    block_lines.push(custom_rule_udp_guard_line(cr));
+                    lines.push(custom_rule_udp_guard_line(cr));
                 }
-                block_lines.push(compile_custom_rule_line(cr, &dest));
+                lines.push(compile_custom_rule_line(cr, &dest));
             }
         }
-
-        if is_follow_active {
-            block_lines.extend(base_rules.iter().cloned());
-        } else {
-            let (resolved, missing) =
-                resolve_destination(target, rule.reject_missing, &mut occupied)?;
-            if missing {
-                if rule.reject_missing {
-                    block_lines.push("MATCH,REJECT".to_owned());
-                } else {
-                    block_lines.extend(base_rules.iter().cloned());
+        for site_rule in &entry.injected_site_rules {
+            let parsed = crate::rule_manager::parts(&site_rule.rule)?;
+            if parsed.kind.eq_ignore_ascii_case("RULE-SET")
+                && !rule_provider_exists(&config, parsed.payload)
+            {
+                continue;
+            }
+            if let Some(target) = &site_rule.target {
+                let sr_follow = target.kind == TargetKind::Follow
+                    || (target.kind == TargetKind::Profile && target.profile_id == profile);
+                if sr_follow {
+                    let main = ensure_main_entry(
+                        &mut main_entry,
+                        follow_tail_rules,
+                        &mut occupied,
+                        &mut app_sub_rules,
+                        &mut app_proxies,
+                    )?;
+                    lines.push(crate::rule_manager::rewrite_site_rule_policy(
+                        &site_rule.rule,
+                        &main,
+                    )?);
+                } else if let Some(dest) =
+                    resolve_destination(target, false, true, &mut occupied)?.0
+                {
+                    if !settings.udp
+                        && supports_route_mode(&target.kind)
+                        && !matches!(dest.as_str(), "REJECT" | "DIRECT" | "PASS")
+                        && let Some(guard) = udp_guard_for_rule_line(&site_rule.rule)
+                    {
+                        lines.push(guard);
+                    }
+                    lines.push(crate::rule_manager::rewrite_site_rule_policy(
+                        &site_rule.rule,
+                        &dest,
+                    )?);
                 }
-            } else if let Some(dest) = resolved {
+            } else {
+                let policy_ok = if parsed.kind.eq_ignore_ascii_case("SUB-RULE") {
+                    sub_rule_exists(&config, parsed.policy)
+                } else {
+                    raw_policy_targets.contains(parsed.policy)
+                };
+                if !policy_ok {
+                    continue;
+                }
+                if !settings.udp
+                    && !parsed.kind.eq_ignore_ascii_case("SUB-RULE")
+                    && !matches!(
+                        parsed.policy,
+                        "DIRECT" | "REJECT" | "REJECT-DROP" | "PASS" | "PASS-RULE"
+                    )
+                    && let Some(guard) = udp_guard_for_rule_line(&site_rule.rule)
+                {
+                    lines.push(guard);
+                }
+                lines.push(site_rule.rule.trim().to_owned());
+            }
+        }
+        compiled_app_sites.push(lines);
+    }
+
+    let global_before_app_default = pipeline.pipeline_order
+        != crate::rule_manager::RoutingPipelineOrder::AppDefaultBeforeGlobalSite;
+
+    for (position, entry) in ordered.iter().enumerate() {
+        let rule = &entry.rule;
+        let app_site_lines = &compiled_app_sites[position];
+        if entry.is_synthetic_carrier && app_site_lines.is_empty() {
+            continue;
+        }
+        let target = &rule.target;
+        let is_follow_active = target.kind == TargetKind::Follow
+            || (target.kind == TargetKind::Profile && target.profile_id == profile);
+        let condition = compile_condition(rule, ingress);
+
+        let (resolved_dest, is_missing) = if is_follow_active {
+            (None, false)
+        } else {
+            resolve_destination(target, rule.reject_missing, false, &mut occupied)?
+        };
+        let is_effective_follow = is_follow_active || (is_missing && resolved_dest.is_none());
+
+        if is_effective_follow && app_site_lines.is_empty() {
+            if is_follow_active {
+                let needs_pass = default_outbound.is_some()
+                    || ordered[position + 1..]
+                        .iter()
+                        .enumerate()
+                        .any(|(offset, broader)| {
+                            let broader_follow = (broader.rule.target.kind == TargetKind::Follow
+                                || (broader.rule.target.kind == TargetKind::Profile
+                                    && broader.rule.target.profile_id == profile))
+                                && compiled_app_sites[position + 1 + offset].is_empty();
+                            !broader_follow && rule_overlaps_broader(rule, &broader.rule)
+                        });
+                if needs_pass {
+                    routes.push(format!("AND,({condition}),PASS"));
+                }
+            }
+            continue;
+        }
+
+        let app_default_step = if is_effective_follow {
+            AppDefaultStep::Follow
+        } else {
+            let dest = resolved_dest
+                .as_deref()
+                .expect("non-follow rule without missing skip has destination");
+            if is_missing {
+                AppDefaultStep::Terminate {
+                    dest,
+                    udp_guard: false,
+                }
+            } else {
                 match target.kind {
-                    TargetKind::Direct => block_lines.push("MATCH,DIRECT".to_owned()),
-                    TargetKind::Reject => block_lines.push("MATCH,REJECT".to_owned()),
-                    TargetKind::Profile => block_lines.push(format!("MATCH,{dest}")),
-                    TargetKind::Node | TargetKind::Group | TargetKind::LoadBalanceGroup => {
-                        if rule.route_mode == RouteMode::FollowRules
-                            && !matches!(dest.as_str(), "REJECT" | "PASS" | "DIRECT")
-                        {
-                            let tail = build_follow_rules_block(
-                                &dest,
-                                &base_rules,
-                                &base_sub_rules,
-                                settings.udp,
-                                &mut outbound_sub_map_cache,
-                                &mut occupied,
-                                &mut app_sub_rules,
-                            )?;
-                            block_lines.extend(tail);
-                        } else {
-                            if !settings.udp
-                                && !matches!(dest.as_str(), "REJECT" | "PASS" | "DIRECT")
-                            {
-                                block_lines.push("NETWORK,UDP,REJECT".to_owned());
-                            }
-                            block_lines.push(format!("MATCH,{dest}"));
+                    TargetKind::Direct | TargetKind::Reject | TargetKind::Profile => {
+                        AppDefaultStep::Terminate {
+                            dest,
+                            udp_guard: false,
                         }
                     }
-                    TargetKind::Follow => unreachable!("is_follow_active already handled"),
+                    TargetKind::Node | TargetKind::Group | TargetKind::LoadBalanceGroup => {
+                        if rule.route_mode == RouteMode::FollowRules
+                            && !matches!(dest, "REJECT" | "PASS" | "DIRECT")
+                        {
+                            AppDefaultStep::FollowRules { dest }
+                        } else {
+                            AppDefaultStep::Terminate {
+                                dest,
+                                udp_guard: !matches!(dest, "REJECT" | "PASS" | "DIRECT"),
+                            }
+                        }
+                    }
+                    TargetKind::Follow => unreachable!("is_effective_follow handled above"),
                 }
             }
-        }
-        if block_lines.is_empty() {
-            block_lines.push("MATCH,DIRECT".to_owned());
+        };
+
+        let preceding_blocks_empty = pinned_rules.is_empty()
+            && app_site_lines.is_empty()
+            && (!global_before_app_default || global_site_rules.is_empty());
+
+        if let AppDefaultStep::Terminate { dest, .. } = app_default_step
+            && preceding_blocks_empty
+        {
+            // Fast path: all blocks preceding AppDefault are empty, and AppDefault terminates.
+            if !matches!(dest, "REJECT" | "PASS") && !settings.udp {
+                routes.push(format!("AND,({condition},(NETWORK,UDP)),REJECT"));
+            }
+            routes.push(format!("AND,({condition}),{dest}"));
+            if rule.reject_missing
+                && !matches!(dest, "REJECT" | "PASS")
+                && matches!(
+                    target.kind,
+                    TargetKind::Node
+                        | TargetKind::Group
+                        | TargetKind::Profile
+                        | TargetKind::LoadBalanceGroup
+                )
+            {
+                // A lenient Meow build can drop a declared group or its single-member
+                // alias. The managed matcher continues to this rule on a registry miss.
+                routes.push(format!("AND,({condition}),REJECT"));
+            }
+            continue;
         }
 
+        let block_lines = build_pipeline_block_lines(
+            pipeline.pipeline_order,
+            pinned_rules,
+            app_site_lines,
+            global_site_rules,
+            subscription_rules,
+            app_default_step,
+            &base_sub_rules,
+            settings.udp,
+            &mut outbound_sub_map_cache,
+            &mut occupied,
+            &mut app_sub_rules,
+        )?;
         let entry = ensure_app_rematch(
             block_lines,
             &mut rematch_entries_by_rules,
@@ -1067,20 +1338,76 @@ pub fn runtime_for_ingress_with_context(
     }
 
     if let Some(default_outbound) = default_outbound.as_ref()
-        && let Some(destination) = resolve_destination(
+        && let (Some(destination), missing) = resolve_destination(
             &default_outbound.target,
             default_outbound.reject_missing,
+            false,
             &mut occupied,
         )?
-        .0
     {
-        if supports_route_mode(&default_outbound.target.kind)
-            && default_outbound.route_mode == RouteMode::FollowRules
-            && !matches!(destination.as_str(), "REJECT" | "PASS" | "DIRECT")
+        let app_default_step = if missing {
+            AppDefaultStep::Terminate {
+                dest: destination.as_str(),
+                udp_guard: false,
+            }
+        } else {
+            match default_outbound.target.kind {
+                TargetKind::Direct | TargetKind::Reject | TargetKind::Profile => {
+                    AppDefaultStep::Terminate {
+                        dest: destination.as_str(),
+                        udp_guard: false,
+                    }
+                }
+                TargetKind::Node | TargetKind::Group | TargetKind::LoadBalanceGroup => {
+                    if default_outbound.route_mode == RouteMode::FollowRules
+                        && !matches!(destination.as_str(), "REJECT" | "PASS" | "DIRECT")
+                    {
+                        AppDefaultStep::FollowRules {
+                            dest: destination.as_str(),
+                        }
+                    } else {
+                        AppDefaultStep::Terminate {
+                            dest: destination.as_str(),
+                            udp_guard: !matches!(
+                                destination.as_str(),
+                                "REJECT" | "PASS" | "DIRECT"
+                            ),
+                        }
+                    }
+                }
+                TargetKind::Follow => AppDefaultStep::Follow,
+            }
+        };
+        let preceding_blocks_empty =
+            pinned_rules.is_empty() && (!global_before_app_default || global_site_rules.is_empty());
+
+        if let AppDefaultStep::Terminate { dest, .. } = app_default_step
+            && preceding_blocks_empty
         {
-            let block_lines = build_follow_rules_block(
-                &destination,
-                &base_rules,
+            if !matches!(dest, "REJECT" | "PASS") && !settings.udp {
+                routes.push(format_default_ingress_udp_guard(ingress));
+            }
+            routes.push(format_default_ingress_rule(ingress, dest));
+            if default_outbound.reject_missing
+                && !matches!(dest, "REJECT" | "PASS")
+                && matches!(
+                    default_outbound.target.kind,
+                    TargetKind::Node
+                        | TargetKind::Group
+                        | TargetKind::Profile
+                        | TargetKind::LoadBalanceGroup
+                )
+            {
+                routes.push(format_default_ingress_rule(ingress, "REJECT"));
+            }
+        } else {
+            let block_lines = build_pipeline_block_lines(
+                pipeline.pipeline_order,
+                pinned_rules,
+                &[],
+                global_site_rules,
+                subscription_rules,
+                app_default_step,
                 &base_sub_rules,
                 settings.udp,
                 &mut outbound_sub_map_cache,
@@ -1094,26 +1421,9 @@ pub fn runtime_for_ingress_with_context(
                 &mut app_sub_rules,
                 &mut app_proxies,
             )?;
-            routes.push(format!("IN-TYPE,{kind},{entry}"));
+            routes.push(format_default_ingress_rule(ingress, &entry));
             if default_outbound.reject_missing {
-                routes.push(format!("IN-TYPE,{kind},REJECT"));
-            }
-        } else {
-            if !matches!(destination.as_str(), "REJECT" | "PASS") && !settings.udp {
-                routes.push(format!("AND,((IN-TYPE,{kind}),(NETWORK,UDP)),REJECT"));
-            }
-            routes.push(format!("IN-TYPE,{kind},{destination}"));
-            if default_outbound.reject_missing
-                && !matches!(destination.as_str(), "REJECT" | "PASS")
-                && matches!(
-                    default_outbound.target.kind,
-                    TargetKind::Node
-                        | TargetKind::Group
-                        | TargetKind::Profile
-                        | TargetKind::LoadBalanceGroup
-                )
-            {
-                routes.push(format!("IN-TYPE,{kind},REJECT"));
+                routes.push(format_default_ingress_rule(ingress, "REJECT"));
             }
         }
     }
@@ -1172,7 +1482,94 @@ pub fn runtime_for_ingress_with_context(
         }
     }
     config.insert(CONFIG_KEY.into(), yaml_serde::to_value(routes)?);
-    emit(&config)
+    Ok(Some(emit(&config)?))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_pipeline_block_lines(
+    pipeline_order: crate::rule_manager::RoutingPipelineOrder,
+    pinned_rules: &[String],
+    app_site_lines: &[String],
+    global_site_rules: &[String],
+    subscription_rules: &[String],
+    app_default: AppDefaultStep<'_>,
+    base_sub_rules: &BTreeMap<String, Vec<String>>,
+    udp: bool,
+    outbound_sub_map_cache: &mut BTreeMap<String, BTreeMap<String, String>>,
+    occupied: &mut BTreeSet<String>,
+    app_sub_rules: &mut Vec<(String, Vec<String>)>,
+) -> Result<Vec<String>> {
+    use crate::rule_manager::PolicyBlock;
+    let mut block_lines = Vec::with_capacity(
+        pinned_rules.len()
+            + app_site_lines.len()
+            + global_site_rules.len()
+            + subscription_rules.len()
+            + 2,
+    );
+    let mut follow_outbound: Option<&str> = None;
+    for block in pipeline_order.blocks() {
+        match block {
+            PolicyBlock::Pinned => block_lines.extend(pinned_rules.iter().cloned()),
+            PolicyBlock::AppSite => block_lines.extend(app_site_lines.iter().cloned()),
+            PolicyBlock::GlobalSite => block_lines.extend(global_site_rules.iter().cloned()),
+            PolicyBlock::AppDefault => match app_default {
+                AppDefaultStep::Follow => {}
+                AppDefaultStep::Terminate { dest, udp_guard } => {
+                    if udp_guard && !udp {
+                        block_lines.push("NETWORK,UDP,REJECT".to_owned());
+                    }
+                    block_lines.push(format!("MATCH,{dest}"));
+                    break;
+                }
+                AppDefaultStep::FollowRules { dest } => {
+                    follow_outbound = Some(dest);
+                }
+            },
+            PolicyBlock::Subscription => {
+                if let Some(outbound) = follow_outbound {
+                    let rewritten = build_follow_rules_block(
+                        outbound,
+                        subscription_rules,
+                        base_sub_rules,
+                        udp,
+                        outbound_sub_map_cache,
+                        occupied,
+                        app_sub_rules,
+                    )?;
+                    block_lines.extend(rewritten);
+                } else {
+                    block_lines.extend(subscription_rules.iter().cloned());
+                }
+            }
+        }
+    }
+    if block_lines.is_empty() {
+        block_lines.push("MATCH,DIRECT".to_owned());
+    }
+    Ok(block_lines)
+}
+
+fn udp_guard_for_rule_line(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+        return None;
+    }
+    let parsed = crate::rule_manager::parts(trimmed).ok()?;
+    if parsed.kind.eq_ignore_ascii_case("MATCH") {
+        return Some("NETWORK,UDP,REJECT".to_owned());
+    }
+    if parsed.no_resolve {
+        Some(format!(
+            "AND,((NETWORK,UDP),({},{},no-resolve)),REJECT",
+            parsed.kind, parsed.payload
+        ))
+    } else {
+        Some(format!(
+            "AND,((NETWORK,UDP),({},{})),REJECT",
+            parsed.kind, parsed.payload
+        ))
+    }
 }
 
 fn ensure_explicit_sequence<'a>(config: &'a mut Mapping, key: &str) -> Result<&'a mut Vec<Value>> {
@@ -1607,11 +2004,36 @@ fn escape_regex_literal(text: &str) -> String {
     regex::escape(text).replace(',', r"\x{2c}")
 }
 
-fn compile_condition(rule: &Rule, kind: &str) -> String {
+fn in_type_clause(ingress: Ingress) -> &'static str {
+    match ingress {
+        Ingress::Tun => "(IN-TYPE,TUN)",
+        Ingress::ManagedApplication => "(IN-TYPE,MANAGED-APPLICATION)",
+        Ingress::TunAndLoopback => "(OR,((IN-TYPE,TUN),(IN-TYPE,HTTP),(IN-TYPE,SOCKS5)))",
+        Ingress::Unavailable => unreachable!("unavailable ingress exits before compiling"),
+    }
+}
+
+fn format_default_ingress_rule(ingress: Ingress, dest: &str) -> String {
+    match ingress {
+        Ingress::Tun => format!("IN-TYPE,TUN,{dest}"),
+        Ingress::ManagedApplication => format!("IN-TYPE,MANAGED-APPLICATION,{dest}"),
+        Ingress::TunAndLoopback => {
+            format!("OR,((IN-TYPE,TUN),(IN-TYPE,HTTP),(IN-TYPE,SOCKS5)),{dest}")
+        }
+        Ingress::Unavailable => unreachable!("unavailable ingress exits before compiling"),
+    }
+}
+
+fn format_default_ingress_udp_guard(ingress: Ingress) -> String {
+    format!("AND,({},(NETWORK,UDP)),REJECT", in_type_clause(ingress))
+}
+
+fn compile_condition(rule: &Rule, ingress: Ingress) -> String {
+    let in_type = in_type_clause(ingress);
     match rule.match_mode {
         MatchMode::ExactPath => {
             let literal = escape_regex_literal(&rule.image_path);
-            format!(r"(IN-TYPE,{kind}),(PROCESS-PATH-REGEX,(?-i:\A{literal}\z))")
+            format!(r"{in_type},(PROCESS-PATH-REGEX,(?-i:\A{literal}\z))")
         }
         MatchMode::DirectoryImage => {
             let dir = rule
@@ -1621,14 +2043,12 @@ fn compile_condition(rule: &Rule, kind: &str) -> String {
             let name = escape_regex_literal(image_name(&rule.image_path));
             if dir.starts_with('/') {
                 let dir_escaped = escape_regex_literal(dir);
-                format!(
-                    r"(IN-TYPE,{kind}),(PROCESS-PATH-REGEX,(?-i)\A{dir_escaped}/(?:[^/]+/)*{name}\z)"
-                )
+                format!(r"{in_type},(PROCESS-PATH-REGEX,(?-i)\A{dir_escaped}/(?:[^/]+/)*{name}\z)")
             } else {
                 let normalized = dir.replace('/', r"\");
                 let dir_escaped = escape_regex_literal(&normalized);
                 format!(
-                    r"(IN-TYPE,{kind}),(PROCESS-PATH-REGEX,(?i)\A{dir_escaped}\\(?:[^\\]+\\)*{name}\z)"
+                    r"{in_type},(PROCESS-PATH-REGEX,(?i)\A{dir_escaped}\\(?:[^\\]+\\)*{name}\z)"
                 )
             }
         }
@@ -1637,10 +2057,10 @@ fn compile_condition(rule: &Rule, kind: &str) -> String {
             if let Some(bundle) = process_name_bundle(&rule.image_path) {
                 let bundle = escape_regex_literal(bundle);
                 format!(
-                    r"(IN-TYPE,{kind}),(PROCESS-PATH-REGEX,(?i)\A(?:(?:.*[/\\])?{name}|(?:.*/)?{bundle}\.app/Contents/.+)\z)"
+                    r"{in_type},(PROCESS-PATH-REGEX,(?i)\A(?:(?:.*[/\\])?{name}|(?:.*/)?{bundle}\.app/Contents/.+)\z)"
                 )
             } else {
-                format!(r"(IN-TYPE,{kind}),(PROCESS-PATH-REGEX,(?i)\A(?:.*[/\\])?{name}\z)")
+                format!(r"{in_type},(PROCESS-PATH-REGEX,(?i)\A(?:.*[/\\])?{name}\z)")
             }
         }
     }

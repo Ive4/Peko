@@ -157,6 +157,7 @@ async fn desktop_application_rules_global_scope_persists_across_profile_switches
             default_target: sub_b_target,
             default_reject_missing: false,
             default_route_mode: RouteMode::default(),
+            close_connections: true,
         })
         .await
         .unwrap()
@@ -208,6 +209,10 @@ struct Controller {
     #[cfg(target_os = "linux")]
     config_reads: usize,
     rejected_mode_patches: usize,
+    capabilities: Vec<String>,
+    connections: Vec<Value>,
+    closed_connection_ids: Vec<String>,
+    missing_close_ids: std::collections::BTreeSet<String>,
 }
 
 async fn attach(engine: &mut Engine, id: &str) -> Arc<Mutex<Controller>> {
@@ -260,6 +265,14 @@ async fn attach_with(
         #[cfg(target_os = "linux")]
         config_reads: 0,
         rejected_mode_patches: 0,
+        capabilities: if engine.loopback_ingress_supported() {
+            vec![desktop_application::CAPABILITY_LOCAL_APP_LOOPBACK_INGRESS.into()]
+        } else {
+            Vec::new()
+        },
+        connections: Vec::new(),
+        closed_connection_ids: Vec::new(),
+        missing_close_ids: Default::default(),
     }));
     let server = state.clone();
     tokio::spawn(async move {
@@ -368,6 +381,20 @@ async fn attach_with(
                         "200 OK",
                         json!({"Status":0,"Answer":[{"type":1,"data":"192.0.2.1"}]}),
                     )
+                } else if let Some(conn_id) = request
+                    .strip_prefix("DELETE /connections/")
+                    .and_then(|rest| rest.split(' ').next())
+                {
+                    if state.missing_close_ids.contains(conn_id) {
+                        ("404 Not Found", json!({"message": "connection not found"}))
+                    } else {
+                        state.closed_connection_ids.push(conn_id.to_owned());
+                        state.closed_connections += 1;
+                        state
+                            .connections
+                            .retain(|conn| conn["id"].as_str() != Some(conn_id));
+                        ("200 OK", Value::Null)
+                    }
                 } else if request.starts_with("DELETE /connections ") {
                     state.closed_connections += 1;
                     ("200 OK", Value::Null)
@@ -376,9 +403,12 @@ async fn attach_with(
                 {
                     ("200 OK", Value::Null)
                 } else if request.starts_with("GET /connections ") {
-                    ("200 OK", json!({"connections":[]}))
+                    ("200 OK", json!({"connections": state.connections}))
                 } else if request.starts_with("GET /version ") {
-                    ("200 OK", json!({"version":"fixture"}))
+                    (
+                        "200 OK",
+                        json!({"version": "fixture", "capabilities": state.capabilities}),
+                    )
                 } else {
                     panic!("unexpected controller request {request}");
                 }
@@ -437,6 +467,7 @@ async fn desktop_application_rules_rollback_failure_invalidates_attached_clients
             default_target: Default::default(),
             default_reject_missing: true,
             default_route_mode: RouteMode::default(),
+            close_connections: true,
         },
     };
     controller.lock().unwrap().rejected_reloads = 2;
@@ -521,6 +552,7 @@ async fn desktop_application_rules_save_is_transactional() {
         default_target: Default::default(),
         default_reject_missing: true,
         default_route_mode: RouteMode::default(),
+        close_connections: true,
     };
     assert!(
         engine
@@ -621,6 +653,7 @@ async fn desktop_application_rules_save_is_transactional() {
         default_target: Default::default(),
         default_reject_missing: true,
         default_route_mode: RouteMode::default(),
+        close_connections: true,
     };
     let failure = engine
         .save_desktop_application_rules(staged.clone())
@@ -660,6 +693,7 @@ async fn desktop_application_rules_save_is_transactional() {
             default_target: Default::default(),
             default_reject_missing: true,
             default_route_mode: RouteMode::default(),
+            close_connections: true,
         })
         .await
         .unwrap();
@@ -708,6 +742,7 @@ async fn desktop_application_rules_save_directory_image_and_process_name_modes()
             default_target: Default::default(),
             default_reject_missing: true,
             default_route_mode: RouteMode::default(),
+            close_connections: true,
         })
         .await
         .unwrap()
@@ -750,6 +785,7 @@ async fn desktop_application_rules_save_directory_image_and_process_name_modes()
             default_target: Default::default(),
             default_reject_missing: true,
             default_route_mode: RouteMode::default(),
+            close_connections: true,
         })
         .await
         .unwrap()
@@ -847,6 +883,7 @@ async fn desktop_application_rules_follow_engine_lifecycle() {
             default_target: Default::default(),
             default_reject_missing: true,
             default_route_mode: RouteMode::default(),
+            close_connections: true,
         })
         .await
         .unwrap();
@@ -881,6 +918,7 @@ async fn desktop_application_rules_follow_engine_lifecycle() {
             default_target: Default::default(),
             default_reject_missing: true,
             default_route_mode: RouteMode::default(),
+            close_connections: true,
         })
         .await
         .unwrap();
@@ -968,6 +1006,7 @@ async fn desktop_application_rules_follow_engine_lifecycle() {
                     default_target: Default::default(),
                     default_reject_missing: true,
                     default_route_mode: RouteMode::default(),
+                    close_connections: true,
                 })
                 .await
                 .is_err()
@@ -1000,6 +1039,43 @@ async fn desktop_application_rules_follow_engine_lifecycle() {
             .desktop_application_rules
             .contains_key(&id)
     );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn refresh_loopback_ingress_from_binary_cache_hit_does_not_deadlock() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (root, mut engine, _id) = fixture();
+    let resources = root.path().join("resources");
+    std::fs::create_dir_all(&resources).unwrap();
+    let script = resources.join("meow");
+    std::fs::write(
+        &script,
+        "#!/bin/sh\necho '{\"capabilities\":[\"local-app-loopback-ingress\"]}'\n",
+    )
+    .unwrap();
+    let mut perms = std::fs::metadata(&script).unwrap().permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(&script, perms).unwrap();
+    engine.resources = resources;
+
+    assert!(engine.refresh_loopback_ingress_from_binary().await);
+    assert!(engine.loopback_ingress_supported());
+
+    engine.set_loopback_ingress_supported(false);
+    assert!(!engine.loopback_ingress_supported());
+
+    // Second invocation hits the cached metadata fast path and must neither
+    // self-deadlock on runtime_receipt nor leave the flag stale.
+    let refreshed = tokio::time::timeout(
+        Duration::from_secs(5),
+        engine.refresh_loopback_ingress_from_binary(),
+    )
+    .await
+    .expect("cached loopback ingress probe must not deadlock");
+    assert!(refreshed);
+    assert!(engine.loopback_ingress_supported());
 }
 
 async fn set_fixture_tun(engine: &Engine, enabled: bool) {
@@ -1105,6 +1181,7 @@ async fn desktop_application_rules_save_does_not_reapply_profile_extension() {
             default_target: Default::default(),
             default_reject_missing: true,
             default_route_mode: RouteMode::default(),
+            close_connections: true,
         })
         .await
         .unwrap()
@@ -1232,6 +1309,7 @@ async fn desktop_application_rules_source_waits_for_confirmed_recovery_after_rol
                 default_target: Default::default(),
                 default_reject_missing: true,
                 default_route_mode: RouteMode::default(),
+                close_connections: true,
             })
             .await
             .is_err()
@@ -1428,6 +1506,7 @@ rules:
             default_target: profile_target.clone(),
             default_reject_missing: true,
             default_route_mode: RouteMode::default(),
+            close_connections: true,
         })
         .await
         .unwrap()
@@ -1470,6 +1549,7 @@ rules:
             default_target: Target::default(),
             default_reject_missing: true,
             default_route_mode: RouteMode::default(),
+            close_connections: true,
         })
         .await
         .unwrap();
@@ -1605,6 +1685,7 @@ async fn desktop_application_rules_process_name_and_directory_skip_missing_image
             default_target: Default::default(),
             default_reject_missing: true,
             default_route_mode: RouteMode::default(),
+            close_connections: true,
         })
         .await
         .unwrap()
@@ -1641,6 +1722,7 @@ async fn desktop_application_rules_save_failure_logs_to_buffer_and_client_events
             default_target: Default::default(),
             default_reject_missing: true,
             default_route_mode: RouteMode::default(),
+            close_connections: true,
         })
         .await
         .unwrap_err();
@@ -1722,6 +1804,7 @@ async fn desktop_application_rules_global_save_does_not_reapply_profile_extensio
             default_target: Default::default(),
             default_reject_missing: true,
             default_route_mode: RouteMode::default(),
+            close_connections: true,
         })
         .await
         .unwrap()
@@ -1803,6 +1886,7 @@ async fn desktop_application_rules_route_mode_and_custom_rules_reload_and_detect
             default_target: Default::default(),
             default_reject_missing: true,
             default_route_mode: RouteMode::FollowRules,
+            close_connections: true,
         })
         .await
         .unwrap()
@@ -1822,6 +1906,7 @@ async fn desktop_application_rules_route_mode_and_custom_rules_reload_and_detect
             default_target: Default::default(),
             default_reject_missing: true,
             default_route_mode: RouteMode::FollowRules,
+            close_connections: true,
         })
         .await
         .unwrap()
@@ -1849,6 +1934,7 @@ async fn desktop_application_rules_route_mode_and_custom_rules_reload_and_detect
             default_target: leaf.clone(),
             default_reject_missing: true,
             default_route_mode: RouteMode::ForceOutbound,
+            close_connections: true,
         })
         .await
         .unwrap()
@@ -1867,6 +1953,7 @@ async fn desktop_application_rules_route_mode_and_custom_rules_reload_and_detect
             default_target: leaf,
             default_reject_missing: true,
             default_route_mode: RouteMode::FollowRules,
+            close_connections: true,
         })
         .await
         .unwrap()
@@ -1886,7 +1973,7 @@ async fn desktop_application_rules_route_mode_and_custom_rules_reload_and_detect
     assert!(desktop_application::same_application_table(left_yaml, left_yaml).unwrap());
     assert!(!desktop_application::same_application_table(left_yaml, right_yaml).unwrap());
 
-    // 6. Legacy JSON Change without default_route_mode defaults to FollowRules.
+    // 6. Legacy JSON Change without default_route_mode / close_connections defaults cleanly.
     let legacy_change: Change = serde_json::from_value(serde_json::json!({
         "profile": id,
         "expected_source_digest": "d",
@@ -1895,6 +1982,416 @@ async fn desktop_application_rules_route_mode_and_custom_rules_reload_and_detect
     }))
     .unwrap();
     assert_eq!(legacy_change.default_route_mode, RouteMode::FollowRules);
+    assert!(legacy_change.close_connections);
+}
+
+#[tokio::test]
+async fn app_scoped_site_rules_trigger_rule_tun_and_load_secondary_profiles() {
+    use peko_client_core::rule_manager::{BrowserSiteRule, RoutingPipelineOrder, SiteRuleScope};
+
+    let (_root, mut engine, id) = fixture();
+    let id_b = uuid::Uuid::new_v4().to_string();
+    let raw_b = "proxies:\n  - {name: LeafB, type: socks5, server: 127.0.0.1, port: 1081}\nrules:\n  - MATCH,LeafB\n";
+    std::fs::write(engine.store.profile_path(&id_b).unwrap(), raw_b).unwrap();
+    engine.profiles.push(Profile {
+        id: id_b.clone(),
+        name: "Airport B".into(),
+        source: "https://example.invalid/b".into(),
+        updated: 0,
+        usage: None,
+        builtin: false,
+        age_secret_key: None,
+    });
+    engine.settings.desktop_application_rules.clear();
+    engine.settings.desktop_application_default_outbound.clear();
+    let raw = read_profile(&engine.store.profile_path(&id).unwrap()).unwrap();
+
+    // Baseline revision & payload before adding Chrome-scoped site rules.
+    attach(&mut engine, &id).await;
+    let base_doc = engine
+        .desktop_application_rules_document(&id)
+        .await
+        .unwrap();
+    assert_eq!(base_doc.status, Status::NoRules);
+
+    // Disabled App-scoped site rule does NOT compile rule_tun.
+    engine.settings.browser_site_rules = vec![BrowserSiteRule {
+        id: uuid::Uuid::new_v4().to_string(),
+        rule: "DOMAIN-SUFFIX,disabled.test,DIRECT".into(),
+        enabled: false,
+        target: None,
+        scope: SiteRuleScope::App {
+            app: "Google Chrome".into(),
+        },
+    }];
+    let disabled_payload = engine.profile_payload(&raw, &engine.settings, &id).unwrap();
+    assert!(disabled_payload.rule_tun.is_none());
+
+    // Enabled App-scoped site rule targeting secondary profile MUST compile rule_tun and load sub B.
+    let sub_b_target = Target {
+        kind: TargetKind::Profile,
+        name: "Airport B".into(),
+        provider: String::new(),
+        fingerprint: String::new(),
+        profile_id: id_b.clone(),
+    };
+    engine.settings.browser_site_rules = vec![
+        BrowserSiteRule {
+            id: uuid::Uuid::new_v4().to_string(),
+            rule: "DOMAIN,pinned.test,DIRECT".into(),
+            enabled: true,
+            target: None,
+            scope: SiteRuleScope::Pinned,
+        },
+        BrowserSiteRule {
+            id: uuid::Uuid::new_v4().to_string(),
+            rule: "DOMAIN,global.test,DIRECT".into(),
+            enabled: true,
+            target: None,
+            scope: SiteRuleScope::Global,
+        },
+        BrowserSiteRule {
+            id: uuid::Uuid::new_v4().to_string(),
+            rule: "DOMAIN-SUFFIX,chrome-sub-b.test,Airport B".into(),
+            enabled: true,
+            target: Some(sub_b_target),
+            scope: SiteRuleScope::App {
+                app: "Google Chrome".into(),
+            },
+        },
+    ];
+    engine
+        .save_browser_site_rules(engine.settings.browser_site_rules.clone())
+        .await
+        .unwrap();
+
+    let payload = engine.profile_payload(&raw, &engine.settings, &id).unwrap();
+    let rule_tun = payload
+        .rule_tun
+        .as_deref()
+        .expect("enabled App-scoped browser site rule must trigger rule_tun");
+    assert!(rule_tun.contains("chrome-sub-b.test"));
+    assert!(rule_tun.contains("peko-sub-"));
+
+    let doc = engine
+        .desktop_application_rules_document(&id)
+        .await
+        .unwrap();
+    assert_eq!(doc.status, Status::Applied);
+    assert_eq!(doc.rules_revision, base_doc.rules_revision);
+    assert_eq!(doc.pinned_site_rules_count, 1);
+    assert_eq!(doc.global_site_rules_count, 1);
+    assert_eq!(doc.app_site_rules_count, 1);
+    assert_eq!(doc.routing_pipeline_order, RoutingPipelineOrder::Default);
+}
+
+#[tokio::test]
+async fn loopback_ingress_capability_toggle_switches_tun_and_loopback_and_unblocks_tun_required() {
+    let (_root, mut engine, id) = fixture();
+    // Without local-app-loopback-ingress capability, rule + tun=false reports TunRequired.
+    let controller = attach_with(&mut engine, &id, "rule", false).await;
+    assert!(!engine.loopback_ingress_supported());
+
+    let raw = read_profile(&engine.store.profile_path(&id).unwrap()).unwrap();
+    let payload_without_cap = engine.profile_payload(&raw, &engine.settings, &id).unwrap();
+    assert!(!payload_without_cap.applies("rule", false));
+    assert!(payload_without_cap.applies("rule", true));
+
+    let doc_without_cap = engine
+        .desktop_application_rules_document(&id)
+        .await
+        .unwrap();
+    assert_eq!(doc_without_cap.status, Status::TunRequired);
+    assert!(!doc_without_cap.loopback_ingress_supported);
+
+    // Enable capability on controller /version and confirm live probe + transition_application_ingress.
+    controller.lock().unwrap().capabilities =
+        vec![desktop_application::CAPABILITY_LOCAL_APP_LOOPBACK_INGRESS.into()];
+    let doc_after_cap = engine
+        .desktop_application_rules_document(&id)
+        .await
+        .unwrap();
+    assert!(engine.loopback_ingress_supported());
+    assert!(doc_after_cap.loopback_ingress_supported);
+    assert_eq!(doc_after_cap.status, Status::RuntimeUnconfirmed);
+
+    let payload_with_cap = engine.profile_payload(&raw, &engine.settings, &id).unwrap();
+    assert!(payload_with_cap.applies("rule", false));
+    assert!(payload_with_cap.applies("rule", true));
+
+    // Switch live controller temporarily to global (tun=false) and transition back to rule (tun=false).
+    {
+        let mut state = controller.lock().unwrap();
+        state.yaml["mode"] = "global".into();
+        state.yaml["tun"]["enable"] = false.into();
+    }
+    let current = engine.api.get::<ConfigStatus>("configs").await.unwrap();
+    assert!(
+        engine
+            .transition_application_ingress(&current, "rule", false)
+            .await
+            .unwrap()
+    );
+    let doc_applied = engine
+        .desktop_application_rules_document(&id)
+        .await
+        .unwrap();
+    assert_eq!(doc_applied.status, Status::Applied);
+    assert!(doc_applied.loopback_ingress_supported);
+    let live_rules = controller.lock().unwrap().yaml["local-application-rules"].clone();
+    let serialized = yaml_serde::to_string(&live_rules).unwrap();
+    assert!(serialized.contains("IN-TYPE,HTTP"));
+    assert!(serialized.contains("IN-TYPE,SOCKS5"));
+}
+
+#[tokio::test]
+async fn routing_pipeline_order_hot_reload_and_selective_connection_closing() {
+    use peko_client_core::rule_manager::{BrowserSiteRule, RoutingPipelineOrder, SiteRuleScope};
+
+    let (root, mut engine, id) = fixture();
+    let exe_a = root.path().join("AppA.exe");
+    let dir_b = root.path().join("AppsB");
+    std::fs::create_dir_all(&dir_b).unwrap();
+    let exe_b = dir_b.join("WorkerB.exe");
+    std::fs::write(&exe_a, b"fixture").unwrap();
+    std::fs::write(&exe_b, b"fixture").unwrap();
+
+    engine.settings.desktop_application_rules.insert(
+        id.clone(),
+        Arc::new(vec![Rule::exact(
+            exe_a.to_str().unwrap(),
+            Target {
+                kind: TargetKind::Direct,
+                ..Target::default()
+            },
+            true,
+        )]),
+    );
+    engine.settings.browser_site_rules = vec![BrowserSiteRule {
+        id: uuid::Uuid::new_v4().to_string(),
+        rule: "DOMAIN,site-affected.test,DIRECT".into(),
+        enabled: true,
+        target: None,
+        scope: SiteRuleScope::Global,
+    }];
+    let controller = attach(&mut engine, &id).await;
+
+    // Seed active connections for pipeline order change closing test.
+    {
+        let mut state = controller.lock().unwrap();
+        state.connections = vec![
+            serde_json::json!({
+                "id": "conn-appa",
+                "metadata": {
+                    "host": "unrelated.test",
+                    "process": "AppA.exe",
+                    "processPath": exe_a.to_str().unwrap()
+                }
+            }),
+            serde_json::json!({
+                "id": "conn-global-site",
+                "metadata": {
+                    "host": "site-affected.test",
+                    "process": "curl",
+                    "processPath": "/usr/bin/curl"
+                }
+            }),
+            serde_json::json!({
+                "id": "conn-untouched",
+                "metadata": {
+                    "host": "keepalive.internal",
+                    "process": "sshd",
+                    "processPath": "/usr/sbin/sshd"
+                }
+            }),
+        ];
+    }
+
+    engine
+        .set_routing_pipeline_order(RoutingPipelineOrder::AppDefaultBeforeGlobalSite)
+        .await
+        .unwrap();
+    assert_eq!(
+        engine.store.read_settings().unwrap().routing_pipeline_order,
+        RoutingPipelineOrder::AppDefaultBeforeGlobalSite
+    );
+    let doc_after_order = engine
+        .desktop_application_rules_document(&id)
+        .await
+        .unwrap();
+    assert_eq!(doc_after_order.status, Status::Applied);
+    assert_eq!(
+        doc_after_order.routing_pipeline_order,
+        RoutingPipelineOrder::AppDefaultBeforeGlobalSite
+    );
+    {
+        let state = controller.lock().unwrap();
+        assert!(
+            state
+                .closed_connection_ids
+                .contains(&"conn-appa".to_owned())
+        );
+        assert!(
+            state
+                .closed_connection_ids
+                .contains(&"conn-global-site".to_owned())
+        );
+        assert!(
+            !state
+                .closed_connection_ids
+                .contains(&"conn-untouched".to_owned())
+        );
+    }
+
+    // Selective close on save_desktop_application_rules:
+    // 1) close_connections: false keeps all active connections open.
+    let doc_before_edit = engine
+        .desktop_application_rules_document(&id)
+        .await
+        .unwrap();
+    {
+        let mut state = controller.lock().unwrap();
+        state.closed_connection_ids.clear();
+        state.connections = vec![
+            serde_json::json!({
+                "id": "c-exact",
+                "metadata": {
+                    "host": "a.test",
+                    "process": "AppA.exe",
+                    "processPath": exe_a.to_str().unwrap()
+                }
+            }),
+            serde_json::json!({
+                "id": "c-dir",
+                "metadata": {
+                    "host": "b.test",
+                    "process": "WorkerB.exe",
+                    "processPath": exe_b.to_str().unwrap()
+                }
+            }),
+            serde_json::json!({
+                "id": "c-chrome",
+                "metadata": {
+                    "host": "c.test",
+                    "process": "Google Chrome",
+                    "processPath": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+                }
+            }),
+            serde_json::json!({
+                "id": "c-404",
+                "metadata": {
+                    "host": "gone.test",
+                    "process": "Google Chrome",
+                    "processPath": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+                }
+            }),
+            serde_json::json!({
+                "id": "c-other",
+                "metadata": {
+                    "host": "stay.test",
+                    "process": "sshd",
+                    "processPath": "/usr/sbin/sshd"
+                }
+            }),
+        ];
+        state.missing_close_ids.insert("c-404".into());
+    }
+
+    let dir_rule = Rule {
+        image_path: "WorkerB.exe".into(),
+        match_mode: MatchMode::DirectoryImage,
+        match_directory: Some(dir_b.to_str().unwrap().into()),
+        target: Target {
+            kind: TargetKind::Direct,
+            ..Target::default()
+        },
+        reject_missing: true,
+        group: None,
+        route_mode: RouteMode::default(),
+        custom_rules: Vec::new(),
+    };
+    let chrome_rule = Rule {
+        image_path: "/Applications/Google Chrome.app".into(),
+        match_mode: MatchMode::ProcessName,
+        match_directory: None,
+        target: Target {
+            kind: TargetKind::Direct,
+            ..Target::default()
+        },
+        reject_missing: true,
+        group: None,
+        route_mode: RouteMode::default(),
+        custom_rules: Vec::new(),
+    };
+    let mut no_close_rules = doc_before_edit.rules.clone();
+    no_close_rules[0].target.kind = TargetKind::Reject;
+    no_close_rules.push(dir_rule.clone());
+    no_close_rules.push(chrome_rule.clone());
+
+    let no_close_receipt = engine
+        .save_desktop_application_rules(Change {
+            profile: id.clone(),
+            expected_source_digest: doc_before_edit.source_digest.clone(),
+            expected_rules_revision: doc_before_edit.rules_revision.clone(),
+            rules: no_close_rules.clone(),
+            default_target: Default::default(),
+            default_reject_missing: true,
+            default_route_mode: RouteMode::default(),
+            close_connections: false,
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(controller.lock().unwrap().closed_connection_ids.is_empty());
+
+    // 2) close_connections: true closes modified/removed/added ExactPath, DirectoryImage, ProcessName/bundle
+    //    and ignores 404 without failing save, while leaving unrelated sshd connection open.
+    let close_receipt = engine
+        .save_desktop_application_rules(Change {
+            profile: id.clone(),
+            expected_source_digest: no_close_receipt.source_digest.clone(),
+            expected_rules_revision: no_close_receipt.rules_revision.clone(),
+            rules: vec![],
+            default_target: Default::default(),
+            default_reject_missing: true,
+            default_route_mode: RouteMode::default(),
+            close_connections: true,
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    {
+        let state = controller.lock().unwrap();
+        assert!(state.closed_connection_ids.contains(&"c-exact".to_owned()));
+        assert!(state.closed_connection_ids.contains(&"c-dir".to_owned()));
+        assert!(state.closed_connection_ids.contains(&"c-chrome".to_owned()));
+        assert!(!state.closed_connection_ids.contains(&"c-other".to_owned()));
+    }
+
+    // 3) Changing default_outbound closes remaining active managed connections (like c-other).
+    engine
+        .save_desktop_application_rules(Change {
+            profile: id,
+            expected_source_digest: close_receipt.source_digest,
+            expected_rules_revision: close_receipt.rules_revision,
+            rules: vec![],
+            default_target: Target {
+                kind: TargetKind::Direct,
+                ..Target::default()
+            },
+            default_reject_missing: true,
+            default_route_mode: RouteMode::default(),
+            close_connections: true,
+        })
+        .await
+        .unwrap();
+    assert!(
+        controller
+            .lock()
+            .unwrap()
+            .closed_connection_ids
+            .contains(&"c-other".to_owned())
+    );
 }
 
 #[cfg(target_os = "linux")]

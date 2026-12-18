@@ -11,7 +11,9 @@ mod import_plugins;
 pub use import_plugins::{EditProfilePluginRequest, PluginImportReceipt};
 mod load_balance_groups;
 pub mod running_processes;
-use desktop_application::{ProfilePayload, RuleIngress, RuntimeReceipt, live_yaml};
+use desktop_application::{
+    ProfilePayload, RuleIngress, RuntimeReceipt, RuntimeReceiptState, live_yaml,
+};
 pub use running_processes::RunningProcess;
 pub(crate) mod downloads;
 pub use downloads::{PendingSubscriptionConflict, SubscriptionUpdateOutcome};
@@ -386,7 +388,7 @@ pub struct Engine {
     pub(crate) remote: Option<crate::control::Remote>,
     remote_running: bool,
     remote_desktop_documents: bool,
-    runtime_receipt: Mutex<Option<RuntimeReceipt>>,
+    runtime_receipt: Mutex<RuntimeReceiptState>,
     capture: application_capture::Capture,
     #[cfg(test)]
     test_desktop: Option<test_support::DesktopController>,
@@ -478,7 +480,7 @@ impl PreparedImportValidation {
             self.validation
                 .validate_candidate(&next, &self.runtime, self.private)
                 .await?;
-            if !current.tun.enable || !current.mode.eq_ignore_ascii_case("rule") {
+            if !self.payload.applies(&current.mode, current.tun.enable) {
                 desktop_application::validate_staged_application_rules_with(
                     &self.payload,
                     &self.validation,
@@ -1190,8 +1192,13 @@ impl Engine {
     }
 
     async fn healthy(&self) -> Result<String> {
-        let version: Value = self.api.get("version").await?;
-        Ok(version["version"].as_str().unwrap_or("未知").to_owned())
+        let caps = self.api.version_capabilities().await?;
+        self.update_loopback_ingress_from_capabilities(&caps);
+        if caps.version.is_empty() {
+            Ok("未知".to_owned())
+        } else {
+            Ok(caps.version)
+        }
     }
     pub async fn start(&mut self) -> Result<()> {
         #[cfg(all(test, target_os = "linux"))]
@@ -1332,6 +1339,9 @@ impl Engine {
             Some(fresh) => fresh,
             None => read_profile(&self.store.profile_path(&id)?)?,
         };
+        if !self.has_test_desktop() {
+            self.refresh_loopback_ingress_from_binary().await;
+        }
         let payload = self.profile_payload(&raw, &self.settings, &id)?;
         let rules_receipt = payload.receipt(&self.settings.run_mode, false);
         let payload = payload.selected(&self.settings.run_mode, false).to_owned();
@@ -1851,7 +1861,7 @@ impl Engine {
                 .snapshot_bytes(&store.runtime())?;
         }
         let source = store.profile_extension_source(id, raw, settings)?;
-        let ordinary = Self::compiled_profile_payload_with_lb_mode(
+        let (ordinary, pinned_len, global_site_len) = Self::compiled_profile_payload_with_lb_mode(
             store,
             &source,
             settings,
@@ -1862,7 +1872,17 @@ impl Engine {
             inline_lb_providers,
             profiles,
         )?;
-        ProfilePayload::compile(store, profiles, &source, ordinary, settings, id, ingress)
+        ProfilePayload::compile_with_segments(
+            store,
+            profiles,
+            &source,
+            ordinary,
+            pinned_len,
+            global_site_len,
+            settings,
+            id,
+            ingress,
+        )
     }
 
     fn profile_payload_with_catalog(
@@ -1878,6 +1898,22 @@ impl Engine {
         Self::compiled_profile_payload(store, &source, settings, id, builtin, overrides, catalog)
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn compiled_profile_payload_segments(
+        store: &Store,
+        raw: &str,
+        settings: &Settings,
+        id: &str,
+        builtin: bool,
+        overrides: Option<&overrides::GlobalOverride>,
+        catalog: &crate::config::rule_sets::Catalog,
+        profiles: Option<&[Profile]>,
+    ) -> Result<(String, usize, usize)> {
+        Self::compiled_profile_payload_with_lb_mode(
+            store, raw, settings, id, builtin, overrides, catalog, false, profiles,
+        )
+    }
+
     fn compiled_profile_payload(
         store: &Store,
         raw: &str,
@@ -1887,9 +1923,10 @@ impl Engine {
         overrides: Option<&overrides::GlobalOverride>,
         catalog: &crate::config::rule_sets::Catalog,
     ) -> Result<String> {
-        Self::compiled_profile_payload_with_lb_mode(
-            store, raw, settings, id, builtin, overrides, catalog, false, None,
+        Self::compiled_profile_payload_segments(
+            store, raw, settings, id, builtin, overrides, catalog, None,
         )
+        .map(|(yaml, _, _)| yaml)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1903,7 +1940,7 @@ impl Engine {
         catalog: &crate::config::rule_sets::Catalog,
         inline_lb_providers: bool,
         profiles: Option<&[Profile]>,
-    ) -> Result<String> {
+    ) -> Result<(String, usize, usize)> {
         let view = catalog.view(id);
         let managed = !view.bindings.is_empty();
         let lb_groups = settings
@@ -1953,7 +1990,7 @@ impl Engine {
                 }
             })
             .collect();
-        let map = crate::config::runtime_config_mapping_with_secondary(
+        let compiled = crate::config::runtime_config_with_secondary_segments(
             raw,
             settings,
             settings.rule_profiles.get(id).map(AsRef::as_ref),
@@ -1964,7 +2001,7 @@ impl Engine {
             Some(id),
             &browser_secondary_views,
         )?;
-        let mut config = yaml_serde::Value::Mapping(map);
+        let mut config = yaml_serde::Value::Mapping(compiled.mapping);
         crate::network::apply_system_dns(&mut config);
         let ipv6 = config["ipv6"].as_bool() == Some(true);
         #[cfg(target_os = "linux")]
@@ -2011,7 +2048,7 @@ impl Engine {
                 id,
             )?;
         }
-        Ok(output)
+        Ok((output, compiled.pinned_len, compiled.global_site_len))
     }
 
     pub async fn subscription_source(
@@ -2428,6 +2465,46 @@ impl Engine {
         Ok(())
     }
 
+    pub async fn set_routing_pipeline_order(
+        &mut self,
+        order: crate::rule_manager::RoutingPipelineOrder,
+    ) -> Result<()> {
+        if self.remote.is_some() {
+            self.remote_mutate(ControlCommand::SetRoutingPipelineOrder { order })
+                .await?;
+            return Ok(());
+        }
+        self.settings.require_mutable()?;
+        let old_order = self.settings.routing_pipeline_order;
+        if old_order == order {
+            return Ok(());
+        }
+        let mut settings = self.settings.clone();
+        settings.routing_pipeline_order = order;
+        settings.validate()?;
+        if let Some(id) = settings.active_profile.as_deref() {
+            let raw = read_profile(&self.store.profile_path(id)?)?;
+            let payload = self.profile_payload(&raw, &settings, id)?;
+            drop(raw);
+            let mut transaction = crate::profile_transaction::Transaction::new(&self.store.root)?;
+            transaction.stage(
+                &self.store.root.join("settings.json"),
+                &serde_json::to_vec_pretty(&settings)?,
+            )?;
+            self.commit_profile(transaction, &payload, Some(id)).await?;
+        } else {
+            self.store.save_settings(&settings)?;
+        }
+        self.settings = settings;
+        self.invalidate_views();
+        if self.running() {
+            self.close_connections_for_pipeline_order_change(old_order, order)
+                .await;
+        }
+        append(&self.logs, "[客户端] 统一路由管线顺序已保存并应用");
+        Ok(())
+    }
+
     pub async fn save_settings(&mut self, mut settings: Settings) -> Result<()> {
         settings
             .desktop_application_rules
@@ -2482,6 +2559,7 @@ impl Engine {
             && settings.secret == self.settings.secret
         {
             let old_log_level = self.settings.log_level;
+            let old_pipeline_order = self.settings.routing_pipeline_order;
             let runtime_config_changed = settings.dns_override != self.settings.dns_override
                 || settings.fake_ip != self.settings.fake_ip
                 || settings.fake_ip_exclusions != self.settings.fake_ip_exclusions
@@ -2494,7 +2572,8 @@ impl Engine {
                     != self.settings.subscription_group_conflict_policy
                 || settings.traffic_stats_enabled != self.settings.traffic_stats_enabled
                 || settings.traffic_stats_record_hosts != self.settings.traffic_stats_record_hosts
-                || settings.traffic_stats_record_apps != self.settings.traffic_stats_record_apps;
+                || settings.traffic_stats_record_apps != self.settings.traffic_stats_record_apps
+                || settings.routing_pipeline_order != self.settings.routing_pipeline_order;
             let log_level_changed = settings.log_level != self.settings.log_level;
             let runtime_config_path = self.store.runtime().join("config.yaml");
             if !runtime_config_changed
@@ -2555,6 +2634,13 @@ impl Engine {
                 self.store.save_settings(&settings)?;
             }
             self.settings = settings;
+            if self.running() && self.settings.routing_pipeline_order != old_pipeline_order {
+                self.close_connections_for_pipeline_order_change(
+                    old_pipeline_order,
+                    self.settings.routing_pipeline_order,
+                )
+                .await;
+            }
             if self.settings.log_level != old_log_level {
                 let was_streaming = self.log_pump.take().is_some_and(|handle| {
                     handle.abort();
@@ -3223,9 +3309,7 @@ impl Engine {
                 }
             }
             transaction.stage(&path, next.as_bytes())?;
-            if !prevalidated_live
-                && (!current.tun.enable || !current.mode.eq_ignore_ascii_case("rule"))
-            {
+            if !prevalidated_live && !payload.applies(&current.mode, current.tun.enable) {
                 self.validate_staged_application_rules(payload, private)
                     .await?;
             }
@@ -3408,6 +3492,9 @@ impl Engine {
             Some(fresh) => fresh,
             None => read_profile(&self.store.profile_path(&id)?)?,
         };
+        if !self.has_test_desktop() {
+            self.refresh_loopback_ingress_from_binary().await;
+        }
         let payload = self.profile_payload(&raw, &self.settings, &id)?;
         let settings = Settings {
             active_profile: Some(id),

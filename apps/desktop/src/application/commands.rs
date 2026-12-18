@@ -88,6 +88,7 @@ pub(super) enum Action {
     TrafficStatsEnabled(bool),
     TrafficStatsRecordHosts(bool),
     TrafficStatsRecordApps(bool),
+    RoutingPipelineOrder(peko_client_core::rule_manager::RoutingPipelineOrder),
 }
 
 impl Action {
@@ -372,6 +373,7 @@ pub(super) async fn execute(
             | Action::Mode(_)
             | Action::ProxyMode(_)
             | Action::Select(..)
+            | Action::RoutingPipelineOrder(_)
     ) {
         engine.invalidate_views();
     }
@@ -756,6 +758,10 @@ pub(super) async fn execute(
                 engine.select_mode(&mode).await?;
                 Ok(messages::action_routing_mode_changed(language).into())
             }
+            Action::RoutingPipelineOrder(order) => {
+                engine.set_routing_pipeline_order(order).await?;
+                Ok(messages::action_routing_pipeline_order_changed(language).into())
+            }
             Action::ProxyMode(mode) => {
                 engine.select_proxy_mode(mode).await?;
                 Ok(match mode {
@@ -1033,6 +1039,9 @@ mod synchronization_tests {
             Action::FakeIpRestoreDefaults,
             Action::Ipv6(true),
             Action::Udp(true),
+            Action::RoutingPipelineOrder(
+                peko_client_core::rule_manager::RoutingPipelineOrder::AppDefaultBeforeGlobalSite,
+            ),
             Action::AutoSwitchPolicy(peko_client_core::config::AutoSwitchPolicy::Conservative),
             Action::Import("fixture".into(), "https://example.test".into(), None),
             Action::EditProfile(

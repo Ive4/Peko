@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "18063ccf-210c-4744-82e1-562c996bae2a",
+  "status": "current",
+  "command": "deliver",
+  "type": "explainer",
+  "input": "/Users/ive4/Projects/Peko/.archify/explainer-peko-app-routing-20261218-102307/candidate.archify.md",
+  "output": "/Users/ive4/Projects/Peko/.archify/explainer-peko-app-routing-20261218-102307/peko-app-routing-rules.html",
+  "specification": {
+    "sha256": "9a7cb8842ff6c2fffde9c907fcaf9bc9305b201777f7cf95a381c59a1ed94ce3",
+    "bytes": 13070
+  },
+  "artifact": {
+    "sha256": "61c41a2e3fb2a1e52c72e66211bd8875173b16bd3ae0bad8fe6eda4143fc45bb",
+    "bytes": 1499376
+  },
+  "explainer": {
+    "preparedSha256": "9ccff1b06e3d7219121262497f432a97eb12ded891ec74fb6000c670c96a00b5",
+    "dependencies": [
+      {
+        "kind": "repository",
+        "id": "src-cond",
+        "path": "crates/client-core/src/desktop_application_rules.rs",
+        "revision": "f9a2a42e552d5752a352b251084be98d1af7a3fc",
+        "sha256": "2b9e5a02af130090a460474b97e6569edef80a1b1ad8b231440b6786d1963a15",
+        "bytes": 62960
+      },
+      {
+        "kind": "repository",
+        "id": "src-gate",
+        "path": "crates/client-core/src/desktop_application_rules.rs",
+        "revision": "f9a2a42e552d5752a352b251084be98d1af7a3fc",
+        "sha256": "2b9e5a02af130090a460474b97e6569edef80a1b1ad8b231440b6786d1963a15",
+        "bytes": 62960
+      },
+      {
+        "kind": "repository",
+        "id": "src-scope",
+        "path": "crates/client-core/src/desktop_application_rules.rs",
+        "revision": "f9a2a42e552d5752a352b251084be98d1af7a3fc",
+        "sha256": "2b9e5a02af130090a460474b97e6569edef80a1b1ad8b231440b6786d1963a15",
+        "bytes": 62960
+      },
+      {
+        "kind": "repository",
+        "id": "src-order",
+        "path": "crates/client-core/src/desktop_application_rules.rs",
+        "revision": "f9a2a42e552d5752a352b251084be98d1af7a3fc",
+        "sha256": "2b9e5a02af130090a460474b97e6569edef80a1b1ad8b231440b6786d1963a15",
+        "bytes": 62960
+      },
+      {
+        "kind": "repository",
+        "id": "src-compile",
+        "path": "crates/client-core/src/desktop_application_rules.rs",
+        "revision": "f9a2a42e552d5752a352b251084be98d1af7a3fc",
+        "sha256": "2b9e5a02af130090a460474b97e6569edef80a1b1ad8b231440b6786d1963a15",
+        "bytes": 62960
+      },
+      {
+        "kind": "repository",
+        "id": "src-default",
+        "path": "crates/client-core/src/desktop_application_rules.rs",
+        "revision": "f9a2a42e552d5752a352b251084be98d1af7a3fc",
+        "sha256": "2b9e5a02af130090a460474b97e6569edef80a1b1ad8b231440b6786d1963a15",
+        "bytes": 62960
+      },
+      {
+        "kind": "repository",
+        "id": "src-follow",
+        "path": "crates/client-core/src/desktop_application_rules.rs",
+        "revision": "f9a2a42e552d5752a352b251084be98d1af7a3fc",
+        "sha256": "2b9e5a02af130090a460474b97e6569edef80a1b1ad8b231440b6786d1963a15",
+        "bytes": 62960
+      },
+      {
+        "kind": "repository",
+        "id": "src-fp",
+        "path": "crates/client-core/src/desktop_application_rules.rs",
+        "revision": "f9a2a42e552d5752a352b251084be98d1af7a3fc",
+        "sha256": "2b9e5a02af130090a460474b97e6569edef80a1b1ad8b231440b6786d1963a15",
+        "bytes": 62960
+      },
+      {
+        "kind": "repository",
+        "id": "src-engine",
+        "path": "crates/client-runtime/src/engine/desktop_application.rs",
+        "revision": "f9a2a42e552d5752a352b251084be98d1af7a3fc",
+        "sha256": "1314e29cd25aa2cd2055d043fdaaa352362c3efef9a8c66168c632f2ec998b91",
+        "bytes": 34072
+      },
+      {
+        "kind": "repository",
+        "id": "src-status",
+        "path": "crates/client-runtime/src/engine/desktop_application.rs",
+        "revision": "f9a2a42e552d5752a352b251084be98d1af7a3fc",
+        "sha256": "1314e29cd25aa2cd2055d043fdaaa352362c3efef9a8c66168c632f2ec998b91",
+        "bytes": 34072
+      },
+      {
+        "kind": "repository",
+        "id": "src-banner",
+        "path": "apps/desktop/src/application/traffic.rs",
+        "revision": "f9a2a42e552d5752a352b251084be98d1af7a3fc",
+        "sha256": "1edd2e85801fafa7ec4f8b37fef14989e3b60acc4eec2667be2cfbd0fcf07386",
+        "bytes": 139953
+      },
+      {
+        "kind": "repository",
+        "id": "src-range",
+        "path": "apps/desktop/src/application/traffic.rs",
+        "revision": "f9a2a42e552d5752a352b251084be98d1af7a3fc",
+        "sha256": "1edd2e85801fafa7ec4f8b37fef14989e3b60acc4eec2667be2cfbd0fcf07386",
+        "bytes": 139953
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "bypass-flow",
+        "inline": true,
+        "sha256": "fbcbe02b89cca3c98939b9da657dd203495ad16a5276ffd266a5a4ed947b40ac",
+        "bytes": 2097
+      },
+      {
+        "kind": "diagram-spec",
+        "id": "rule-pipeline",
+        "inline": true,
+        "sha256": "36704a7b057afc1c27bce4a9f8bc5929c276a255c6c7888d2100abfbb4473280",
+        "bytes": 2242
+      }
+    ]
+  }
+}

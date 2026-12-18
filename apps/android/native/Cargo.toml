@@ -42,12 +42,12 @@ jni = "0.22"
 log = "0.4"
 android_logger = "0.15"
 rustix = { version = "1.1", features = ["time"] }
-flclash-core = { git = "https://github.com/Ive4/meow-rs.git", rev = "aaa93f73dc5aa215503c54ea4730aebf5f84a111" }
-meow-api = { git = "https://github.com/Ive4/meow-rs.git", rev = "aaa93f73dc5aa215503c54ea4730aebf5f84a111" }
-meow-common = { git = "https://github.com/Ive4/meow-rs.git", rev = "aaa93f73dc5aa215503c54ea4730aebf5f84a111" }
-meow-config = { git = "https://github.com/Ive4/meow-rs.git", rev = "aaa93f73dc5aa215503c54ea4730aebf5f84a111", default-features = false }
-meow-proxy = { git = "https://github.com/Ive4/meow-rs.git", rev = "aaa93f73dc5aa215503c54ea4730aebf5f84a111" }
-meow-rules = { git = "https://github.com/Ive4/meow-rs.git", rev = "aaa93f73dc5aa215503c54ea4730aebf5f84a111", default-features = false }
+flclash-core = { git = "https://github.com/Ive4/meow-rs.git", rev = "d99da7a84e3ad91196c09a53c44b4aaf531ff2fa" }
+meow-api = { git = "https://github.com/Ive4/meow-rs.git", rev = "d99da7a84e3ad91196c09a53c44b4aaf531ff2fa" }
+meow-common = { git = "https://github.com/Ive4/meow-rs.git", rev = "d99da7a84e3ad91196c09a53c44b4aaf531ff2fa" }
+meow-config = { git = "https://github.com/Ive4/meow-rs.git", rev = "d99da7a84e3ad91196c09a53c44b4aaf531ff2fa", default-features = false }
+meow-proxy = { git = "https://github.com/Ive4/meow-rs.git", rev = "d99da7a84e3ad91196c09a53c44b4aaf531ff2fa" }
+meow-rules = { git = "https://github.com/Ive4/meow-rs.git", rev = "d99da7a84e3ad91196c09a53c44b4aaf531ff2fa", default-features = false }
 tracing = "0.1"
 tracing-subscriber = "0.3"
 

@@ -7,9 +7,11 @@ import {
 } from "../components/controls.slint";
 import { TargetSelect } from "../components/desktop-target-select.slint";
 import { DiagnosticActions } from "../components/notice.slint";
+import { GeometryTarget, UiGeometry } from "../components/geometry.slint";
 
 export component ApplicationProxyPage inherits PageSurface {
     property <bool> options-open: false;
+    property <bool> pipeline-open: false;
     property <string> expanded-path;
     property <bool> compact-layout: root.width < 560px * Theme.text-scale;
     property <[string]> filter-values: ["all", "proxy", "direct", "reject", "missing"];
@@ -330,6 +332,154 @@ export component ApplicationProxyPage inherits PageSurface {
                                 compact: true;
                                 enabled: UiData.ready && !UiData.exiting;
                                 clicked => { UiActions.dispatch(Intent.application-capture-open, "", ""); }
+                            }
+                        }
+                    }
+                }
+
+                // Ordered Routing Policy Pipeline Card
+                ListPanel {
+                    VerticalLayout {
+                        padding-left: Theme.card-padding;
+                        padding-right: Theme.card-padding;
+                        padding-top: 10px;
+                        padding-bottom: 10px;
+                        spacing: Theme.content-gap;
+
+                        if !root.compact-layout: HorizontalLayout {
+                            spacing: Theme.content-gap;
+                            cross-axis-alignment: center;
+                            Label {
+                                text: @tr("路由生效顺序");
+                                font-weight: 500;
+                                horizontal-stretch: 0;
+                            }
+                            if UiData.routing-pipeline-blocks.length > 0: Badge {
+                                text: @tr("{} 块管线", UiData.routing-pipeline-blocks.length);
+                                compact: true;
+                                tone: 4;
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                            Select {
+                                geometry-key: "app-proxy-pipeline-order";
+                                width: min(260px * Theme.text-scale, max(160px, root.width * 0.36));
+                                minimum-popup-width: 240px * Theme.text-scale;
+                                align-popup-end: true;
+                                horizontal-stretch: 0;
+                                options: UiData.routing-pipeline-order-options;
+                                value: UiData.routing-pipeline-order-label;
+                                enabled: UiData.ready && !UiData.working && !UiData.protected && !UiData.protection-pending && UiData.routing-pipeline-order-options.length > 0;
+                                selected(selected-index, value) => {
+                                    if selected-index >= 0 && selected-index < UiData.routing-pipeline-order-values.length {
+                                        UiActions.dispatch(Intent.routing-pipeline-order, UiData.routing-pipeline-order-values[selected-index], "");
+                                    }
+                                }
+                            }
+                            ActionButton {
+                                geometry-key: "app-proxy-pipeline-toggle";
+                                text: root.pipeline-open ? @tr("收起顺序") : @tr("展开顺序");
+                                compact: true;
+                                quiet: true;
+                                selected: root.pipeline-open;
+                                clicked => { root.pipeline-open = !root.pipeline-open; }
+                            }
+                        }
+
+                        if root.compact-layout: VerticalLayout {
+                            spacing: Theme.content-gap;
+                            HorizontalLayout {
+                                spacing: Theme.content-gap;
+                                cross-axis-alignment: center;
+                                Label {
+                                    text: @tr("路由生效顺序");
+                                    font-weight: 500;
+                                    horizontal-stretch: 1;
+                                }
+                                ActionButton {
+                                    geometry-key: "app-proxy-pipeline-toggle";
+                                    text: root.pipeline-open ? @tr("收起顺序") : @tr("展开顺序");
+                                    compact: true;
+                                    quiet: true;
+                                    selected: root.pipeline-open;
+                                    clicked => { root.pipeline-open = !root.pipeline-open; }
+                                }
+                            }
+                            Select {
+                                geometry-key: "app-proxy-pipeline-order";
+                                width: parent.width;
+                                minimum-popup-width: 220px * Theme.text-scale;
+                                options: UiData.routing-pipeline-order-options;
+                                value: UiData.routing-pipeline-order-label;
+                                enabled: UiData.ready && !UiData.working && !UiData.protected && !UiData.protection-pending && UiData.routing-pipeline-order-options.length > 0;
+                                selected(selected-index, value) => {
+                                    if selected-index >= 0 && selected-index < UiData.routing-pipeline-order-values.length {
+                                        UiActions.dispatch(Intent.routing-pipeline-order, UiData.routing-pipeline-order-values[selected-index], "");
+                                    }
+                                }
+                            }
+                        }
+
+                        if UiData.routing-pipeline-ingress-summary != "": Rectangle {
+                            height: ingress-label.preferred-height;
+                            if UiGeometry.enabled: GeometryTarget {
+                                key: "app-proxy-pipeline-ingress";
+                                bounds: [parent.absolute-position.x, parent.absolute-position.y, parent.width, parent.height];
+                            }
+                            ingress-label := Paragraph {
+                                x: 0px;
+                                y: 0px;
+                                width: parent.width;
+                                text: UiData.routing-pipeline-ingress-summary;
+                                font-size: Theme.detail-size;
+                                color: Theme.secondary;
+                            }
+                        }
+
+                        if root.pipeline-open && UiData.routing-pipeline-blocks.length > 0: Divider { }
+
+                        if root.pipeline-open && UiData.routing-pipeline-blocks.length > 0: VerticalLayout {
+                            spacing: 6px;
+                            for block[idx] in UiData.routing-pipeline-blocks: Rectangle {
+                                height: block-row.preferred-height;
+                                if UiGeometry.enabled: GeometryTarget {
+                                    key: "app-proxy-pipeline-block:" + idx;
+                                    bounds: [parent.absolute-position.x, parent.absolute-position.y, parent.width, parent.height];
+                                }
+                                block-row := HorizontalLayout {
+                                    width: parent.width;
+                                    spacing: 8px;
+                                    cross-axis-alignment: center;
+                                    Rectangle {
+                                        width: 20px * Theme.text-scale;
+                                        height: 20px * Theme.text-scale;
+                                        border-radius: 10px * Theme.text-scale;
+                                        background: Theme.inset;
+                                        border-width: 1px;
+                                        border-color: Theme.subtle-line;
+                                        horizontal-stretch: 0;
+                                        Caption {
+                                            width: parent.width;
+                                            height: parent.height;
+                                            text: "" + (idx + 1);
+                                            font-weight: 600;
+                                            color: Theme.secondary;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    Paragraph {
+                                        text: block;
+                                        font-size: Theme.detail-size;
+                                        color: Theme.ink;
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                    }
+                                }
+                            }
+                            Paragraph {
+                                text: @tr("按自上而下顺序匹配：命中「应用分流」块的「强制出口」会截断后续块；「遵循规则」仅改写底部订阅中的代理出口。");
+                                font-size: Theme.detail-size;
+                                color: Theme.muted;
                             }
                         }
                     }
@@ -872,7 +1022,7 @@ export component ApplicationProxyPage inherits PageSurface {
                                             Field {
                                                 focus-id: "desktop-application-rules-cr-value:" + index;
                                                 min-width: 140px;
-                                                placeholder: @tr("域名 / IP / 端口，如 play.googleapis.com");
+                                                placeholder: @tr("域名 / IP / 端口 / 规则集，如 play.googleapis.com");
                                                 text <=> UiData.application-rules-custom-rule-value;
                                                 enabled: UiData.application-rules-writable;
                                                 edited(value) => {
@@ -934,7 +1084,7 @@ export component ApplicationProxyPage inherits PageSurface {
                                                 }
                                                 Field {
                                                     focus-id: "desktop-application-rules-cr-value-compact:" + index;
-                                                    placeholder: @tr("域名 / IP / 端口，如 play.googleapis.com");
+                                                    placeholder: @tr("域名 / IP / 端口 / 规则集，如 play.googleapis.com");
                                                     text <=> UiData.application-rules-custom-rule-value;
                                                     enabled: UiData.application-rules-writable;
                                                     edited(value) => {

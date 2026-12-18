@@ -1793,7 +1793,7 @@ fn app_custom_rule_validation_and_group_consistency() {
         reject_missing: true,
     };
 
-    // All 9 supported kinds normalize cleanly.
+    // All 10 supported kinds (including RULE-SET) normalize cleanly.
     let mut rule = Rule::exact(
         r"C:\Apps\custom.exe",
         Target {
@@ -1816,8 +1816,10 @@ fn app_custom_rule_validation_and_group_consistency() {
         })
         .collect();
     validate(std::slice::from_ref(&rule)).unwrap();
+    assert_eq!(APP_CUSTOM_RULE_LIMIT, 1000);
+    assert!(APP_CUSTOM_RULE_KINDS.contains(&"RULE-SET"));
 
-    // Limit check: 64 ok, 65 fails.
+    // Limit check: 1000 ok, 1001 fails.
     rule.custom_rules = (0..APP_CUSTOM_RULE_LIMIT)
         .map(|i| custom("DOMAIN", &format!("d{i}.example"), valid_node.clone()))
         .collect();
@@ -1826,10 +1828,13 @@ fn app_custom_rule_validation_and_group_consistency() {
         .push(custom("DOMAIN", "extra.example", valid_node.clone()));
     assert!(validate(std::slice::from_ref(&rule)).is_err());
 
-    // Invalid kinds, empty/oversized/control/comma values, and invalid targets fail.
+    // Invalid kinds, empty/oversized/control/comma/whitespace RULE-SET values, and invalid targets fail.
     for bad in [
         custom("MATCH", "DIRECT", Target::default()),
         custom("PROCESS-NAME", "foo.exe", Target::default()),
+        custom("RULE-SET", "bad name", Target::default()),
+        custom("RULE-SET", "bad\tname", Target::default()),
+        custom("RULE-SET", "a,b", Target::default()),
         custom("DOMAIN", "", Target::default()),
         custom("DOMAIN", "   ", Target::default()),
         custom("DOMAIN", &"a".repeat(513), Target::default()),
@@ -2180,4 +2185,802 @@ fn default_outbound_follow_rules_rewrites_proxy_and_respects_explicit_follow_pas
         .map(|v| v.as_str().unwrap())
         .collect();
     assert_eq!(sub_lines, vec!["GEOSITE,cn,DIRECT", "MATCH,Leaf"]);
+}
+
+#[test]
+fn tun_and_loopback_ingress_compiles_or_in_type_for_rules_and_default_outbound() {
+    use crate::desktop_application_rules::{DefaultOutbound, Ingress, runtime_for_ingress};
+
+    let raw = "proxies:\n  - {name: Leaf, type: socks5, server: 10.0.0.1, port: 1080}\n\
+               proxy-groups:\n  - {name: Proxy, type: select, proxies: [Leaf, DIRECT]}\n\
+               rules:\n  - MATCH,Proxy\n";
+    let mut cfg = Settings {
+        udp: false,
+        ..Default::default()
+    };
+    cfg.desktop_application_rules.insert(
+        PROFILE.into(),
+        Arc::new(vec![Rule {
+            route_mode: RouteMode::ForceOutbound,
+            ..Rule::exact(
+                r"C:\Apps\app.exe",
+                Target {
+                    kind: TargetKind::Direct,
+                    ..Default::default()
+                },
+                true,
+            )
+        }]),
+    );
+    cfg.desktop_application_default_outbound.insert(
+        PROFILE.into(),
+        DefaultOutbound {
+            target: Target {
+                kind: TargetKind::Group,
+                name: "Proxy".into(),
+                ..Default::default()
+            },
+            reject_missing: true,
+            route_mode: RouteMode::ForceOutbound,
+        },
+    );
+    let payload = runtime_config(raw, &cfg).unwrap();
+    let compiled = parse_profile(
+        &runtime_for_ingress(raw, &payload, &cfg, PROFILE, Ingress::TunAndLoopback).unwrap(),
+    )
+    .unwrap();
+    let routes: Vec<&str> = compiled[RULES]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(routes.len(), 5);
+    assert!(
+        routes[0].starts_with(
+            "AND,((OR,((IN-TYPE,TUN),(IN-TYPE,HTTP),(IN-TYPE,SOCKS5))),(PROCESS-PATH-REGEX,"
+        ) && routes[0].ends_with(",(NETWORK,UDP)),REJECT")
+    );
+    assert!(
+        routes[1].starts_with(
+            "AND,((OR,((IN-TYPE,TUN),(IN-TYPE,HTTP),(IN-TYPE,SOCKS5))),(PROCESS-PATH-REGEX,"
+        ) && routes[1].ends_with(")),DIRECT")
+    );
+    assert_eq!(
+        routes[2],
+        "AND,((OR,((IN-TYPE,TUN),(IN-TYPE,HTTP),(IN-TYPE,SOCKS5))),(NETWORK,UDP)),REJECT"
+    );
+    assert_eq!(
+        routes[3],
+        "OR,((IN-TYPE,TUN),(IN-TYPE,HTTP),(IN-TYPE,SOCKS5)),Proxy"
+    );
+    assert_eq!(
+        routes[4],
+        "OR,((IN-TYPE,TUN),(IN-TYPE,HTTP),(IN-TYPE,SOCKS5)),REJECT"
+    );
+}
+
+#[test]
+fn rule_set_in_app_custom_and_app_site_rules_compiles_when_present_and_skips_when_missing() {
+    use crate::desktop_application_rules::{
+        DefaultOutbound, Ingress, PipelineCompileContext, runtime_for_ingress_with_pipeline,
+    };
+    use crate::rule_manager::{BrowserSiteRule, RoutingPipelineOrder, SiteRuleScope};
+
+    let raw = "proxies:\n  - {name: Leaf, type: socks5, server: 10.0.0.1, port: 1080}\n\
+               proxy-groups:\n  - {name: Proxy, type: select, proxies: [Leaf]}\n\
+               rule-providers:\n  ai: {type: inline, behavior: domain, payload: ['openai.com']}\n\
+               rules:\n  - MATCH,Proxy\n";
+    let leaf = targets(raw)
+        .unwrap()
+        .into_iter()
+        .find(|t| t.kind == TargetKind::Node && t.name == "Leaf")
+        .unwrap();
+
+    let mut rule = Rule::exact(r"C:\Apps\tool.exe", Target::default(), true);
+    rule.custom_rules = vec![
+        AppCustomRule {
+            kind: "RULE-SET".into(),
+            value: "ai".into(),
+            target: leaf.clone(),
+            reject_missing: true,
+        },
+        AppCustomRule {
+            kind: "RULE-SET".into(),
+            value: "missing-set".into(),
+            target: leaf.clone(),
+            reject_missing: true,
+        },
+    ];
+    let mut cfg = Settings {
+        udp: false,
+        ..Default::default()
+    };
+    cfg.desktop_application_rules
+        .insert(PROFILE.into(), Arc::new(vec![rule]));
+    cfg.desktop_application_default_outbound.insert(
+        PROFILE.into(),
+        DefaultOutbound {
+            target: Target {
+                kind: TargetKind::Reject,
+                ..Default::default()
+            },
+            reject_missing: true,
+            route_mode: RouteMode::ForceOutbound,
+        },
+    );
+
+    let app_sites = vec![
+        BrowserSiteRule {
+            id: uuid::Uuid::from_u128(1).to_string(),
+            rule: "RULE-SET,ai,DIRECT".into(),
+            enabled: true,
+            target: None,
+            scope: SiteRuleScope::App {
+                app: "chrome.exe".into(),
+            },
+        },
+        BrowserSiteRule {
+            id: uuid::Uuid::from_u128(2).to_string(),
+            rule: "RULE-SET,missing-only-app,DIRECT".into(),
+            enabled: true,
+            target: None,
+            scope: SiteRuleScope::App {
+                app: "only-missing.exe".into(),
+            },
+        },
+    ];
+
+    let payload = runtime_config(raw, &cfg).unwrap();
+    let compiled_str = runtime_for_ingress_with_pipeline(
+        raw,
+        &payload,
+        &cfg,
+        PROFILE,
+        Ingress::Tun,
+        &[],
+        PipelineCompileContext {
+            pipeline_order: RoutingPipelineOrder::Default,
+            pinned_len: 0,
+            global_site_len: 0,
+            app_scoped_site_rules: &app_sites,
+        },
+    )
+    .unwrap()
+    .unwrap();
+    let compiled = parse_profile(&compiled_str).unwrap();
+    let routes: Vec<&str> = compiled[RULES]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    // only-missing.exe synthetic carrier has 0 valid AppSite rules -> MUST NOT emit PASS over DefaultOutbound!
+    assert!(!routes.iter().any(|r| r.contains("only-missing")));
+    assert_eq!(routes.len(), 5);
+
+    let find_sub = |needle: &str| -> Vec<&str> {
+        let entry = routes
+            .iter()
+            .find(|r| r.contains(needle) && !r.ends_with(",REJECT"))
+            .unwrap()
+            .rsplit_once(',')
+            .unwrap()
+            .1;
+        let sub_name = compiled["proxies"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .find(|p| p["name"].as_str() == Some(entry))
+            .unwrap()["target-sub-rule"]
+            .as_str()
+            .unwrap();
+        compiled["sub-rules"][sub_name]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect()
+    };
+
+    assert_eq!(
+        find_sub("tool\\.exe"),
+        vec![
+            "AND,((NETWORK,UDP),(RULE-SET,ai)),REJECT",
+            "RULE-SET,ai,Leaf",
+            "MATCH,Proxy",
+        ]
+    );
+    assert_eq!(
+        find_sub("chrome\\.exe"),
+        vec!["RULE-SET,ai,DIRECT", "MATCH,Proxy"]
+    );
+}
+
+#[test]
+fn browser_scope_matching_injection_and_namespace_reuse_work_across_platforms() {
+    use crate::config::multi_subscription::SecondaryProfile;
+    use crate::config::runtime_config_with_secondary_segments;
+    use crate::desktop_application_rules::{
+        Ingress, PipelineCompileContext, referenced_secondary_profiles_for_settings,
+        rule_matches_browser_scope, runtime_for_ingress_with_pipeline,
+    };
+    use crate::rule_manager::{BrowserSiteRule, SiteRuleScope};
+
+    let win_exact = Rule::exact(
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        Target {
+            kind: TargetKind::Direct,
+            ..Default::default()
+        },
+        true,
+    );
+    let mac_helper = Rule::exact(
+        "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer)",
+        Target {
+            kind: TargetKind::Direct,
+            ..Default::default()
+        },
+        true,
+    );
+    let mac_bundle_proc = Rule {
+        image_path: "Google Chrome.app".into(),
+        match_mode: MatchMode::ProcessName,
+        match_directory: None,
+        target: Target::default(),
+        reject_missing: true,
+        group: None,
+        route_mode: RouteMode::default(),
+        custom_rules: Vec::new(),
+    };
+    assert!(rule_matches_browser_scope(&win_exact, "CHROME.EXE"));
+    assert!(!rule_matches_browser_scope(&win_exact, "msedge.exe"));
+    assert!(rule_matches_browser_scope(&mac_helper, "google chrome"));
+    assert!(rule_matches_browser_scope(&mac_helper, "Google Chrome.app"));
+    assert!(rule_matches_browser_scope(
+        &mac_bundle_proc,
+        "Google Chrome"
+    ));
+
+    const SEC_ID: &str = "22345678-1234-4234-8234-123456789abc";
+    let primary = "proxies:\n  - {name: Leaf, type: socks5, server: 10.0.0.1, port: 1080}\n\
+                   proxy-groups:\n  - {name: Proxy, type: select, proxies: [Leaf]}\n  \
+                   - {name: AllGroup, type: select, include-all: true}\n\
+                   rules:\n  - MATCH,Proxy\n";
+    let secondary = "proxies:\n  - {name: SecNode, type: socks5, server: 10.0.0.2, port: 1081}\n\
+                     rules:\n  - MATCH,SecNode\n";
+    let sec = SecondaryProfile {
+        id: SEC_ID,
+        name: "SecSub",
+        raw: secondary,
+    };
+
+    let mut cfg = Settings::default();
+    // ExactPath for msedge.exe without any ProcessName rule -> injects into ExactPath AND synthesizes ProcessName carrier.
+    cfg.desktop_application_rules.insert(
+        PROFILE.into(),
+        Arc::new(vec![Rule::exact(
+            r"C:\Apps\Edge\msedge.exe",
+            Target {
+                kind: TargetKind::Direct,
+                ..Default::default()
+            },
+            true,
+        )]),
+    );
+    cfg.browser_site_rules = vec![
+        BrowserSiteRule {
+            id: uuid::Uuid::from_u128(1).to_string(),
+            rule: "DOMAIN,global-sec.test,SecSub".into(),
+            enabled: true,
+            target: Some(Target {
+                kind: TargetKind::Profile,
+                name: "SecSub".into(),
+                profile_id: SEC_ID.into(),
+                ..Default::default()
+            }),
+            scope: SiteRuleScope::Global,
+        },
+        BrowserSiteRule {
+            id: uuid::Uuid::from_u128(2).to_string(),
+            rule: "DOMAIN,app-sec.test,SecSub".into(),
+            enabled: true,
+            target: Some(Target {
+                kind: TargetKind::Profile,
+                name: "SecSub".into(),
+                profile_id: SEC_ID.into(),
+                ..Default::default()
+            }),
+            scope: SiteRuleScope::App {
+                app: "msedge.exe".into(),
+            },
+        },
+        BrowserSiteRule {
+            id: uuid::Uuid::from_u128(3).to_string(),
+            rule: "DOMAIN,only-browser.test,DIRECT".into(),
+            enabled: true,
+            target: None,
+            scope: SiteRuleScope::App {
+                app: "firefox.exe".into(),
+            },
+        },
+    ];
+
+    // referenced_secondary_profiles_for_settings collects App-scoped BrowserSiteRule secondary refs too.
+    assert!(referenced_secondary_profiles_for_settings(&cfg, PROFILE).contains(SEC_ID));
+
+    let seg = runtime_config_with_secondary_segments(
+        primary,
+        &cfg,
+        None,
+        false,
+        None,
+        None,
+        None,
+        Some(PROFILE),
+        &[sec],
+    )
+    .unwrap();
+    let ordinary_yaml = yaml_serde::to_string(&seg.mapping).unwrap();
+    let compiled_str = runtime_for_ingress_with_pipeline(
+        primary,
+        &ordinary_yaml,
+        &cfg,
+        PROFILE,
+        Ingress::Tun,
+        &[sec],
+        PipelineCompileContext {
+            pipeline_order: cfg.routing_pipeline_order,
+            pinned_len: seg.pinned_len,
+            global_site_len: seg.global_site_len,
+            app_scoped_site_rules: &cfg.browser_site_rules,
+        },
+    )
+    .unwrap()
+    .unwrap();
+    let compiled = parse_profile(&compiled_str).unwrap();
+
+    // Secondary profile namespace must be synthesized ONCE and reused across global & app rules.
+    let proxies = compiled["proxies"].as_sequence().unwrap();
+    let sub_entries: Vec<_> = proxies
+        .iter()
+        .filter(|p| {
+            p["name"]
+                .as_str()
+                .is_some_and(|n| n.starts_with("peko-sub-") && n.ends_with("-entry"))
+        })
+        .collect();
+    assert_eq!(sub_entries.len(), 1);
+    let sub_entry_name = sub_entries[0]["name"].as_str().unwrap();
+    let sub_nodes: Vec<_> = proxies
+        .iter()
+        .filter(|p| {
+            p["name"]
+                .as_str()
+                .is_some_and(|n| n.starts_with("peko-sub-") && n.ends_with("-SecNode"))
+        })
+        .collect();
+    assert_eq!(sub_nodes.len(), 1);
+
+    let routes: Vec<&str> = compiled[RULES]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    // Ordering invariant: ExactPath (msedge.exe) precedes synthesized ProcessName carriers (msedge.exe, firefox.exe).
+    let exact_pos = routes
+        .iter()
+        .position(|r| r.contains(r"Apps\\Edge\\msedge\.exe"))
+        .unwrap();
+    let carrier_pos = routes
+        .iter()
+        .position(|r| r.contains(r"(?:.*[/\\])?msedge\.exe"))
+        .unwrap();
+    assert!(exact_pos < carrier_pos);
+    assert!(routes.iter().any(|r| r.contains("firefox\\.exe")));
+
+    let sub_for = |idx: usize| -> Vec<&str> {
+        let entry = routes[idx].rsplit_once(',').unwrap().1;
+        let sub_name = proxies
+            .iter()
+            .find(|p| p["name"].as_str() == Some(entry))
+            .unwrap()["target-sub-rule"]
+            .as_str()
+            .unwrap();
+        compiled["sub-rules"][sub_name]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect()
+    };
+    assert_eq!(
+        sub_for(exact_pos),
+        vec![
+            &format!("DOMAIN,app-sec.test,{sub_entry_name}"),
+            &format!("DOMAIN,global-sec.test,{sub_entry_name}"),
+            "MATCH,DIRECT",
+        ]
+    );
+    assert_eq!(
+        sub_for(carrier_pos),
+        vec![
+            &format!("DOMAIN,app-sec.test,{sub_entry_name}"),
+            &format!("DOMAIN,global-sec.test,{sub_entry_name}"),
+            "MATCH,Proxy",
+        ]
+    );
+}
+
+#[test]
+fn five_block_pipeline_orders_and_follow_vs_force_semantics_are_exact() {
+    use crate::config::runtime_config_with_secondary_segments;
+    use crate::desktop_application_rules::{
+        DefaultOutbound, Ingress, PipelineCompileContext, runtime_for_ingress_with_pipeline,
+    };
+    use crate::rule_manager::{BrowserSiteRule, RoutingPipelineOrder, SiteRuleScope};
+
+    let primary = "proxies:\n  - {name: Leaf, type: socks5, server: 10.0.0.1, port: 1080}\n\
+                   proxy-groups:\n  - {name: Main, type: select, proxies: [Leaf, DIRECT]}\n\
+                   rules:\n  - GEOSITE,cn,DIRECT\n  - DOMAIN,sub-proxy.test,Main\n  - MATCH,Main\n";
+    let leaf = targets(primary)
+        .unwrap()
+        .into_iter()
+        .find(|t| t.kind == TargetKind::Node && t.name == "Leaf")
+        .unwrap();
+
+    let site_rules = vec![
+        BrowserSiteRule {
+            id: uuid::Uuid::from_u128(1).to_string(),
+            rule: "DOMAIN,pinned.test,DIRECT".into(),
+            enabled: true,
+            target: None,
+            scope: SiteRuleScope::Pinned,
+        },
+        BrowserSiteRule {
+            id: uuid::Uuid::from_u128(2).to_string(),
+            rule: "DOMAIN,global.test,REJECT".into(),
+            enabled: true,
+            target: None,
+            scope: SiteRuleScope::Global,
+        },
+        BrowserSiteRule {
+            id: uuid::Uuid::from_u128(3).to_string(),
+            rule: "DOMAIN,app-site.test,Main".into(),
+            enabled: true,
+            target: None,
+            scope: SiteRuleScope::App {
+                app: "app.exe".into(),
+            },
+        },
+        BrowserSiteRule {
+            id: uuid::Uuid::from_u128(4).to_string(),
+            rule: "DOMAIN,app-follow.test,DIRECT".into(),
+            enabled: true,
+            target: Some(Target::default()),
+            scope: SiteRuleScope::App {
+                app: "app.exe".into(),
+            },
+        },
+    ];
+
+    for order in RoutingPipelineOrder::ALL {
+        let mut app_follow_rules = Rule::exact(r"C:\Apps\follow\app.exe", leaf.clone(), true);
+        app_follow_rules.route_mode = RouteMode::FollowRules;
+
+        let mut app_force = Rule::exact(r"C:\Apps\force\app.exe", leaf.clone(), true);
+        app_force.route_mode = RouteMode::ForceOutbound;
+
+        // ExactPath(Follow) with AppSite over ProcessName(Reject) must NOT simplify to PASS!
+        let narrow_follow_with_app_site =
+            Rule::exact(r"C:\Apps\narrow\app.exe", Target::default(), true);
+        let broad_reject = Rule {
+            image_path: "app.exe".into(),
+            match_mode: MatchMode::ProcessName,
+            match_directory: None,
+            target: Target {
+                kind: TargetKind::Reject,
+                ..Default::default()
+            },
+            reject_missing: true,
+            group: None,
+            route_mode: RouteMode::default(),
+            custom_rules: Vec::new(),
+        };
+
+        // Pure ForceOutbound without AppSite: verifies fast path vs rematch gating with non-empty Pinned/GlobalSite.
+        let mut pure_force = Rule::exact(r"C:\Apps\pure.exe", leaf.clone(), true);
+        pure_force.route_mode = RouteMode::ForceOutbound;
+
+        let mut cfg = Settings {
+            routing_pipeline_order: order,
+            browser_site_rules: site_rules.clone(),
+            ..Default::default()
+        };
+        cfg.desktop_application_rules.insert(
+            PROFILE.into(),
+            Arc::new(vec![
+                app_follow_rules,
+                app_force,
+                narrow_follow_with_app_site,
+                broad_reject,
+                pure_force,
+            ]),
+        );
+        cfg.desktop_application_default_outbound.insert(
+            PROFILE.into(),
+            DefaultOutbound {
+                target: Target {
+                    kind: TargetKind::Direct,
+                    ..Default::default()
+                },
+                reject_missing: true,
+                route_mode: RouteMode::ForceOutbound,
+            },
+        );
+
+        let seg = runtime_config_with_secondary_segments(
+            primary,
+            &cfg,
+            None,
+            false,
+            None,
+            None,
+            None,
+            Some(PROFILE),
+            &[],
+        )
+        .unwrap();
+        assert_eq!((seg.pinned_len, seg.global_site_len), (1, 1));
+        let ordinary_yaml = yaml_serde::to_string(&seg.mapping).unwrap();
+        let compiled_str = runtime_for_ingress_with_pipeline(
+            primary,
+            &ordinary_yaml,
+            &cfg,
+            PROFILE,
+            Ingress::Tun,
+            &[],
+            PipelineCompileContext {
+                pipeline_order: order,
+                pinned_len: seg.pinned_len,
+                global_site_len: seg.global_site_len,
+                app_scoped_site_rules: &cfg.browser_site_rules,
+            },
+        )
+        .unwrap()
+        .unwrap();
+        let compiled = parse_profile(&compiled_str).unwrap();
+        let proxies = compiled["proxies"].as_sequence().unwrap();
+        let routes: Vec<&str> = compiled[RULES]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+
+        let sub_for = |needle: &str| -> Vec<&str> {
+            let entry = routes
+                .iter()
+                .find(|r| r.contains(needle) && !r.ends_with(",REJECT"))
+                .unwrap()
+                .rsplit_once(',')
+                .unwrap()
+                .1;
+            assert!(
+                entry.ends_with("-entry"),
+                "expected rematch entry for {needle} in {order:?}, got {entry}"
+            );
+            let sub_name = proxies
+                .iter()
+                .find(|p| p["name"].as_str() == Some(entry))
+                .unwrap()["target-sub-rule"]
+                .as_str()
+                .unwrap();
+            compiled["sub-rules"][sub_name]
+                .as_sequence()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap())
+                .collect()
+        };
+
+        // main_entry tail matches pipeline order: GlobalSiteBeforeAppSite omits GlobalSite (already ran before AppSite).
+        let expected_main = match order {
+            RoutingPipelineOrder::Default | RoutingPipelineOrder::AppDefaultBeforeGlobalSite => {
+                vec![
+                    "DOMAIN,global.test,REJECT",
+                    "GEOSITE,cn,DIRECT",
+                    "DOMAIN,sub-proxy.test,Main",
+                    "MATCH,Main",
+                ]
+            }
+            RoutingPipelineOrder::GlobalSiteBeforeAppSite => {
+                vec![
+                    "GEOSITE,cn,DIRECT",
+                    "DOMAIN,sub-proxy.test,Main",
+                    "MATCH,Main",
+                ]
+            }
+        };
+        let actual_main: Vec<&str> = compiled["sub-rules"]["peko-app-main-rules"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        assert_eq!(actual_main, expected_main, "{order:?}");
+
+        // FollowRules must NEVER rewrite Pinned, AppSite, or GlobalSite; ONLY Subscription is rewritten to Leaf.
+        let follow_block = sub_for("follow\\\\app\\.exe");
+        let expected_follow = match order {
+            RoutingPipelineOrder::Default | RoutingPipelineOrder::AppDefaultBeforeGlobalSite => {
+                vec![
+                    "DOMAIN,pinned.test,DIRECT",
+                    "DOMAIN,app-site.test,Main",
+                    "DOMAIN,app-follow.test,peko-app-main-entry",
+                    "DOMAIN,global.test,REJECT",
+                    "GEOSITE,cn,DIRECT",
+                    "DOMAIN,sub-proxy.test,Leaf",
+                    "MATCH,Leaf",
+                ]
+            }
+            RoutingPipelineOrder::GlobalSiteBeforeAppSite => vec![
+                "DOMAIN,pinned.test,DIRECT",
+                "DOMAIN,global.test,REJECT",
+                "DOMAIN,app-site.test,Main",
+                "DOMAIN,app-follow.test,peko-app-main-entry",
+                "GEOSITE,cn,DIRECT",
+                "DOMAIN,sub-proxy.test,Leaf",
+                "MATCH,Leaf",
+            ],
+        };
+        assert_eq!(follow_block, expected_follow, "{order:?}");
+
+        // ForceOutbound truncates Subscription, and in AppDefaultBeforeGlobalSite also truncates GlobalSite.
+        let force_block = sub_for("force\\\\app\\.exe");
+        let expected_force = match order {
+            RoutingPipelineOrder::Default => vec![
+                "DOMAIN,pinned.test,DIRECT",
+                "DOMAIN,app-site.test,Main",
+                "DOMAIN,app-follow.test,peko-app-main-entry",
+                "DOMAIN,global.test,REJECT",
+                "MATCH,Leaf",
+            ],
+            RoutingPipelineOrder::AppDefaultBeforeGlobalSite => vec![
+                "DOMAIN,pinned.test,DIRECT",
+                "DOMAIN,app-site.test,Main",
+                "DOMAIN,app-follow.test,peko-app-main-entry",
+                "MATCH,Leaf",
+            ],
+            RoutingPipelineOrder::GlobalSiteBeforeAppSite => vec![
+                "DOMAIN,pinned.test,DIRECT",
+                "DOMAIN,global.test,REJECT",
+                "DOMAIN,app-site.test,Main",
+                "DOMAIN,app-follow.test,peko-app-main-entry",
+                "MATCH,Leaf",
+            ],
+        };
+        assert_eq!(force_block, expected_force, "{order:?}");
+
+        // Narrow Follow with AppSite builds rematch block instead of emitting PASS.
+        let narrow_block = sub_for("narrow\\\\app\\.exe");
+        assert!(narrow_block.contains(&"DOMAIN,app-site.test,Main"));
+        assert!(narrow_block.ends_with(&["MATCH,Main"]));
+
+        // Pure ForceOutbound & DefaultOutbound cannot fast-path while Pinned is non-empty!
+        assert_eq!(
+            sub_for("pure\\.exe"),
+            vec![
+                "DOMAIN,pinned.test,DIRECT",
+                "DOMAIN,global.test,REJECT",
+                "MATCH,Leaf"
+            ]
+            .into_iter()
+            .filter(|line| {
+                order != RoutingPipelineOrder::AppDefaultBeforeGlobalSite
+                    || *line != "DOMAIN,global.test,REJECT"
+            })
+            .collect::<Vec<_>>()
+        );
+        let default_route = routes
+            .iter()
+            .find(|r| r.starts_with("IN-TYPE,TUN,") && !r.ends_with(",REJECT"))
+            .unwrap();
+        let default_entry = default_route.rsplit_once(',').unwrap().1;
+        assert!(default_entry.ends_with("-entry"));
+    }
+
+    // Fast path IS used when Pinned and AppSite are empty and order is AppDefaultBeforeGlobalSite with non-empty GlobalSite.
+    let mut fast_cfg = Settings {
+        routing_pipeline_order: RoutingPipelineOrder::AppDefaultBeforeGlobalSite,
+        browser_site_rules: vec![BrowserSiteRule {
+            id: uuid::Uuid::from_u128(9).to_string(),
+            rule: "DOMAIN,global.test,REJECT".into(),
+            enabled: true,
+            target: None,
+            scope: SiteRuleScope::Global,
+        }],
+        ..Default::default()
+    };
+    let mut fast_rule = Rule::exact(r"C:\Apps\fast.exe", leaf, true);
+    fast_rule.route_mode = RouteMode::ForceOutbound;
+    fast_cfg
+        .desktop_application_rules
+        .insert(PROFILE.into(), Arc::new(vec![fast_rule]));
+    let fast_seg = runtime_config_with_secondary_segments(
+        primary,
+        &fast_cfg,
+        None,
+        false,
+        None,
+        None,
+        None,
+        Some(PROFILE),
+        &[],
+    )
+    .unwrap();
+    assert_eq!((fast_seg.pinned_len, fast_seg.global_site_len), (0, 1));
+    let fast_ordinary = yaml_serde::to_string(&fast_seg.mapping).unwrap();
+    let fast_compiled = parse_profile(
+        &runtime_for_ingress_with_pipeline(
+            primary,
+            &fast_ordinary,
+            &fast_cfg,
+            PROFILE,
+            Ingress::Tun,
+            &[],
+            PipelineCompileContext {
+                pipeline_order: fast_cfg.routing_pipeline_order,
+                pinned_len: fast_seg.pinned_len,
+                global_site_len: fast_seg.global_site_len,
+                app_scoped_site_rules: &fast_cfg.browser_site_rules,
+            },
+        )
+        .unwrap()
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(
+        fast_compiled[RULES][0].as_str().unwrap().ends_with(",Leaf"),
+        "AppDefaultBeforeGlobalSite with empty Pinned/AppSite can fast-path ForceOutbound"
+    );
+    assert!(!fast_compiled.contains_key("sub-rules"));
+}
+
+#[test]
+fn narrow_follow_without_app_site_emits_pass_over_broader_follow_with_custom_rules() {
+    let mut broad_follow_custom = Rule {
+        image_path: "app.exe".into(),
+        match_mode: MatchMode::ProcessName,
+        match_directory: None,
+        target: Target::default(),
+        reject_missing: true,
+        group: None,
+        route_mode: RouteMode::default(),
+        custom_rules: vec![AppCustomRule {
+            kind: "DOMAIN".into(),
+            value: "ads.test".into(),
+            target: Target {
+                kind: TargetKind::Reject,
+                ..Default::default()
+            },
+            reject_missing: true,
+        }],
+    };
+    let narrow_follow = Rule::exact(r"C:\Apps\clean\app.exe", Target::default(), true);
+    let mut cfg = Settings::default();
+    cfg.desktop_application_rules.insert(
+        PROFILE.into(),
+        Arc::new(vec![broad_follow_custom.clone(), narrow_follow]),
+    );
+    let compiled = compile(SOURCE, &cfg, true);
+    let routes: Vec<&str> = compiled[RULES]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert!(routes[0].contains(r"clean\\app\.exe") && routes[0].ends_with(",PASS"));
+    broad_follow_custom.custom_rules.clear();
 }

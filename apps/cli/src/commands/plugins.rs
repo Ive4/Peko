@@ -6,7 +6,8 @@ use peko_client_core::{
     plugins::{
         InstallPluginOptions, PluginKind, VersionTrack, check_all_plugin_updates,
         check_plugin_update, classify_requested_ref, install_plugin_from_source,
-        list_plugin_remote_refs, switch_plugin_ref, update_all_plugins, update_plugin,
+        list_plugin_remote_refs, refresh_plugin_store_catalog, switch_plugin_ref,
+        update_all_plugins, update_plugin,
     },
 };
 use std::{collections::BTreeMap, path::Path};
@@ -62,6 +63,48 @@ pub(super) async fn execute(args: &Args) -> Result<()> {
                 .filter(|plugin| kind_filter.is_none_or(|kind| plugin.kind == kind))
                 .collect();
             output::emit(args, serde_json::to_value(plugins)?)
+        }
+        "plugin store list" => {
+            let store = backend::store(args)?;
+            let kind_filter = parse_kind_filter(args.get("kind"));
+            let cache = store.load_plugin_store_catalog()?;
+            let entries: Vec<_> = cache
+                .entries
+                .into_iter()
+                .filter(|entry| kind_filter.is_none_or(|kind| entry.kind == kind))
+                .collect();
+            output::emit(
+                args,
+                json!({
+                    "updated_at": cache.updated_at,
+                    "sources": cache.sources,
+                    "entries": entries,
+                    "warnings": cache.warnings,
+                }),
+            )
+        }
+        "plugin store refresh" => {
+            let store = backend::store(args)?;
+            store.load_settings()?.require_mutable()?;
+            let cache = refresh_plugin_store_catalog(&store, &cli_plugin_routes()).await?;
+            output::emit(args, serde_json::to_value(cache)?)
+        }
+        "plugin store sources" => {
+            let store = backend::store(args)?;
+            let sources = store.load_plugin_store_sources()?;
+            output::emit(args, json!({ "sources": sources }))
+        }
+        "plugin store add-source" => {
+            let store = backend::store(args)?;
+            store.load_settings()?.require_mutable()?;
+            let sources = store.add_plugin_store_source(&args.positional[0])?;
+            output::emit(args, json!({ "sources": sources }))
+        }
+        "plugin store remove-source" => {
+            let store = backend::store(args)?;
+            store.load_settings()?.require_mutable()?;
+            let sources = store.remove_plugin_store_source(&args.positional[0])?;
+            output::emit(args, json!({ "sources": sources }))
         }
         "plugin install" => {
             let store = backend::store(args)?;
@@ -526,6 +569,9 @@ mod tests {
             vec!["plugin", "enable", "peko.chrome-extension"],
             vec!["plugin", "disable", "peko.chrome-extension"],
             vec!["plugin", "remove", "peko.chrome-extension"],
+            vec!["plugin", "store", "refresh"],
+            vec!["plugin", "store", "add-source", "owner/repo"],
+            vec!["plugin", "store", "remove-source", "owner/repo"],
         ] {
             let mut full: Vec<String> = argv.into_iter().map(str::to_owned).collect();
             full.push("--data-dir".to_owned());
@@ -538,6 +584,18 @@ mod tests {
                 "expected protection refusal for {}, got {err}",
                 parsed.path
             );
+        }
+
+        for readonly in [
+            vec!["plugin", "store", "list"],
+            vec!["plugin", "store", "sources"],
+        ] {
+            let mut full: Vec<String> = readonly.into_iter().map(str::to_owned).collect();
+            full.push("--data-dir".to_owned());
+            full.push(data_str.clone());
+            full.push("--json".to_owned());
+            let parsed = parse(full).unwrap();
+            execute(&parsed).await.unwrap();
         }
     }
 }

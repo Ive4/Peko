@@ -330,6 +330,7 @@ enum Message {
     Appearance(ThemeMode),
     TextScale(u16),
     TraySpeed(bool),
+    TraySpeedHideIcon(bool),
     Confirm,
     Noop,
     ProfileExtensionReply(uuid::Uuid, profile_extension::Reply),
@@ -569,12 +570,14 @@ enum Message {
     BrowserExtensionUninstall,
     BrowserExtensionOpenRepo,
     BrowserExtensionDone(Box<browser_extension::Reply>),
-    PluginsLoaded(Result<Vec<peko_client_core::plugins::ManagedPluginView>, String>),
+    PluginsLoaded(Result<plugins::LoadedPlugins, String>),
     PluginInstalled(Result<peko_client_core::plugins::ManagedPluginView, String>),
     PluginChecked(Result<Vec<peko_client_core::plugins::PluginCheckReport>, String>),
     PluginUpdated(Result<Vec<peko_client_core::plugins::PluginUpdateReport>, String>),
     PluginSwitched(Result<peko_client_core::plugins::ManagedPluginView, String>),
     PluginActionDone(bool, Result<String, String>),
+    PluginStoreRefreshed(Result<peko_client_core::plugins::PluginStoreCatalogCache, String>),
+    PluginStoreSourcesUpdated(Result<Vec<String>, String>),
 }
 
 enum NetworkResult {
@@ -1680,7 +1683,7 @@ impl App {
         let pump = matches!(
             &message,
             Message::Tick | Message::Window((_, desktop_runtime::window::Event::Opened { .. }))
-        );
+        ) || (self.tray.is_some() && matches!(&message, Message::Finished(_)));
         // UNUserNotificationCenter needs the app event loop to be active.
         // An opened-window event or the first background tick proves it is.
         let prepare_notifications = !self.notification_prepared
@@ -1758,6 +1761,7 @@ impl App {
             | Message::Appearance(_)
             | Message::TextScale(_)
             | Message::TraySpeed(_)
+            | Message::TraySpeedHideIcon(_)
             | Message::Confirm
             | Message::CancelConfirm
             | Message::ConnectionDetail(_)
@@ -1990,6 +1994,11 @@ impl App {
                             self.presentation_language = self.settings.language.resolve_desktop();
                             if let Some(tray) = &self.tray {
                                 tray.update(&self.snapshot, self.presentation_language);
+                                tray.speed(
+                                    &self.snapshot,
+                                    self.settings.tray_speed,
+                                    self.settings.tray_speed_hide_icon,
+                                );
                             }
                             self.refresh_network_result();
                             if !self.rule_state.dirty() && !self.rule_state.has_editor() {
@@ -2316,23 +2325,23 @@ impl App {
                     ]);
                 }
                 if page == Page::Settings {
-                    let mut tasks = vec![
+                    return Task::batch([
                         close_extension,
                         refresh,
                         self.pac_request(peko::control::Command::PacStatus),
-                    ];
-                    if !self.browser_extension.loaded && !self.browser_extension.busy {
-                        tasks.push(self.refresh_browser_extension_status());
-                    }
-                    if !self.plugins.loaded && !self.plugins.busy && !self.plugins.checking {
-                        tasks.push(self.reload_managed_plugins());
-                    }
-                    return Task::batch(tasks);
+                    ]);
                 }
                 if page == Page::Plugins {
                     let mut tasks = vec![close_extension, refresh, self.reload_managed_plugins()];
                     if !self.browser_extension.loaded && !self.browser_extension.busy {
                         tasks.push(self.refresh_browser_extension_status());
+                    }
+                    if !self.plugins.store_loaded
+                        && !self.plugins.store_busy
+                        && self.settings.claude_protection.is_none()
+                        && self.claude.protection_pending.is_none()
+                    {
+                        tasks.push(self.refresh_plugin_store());
                     }
                     return Task::batch(tasks);
                 }
@@ -3319,6 +3328,15 @@ impl App {
                         return self.dispatch(Action::ToggleProxy(commands::ProxyMethod::Pac));
                     }
                     tray::Command::RefreshNodes => return self.dispatch(Action::RefreshTray),
+                    tray::Command::ToggleTraySpeed => {
+                        return self.dispatch(Action::TraySpeed(!self.settings.tray_speed));
+                    }
+                    #[cfg(target_os = "macos")]
+                    tray::Command::ToggleTraySpeedHideIcon => {
+                        return self.dispatch(Action::TraySpeedHideIcon(
+                            !self.settings.tray_speed_hide_icon,
+                        ));
+                    }
                     tray::Command::Select(group, node) => {
                         return self.dispatch(Action::Select(group, node));
                     }
@@ -3378,7 +3396,11 @@ impl App {
                         Ok(tray) => {
                             self.tray_failure = None;
                             tray.update(&self.snapshot, self.presentation_language);
-                            tray.speed(&self.snapshot, self.settings.tray_speed);
+                            tray.speed(
+                                &self.snapshot,
+                                self.settings.tray_speed,
+                                self.settings.tray_speed_hide_icon,
+                            );
                             self.tray = Some(tray);
                             self.sync_tray_activity();
                             if let Some(id) = self.tray_close_requested.take() {
@@ -3434,7 +3456,7 @@ impl App {
                     );
                     return desktop_runtime::window::latest().map(Message::ShowWindow);
                 }
-                if !self.visible && (cfg!(windows) || !self.settings.tray_speed) {
+                if !self.visible && !self.settings.tray_speed {
                     self.hidden_ticks = (self.hidden_ticks + 1) % 5;
                     if self.hidden_ticks != 0 {
                         return Task::none();
@@ -3819,6 +3841,14 @@ impl App {
                     self.presentation_language = self.settings.language.resolve_desktop();
                     self.refresh_network_result();
                 }
+                if let Some(tray) = &self.tray {
+                    tray.update(&self.snapshot, self.presentation_language);
+                    tray.speed(
+                        &self.snapshot,
+                        self.settings.tray_speed,
+                        self.settings.tray_speed_hide_icon,
+                    );
+                }
                 if update_channel_changed {
                     self.updates.reset_channel();
                     if self.confirmation.as_ref().is_some_and(|confirmation| {
@@ -4018,7 +4048,11 @@ impl App {
                 }
                 if let Some(tray) = &self.tray {
                     tray.update(&self.snapshot, self.presentation_language);
-                    tray.speed(&self.snapshot, self.settings.tray_speed);
+                    tray.speed(
+                        &self.snapshot,
+                        self.settings.tray_speed,
+                        self.settings.tray_speed_hide_icon,
+                    );
                 }
                 if let Some(error) = library_critical {
                     self.show_critical(error);
@@ -4191,6 +4225,12 @@ impl App {
             Message::PluginSwitched(result) => return self.finish_plugin_switched(result),
             Message::PluginActionDone(mutated, result) => {
                 return self.finish_plugin_action(mutated, result);
+            }
+            Message::PluginStoreRefreshed(result) => {
+                return self.finish_plugin_store_refreshed(result);
+            }
+            Message::PluginStoreSourcesUpdated(result) => {
+                return self.finish_plugin_store_sources_updated(result);
             }
             Message::BackupDone(reply) => self.finish_backup(reply),
             Message::ProbeDone(generation, result) => {
@@ -5141,6 +5181,11 @@ mod memory_tests {
         }
         assert_eq!(app.connection_order.borrow().as_ref().unwrap()[0], 0);
         let _ = app.update(Message::Query("hidden-process".into()));
+        {
+            let _view = app.connection_rows();
+        }
+        assert_eq!(app.connection_order.borrow().as_ref().unwrap().len(), 125);
+        let _ = app.update(Message::Query("nonexistent.test".into()));
         {
             let _view = app.connection_rows();
         }

@@ -205,7 +205,7 @@ export component ApplicationProxyPage inherits PageSurface {
                                 geometry-key: "app-proxy-default-target";
                                 popup-context: UiData.application-rules-target-context;
                                 align-popup-end: true;
-                                width: min(440px * Theme.text-scale, max(220px, root.width * 0.50));
+                                width: min(360px * Theme.text-scale, max(220px, root.width * 0.44));
                                 minimum-popup-width: min(580px * Theme.text-scale, max(360px, root.width - 32px));
                                 horizontal-stretch: 0;
                                 selected-index: UiData.application-rules-default-target-index;
@@ -460,45 +460,49 @@ export component ApplicationProxyPage inherits PageSurface {
                         border-width: 1px;
                         border-color: Theme.subtle-line;
                         clip: true;
-                        height: proc-list.preferred-height;
-                        proc-list := VerticalLayout {
-                            alignment: start;
-                            spacing: 0px;
-                            if UiData.application-rules-running-processes.length == 0: HorizontalLayout {
-                                padding: 14px;
-                                Caption {
-                                    text: UiData.application-rules-picker-busy ? @tr("正在扫描运行中的应用…") : @tr("没有匹配的运行中应用");
+                        height: min(220px * Theme.text-scale, max(56px, proc-list.preferred-height));
+                        PageScroll {
+                            width: parent.width;
+                            height: parent.height;
+                            proc-list := VerticalLayout {
+                                alignment: start;
+                                spacing: 0px;
+                                if UiData.application-rules-running-processes.length == 0: HorizontalLayout {
+                                    padding: 14px;
+                                    Caption {
+                                        text: UiData.application-rules-picker-busy ? @tr("正在扫描运行中的应用…") : @tr("没有匹配的运行中应用");
+                                    }
                                 }
-                            }
-                            for proc[pi] in UiData.application-rules-running-processes: VerticalLayout {
-                                HorizontalLayout {
-                                    padding-left: 12px;
-                                    padding-right: 12px;
-                                    padding-top: 8px;
-                                    padding-bottom: 8px;
-                                    spacing: Theme.content-gap;
-                                    cross-axis-alignment: center;
-                                    VerticalLayout {
-                                        horizontal-stretch: 1;
-                                        min-width: 0px;
-                                        spacing: 2px;
-                                        HorizontalLayout {
-                                            spacing: 6px;
-                                            cross-axis-alignment: center;
-                                            Label { text: proc.name; font-weight: 500; horizontal-stretch: 0; min-width: 0px; }
-                                            if proc.suggested-dir != "": Badge { text: @tr("自动目录匹配"); tone: 0; }
+                                for proc[pi] in UiData.application-rules-running-processes: VerticalLayout {
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        padding-top: 8px;
+                                        padding-bottom: 8px;
+                                        spacing: Theme.content-gap;
+                                        cross-axis-alignment: center;
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            min-width: 0px;
+                                            spacing: 2px;
+                                            HorizontalLayout {
+                                                spacing: 6px;
+                                                cross-axis-alignment: center;
+                                                Label { text: proc.name; font-weight: 500; horizontal-stretch: 0; min-width: 0px; }
+                                                if proc.suggested-dir != "": Badge { text: @tr("自动目录匹配"); tone: 0; }
+                                            }
+                                            Caption { text: proc.path; color: Theme.muted; }
                                         }
-                                        Caption { text: proc.path; color: Theme.muted; }
+                                        ActionButton {
+                                            text: proc.added ? @tr("已添加") : @tr("添加");
+                                            compact: true;
+                                            quiet: proc.added;
+                                            enabled: !proc.added && UiData.application-rules-can-add;
+                                            clicked => { UiActions.dispatch(Intent.application-rules-picker-add, proc.path, ""); }
+                                        }
                                     }
-                                    ActionButton {
-                                        text: proc.added ? @tr("已添加") : @tr("添加");
-                                        compact: true;
-                                        quiet: proc.added;
-                                        enabled: !proc.added && UiData.application-rules-can-add;
-                                        clicked => { UiActions.dispatch(Intent.application-rules-picker-add, proc.path, ""); }
-                                    }
+                                    if pi < UiData.application-rules-running-processes.length - 1: Divider { }
                                 }
-                                if pi < UiData.application-rules-running-processes.length - 1: Divider { }
                             }
                         }
                     }
@@ -594,7 +598,7 @@ export component ApplicationProxyPage inherits PageSurface {
                                         geometry-key: "desktop-application-rules-target:" + index;
                                         popup-context: UiData.application-rules-target-context;
                                         align-popup-end: true;
-                                        width: min(400px * Theme.text-scale, max(220px, root.width * 0.46));
+                                        width: min(320px * Theme.text-scale, max(200px, root.width * 0.40));
                                         minimum-popup-width: min(580px * Theme.text-scale, max(360px, root.width - 32px));
                                         horizontal-stretch: 0;
                                         selected-index: rule.target-index;
@@ -692,6 +696,8 @@ export component ApplicationProxyPage inherits PageSurface {
                                     padding: 10px;
                                     spacing: Theme.content-gap;
 
+                                    Caption { text: @tr("基础匹配与分组"); font-weight: 600; color: Theme.secondary; }
+
                                     Paragraph {
                                         text: rule.match-scope;
                                         color: Theme.secondary;
@@ -728,98 +734,36 @@ export component ApplicationProxyPage inherits PageSurface {
                                             clicked => { UiActions.dispatch(Intent.application-rules-match-dir, rule.path, "reset"); }
                                         }
                                         Rectangle { horizontal-stretch: 1; }
-                                        ActionButton {
-                                            text: @tr("移除");
-                                            compact: true;
-                                            quiet: true;
-                                            danger: true;
-                                            enabled: UiData.application-rules-writable;
-                                            clicked => { UiActions.dispatch(Intent.application-rules-remove, rule.path, ""); }
-                                        }
                                     }
 
-                                    if !root.compact-layout: HorizontalLayout {
+                                    if UiData.application-rules-group-options.length > 0: HorizontalLayout {
                                         spacing: Theme.content-gap;
                                         cross-axis-alignment: center;
-                                        if UiData.application-rules-group-options.length > 0: HorizontalLayout {
-                                            spacing: 6px;
-                                            cross-axis-alignment: center;
+                                        Caption { text: @tr("分组"); horizontal-stretch: 0; }
+                                        if UiData.application-rules-group-options.length > 1: Select {
+                                            width: 124px * Theme.text-scale;
                                             horizontal-stretch: 0;
-                                            Caption { text: @tr("分组"); horizontal-stretch: 0; }
-                                            if UiData.application-rules-group-options.length > 1: Select {
-                                                width: 124px * Theme.text-scale;
-                                                horizontal-stretch: 0;
-                                                options: UiData.application-rules-group-options;
-                                                value: rule.group-name == "" ? @tr("无分组") : rule.group-name;
-                                                enabled: UiData.application-rules-writable;
-                                                selected(selected-index, value) => {
-                                                    UiActions.dispatch(Intent.application-rules-group-assign, rule.path, value);
-                                                }
+                                            options: UiData.application-rules-group-options;
+                                            value: rule.group-name == "" ? @tr("无分组") : rule.group-name;
+                                            enabled: UiData.application-rules-writable;
+                                            selected(selected-index, value) => {
+                                                UiActions.dispatch(Intent.application-rules-group-assign, rule.path, value);
                                             }
-                                            Field {
-                                                width: 140px * Theme.text-scale;
-                                                horizontal-stretch: 0;
-                                                placeholder: @tr("新建规则组名称");
-                                                text <=> UiData.application-rules-new-group-name;
-                                                enabled: UiData.application-rules-writable;
-                                                edited(value) => { UiActions.dispatch(Intent.application-rules-group-name, value, ""); }
-                                            }
+                                        }
+                                        Field {
+                                            width: 140px * Theme.text-scale;
+                                            horizontal-stretch: 0;
+                                            placeholder: @tr("新建规则组名称");
+                                            text <=> UiData.application-rules-new-group-name;
+                                            enabled: UiData.application-rules-writable;
+                                            edited(value) => { UiActions.dispatch(Intent.application-rules-group-name, value, ""); }
                                         }
                                         Rectangle { horizontal-stretch: 1; }
-                                        if rule.show-missing: HorizontalLayout {
-                                            spacing: 6px;
-                                            cross-axis-alignment: center;
-                                            horizontal-stretch: 0;
-                                            Caption { text: @tr("出口失效时拦截"); horizontal-stretch: 0; }
-                                            Toggle {
-                                                checked: rule.reject-missing;
-                                                enabled: UiData.application-rules-writable;
-                                                toggled(value) => {
-                                                    UiActions.dispatch(Intent.application-rules-missing, rule.path, value ? "true" : "false");
-                                                }
-                                            }
-                                        }
                                     }
 
-                                    if root.compact-layout: VerticalLayout {
-                                        spacing: 6px;
-                                        if UiData.application-rules-group-options.length > 0: HorizontalLayout {
-                                            spacing: 6px;
-                                            cross-axis-alignment: center;
-                                            Caption { text: @tr("分组"); horizontal-stretch: 0; }
-                                            if UiData.application-rules-group-options.length > 1: Select {
-                                                width: 124px * Theme.text-scale;
-                                                horizontal-stretch: 0;
-                                                options: UiData.application-rules-group-options;
-                                                value: rule.group-name == "" ? @tr("无分组") : rule.group-name;
-                                                enabled: UiData.application-rules-writable;
-                                                selected(selected-index, value) => {
-                                                    UiActions.dispatch(Intent.application-rules-group-assign, rule.path, value);
-                                                }
-                                            }
-                                            Field {
-                                                width: 140px * Theme.text-scale;
-                                                horizontal-stretch: 0;
-                                                placeholder: @tr("新建规则组名称");
-                                                text <=> UiData.application-rules-new-group-name;
-                                                enabled: UiData.application-rules-writable;
-                                                edited(value) => { UiActions.dispatch(Intent.application-rules-group-name, value, ""); }
-                                            }
-                                            Rectangle { horizontal-stretch: 1; }
-                                        }
-                                        if rule.show-missing: HorizontalLayout {
-                                            spacing: 6px;
-                                            cross-axis-alignment: center;
-                                            Caption { text: @tr("出口失效时拦截"); horizontal-stretch: 1; }
-                                            Toggle {
-                                                checked: rule.reject-missing;
-                                            enabled: UiData.application-rules-writable;
-                                            toggled(value) => {
-                                                UiActions.dispatch(Intent.application-rules-missing, rule.path, value ? "true" : "false");
-                                            }
-                                        }
-                                    }
-                                }
+                                    if rule.show-route-mode || rule.show-missing: Divider { }
+
+                                    if rule.show-route-mode || rule.show-missing: Caption { text: @tr("路由与容错"); font-weight: 600; color: Theme.secondary; }
 
                                     if rule.show-route-mode: VerticalLayout {
                                         spacing: 4px;
@@ -847,6 +791,19 @@ export component ApplicationProxyPage inherits PageSurface {
                                                 : @tr("保留订阅直连和拦截规则，仅代理流量走指定出口");
                                             color: Theme.muted;
                                             font-size: Theme.detail-size;
+                                        }
+                                    }
+
+                                    if rule.show-missing: HorizontalLayout {
+                                        spacing: Theme.content-gap;
+                                        cross-axis-alignment: center;
+                                        Caption { text: @tr("出口失效时拦截"); horizontal-stretch: 1; }
+                                        Toggle {
+                                            checked: rule.reject-missing;
+                                            enabled: UiData.application-rules-writable;
+                                            toggled(value) => {
+                                                UiActions.dispatch(Intent.application-rules-missing, rule.path, value ? "true" : "false");
+                                            }
                                         }
                                     }
 
@@ -1022,6 +979,19 @@ export component ApplicationProxyPage inherits PageSurface {
                                                     }
                                                 }
                                             }
+                                        }
+                                    }
+                                    Divider { }
+                                    HorizontalLayout {
+                                        cross-axis-alignment: center;
+                                        Rectangle { horizontal-stretch: 1; }
+                                        ActionButton {
+                                            text: @tr("移除此应用规则");
+                                            compact: true;
+                                            quiet: true;
+                                            danger: true;
+                                            enabled: UiData.application-rules-writable;
+                                            clicked => { UiActions.dispatch(Intent.application-rules-remove, rule.path, ""); }
                                         }
                                     }
                                 }

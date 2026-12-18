@@ -5282,7 +5282,7 @@ impl Engine {
         let poll_started = Instant::now();
         let trace = PollTrace::default();
         let fetch_connections = matches!(scope, Scope::Home | Scope::Connections | Scope::Traffic)
-            || (!cfg!(windows) && self.settings.tray_speed);
+            || self.settings.tray_speed;
         let poll_result = tokio::time::timeout(
             LIVE_POLL_TIMEOUT,
             Box::pin(async {

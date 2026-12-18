@@ -190,6 +190,20 @@ pub struct ManagedPluginView {
     pub content_sha256: String,
     pub installed_at: Option<u64>,
     pub updated_at: Option<u64>,
+    #[serde(default)]
+    pub in_store: bool,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub store_source: String,
+    #[serde(default)]
+    pub official: bool,
+    #[serde(default)]
+    pub homepage: Option<String>,
+    #[serde(default)]
+    pub catalog_version: String,
 }
 
 #[derive(Clone, Debug)]
@@ -807,6 +821,13 @@ impl Store {
                     content_sha256: record.content_sha256.clone(),
                     installed_at: Some(record.installed_at),
                     updated_at: Some(record.updated_at),
+                    in_store: false,
+                    author: String::new(),
+                    tags: Vec::new(),
+                    store_source: String::new(),
+                    official: false,
+                    homepage: None,
+                    catalog_version: String::new(),
                 });
             } else {
                 seen_ids.insert(id.clone());
@@ -847,6 +868,13 @@ impl Store {
                     content_sha256: record.content_sha256.clone(),
                     installed_at: Some(record.installed_at),
                     updated_at: Some(record.updated_at),
+                    in_store: false,
+                    author: String::new(),
+                    tags: Vec::new(),
+                    store_source: String::new(),
+                    official: false,
+                    homepage: None,
+                    catalog_version: String::new(),
                 });
             }
         }
@@ -892,6 +920,13 @@ impl Store {
                 content_sha256: stats.map(|s| s.content_sha256).unwrap_or_default(),
                 installed_at: None,
                 updated_at: None,
+                in_store: false,
+                author: String::new(),
+                tags: Vec::new(),
+                store_source: String::new(),
+                official: false,
+                homepage: None,
+                catalog_version: String::new(),
             });
         }
 
@@ -904,11 +939,91 @@ impl Store {
         Ok(views)
     }
 
-    pub fn list_managed_plugins_with_catalog(
+    pub fn list_managed_plugins_with_store(
         &self,
         language: Language,
     ) -> Result<Vec<ManagedPluginView>> {
         let mut views = self.list_managed_plugins()?;
+        let catalog = self.load_plugin_store_catalog()?;
+        let catalog_map: BTreeMap<String, super::catalog::PluginCatalogEntry> = catalog
+            .entries
+            .into_iter()
+            .map(|entry| (entry.id.clone(), entry))
+            .collect();
+
+        for view in &mut views {
+            if let Some(entry) = catalog_map.get(&view.id) {
+                view.in_store = true;
+                view.author.clone_from(&entry.author);
+                view.tags.clone_from(&entry.tags);
+                view.store_source.clone_from(&entry.store_source);
+                view.official = entry.official;
+                view.homepage.clone_from(&entry.homepage);
+                view.catalog_version.clone_from(&entry.version);
+                if view.repo_url.is_none() {
+                    view.repo_url = entry.homepage.clone().or_else(|| {
+                        entry.repo.as_ref().and_then(|repo| {
+                            crate::plugins::git::parse_git_source(repo)
+                                .ok()
+                                .flatten()
+                                .map(|parsed| parsed.source.repo_display_url().to_owned())
+                        })
+                    });
+                }
+            }
+        }
+
+        for (id, entry) in &catalog_map {
+            if views.iter().any(|item| &item.id == id) {
+                continue;
+            }
+            let repo_url = entry.homepage.clone().or_else(|| {
+                entry.repo.as_ref().and_then(|repo| {
+                    crate::plugins::git::parse_git_source(repo)
+                        .ok()
+                        .flatten()
+                        .map(|parsed| parsed.source.repo_display_url().to_owned())
+                })
+            });
+            let localized_name = entry.localized_name(language);
+            let localized_desc = entry.localized_description(language);
+            views.push(ManagedPluginView {
+                id: entry.id.clone(),
+                kind: entry.kind,
+                name: if localized_name.is_empty() {
+                    entry.id.clone()
+                } else {
+                    localized_name.to_owned()
+                },
+                version: entry.version.clone(),
+                description: localized_desc.to_owned(),
+                installed: false,
+                builtin: entry.id == PEKO_CHROME_PLUGIN_ID,
+                install_path: None,
+                source_input: entry.source_spec.clone(),
+                repo_url,
+                git: None,
+                update_available: false,
+                approved: false,
+                enabled: false,
+                before_activate: false,
+                schemes: Vec::new(),
+                allowed_hosts: Vec::new(),
+                file_count: 0,
+                total_bytes: 0,
+                content_sha256: String::new(),
+                installed_at: None,
+                updated_at: None,
+                in_store: true,
+                author: entry.author.clone(),
+                tags: entry.tags.clone(),
+                store_source: entry.store_source.clone(),
+                official: entry.official,
+                homepage: entry.homepage.clone(),
+                catalog_version: entry.version.clone(),
+            });
+        }
+
         for spec in BUILTIN_PLUGINS {
             if views.iter().any(|item| item.id == spec.id) {
                 continue;
@@ -942,15 +1057,30 @@ impl Store {
                 content_sha256: String::new(),
                 installed_at: None,
                 updated_at: None,
+                in_store: true,
+                author: "Ive4".to_owned(),
+                tags: Vec::new(),
+                store_source: super::catalog::DEFAULT_PLUGIN_STORE_SLUG.to_owned(),
+                official: true,
+                homepage: Some(spec.repo_url.to_owned()),
+                catalog_version: String::new(),
             });
         }
         views.sort_by(|a, b| {
-            kind_sort_rank(a.kind)
-                .cmp(&kind_sort_rank(b.kind))
+            b.official
+                .cmp(&a.official)
+                .then_with(|| kind_sort_rank(a.kind).cmp(&kind_sort_rank(b.kind)))
                 .then_with(|| b.builtin.cmp(&a.builtin))
                 .then_with(|| a.id.cmp(&b.id))
         });
         Ok(views)
+    }
+
+    pub fn list_managed_plugins_with_catalog(
+        &self,
+        language: Language,
+    ) -> Result<Vec<ManagedPluginView>> {
+        self.list_managed_plugins_with_store(language)
     }
 
     pub fn load_managed_plugin(&self, plugin_id: &str) -> Result<ManagedPluginView> {

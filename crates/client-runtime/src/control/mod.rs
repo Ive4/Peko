@@ -946,6 +946,7 @@ mod tests {
             ("accent_color", serde_json::json!("blue")),
             ("text_scale", serde_json::json!(125)),
             ("tray_speed", serde_json::json!(true)),
+            ("tray_speed_hide_icon", serde_json::json!(true)),
         ] {
             assert!(
                 Command::ConfigSet {

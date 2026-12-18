@@ -786,17 +786,18 @@ impl App {
         self.import_open = false;
         self.reset_edit_age_key();
         self.profile_editor = None;
-        let mut manager = ImportPluginManager::default();
-        match self.plugin_store().and_then(|store| {
-            store
-                .list_import_plugins()
-                .map_err(|err| format!("{err:#}"))
+        self.import_plugins = None;
+        self.page = Page::Plugins;
+        self.plugins.filter = "import_plugin".to_owned();
+        self.plugins.tab = if self.plugins.items.iter().any(|item| {
+            item.installed && item.kind == peko_client_core::plugins::PluginKind::ImportPlugin
         }) {
-            Ok(items) => manager.items = items,
-            Err(err) => manager.error = err,
+            "installed"
+        } else {
+            "store"
         }
-        self.import_plugins = Some(manager);
-        Task::none()
+        .to_owned();
+        self.reload_managed_plugins()
     }
 
     pub(super) fn handle_import_plugin_action(
@@ -1255,11 +1256,20 @@ mod tests {
     #[test]
     fn plugin_manager_use_opens_add_dialog_with_plugin_preselected() {
         let (_root, mut app) = test_app_with_plugin();
-        let _ = app.intent(Intent::ImportPluginOpen, "", "");
-        assert!(app.import_plugins.is_some());
+        let store = app.plugin_store().unwrap();
+        app.plugins.items = store
+            .list_managed_plugins_with_store(app.presentation_language)
+            .unwrap();
+        app.plugins.loaded = true;
 
-        let _ = app.intent(Intent::ImportPluginAction, "use", "ive4.nextin");
+        let _ = app.intent(Intent::ImportPluginOpen, "", "");
         assert!(app.import_plugins.is_none());
+        assert_eq!(app.page, Page::Plugins);
+        assert_eq!(app.plugins.filter, "import_plugin");
+        assert_eq!(app.plugins.tab, "installed");
+
+        let _ = app.intent(Intent::PluginAction, "use", "ive4.nextin");
+        assert_eq!(app.page, Page::Profiles);
         assert!(app.import_open);
         assert_eq!(app.import_mode, ImportMode::Plugin);
         assert_eq!(app.import_plugin_form.selected_plugin_id, "ive4.nextin");

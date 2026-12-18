@@ -34,6 +34,9 @@ pub enum Command {
     ProxyOff,
     RefreshNodes,
     Select(String, String),
+    ToggleTraySpeed,
+    #[cfg(target_os = "macos")]
+    ToggleTraySpeedHideIcon,
     #[cfg(windows)]
     OpenCmd,
     #[cfg(windows)]
@@ -176,7 +179,8 @@ struct State {
     protected: bool,
     error: bool,
     nodes: Option<std::sync::Arc<Nodes>>,
-    #[cfg(not(windows))]
+    speed_enabled: bool,
+    hide_icon: bool,
     speed: Option<(u64, u64)>,
 }
 
@@ -193,7 +197,8 @@ impl State {
             protected: false,
             error: false,
             nodes: None,
-            #[cfg(not(windows))]
+            speed_enabled: false,
+            hide_icon: false,
             speed: None,
         }
     }
@@ -245,13 +250,18 @@ fn mac_tray_icon(status: crate::icons::Status, frame: usize) -> Icon {
     .expect("committed macOS tray frames must contain valid RGBA pixels")
 }
 
-#[cfg(not(windows))]
+fn format_speed_line(up: u64, down: u64) -> String {
+    format!(
+        "↑ {}  ↓ {}",
+        crate::icons::format_compact_speed(up),
+        crate::icons::format_compact_speed(down)
+    )
+}
+
 fn update_title_and_tooltip(icon: &tray_icon::TrayIcon, state: &State) {
-    let title = state
-        .speed
-        .map(|(up, down)| format!("↑ {}  ↓ {}", speed(up), speed(down)));
+    let title = state.speed.map(|(up, down)| format_speed_line(up, down));
     #[cfg(target_os = "macos")]
-    icon.set_title(title.as_deref());
+    icon.set_title(None::<&str>);
     #[cfg(target_os = "linux")]
     icon.set_title(Some(title.as_deref().unwrap_or("Peko")));
     let tooltip = title
@@ -269,8 +279,29 @@ fn update_icon(icon: &tray_icon::TrayIcon, visual: &mut crate::icons::TrayVisual
             *visual = next;
         }
     }
-    #[cfg(not(windows))]
     update_title_and_tooltip(icon, state);
+}
+
+#[cfg(target_os = "macos")]
+fn render_mac_icon(
+    icon: &tray_icon::TrayIcon,
+    status: crate::icons::Status,
+    frame: usize,
+    state: &State,
+) {
+    if let Some((up, down)) = state.speed {
+        let icon_frame = if state.hide_icon {
+            None
+        } else {
+            Some((status, frame))
+        };
+        let (rgba, width, height) = crate::icons::macos_speed_rgba(up, down, icon_frame);
+        if let Ok(image) = Icon::from_rgba(rgba, width, height) {
+            let _ = icon.set_icon_templated(Some(image));
+            return;
+        }
+    }
+    let _ = icon.set_icon_templated(Some(mac_tray_icon(status, frame)));
 }
 
 #[cfg(target_os = "macos")]
@@ -279,19 +310,10 @@ fn update_mac_icon(
     animator: &mut crate::icons::MacTrayAnimator,
     state: &State,
 ) {
-    if let Some((status, frame)) = animator.sync(state.status(), Instant::now()) {
-        let _ = icon.set_icon_templated(Some(mac_tray_icon(status, frame)));
-    }
+    let _ = animator.sync(state.status(), Instant::now());
+    let (status, frame) = animator.current();
+    render_mac_icon(icon, status, frame, state);
     update_title_and_tooltip(icon, state);
-}
-
-#[cfg(not(windows))]
-fn speed(value: u64) -> String {
-    if value >= 1024 * 1024 {
-        format!("{:.1}M/s", value as f64 / 1048576.0)
-    } else {
-        format!("{}K/s", value / 1024)
-    }
 }
 
 impl Guard {
@@ -310,22 +332,25 @@ impl Guard {
             .send_modify(|state| state.nodes = nodes.map(std::sync::Arc::new));
         self.wake();
     }
-    pub fn speed(&self, snapshot: &crate::engine::Snapshot, enabled: bool) {
-        #[cfg(windows)]
-        let _ = (snapshot, enabled);
-        #[cfg(not(windows))]
-        {
-            let speed = enabled.then_some((snapshot.upload_rate, snapshot.download_rate));
-            if self.updates.send_if_modified(|state| {
-                if state.speed == speed {
-                    false
-                } else {
-                    state.speed = speed;
-                    true
-                }
-            }) {
-                self.wake();
+    pub fn speed(&self, snapshot: &crate::engine::Snapshot, enabled: bool, hide_icon: bool) {
+        let speed =
+            (enabled && snapshot.running).then_some((snapshot.upload_rate, snapshot.download_rate));
+        if self.updates.send_if_modified(|state| {
+            if state.speed == speed
+                && state.speed_enabled == enabled
+                && state.hide_icon == hide_icon
+                && state.running == snapshot.running
+            {
+                false
+            } else {
+                state.speed = speed;
+                state.speed_enabled = enabled;
+                state.hide_icon = hide_icon;
+                state.running = snapshot.running;
+                true
             }
+        }) {
+            self.wake();
         }
     }
 
@@ -420,8 +445,10 @@ struct Checks {
     node_items: Vec<CheckMenuItem>,
     last_nodes: Option<std::sync::Arc<Nodes>>,
     nodes_ready: bool,
-    #[cfg(not(windows))]
     traffic: MenuItem,
+    toggle_speed: CheckMenuItem,
+    #[cfg(target_os = "macos")]
+    toggle_hide_icon: CheckMenuItem,
     #[cfg(windows)]
     open_cmd: MenuItem,
     #[cfg(windows)]
@@ -451,6 +478,11 @@ impl Checks {
             self.tun.set_text(messages::tray_tun(language));
             self.pac.set_text(messages::tray_pac(language));
             self.off.set_text(messages::tray_off(language));
+            self.toggle_speed
+                .set_text(messages::tray_speed_toggle(language));
+            #[cfg(target_os = "macos")]
+            self.toggle_hide_icon
+                .set_text(messages::tray_speed_hide_icon(language));
             #[cfg(windows)]
             {
                 self.open_cmd.set_text(messages::tray_open_cmd(language));
@@ -484,11 +516,25 @@ impl Checks {
         self.pac.set_enabled(proxy_enabled);
         self.off.set_checked(state.running && state.proxy.is_off());
         self.off.set_enabled(proxy_enabled);
-        #[cfg(not(windows))]
-        self.traffic.set_text(state.speed.map_or_else(
-            || messages::tray_speed_off(language).into(),
-            |(up, down)| format!("↑ {}  ↓ {}", speed(up), speed(down)),
-        ));
+        self.traffic.set_text(if !state.speed_enabled {
+            messages::tray_speed_off(language).into()
+        } else if let Some((up, down)) = state.speed {
+            format_speed_line(up, down)
+        } else {
+            messages::tray_speed_stopped(language).into()
+        });
+        if self.toggle_speed.is_checked() != state.speed_enabled {
+            self.toggle_speed.set_checked(state.speed_enabled);
+        }
+        #[cfg(target_os = "macos")]
+        {
+            if self.toggle_hide_icon.is_checked() != state.hide_icon {
+                self.toggle_hide_icon.set_checked(state.hide_icon);
+            }
+            if self.toggle_hide_icon.is_enabled() != state.speed_enabled {
+                self.toggle_hide_icon.set_enabled(state.speed_enabled);
+            }
+        }
         if language_changed || !self.nodes_ready || self.last_nodes != state.nodes {
             self.nodes_ready = true;
             if let Some(events) = EVENTS.get() {
@@ -734,11 +780,17 @@ fn create_native(
     nodes.append(&refresh)?;
     menu.append(&nodes)?;
     commands.push((refresh.id().clone(), Command::RefreshNodes));
-    #[cfg(not(windows))]
-    let traffic = {
-        let traffic = MenuItem::new(messages::tray_speed_off(language), false, None);
-        menu.append(&traffic)?;
-        traffic
+    let traffic = MenuItem::new(messages::tray_speed_off(language), false, None);
+    menu.append(&traffic)?;
+    let toggle_speed = CheckMenuItem::new(messages::tray_speed_toggle(language), true, false, None);
+    menu.append(&toggle_speed)?;
+    commands.push((toggle_speed.id().clone(), Command::ToggleTraySpeed));
+    #[cfg(target_os = "macos")]
+    let toggle_hide_icon = {
+        let item = CheckMenuItem::new(messages::tray_speed_hide_icon(language), false, false, None);
+        menu.append(&item)?;
+        commands.push((item.id().clone(), Command::ToggleTraySpeedHideIcon));
+        item
     };
     #[cfg(windows)]
     let (open_cmd, open_pwsh) = {
@@ -772,8 +824,10 @@ fn create_native(
         node_items: Vec::new(),
         last_nodes: None,
         nodes_ready: false,
-        #[cfg(not(windows))]
         traffic,
+        toggle_speed,
+        #[cfg(target_os = "macos")]
+        toggle_hide_icon,
         #[cfg(windows)]
         open_cmd,
         #[cfg(windows)]
@@ -840,10 +894,13 @@ pub fn pump() {
                     let state = value.updates.borrow_and_update().clone();
                     update_mac_icon(&value.icon, &mut value.animator, &state);
                     value.checks.update(state);
-                } else if let Some((status, frame)) = value.animator.poll(Instant::now()) {
-                    let _ = value
-                        .icon
-                        .set_icon_templated(Some(mac_tray_icon(status, frame)));
+                } else {
+                    let state = value.updates.borrow();
+                    if !(state.speed.is_some() && state.hide_icon)
+                        && let Some((status, frame)) = value.animator.poll(Instant::now())
+                    {
+                        render_mac_icon(&value.icon, status, frame, &state);
+                    }
                 }
                 let now = Instant::now();
                 if now >= value.retry_after && !mac_item_healthy(&value.icon) {
@@ -910,12 +967,14 @@ pub fn pump_animation() {
         "AppKit tray must stay on the main thread"
     );
     MAC_NATIVE.with_borrow_mut(|native| {
-        if let Some(value) = native
-            && let Some((status, frame)) = value.animator.poll(Instant::now())
-        {
-            let _ = value
-                .icon
-                .set_icon_templated(Some(mac_tray_icon(status, frame)));
+        if let Some(value) = native {
+            let state = value.updates.borrow();
+            if state.speed.is_some() && state.hide_icon {
+                return;
+            }
+            if let Some((status, frame)) = value.animator.poll(Instant::now()) {
+                render_mac_icon(&value.icon, status, frame, &state);
+            }
         }
     });
 }
@@ -1114,5 +1173,43 @@ mod tests {
             receiver.borrow_and_update().visual(),
             crate::icons::TrayVisual::Tun
         );
+    }
+
+    #[test]
+    fn tray_speed_requires_running_core_and_tracks_hide_icon_flag() {
+        let (updates, mut receiver) = watch::channel(State::new(Language::English));
+        let guard = Guard {
+            shutdown: None,
+            updates,
+            thread_id: 0,
+        };
+        let mut snapshot = crate::engine::Snapshot {
+            upload_rate: 1024,
+            download_rate: 4096,
+            ..Default::default()
+        };
+
+        // Core stopped: speed readout stays None even when tray_speed and hide_icon are true.
+        guard.speed(&snapshot, true, true);
+        assert!(receiver.has_changed().unwrap());
+        let state = receiver.borrow_and_update().clone();
+        assert!(state.speed_enabled);
+        assert!(state.hide_icon);
+        assert_eq!(state.speed, None);
+
+        // Core running: speed activates and preserves hide_icon.
+        snapshot.running = true;
+        guard.speed(&snapshot, true, true);
+        assert!(receiver.has_changed().unwrap());
+        let state = receiver.borrow_and_update().clone();
+        assert_eq!(state.speed, Some((1024, 4096)));
+        assert!(state.hide_icon);
+
+        // Turning off tray_speed clears speed immediately.
+        guard.speed(&snapshot, false, true);
+        assert!(receiver.has_changed().unwrap());
+        let state = receiver.borrow_and_update().clone();
+        assert!(!state.speed_enabled);
+        assert_eq!(state.speed, None);
     }
 }

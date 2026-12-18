@@ -3666,13 +3666,17 @@ fn request_diagnostics_live_search_uses_app_and_protocol_while_recording() {
         "fixture-browser TCP DomainSuffix fixture-outlet",
         "",
     );
-    assert!(app.connection_rows().1.is_empty());
+    let (total, rows) = app.connection_rows();
+    assert_eq!(total, 1);
+    assert_eq!(rows[0].id, "matching");
 
-    // An attached owner can confirm the setting separately from a connection poll.
+    // An attached owner can confirm the recording setting separately from a connection poll.
     let mut enabled = synchronized_reply(&app);
     enabled.request_diagnostics_enabled = true;
     enabled.snapshot = None;
     let _ = app.update(Message::Finished(Box::new(enabled)));
+    assert!(app.connection_diagnostics.recording);
+    assert!(!app.connection_diagnostics.unconfirmed);
     let (total, rows) = app.connection_rows();
     assert_eq!(total, 1);
     assert_eq!(rows[0].id, "matching");
@@ -3683,7 +3687,8 @@ fn request_diagnostics_live_search_uses_app_and_protocol_while_recording() {
     unconfirmed.request_diagnostics_unconfirmed = true;
     unconfirmed.snapshot = None;
     let _ = app.update(Message::Finished(Box::new(unconfirmed)));
-    assert!(app.connection_rows().1.is_empty());
+    assert!(!app.connection_diagnostics.recording);
+    assert!(app.connection_diagnostics.unconfirmed);
 }
 
 #[test]
@@ -5331,7 +5336,11 @@ fn rule_editor_popups_deliver_type_and_policy_inside_a_modal() {
     let _ = app.ui_intent(event.0, &event.1, &event.2);
     app.present_slint(&data, &mut models);
     assert_eq!(data.get_rule_policy(), policy);
-    assert_eq!(data.get_tray_speed_supported(), !cfg!(windows));
+    assert!(data.get_tray_speed_supported());
+    assert_eq!(
+        data.get_tray_speed_hide_icon_supported(),
+        cfg!(target_os = "macos")
+    );
     window.hide().unwrap();
 }
 
@@ -5346,6 +5355,12 @@ fn setting_and_toolbar_intents_preserve_their_values_in_the_command_queue() {
         ),
         (Intent::TextScale, "125%", "", Action::TextScale(125)),
         (Intent::TraySpeed, "true", "", Action::TraySpeed(true)),
+        (
+            Intent::TraySpeedHideIcon,
+            "true",
+            "",
+            Action::TraySpeedHideIcon(true),
+        ),
         (
             Intent::Language,
             "en",
@@ -11931,6 +11946,7 @@ fn settings_browser_extension_section_presents_guide_and_dispatches_intents() {
     ui_testing::initialize(950, 700);
     let mut app = fixture(Page::Settings);
     app.presentation_language = Language::SimplifiedChinese;
+    app.settings.tray_speed = true;
     let window = AppWindow::new().unwrap();
     let data = window.global::<UiData>();
     let mut models = ViewModels::default();
@@ -11943,9 +11959,27 @@ fn settings_browser_extension_section_presents_guide_and_dispatches_intents() {
     window.show().unwrap();
     motion_frame(&window, 0);
 
-    data.set_scroll_settings(-180.0);
+    // Browser extension controls were moved out of Settings; macOS exposes tray hide-icon toggle.
+    TARGETS.with(|targets| {
+        let map = targets.borrow();
+        assert!(!map.contains_key("settings-browser-ext-install"));
+        assert_eq!(
+            map.contains_key("settings-tray-speed-hide-icon"),
+            cfg!(target_os = "macos")
+        );
+    });
+
+    // Migrate verification onto Page::Plugins (Installed tab fallback bridge card).
+    app.page = Page::Plugins;
+    app.plugins.tab = "installed".into();
+    app.present_slint(&data, &mut models);
+    TARGETS.with(|targets| targets.borrow_mut().clear());
+    window
+        .global::<UiGeometry>()
+        .set_revision(window.global::<UiGeometry>().get_revision().wrapping_add(1));
     motion_frame(&window, 0);
-    click_target(&window, "settings-browser-ext-install");
+
+    click_target(&window, "plugins-browser-bridge-install");
     {
         let recorded = events.borrow();
         assert_eq!(
@@ -11985,13 +12019,16 @@ fn settings_browser_extension_section_presents_guide_and_dispatches_intents() {
             .contains("chrome://extensions/")
     );
 
-    motion_frame(&window, 0);
-    data.set_scroll_settings(-320.0);
+    data.set_scroll_plugins(-180.0);
+    TARGETS.with(|targets| targets.borrow_mut().clear());
+    window
+        .global::<UiGeometry>()
+        .set_revision(window.global::<UiGeometry>().get_revision().wrapping_add(1));
     motion_frame(&window, 0);
     events.borrow_mut().clear();
-    click_target(&window, "settings-browser-ext-copy-repo");
-    click_target(&window, "settings-browser-ext-open-repo");
-    click_target(&window, "settings-browser-ext-uninstall");
+    click_target(&window, "plugins-browser-bridge-copy-repo");
+    click_target(&window, "plugins-browser-bridge-open-repo");
+    click_target(&window, "plugins-browser-bridge-uninstall");
     let recorded = events.borrow();
     assert_eq!(recorded.len(), 3, "{recorded:?}");
     assert_eq!(
@@ -12594,4 +12631,112 @@ fn traffic_detail_route_mode_host_quick_actions_and_follow_guard() {
     app.present_traffic_detail(&data, Language::SimplifiedChinese);
     assert!(!data.get_traffic_detail_rule_writable());
     assert_eq!(data.get_traffic_detail_rule_route_mode(), 0);
+}
+
+#[test]
+fn connections_display_and_search_by_app_name() {
+    let mut app = fixture(Page::Connections);
+    app.snapshot.connections = serde_json::from_value(serde_json::json!({
+        "connections": [
+            {
+                "id": "c-cursor",
+                "metadata": {
+                    "host": "api2.cursor.sh",
+                    "process": "/Applications/Cursor.app/Contents/MacOS/Cursor",
+                    "network": "tcp"
+                },
+                "rule": "Match",
+                "chains": ["Proxy"]
+            },
+            {
+                "id": "c-chrome",
+                "metadata": {
+                    "host": "www.google.com",
+                    "process": r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                    "network": "tcp"
+                },
+                "rule": "Match",
+                "chains": ["Proxy"]
+            }
+        ]
+    }))
+    .unwrap();
+
+    let (total, rows) = app.connection_rows();
+    assert_eq!(total, 2);
+    assert_eq!(rows[0].app_name.as_str(), "Cursor");
+    assert_eq!(rows[1].app_name.as_str(), "chrome.exe");
+
+    let _ = app.ui_intent(Intent::Query, "Cursor", "");
+    let (filtered_total, filtered_rows) = app.connection_rows();
+    assert_eq!(filtered_total, 1);
+    assert_eq!(filtered_rows[0].id.as_str(), "c-cursor");
+}
+
+#[test]
+fn diagnostics_hub_sidebar_and_tools_tabs_switch_pages() {
+    ui_testing::initialize(950, 700);
+    let app = fixture(Page::Doctor);
+    let window = AppWindow::new().unwrap();
+    let data = window.global::<UiData>();
+    let mut models = ViewModels::default();
+    models.attach(&data);
+    let events = pointer_events(&window);
+    track_targets(&window);
+
+    app.present_slint(&data, &mut models);
+    data.set_ready(true);
+    window.show().unwrap();
+    motion_frame(&window, 0);
+
+    for (w, h, scale) in [(950u32, 700u32, 1.0f32), (800, 450, 1.5)] {
+        window.window().set_size(slint::PhysicalSize::new(w, h));
+        window
+            .global::<peko_client_ui::Theme>()
+            .set_text_scale(scale);
+        TARGETS.with(|targets| targets.borrow_mut().clear());
+        window
+            .global::<UiGeometry>()
+            .set_revision(window.global::<UiGeometry>().get_revision().wrapping_add(1));
+        motion_frame(&window, 0);
+
+        assert!(
+            TARGETS.with(|t| t.borrow().contains_key("nav:诊断工具")),
+            "missing grouped Diagnostics sidebar item at {w}x{h} scale={scale}"
+        );
+        for tab in ["tools-tab:11", "tools-tab:6", "tools-tab:7", "tools-tab:8"] {
+            let bounds = target_bounds(tab);
+            assert!(
+                bounds[0] >= 0.0 && bounds[0] + bounds[2] <= w as f32 + 2.0,
+                "{tab} overflowed at {w}x{h} scale={scale}: {bounds:?}"
+            );
+            assert!(
+                bounds[1] >= 0.0 && bounds[1] + bounds[3] <= h as f32,
+                "{tab} clipped vertically at {w}x{h} scale={scale}: {bounds:?}"
+            );
+        }
+    }
+
+    window.window().set_size(slint::PhysicalSize::new(950, 700));
+    window.global::<peko_client_ui::Theme>().set_text_scale(1.0);
+    TARGETS.with(|targets| targets.borrow_mut().clear());
+    window
+        .global::<UiGeometry>()
+        .set_revision(window.global::<UiGeometry>().get_revision().wrapping_add(1));
+    motion_frame(&window, 0);
+    events.borrow_mut().clear();
+
+    click_target(&window, "tools-tab:6");
+    click_target(&window, "tools-tab:7");
+    click_target(&window, "tools-tab:8");
+    let recorded = events.borrow();
+    assert_eq!(
+        recorded.as_slice(),
+        &[
+            (Intent::Navigate, "6".into(), "".into()),
+            (Intent::Navigate, "7".into(), "".into()),
+            (Intent::Navigate, "8".into(), "".into()),
+        ]
+    );
+    window.hide().unwrap();
 }

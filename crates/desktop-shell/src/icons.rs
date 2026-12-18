@@ -229,6 +229,10 @@ impl MacTrayAnimator {
         }
     }
 
+    pub fn current(&self) -> (Status, usize) {
+        (self.status, self.frame)
+    }
+
     pub fn poll(&mut self, now: Instant) -> Option<(Status, usize)> {
         if now.duration_since(self.last_step) >= macos_frame_interval(self.status) {
             self.frame = (self.frame + 1) % MACOS_TRAY_FRAMES;
@@ -238,6 +242,298 @@ impl MacTrayAnimator {
             None
         }
     }
+}
+
+pub fn format_compact_speed(bytes_per_sec: u64) -> String {
+    const KIB: f64 = 1024.0;
+    const MIB: f64 = 1024.0 * 1024.0;
+    const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+    if bytes_per_sec < 1024 {
+        format!("{bytes_per_sec} B/s")
+    } else if (bytes_per_sec as f64) < MIB {
+        let kb = bytes_per_sec as f64 / KIB;
+        if kb < 10.0 {
+            format!("{kb:.1} K/s")
+        } else {
+            format!("{kb:.0} K/s")
+        }
+    } else if (bytes_per_sec as f64) < GIB {
+        let mb = bytes_per_sec as f64 / MIB;
+        if mb < 100.0 {
+            format!("{mb:.1} M/s")
+        } else {
+            format!("{mb:.0} M/s")
+        }
+    } else {
+        let gb = bytes_per_sec as f64 / GIB;
+        if gb < 100.0 {
+            format!("{gb:.1} G/s")
+        } else {
+            format!("{gb:.0} G/s")
+        }
+    }
+}
+
+const SPEED_GLYPH_H: usize = 15;
+const SPEED_BLOCK_W: usize = 92;
+const SPEED_ARROW_W: usize = 10;
+const SPEED_GAP_W: usize = 2;
+
+fn glyph_width(ch: char) -> usize {
+    match ch {
+        '↑' | '↓' => SPEED_ARROW_W,
+        'M' => 11,
+        '0'..='9' | 'B' | 'K' | 'G' | 'T' => 9,
+        's' => 8,
+        '/' => 7,
+        '.' | ' ' => 4,
+        _ => 6,
+    }
+}
+
+struct AlphaCanvas<'a> {
+    buf: &'a mut [u8],
+    w: usize,
+    h: usize,
+}
+
+impl AlphaCanvas<'_> {
+    fn fill_rect(&mut self, x0: usize, y0: usize, w: usize, h: usize, alpha: u8) {
+        for y in y0..y0.saturating_add(h).min(self.h) {
+            let row = y * self.w;
+            for x in x0..x0.saturating_add(w).min(self.w) {
+                let slot = &mut self.buf[row + x];
+                if alpha > *slot {
+                    *slot = alpha;
+                }
+            }
+        }
+    }
+
+    fn put_px(&mut self, x: usize, y: usize, alpha: u8) {
+        if x < self.w && y < self.h {
+            let slot = &mut self.buf[y * self.w + x];
+            if alpha > *slot {
+                *slot = alpha;
+            }
+        }
+    }
+
+    fn draw_glyph(&mut self, gx: usize, gy: usize, ch: char) {
+        let solid = 255u8;
+        let soft = 140u8;
+        match ch {
+            '↑' => {
+                self.fill_rect(gx + 4, gy + 1, 2, 13, solid);
+                self.fill_rect(gx + 3, gy + 2, 4, 2, solid);
+                self.fill_rect(gx + 2, gy + 4, 2, 2, solid);
+                self.fill_rect(gx + 6, gy + 4, 2, 2, solid);
+                self.put_px(gx + 1, gy + 5, soft);
+                self.put_px(gx + 8, gy + 5, soft);
+            }
+            '↓' => {
+                self.fill_rect(gx + 4, gy + 1, 2, 13, solid);
+                self.fill_rect(gx + 3, gy + 11, 4, 2, solid);
+                self.fill_rect(gx + 2, gy + 9, 2, 2, solid);
+                self.fill_rect(gx + 6, gy + 9, 2, 2, solid);
+                self.put_px(gx + 1, gy + 9, soft);
+                self.put_px(gx + 8, gy + 9, soft);
+            }
+            '0' => {
+                self.fill_rect(gx + 2, gy, 5, 2, solid);
+                self.fill_rect(gx + 2, gy + 13, 5, 2, solid);
+                self.fill_rect(gx, gy + 2, 2, 11, solid);
+                self.fill_rect(gx + 7, gy + 2, 2, 11, solid);
+                self.put_px(gx + 1, gy + 1, soft);
+                self.put_px(gx + 7, gy + 1, soft);
+                self.put_px(gx + 1, gy + 13, soft);
+                self.put_px(gx + 7, gy + 13, soft);
+            }
+            '1' => {
+                self.fill_rect(gx + 4, gy, 2, 13, solid);
+                self.fill_rect(gx + 2, gy + 2, 2, 2, solid);
+                self.fill_rect(gx + 1, gy + 13, 7, 2, solid);
+            }
+            '2' => {
+                self.fill_rect(gx + 1, gy, 6, 2, solid);
+                self.fill_rect(gx, gy + 2, 2, 2, solid);
+                self.fill_rect(gx + 7, gy + 2, 2, 4, solid);
+                self.fill_rect(gx + 2, gy + 6, 5, 2, solid);
+                self.fill_rect(gx, gy + 8, 2, 5, solid);
+                self.fill_rect(gx, gy + 13, 9, 2, solid);
+            }
+            '3' => {
+                self.fill_rect(gx + 1, gy, 6, 2, solid);
+                self.fill_rect(gx + 7, gy + 2, 2, 4, solid);
+                self.fill_rect(gx + 2, gy + 6, 5, 2, solid);
+                self.fill_rect(gx + 7, gy + 8, 2, 5, solid);
+                self.fill_rect(gx + 1, gy + 13, 6, 2, solid);
+                self.put_px(gx + 7, gy + 1, soft);
+                self.put_px(gx + 7, gy + 13, soft);
+            }
+            '4' => {
+                self.fill_rect(gx + 6, gy, 2, 15, solid);
+                self.fill_rect(gx, gy + 9, 9, 2, solid);
+                self.fill_rect(gx + 4, gy + 1, 2, 2, solid);
+                self.fill_rect(gx + 3, gy + 3, 2, 2, solid);
+                self.fill_rect(gx + 1, gy + 5, 2, 4, solid);
+            }
+            '5' => {
+                self.fill_rect(gx, gy, 9, 2, solid);
+                self.fill_rect(gx, gy + 2, 2, 4, solid);
+                self.fill_rect(gx, gy + 6, 7, 2, solid);
+                self.fill_rect(gx + 7, gy + 8, 2, 5, solid);
+                self.fill_rect(gx, gy + 13, 7, 2, solid);
+                self.put_px(gx + 7, gy + 7, soft);
+                self.put_px(gx + 7, gy + 13, soft);
+            }
+            '6' => {
+                self.fill_rect(gx + 2, gy, 6, 2, solid);
+                self.fill_rect(gx, gy + 2, 2, 11, solid);
+                self.fill_rect(gx + 2, gy + 6, 5, 2, solid);
+                self.fill_rect(gx + 7, gy + 8, 2, 5, solid);
+                self.fill_rect(gx + 2, gy + 13, 5, 2, solid);
+                self.put_px(gx + 1, gy + 1, soft);
+                self.put_px(gx + 7, gy + 13, soft);
+            }
+            '7' => {
+                self.fill_rect(gx, gy, 9, 2, solid);
+                self.fill_rect(gx + 7, gy + 2, 2, 3, solid);
+                self.fill_rect(gx + 5, gy + 5, 2, 3, solid);
+                self.fill_rect(gx + 3, gy + 8, 2, 7, solid);
+            }
+            '8' => {
+                self.fill_rect(gx + 2, gy, 5, 2, solid);
+                self.fill_rect(gx + 2, gy + 6, 5, 2, solid);
+                self.fill_rect(gx + 2, gy + 13, 5, 2, solid);
+                self.fill_rect(gx, gy + 2, 2, 4, solid);
+                self.fill_rect(gx + 7, gy + 2, 2, 4, solid);
+                self.fill_rect(gx, gy + 8, 2, 5, solid);
+                self.fill_rect(gx + 7, gy + 8, 2, 5, solid);
+            }
+            '9' => {
+                self.fill_rect(gx + 2, gy, 5, 2, solid);
+                self.fill_rect(gx, gy + 2, 2, 4, solid);
+                self.fill_rect(gx + 7, gy + 2, 2, 11, solid);
+                self.fill_rect(gx + 2, gy + 6, 5, 2, solid);
+                self.fill_rect(gx + 1, gy + 13, 6, 2, solid);
+                self.put_px(gx + 7, gy + 13, soft);
+            }
+            '.' => {
+                self.fill_rect(gx + 1, gy + 13, 2, 2, solid);
+            }
+            '/' => {
+                for step in 0..13usize {
+                    let px = gx + (12 - step) * 5 / 12;
+                    let py = gy + 1 + step;
+                    self.fill_rect(px, py, 2, 1, solid);
+                }
+            }
+            'B' => {
+                self.fill_rect(gx, gy, 2, 15, solid);
+                self.fill_rect(gx + 2, gy, 5, 2, solid);
+                self.fill_rect(gx + 2, gy + 6, 5, 2, solid);
+                self.fill_rect(gx + 2, gy + 13, 5, 2, solid);
+                self.fill_rect(gx + 7, gy + 2, 2, 4, solid);
+                self.fill_rect(gx + 7, gy + 8, 2, 5, solid);
+            }
+            'K' => {
+                self.fill_rect(gx, gy, 2, 15, solid);
+                self.fill_rect(gx + 6, gy, 2, 3, solid);
+                self.fill_rect(gx + 4, gy + 3, 2, 3, solid);
+                self.fill_rect(gx + 2, gy + 6, 2, 3, solid);
+                self.fill_rect(gx + 4, gy + 9, 2, 3, solid);
+                self.fill_rect(gx + 6, gy + 12, 2, 3, solid);
+            }
+            'M' => {
+                self.fill_rect(gx, gy, 2, 15, solid);
+                self.fill_rect(gx + 9, gy, 2, 15, solid);
+                self.fill_rect(gx + 2, gy + 2, 2, 3, solid);
+                self.fill_rect(gx + 7, gy + 2, 2, 3, solid);
+                self.fill_rect(gx + 4, gy + 5, 3, 4, solid);
+            }
+            'G' => {
+                self.fill_rect(gx + 2, gy, 6, 2, solid);
+                self.fill_rect(gx, gy + 2, 2, 11, solid);
+                self.fill_rect(gx + 2, gy + 13, 5, 2, solid);
+                self.fill_rect(gx + 7, gy + 7, 2, 8, solid);
+                self.fill_rect(gx + 5, gy + 7, 4, 2, solid);
+            }
+            'T' => {
+                self.fill_rect(gx, gy, 9, 2, solid);
+                self.fill_rect(gx + 3, gy + 2, 3, 13, solid);
+            }
+            's' => {
+                self.fill_rect(gx + 1, gy + 4, 6, 2, solid);
+                self.fill_rect(gx, gy + 6, 2, 2, solid);
+                self.fill_rect(gx + 1, gy + 8, 6, 2, solid);
+                self.fill_rect(gx + 6, gy + 10, 2, 3, solid);
+                self.fill_rect(gx + 1, gy + 13, 6, 2, solid);
+            }
+            _ => {}
+        }
+    }
+
+    fn draw_speed_row(&mut self, block_x: usize, row_y: usize, arrow: char, rate: &str) {
+        self.draw_glyph(block_x, row_y, arrow);
+        let text_w: usize = rate
+            .chars()
+            .enumerate()
+            .map(|(i, c)| glyph_width(c) + if i > 0 { SPEED_GAP_W } else { 0 })
+            .sum();
+        let area_left = block_x + SPEED_ARROW_W + 4;
+        let area_right = block_x + SPEED_BLOCK_W;
+        let mut cursor_x = area_right.saturating_sub(text_w).max(area_left);
+        for ch in rate.chars() {
+            self.draw_glyph(cursor_x, row_y, ch);
+            cursor_x += glyph_width(ch) + SPEED_GAP_W;
+        }
+    }
+}
+
+/// Renders a 2x Retina template image (height 44px, alpha-masked black `[0, 0, 0, alpha]`)
+/// showing stacked upload (`↑`) and download (`↓`) speeds, optionally paired with the
+/// animated Peko cat icon on the left.
+pub fn macos_speed_rgba(
+    up: u64,
+    down: u64,
+    icon_frame: Option<(Status, usize)>,
+) -> (Vec<u8>, u32, u32) {
+    let h = MACOS_TRAY_SIZE as usize;
+    let (w, block_x) = if icon_frame.is_some() {
+        (44 + 6 + SPEED_BLOCK_W + 4, 44 + 6)
+    } else {
+        (4 + SPEED_BLOCK_W + 4, 4)
+    };
+    let mut alpha_buf = vec![0u8; w * h];
+
+    if let Some((status, frame)) = icon_frame {
+        let icon_size = MACOS_TRAY_SIZE as usize;
+        let stride = icon_size * icon_size;
+        let slot = (status as usize) * MACOS_TRAY_FRAMES + (frame % MACOS_TRAY_FRAMES);
+        let icon_alpha = &MACOS_TRAY_ALPHA[slot * stride..(slot + 1) * stride];
+        for y in 0..icon_size {
+            let src_row = &icon_alpha[y * icon_size..(y + 1) * icon_size];
+            let dst_row = &mut alpha_buf[y * w..y * w + icon_size];
+            dst_row.copy_from_slice(src_row);
+        }
+    }
+
+    let up_text = format_compact_speed(up);
+    let down_text = format_compact_speed(down);
+    let mut canvas = AlphaCanvas {
+        buf: &mut alpha_buf,
+        w,
+        h,
+    };
+    canvas.draw_speed_row(block_x, 5, '↑', &up_text);
+    canvas.draw_speed_row(block_x, 5 + SPEED_GLYPH_H + 5, '↓', &down_text);
+
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for a in alpha_buf {
+        rgba.extend_from_slice(&[0, 0, 0, a]);
+    }
+    (rgba, w as u32, h as u32)
 }
 
 #[cfg(test)]
@@ -406,5 +702,45 @@ mod tests {
             tray_visual_from_state(true, false, false, false, false, false, false, false),
             TrayVisual::LocalProxy
         );
+    }
+
+    #[test]
+    fn macos_speed_template_renders_two_lines_with_and_without_icon() {
+        assert_eq!(format_compact_speed(0), "0 B/s");
+        assert_eq!(format_compact_speed(512), "512 B/s");
+        assert_eq!(format_compact_speed(1536), "1.5 K/s");
+        assert_eq!(format_compact_speed(25 * 1024), "25 K/s");
+        assert_eq!(format_compact_speed(12 * 1024 * 1024), "12.0 M/s");
+        assert_eq!(format_compact_speed(2 * 1024 * 1024 * 1024), "2.0 G/s");
+
+        let (with_icon, w_icon, h_icon) =
+            macos_speed_rgba(1536, 12_582_912, Some((Status::Tun, 0)));
+        assert_eq!(h_icon, MACOS_TRAY_SIZE);
+        assert_eq!(with_icon.len(), (w_icon * h_icon * 4) as usize);
+
+        let (no_icon, w_text, h_text) = macos_speed_rgba(1536, 12_582_912, None);
+        assert_eq!(h_text, MACOS_TRAY_SIZE);
+        assert!(w_icon > w_text);
+        assert_eq!(no_icon.len(), (w_text * h_text * 4) as usize);
+
+        // Both top (upload) and bottom (download) rows must contain visible pixels.
+        let top_alpha = no_icon
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .take((w_text as usize) * 22)
+            .any(|px| px[3] > 0);
+        let bottom_alpha = no_icon
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .skip((w_text as usize) * 22)
+            .any(|px| px[3] > 0);
+        assert!(top_alpha && bottom_alpha);
+
+        // Width remains stable across rate magnitudes so the menu bar never jitters.
+        let (_, w_small, _) = macos_speed_rgba(0, 0, None);
+        let (_, w_large, _) = macos_speed_rgba(999 * 1024 * 1024, 9 * 1024 * 1024 * 1024, None);
+        assert_eq!(w_small, w_large);
     }
 }

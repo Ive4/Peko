@@ -2,7 +2,7 @@ import { PageSurface } from "../components/motion.slint";
 import { PageTurn } from "../components/page-turn.slint";
 import { Theme } from "../theme/palette.slint";
 import { UiData, UiActions, Intent } from "../state.slint";
-import { PageScroll, Label, Caption, Panel, ActionButton, Field, Select } from "../components/controls.slint";
+import { PageScroll, Label, Caption, Panel, ActionButton, Badge, Field, Select } from "../components/controls.slint";
 import { ControlAccess } from "../components/control-access.slint";
 import { GeometryTarget } from "../components/geometry.slint";
 component SortHeading inherits Rectangle {
@@ -44,7 +44,7 @@ component ConnectionCloseButton inherits ActionButton {
     property <string> pressed-target;
 
     geometry-key: "connection-close:" + root.connection-id;
-    width: 72px; text: @tr("关闭"); compact: true; quiet: true; danger: true;
+    width: max(64px, 56px * Theme.text-scale); text: @tr("关闭"); compact: true; quiet: true; danger: true;
     enabled: !UiData.working && !UiData.protected && !UiData.protection-pending;
     accessible-enabled: root.can-close;
     accessible-action-default => { root.clicked(); }
@@ -97,7 +97,7 @@ component ConnectionCloseSlot inherits VerticalLayout {
     property <string> snapshot-id;
     property <int> snapshot-offset;
 
-    width: 72px; horizontal-stretch: 0; vertical-stretch: 0;
+    width: max(64px, 56px * Theme.text-scale); horizontal-stretch: 0; vertical-stretch: 0;
     init => {
         root.snapshot-id = root.current-id;
         root.snapshot-offset = root.page-offset;
@@ -122,28 +122,39 @@ export component ConnectionsPage inherits PageSurface {
     property <bool> dns: UiData.connection-view == 3;
     property <bool> available-for-diagnostics: UiData.ready && UiData.connection-diagnostics-available;
     property <bool> recording-or-unconfirmed: UiData.connection-recording || UiData.connection-recording-unconfirmed;
-    property <length> available: root.width - 24px - 48px - 156px;
-    property <length> host-column: root.available * 0.35;
+    property <length> action-column: max(136px, 136px * Theme.text-scale);
+    property <length> available: max(280px, root.width - 72px - root.action-column);
+    property <length> host-column: root.available * 0.37;
     property <length> rule-column: root.available * 0.31;
-    property <length> speed-column: root.available * 0.17;
-    property <length> record-width: root.width - 60px;
+    property <length> speed-column: root.available * 0.16;
+    property <length> record-width: max(280px, root.width - 60px);
     VerticalLayout {
         spacing: Theme.page-gap;
         HorizontalLayout { cross-axis-alignment: center; spacing: Theme.content-gap;
-            ActionButton { geometry-key: "connections-live"; text: @tr("实时"); compact: true; selected: root.live;
-                clicked => { UiActions.dispatch(Intent.connection-view, "live", ""); }
-            }
-            ActionButton { geometry-key: "connections-recent"; text: @tr("近期"); compact: true; selected: UiData.connection-view == 1;
-                enabled: root.available-for-diagnostics && UiData.connection-recording;
-                clicked => { UiActions.dispatch(Intent.connection-view, "recent", ""); }
-            }
-            ActionButton { geometry-key: "connections-failed"; text: @tr("失败"); compact: true; selected: UiData.connection-view == 2;
-                enabled: root.available-for-diagnostics && UiData.connection-recording;
-                clicked => { UiActions.dispatch(Intent.connection-view, "failed", ""); }
-            }
-            ActionButton { geometry-key: "connections-dns"; text: @tr("DNS 缓存"); compact: true; selected: root.dns;
-                enabled: root.available-for-diagnostics;
-                clicked => { UiActions.dispatch(Intent.connection-view, "dns", ""); }
+            Rectangle {
+                background: Theme.inset;
+                border-radius: 10px;
+                border-width: 1px;
+                border-color: Theme.subtle-line;
+                HorizontalLayout {
+                    padding: 3px;
+                    spacing: 2px;
+                    ActionButton { geometry-key: "connections-live"; text: @tr("实时"); compact: true; quiet: !root.live; selected: root.live;
+                        clicked => { UiActions.dispatch(Intent.connection-view, "live", ""); }
+                    }
+                    ActionButton { geometry-key: "connections-recent"; text: @tr("近期"); compact: true; quiet: UiData.connection-view != 1; selected: UiData.connection-view == 1;
+                        enabled: root.available-for-diagnostics && UiData.connection-recording;
+                        clicked => { UiActions.dispatch(Intent.connection-view, "recent", ""); }
+                    }
+                    ActionButton { geometry-key: "connections-failed"; text: @tr("失败"); compact: true; quiet: UiData.connection-view != 2; selected: UiData.connection-view == 2;
+                        enabled: root.available-for-diagnostics && UiData.connection-recording;
+                        clicked => { UiActions.dispatch(Intent.connection-view, "failed", ""); }
+                    }
+                    ActionButton { geometry-key: "connections-dns"; text: @tr("DNS 缓存"); compact: true; quiet: !root.dns; selected: root.dns;
+                        enabled: root.available-for-diagnostics;
+                        clicked => { UiActions.dispatch(Intent.connection-view, "dns", ""); }
+                    }
+                }
             }
             Rectangle { horizontal-stretch: 1; }
             ActionButton {
@@ -167,7 +178,7 @@ export component ConnectionsPage inherits PageSurface {
                 selected(index, value) => { UiActions.dispatch(Intent.connection-filter, value, ""); }
             }
             Field {
-                placeholder: root.live ? @tr("搜索域名、IP、规则或代理链") : root.dns ? @tr("搜索 DNS 缓存") : @tr("筛选请求记录");
+                placeholder: root.live ? @tr("搜索应用、域名、IP、规则或代理链") : root.dns ? @tr("搜索 DNS 缓存") : @tr("筛选请求记录");
                 focus-id: "page-search"; text <=> UiData.query;
                 edited(value) => { UiActions.dispatch(Intent.query, value, ""); }
             }
@@ -199,7 +210,7 @@ export component ConnectionsPage inherits PageSurface {
                         VerticalLayout { width: root.rule-column; SortHeading { label: @tr("代理链"); field: "chain"; active: root.sort-field == "chain"; descending: root.sort-descending; } SortHeading { label: @tr("匹配规则"); field: "rule"; active: root.sort-field == "rule"; descending: root.sort-descending; } }
                         VerticalLayout { width: root.speed-column; SortHeading { label: @tr("下载"); field: "download-rate"; active: root.sort-field == "download-rate"; descending: root.sort-descending; } SortHeading { label: @tr("累计"); field: "download-total"; active: root.sort-field == "download-total"; descending: root.sort-descending; } }
                         VerticalLayout { width: root.speed-column; SortHeading { label: @tr("上传"); field: "upload-rate"; active: root.sort-field == "upload-rate"; descending: root.sort-descending; } SortHeading { label: @tr("累计"); field: "upload-total"; active: root.sort-field == "upload-total"; descending: root.sort-descending; } }
-                        Rectangle { width: 156px; }
+                        Rectangle { width: root.action-column; }
                     }
                 }
                 if !root.live: Rectangle {
@@ -221,19 +232,26 @@ export component ConnectionsPage inherits PageSurface {
                         Rectangle { y: parent.height - 1px; height: 1px; width: parent.width; background: Theme.subtle-line; }
                         row-area := TouchArea { mouse-cursor: pointer; clicked => { UiActions.dispatch(Intent.connection-detail, connection.id, ""); } }
                         HorizontalLayout { cross-axis-alignment: center; padding-left: 12px; padding-right: 12px; spacing: 12px;
-                            VerticalLayout { width: root.host-column; spacing: 4px; Label { text: connection.host; } Caption { text: connection.detail; } }
-                            VerticalLayout { width: root.rule-column; spacing: 4px; Caption { text: connection.route; } Caption { text: connection.rule; color: Theme.muted; } }
+                            VerticalLayout { width: root.host-column; spacing: 4px;
+                                Label { text: connection.host; font-weight: 500; wrap: no-wrap; overflow: elide; }
+                                HorizontalLayout { spacing: 6px; cross-axis-alignment: center;
+                                    if connection.app-name != "": Badge { compact: true; text: connection.app-name; tone: 4; width-limit: 130px; horizontal-stretch: 0; }
+                                    Caption { text: connection.detail; color: Theme.muted; horizontal-stretch: 1; min-width: 0px; wrap: no-wrap; overflow: elide; }
+                                }
+                            }
+                            VerticalLayout { width: root.rule-column; spacing: 4px; Caption { text: connection.route; wrap: no-wrap; overflow: elide; } Caption { text: connection.rule; color: Theme.muted; wrap: no-wrap; overflow: elide; } }
                             VerticalLayout { width: root.speed-column; spacing: 4px; Label { text: connection.down; font-size: Theme.detail-size; } Caption { text: connection.download; color: Theme.muted; } }
                             VerticalLayout { width: root.speed-column; spacing: 4px; Label { text: connection.up; font-size: Theme.detail-size; } Caption { text: connection.upload; color: Theme.muted; } }
                             HorizontalLayout {
-                                width: 156px;
+                                width: root.action-column;
                                 horizontal-stretch: 0;
                                 spacing: 4px;
                                 cross-axis-alignment: center;
                                 alignment: end;
                                 if connection.process != "": ActionButton {
                                     geometry-key: "connection-route-app:" + connection.id;
-                                    text: @tr("为此应用分流");
+                                    text: @tr("分流");
+                                    accessible-label: @tr("为此应用分流");
                                     compact: true;
                                     quiet: true;
                                     enabled: !UiData.exiting;
@@ -283,7 +301,13 @@ export component ConnectionsPage inherits PageSurface {
                             clicked => { record-row.open-details(); }
                         }
                         HorizontalLayout { cross-axis-alignment: center; padding-left: 12px; padding-right: 12px; spacing: 12px;
-                            VerticalLayout { width: root.record-width * 0.34; spacing: 4px; Label { text: record.host; } Caption { text: record.detail; } }
+                            VerticalLayout { width: root.record-width * 0.34; spacing: 4px;
+                                Label { text: record.host; font-weight: 500; wrap: no-wrap; overflow: elide; }
+                                HorizontalLayout { spacing: 6px; cross-axis-alignment: center;
+                                    if record.app-name != "": Badge { compact: true; text: record.app-name; tone: 4; width-limit: 120px; horizontal-stretch: 0; }
+                                    Caption { text: record.detail; color: Theme.muted; horizontal-stretch: 1; min-width: 0px; wrap: no-wrap; overflow: elide; }
+                                }
+                            }
                             VerticalLayout { width: root.record-width * 0.26; spacing: 4px; Label { text: record.outcome; } Caption { text: record.rule; } }
                             Caption { width: root.record-width * 0.20; text: record.policy; }
                             Caption { width: root.record-width * 0.20; text: record.outbound; }
@@ -312,5 +336,5 @@ export component ConnectionsPage inherits PageSurface {
             ActionButton { text: @tr("下一页"); enabled: UiData.next; clicked => { pager.request(1, "", 0px); } }
         }
     }
-    property <length> row-height: max(52px, Theme.body-size * 2.4 + 14px);
+    property <length> row-height: max(56px, Theme.body-size * 2.5 + 16px);
 }

@@ -7417,6 +7417,8 @@ fn apply(
                     up: format!("{}/s", bytes(c.rates.map(|r| r.upload).unwrap_or(0))).into(),
                     down: format!("{}/s", bytes(c.rates.map(|r| r.download).unwrap_or(0))).into(),
                     process: c.metadata.process.to_string().into(),
+                    app_name: core::desktop_application_rules::image_name(&c.metadata.process)
+                        .into(),
                     upload: bytes(c.upload).into(),
                     download: bytes(c.download).into(),
                 })

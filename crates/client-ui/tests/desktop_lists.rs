@@ -2371,6 +2371,7 @@ fn home_connections_align_four_left_columns_matching_connections_page() {
                 up: "45.67 MiB/s".into(),
                 upload: "123.45 GiB".into(),
                 process: "browser.exe".into(),
+                app_name: "browser.exe".into(),
             },
             desktop::ConnectionItem {
                 id: "short-2".into(),
@@ -2383,6 +2384,7 @@ fn home_connections_align_four_left_columns_matching_connections_page() {
                 up: "0 B/s".into(),
                 upload: "8 B".into(),
                 process: "".into(),
+                app_name: "".into(),
             },
         ]))
         .into(),

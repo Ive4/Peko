@@ -886,6 +886,7 @@ fn mobile_connections_keep_actions_reachable_and_scroll_with_long_names() {
                 download: "123.4 GiB".into(),
                 upload: "123.4 MiB".into(),
                 process: "".into(),
+                app_name: "".into(),
             })
             .collect::<Vec<_>>(),
     ));
@@ -3061,13 +3062,30 @@ fn mobile_input_composition_and_horizontal_scroll() {
             .window()
             .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
     };
+    let move_to_edge = |start: bool| {
+        use slint::platform::Key;
+
+        if cfg!(target_os = "macos") {
+            press(Key::Control);
+            press(if start {
+                Key::LeftArrow
+            } else {
+                Key::RightArrow
+            });
+            field.window().dispatch_event(WindowEvent::KeyReleased {
+                text: Key::Control.into(),
+            });
+        } else {
+            press(if start { Key::Home } else { Key::End });
+        }
+    };
     let left = origin_x();
     let suffix = format!(" https://example.test/{}終🦀", "a".repeat(200));
     composition("", &suffix, true);
     let draft = format!("拼音 🙂{suffix}");
     assert_eq!(field.get_text(), draft);
     assert!(origin_x() < left - 300.);
-    press(slint::platform::Key::Home);
+    move_to_edge(true);
     assert_eq!(origin_x(), left);
     let touch = |x, phase| {
         field
@@ -3088,7 +3106,7 @@ fn mobile_input_composition_and_horizontal_scroll() {
     touch(106., TouchPhase::Ended);
     assert!(origin_x() < left - 100.);
     assert_eq!(field.get_text(), draft);
-    press(slint::platform::Key::End);
+    move_to_edge(false);
     press(slint::platform::Key::Backspace);
     assert_eq!(field.get_text(), draft.strip_suffix('🦀').unwrap());
     field.set_text("".into());
@@ -4332,6 +4350,11 @@ fn mobile_subscriptions_reflow_and_keep_local_profile_actions() {
     click("profile-edit:imported");
     assert_eq!(profiles.get_detail(), 3);
     assert_eq!(profiles.get_selected_id(), "imported");
+    assert_eq!(
+        *events.borrow(),
+        [(MobileIntent::EditProfileOpen, "imported".into(), "".into())]
+    );
+    events.borrow_mut().clear();
     profiles.set_detail(0);
     profiles.set_selected_id("".into());
     click("profile-detail:imported");

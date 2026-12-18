@@ -1,10 +1,18 @@
-# 统一插件与 Git 版本管理
+# 统一插件商店与 Git 版本管理
 
-Peko 提供统一的插件管理功能（桌面端左侧栏 **插件** 页面与 `peko-cli plugin` 命令），同时管理以下三类插件：
+Peko 提供统一的插件商店与管理功能（桌面端左侧栏 **插件** 页面与 `peko-cli plugin` 命令），集中收录并管理以下三类插件，原本分散在设置页的浏览器扩展与订阅页的插件弹窗均已收敛至该页面：
 
-1. **浏览器扩展**（`browser_extension`，含 `manifest_version: 2|3`）：内置 [Peko-Chrome-Plugin](https://github.com/Ive4/Peko-Chrome-Plugin)（ID：`peko.chrome-extension`，别名 `chrome`）目录项，也支持任意自定义 Chrome / Edge 扩展仓库。
-2. **订阅导入插件**（`import_plugin`，声明 `api_version: 2`）：详见[导入插件规范](import-plugins.md)，保留 SHA-256 审批机制与隔离凭据绑定。
+1. **浏览器扩展**（`browser_extension`，含 `manifest_version: 2|3`）：内置 [Peko-Chrome-Plugin](https://github.com/Ive4/Peko-Chrome-Plugin)（ID：`peko.chrome-extension`，别名 `chrome`）目录项及 Chrome / Edge Native Messaging 本地桥接管理，也支持任意自定义 Chrome / Edge 扩展仓库。
+2. **订阅导入插件**（`import_plugin`，声明 `api_version: 2`）：详见[导入插件规范](import-plugins.md)，保留 SHA-256 审批机制与隔离凭据绑定，安装启用后可直接一键跳转到订阅导入弹窗。
 3. **通用 Git 插件**（`generic`）：任意通过 Git 分发的辅助插件或工具目录（支持可选 `peko-plugin.json` 元数据）。
+
+## 插件商店目录与自定义源
+
+桌面端「插件」页与 `peko-cli plugin store` 默认接入官方插件目录仓库 [`Ive4/Clash-Plugins`](https://github.com/Ive4/Clash-Plugins) 根目录的 `plugins.json`（`schema_version: 1`），用于展示官方插件列表、作者、标签与版本信息并支持一键安装：
+
+1. **目录结构**：仓库根目录 `plugins.json` 通过 `entries` 列表索引仓库内子目录插件（如 `nextin/` 下的 `ive4.nextin`）以及外部独立扩展仓库（如 `Ive4/Peko-Chrome-Plugin`）。
+2. **安全校验**：所有商店目录来源均强制校验 HTTPS 或已知 Git 仓库简写（`owner/repo`），拒绝 `http://` 与 `file://` 等不安全位置；支持内置离线回退目录与原子缓存（`<data_dir>/plugins/store-catalog.json`、`store-sources.json`）。
+3. **自定义源与手动安装**：桌面端可通过「手动安装 / 商店源」抽屉添加或移除提供 `plugins.json` 的 Git 仓库或 HTTPS 目录地址，也可直接输入 Git 仓库/子目录链接或本地目录安装。
 
 ## 无 `.git` 快照存储机制
 
@@ -28,7 +36,15 @@ Peko 提供统一的插件管理功能（桌面端左侧栏 **插件** 页面与
 ## 常用 CLI 命令
 
 ```sh
-# 安装内置 Chrome 伴侣扩展（仅保留当前最新版本文件）
+# 查看商店目录、刷新目录缓存与管理自定义源
+peko-cli plugin store list
+peko-cli plugin store refresh
+peko-cli plugin store sources
+peko-cli plugin store add-source owner/custom-plugins
+peko-cli plugin store remove-source owner/custom-plugins
+
+# 安装官方商店或内置别名插件（仅保留当前最新版本文件）
+peko-cli plugin install ive4.nextin --enable
 peko-cli plugin install chrome
 
 # 从 GitHub / GitLab / Codeberg / Gitee 或子目录安装并指定分支或标签

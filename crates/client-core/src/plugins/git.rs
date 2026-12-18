@@ -71,6 +71,43 @@ impl GitSourceSpec {
         }
     }
 
+    pub fn raw_file_url(&self, git_ref: &str, rel_path: &str) -> Option<String> {
+        let trimmed_ref = git_ref.trim();
+        let trimmed_path = rel_path.trim();
+        if !valid_git_ref(trimmed_ref)
+            || trimmed_path.is_empty()
+            || trimmed_path.starts_with('/')
+            || trimmed_path.ends_with('/')
+            || trimmed_path.contains('\\')
+            || trimmed_path.contains('\0')
+            || trimmed_path
+                .split('/')
+                .any(|seg| seg.is_empty() || seg == "." || seg == "..")
+        {
+            return None;
+        }
+        let base = self.repo_display_url();
+        #[cfg(test)]
+        if base.starts_with("http://") {
+            return Some(format!("{base}/raw/{trimmed_ref}/{trimmed_path}"));
+        }
+        match self.host_kind {
+            GitHostKind::GitHub => Some(format!(
+                "https://raw.githubusercontent.com/{}/{trimmed_ref}/{trimmed_path}",
+                self.repo_slug
+            )),
+            GitHostKind::GitLab => Some(format!("{base}/-/raw/{trimmed_ref}/{trimmed_path}")),
+            GitHostKind::Gitea => {
+                if base.starts_with("https://gitee.com/") {
+                    Some(format!("{base}/raw/{trimmed_ref}/{trimmed_path}"))
+                } else {
+                    Some(format!("{base}/raw/branch/{trimmed_ref}/{trimmed_path}"))
+                }
+            }
+            GitHostKind::Generic => None,
+        }
+    }
+
     fn archive_candidates(&self, target: &ResolvedGitTarget) -> Vec<String> {
         let base = self.repo_display_url();
         #[cfg(test)]
@@ -967,7 +1004,7 @@ fn normalized_routes(routes: &[Route]) -> Vec<Route> {
     }
 }
 
-async fn download_bounded(
+pub(super) async fn download_bounded(
     url: &str,
     accept: Option<&str>,
     user_agent: Option<&str>,

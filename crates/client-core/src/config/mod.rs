@@ -116,6 +116,7 @@ pub const READABLE_SETTINGS: &[&str] = &[
     "accent_color",
     "text_scale",
     "tray_speed",
+    "tray_speed_hide_icon",
     "log_level",
     "update_prereleases",
     "update_check_interval_minutes",
@@ -161,6 +162,7 @@ pub const MUTABLE_SETTINGS: &[&str] = &[
     "accent_color",
     "text_scale",
     "tray_speed",
+    "tray_speed_hide_icon",
     "log_level",
     "update_prereleases",
     "update_check_interval_minutes",
@@ -523,6 +525,8 @@ pub struct Settings {
     pub text_scale: u16,
     pub tray_speed: bool,
     #[serde(default)]
+    pub tray_speed_hide_icon: bool,
+    #[serde(default)]
     pub log_level: LogLevel,
     pub update_prereleases: bool,
     pub update_check_interval_minutes: u32,
@@ -620,6 +624,7 @@ impl Default for Settings {
             accent_color: AccentColor::default(),
             text_scale: 100,
             tray_speed: false,
+            tray_speed_hide_icon: false,
             log_level: LogLevel::default(),
             update_prereleases: false,
             update_check_interval_minutes: 360,
@@ -677,6 +682,7 @@ impl Settings {
         proposed.accent_color = self.accent_color;
         proposed.text_scale = self.text_scale;
         proposed.tray_speed = self.tray_speed;
+        proposed.tray_speed_hide_icon = self.tray_speed_hide_icon;
         proposed.node_sort = self.node_sort;
         proposed.proxy_groups_paginated = self.proxy_groups_paginated;
         proposed.profiles_paginated = self.profiles_paginated;
@@ -2066,6 +2072,7 @@ mod tests {
         appearance.accent_color = AccentColor::Blue;
         appearance.text_scale = 125;
         appearance.tray_speed = true;
+        appearance.tray_speed_hide_icon = true;
         appearance.node_sort = crate::proxy_order::NodeSort::LatencyAscending;
         appearance.proxy_groups_paginated = true;
         appearance.profiles_paginated = true;
@@ -2434,6 +2441,7 @@ mod tests {
         assert_eq!(old.accent_color, AccentColor::Teal);
         assert_eq!(old.text_scale, 100);
         assert!(!old.tray_speed);
+        assert!(!old.tray_speed_hide_icon);
         for scale in [0, 79, 151, u16::MAX] {
             assert!(
                 super::Settings {

@@ -185,6 +185,20 @@ fn diagnostic_details(
     .collect()
 }
 
+fn connection_app_display_name(process: &str) -> String {
+    let trimmed = process.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if let Some((bundle, _)) = trimmed.split_once(".app/Contents/MacOS/") {
+        let name = peko_client_core::desktop_application_rules::image_name(bundle);
+        if !name.is_empty() {
+            return name.to_owned();
+        }
+    }
+    peko_client_core::desktop_application_rules::image_name(trimmed).to_owned()
+}
+
 fn connection_record_item(record: &RecordedConnection, language: Language) -> ConnectionRecordItem {
     let connection = &record.connection;
     let unknown = messages::connection_diagnostic_unknown(language);
@@ -193,6 +207,8 @@ fn connection_record_item(record: &RecordedConnection, language: Language) -> Co
     let host = connection::name(connection);
     let network = connection.metadata.network.as_str();
     let started = format::date_text(&connection.start);
+    let process = connection.metadata.process.as_str();
+    let app_name = connection_app_display_name(process);
     ConnectionRecordItem {
         id: connection.id.as_ref().into(),
         host: if host.is_empty() { unknown } else { host }.into(),
@@ -225,6 +241,8 @@ fn connection_record_item(record: &RecordedConnection, language: Language) -> Co
             .filter(|item| !item.is_empty())
             .unwrap_or(unknown)
             .into(),
+        process: process.into(),
+        app_name: app_name.into(),
     }
 }
 
@@ -568,21 +586,18 @@ impl App {
         let mut cached = self.connection_order.borrow_mut();
         let indices = cached.get_or_insert_with(|| {
             let query = self.query.to_lowercase();
-            let recording = self.page == Page::Connections && self.connection_diagnostics.recording;
             let connections = &self.snapshot.connections.connections;
             let mut indices: Vec<_> = connections
                 .iter()
                 .enumerate()
                 .filter_map(|(index, connection)| {
-                    let matches = if recording {
-                        query.split_whitespace().all(|word| {
-                            connection::matches_query(connection, word)
-                                || contains_query(&connection.metadata.process, word)
-                                || contains_query(connection.metadata.network.as_str(), word)
-                        })
-                    } else {
-                        connection::matches_query(connection, &query)
-                    };
+                    let matches = query.split_whitespace().all(|word| {
+                        let app_name = connection_app_display_name(&connection.metadata.process);
+                        connection::matches_query(connection, word)
+                            || contains_query(&connection.metadata.process, word)
+                            || contains_query(&app_name, word)
+                            || contains_query(connection.metadata.network.as_str(), word)
+                    });
                     matches.then_some(index)
                 })
                 .collect();
@@ -634,6 +649,7 @@ impl App {
                     upload: bytes(connection.upload).into(),
                     download: bytes(connection.download).into(),
                     process: connection.metadata.process.shared().into(),
+                    app_name: connection_app_display_name(&connection.metadata.process).into(),
                 }
             })
             .collect();
@@ -884,10 +900,16 @@ impl App {
         );
         set!(get_autostart, set_autostart, self.autostart);
         set!(get_tray_speed, set_tray_speed, self.settings.tray_speed);
+        set!(get_tray_speed_supported, set_tray_speed_supported, true);
         set!(
-            get_tray_speed_supported,
-            set_tray_speed_supported,
-            !cfg!(windows)
+            get_tray_speed_hide_icon,
+            set_tray_speed_hide_icon,
+            self.settings.tray_speed_hide_icon
+        );
+        set!(
+            get_tray_speed_hide_icon_supported,
+            set_tray_speed_hide_icon_supported,
+            cfg!(target_os = "macos")
         );
         text!(get_language, set_language, self.settings.language.tag());
         set!(

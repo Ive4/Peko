@@ -513,10 +513,15 @@ export component Select inherits Rectangle {
 
 export component Toggle inherits Rectangle {
     forward-focus: toggle-focus;
+    in property <string> geometry-key;
     in property <bool> modal-control: false;
     in property <bool> checked;
     in property <bool> enabled: true;
     callback toggled(bool);
+    if UiGeometry.enabled && root.geometry-key != "": GeometryTarget {
+        key: root.geometry-key;
+        bounds: [root.absolute-position.x, root.absolute-position.y, root.width, root.height];
+    }
     width: 42px;
     height: 24px;
     horizontal-stretch: 0;

@@ -343,6 +343,46 @@ pub static COMMANDS: &[Spec] = &[
         "input fields-json event"
     ),
     command!(
+        "plugin store list",
+        help_describe_plugin_store_list,
+        "plugin store list [--kind all|import|browser|generic]",
+        0,
+        0,
+        "kind"
+    ),
+    command!(
+        "plugin store refresh",
+        help_describe_plugin_store_refresh,
+        "plugin store refresh",
+        0,
+        0,
+        ""
+    ),
+    command!(
+        "plugin store sources",
+        help_describe_plugin_store_sources,
+        "plugin store sources",
+        0,
+        0,
+        ""
+    ),
+    command!(
+        "plugin store add-source",
+        help_describe_plugin_store_add_source,
+        "plugin store add-source SOURCE",
+        1,
+        1,
+        ""
+    ),
+    command!(
+        "plugin store remove-source",
+        help_describe_plugin_store_remove_source,
+        "plugin store remove-source SOURCE",
+        1,
+        1,
+        ""
+    ),
+    command!(
         "node list",
         help_describe_node_list,
         "node list [GROUP] [--sort name|latency|original] [--reverse]",
@@ -1332,7 +1372,7 @@ fn validate(args: &Args) -> Result<()> {
                 enum_value(value, &["on", "off"])?;
             }
         }
-        "plugin list" => {
+        "plugin list" | "plugin store list" => {
             if let Some(kind) = args.get("kind") {
                 enum_value(kind, &["all", "import", "browser", "generic"])?;
             }
@@ -2037,6 +2077,7 @@ fn setting_values(key: &str) -> &'static [&'static str] {
     match key {
         "dark"
         | "tray_speed"
+        | "tray_speed_hide_icon"
         | "update_prereleases"
         | "dns_override"
         | "fake_ip"
@@ -2087,7 +2128,9 @@ pub(crate) fn option_values(path: &str, option: &str) -> &'static [&'static str]
         "format" if path == "rule-set apply-scheme" => &["mrs", "text"],
         "behavior" if path == "rule-set import" => &["domain", "ipcidr", "classical"],
         "view" if path == "profile source" => &["original", "runtime"],
-        "kind" if path == "plugin list" => &["all", "import", "browser", "generic"],
+        "kind" if matches!(path, "plugin list" | "plugin store list") => {
+            &["all", "import", "browser", "generic"]
+        }
         "kind" if path == "plugin install" => &["auto", "import", "browser", "generic"],
         "track" if matches!(path, "plugin install" | "plugin switch") => {
             &["latest", "branch", "tag", "commit"]
@@ -2622,4 +2665,11 @@ fn rule_set_commands_require_target_and_profile() {
         ]),
         "branch\ncommit\nlatest\ntag\n"
     );
+
+    assert!(check("plugin store list --kind import").is_ok());
+    assert!(check("plugin store list --kind unknown").is_err());
+    assert!(check("plugin store refresh").is_ok());
+    assert!(check("plugin store sources").is_ok());
+    assert!(check("plugin store add-source owner/repo").is_ok());
+    assert!(check("plugin store remove-source owner/repo").is_ok());
 }

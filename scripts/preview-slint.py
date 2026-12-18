@@ -30,12 +30,14 @@ PAGES = {
 DESKTOP_PAGES = {
     **PAGES,
     "traffic": "流量统计",
+    "plugins": "插件",
 }
 DESKTOP_PAGE_INDICES = {
     **{name: index for index, name in enumerate(PAGES)},
     "applications": 10,
     "doctor": 11,
     "traffic": 12,
+    "plugins": 13,
 }
 DIALOGS = {
     "delete": ("删除订阅确认", "subscriptions", 1),

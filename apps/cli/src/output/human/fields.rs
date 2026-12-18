@@ -54,11 +54,25 @@ pub(super) fn scalar_in(key: &str, value: &Value, language: Language) -> String 
             ("running", true) => messages::output_value_running(language),
             ("running", false) => messages::output_value_stopped(language),
             (
-                "enabled" | "protected" | "dns_override" | "ipv6" | "udp" | "tray_speed" | "dark",
+                "enabled"
+                | "protected"
+                | "dns_override"
+                | "ipv6"
+                | "udp"
+                | "tray_speed"
+                | "tray_speed_hide_icon"
+                | "dark",
                 true,
             ) => messages::output_value_on(language),
             (
-                "enabled" | "protected" | "dns_override" | "ipv6" | "udp" | "tray_speed" | "dark",
+                "enabled"
+                | "protected"
+                | "dns_override"
+                | "ipv6"
+                | "udp"
+                | "tray_speed"
+                | "tray_speed_hide_icon"
+                | "dark",
                 false,
             ) => messages::output_value_off(language),
             ("pending_activation", true) => messages::output_value_pending_restart(language),
@@ -277,6 +291,7 @@ pub(super) fn label_in(key: &str, language: Language) -> &str {
         "accent_color" => messages::output_label_accent_color(language),
         "text_scale" => messages::output_label_text_scale(language),
         "tray_speed" => messages::output_label_tray_speed(language),
+        "tray_speed_hide_icon" => messages::output_label_tray_speed_hide_icon(language),
         "log_level" => messages::output_label_log_level(language),
         "dns_override" => messages::output_label_dns_override(language),
         "ipv6" => "IPv6",

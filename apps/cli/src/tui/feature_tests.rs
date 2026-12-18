@@ -247,6 +247,7 @@ fn settings_and_operations_follow_the_shared_command_catalogue() {
         "accent_color",
         "text_scale",
         "tray_speed",
+        "tray_speed_hide_icon",
         "dark",
         "node_sort",
     ] {

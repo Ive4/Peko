@@ -276,9 +276,9 @@ export component Preview inherits AppWindow {
             {id: "overseas", name: "海外线路", source: "https://example.org/overseas", detail: "流量信息未提供 · 更新 11-04 15:20", active: false, local: false},
             {id: "backup-c", name: "本地导入的配置", source: "", detail: "本地配置", active: false, local: true}];
         UiData.connections = [
-            {id: "1", host: "api.github.com:443", detail: "tcp · 10:31:20", rule: "DOMAIN-SUFFIX github.com", route: "Proxy → 德国 01", up: "2.4 KiB/s", down: "128 KiB/s", upload: "24 KiB", download: "1.8 MiB"},
-            {id: "2", host: "www.google.com:443", detail: "tcp · 10:31:24", rule: "MATCH", route: "Proxy → 德国 01", up: "1.8 KiB/s", down: "86 KiB/s", upload: "18 KiB", download: "980 KiB"},
-            {id: "3", host: "example.org:443", detail: "tcp · 10:31:28", rule: "DOMAIN example.org", route: "DIRECT", up: "0 B/s", down: "0 B/s", upload: "2 KiB", download: "34 KiB"}];
+            {id: "1", host: "api.github.com:443", detail: "tcp · 10:31:20", rule: "DOMAIN-SUFFIX github.com", route: "Proxy → 德国 01", up: "2.4 KiB/s", down: "128 KiB/s", upload: "24 KiB", download: "1.8 MiB", process: "/Applications/Cursor.app/Contents/MacOS/Cursor", app-name: "Cursor"},
+            {id: "2", host: "www.google.com:443", detail: "tcp · 10:31:24", rule: "MATCH", route: "Proxy → 德国 01", up: "1.8 KiB/s", down: "86 KiB/s", upload: "18 KiB", download: "980 KiB", process: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", app-name: "Google Chrome"},
+            {id: "3", host: "example.org:443", detail: "tcp · 10:31:28", rule: "DOMAIN example.org", route: "DIRECT", up: "0 B/s", down: "0 B/s", upload: "2 KiB", download: "34 KiB", process: "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal", app-name: "Terminal"}];
         UiData.rule-profile = "我的订阅"; UiData.rule-profile-id = "preview-profile"; UiData.rule-profile-options = ["我的订阅", "备用订阅"];
         UiData.rule-profiles = [{id: "main", label: "我的订阅"}, {id: "backup", label: "备用订阅"}];
         UiData.rule-types = ["DOMAIN-SUFFIX", "DOMAIN", "IP-CIDR", "GEOIP", "GEOSITE"];
@@ -485,6 +485,18 @@ export component Preview inherits AppWindow {
         ];
         UiData.traffic-detail-secondary = [
             {dimension: "source", key: "sub-main", label: "主力订阅", subtitle: "", verdict-label: "代理", verdict-tone: 0, total-text: "184 MiB", share-text: "100%", share-fraction: 1.0, connections-text: "124 次"}
+        ];
+        UiData.tray-speed-supported = true;
+        UiData.tray-speed-hide-icon-supported = true;
+        UiData.plugins-tab = "store";
+        UiData.plugins-store-count = 2;
+        UiData.plugins-installed-count = 1;
+        UiData.plugins-update-count = "";
+        UiData.plugins-store-sources = ["Ive4/Clash-Plugins"];
+        UiData.plugins-store-updated-at = "内置官方目录";
+        UiData.managed-plugins = [
+            {id: "peko.chrome-extension", kind: "browser_extension", kind-label: "浏览器扩展", name: "Peko 浏览器伴侣扩展", version: "1.0.0", description: "适用于 Chrome / Edge / Brave 的浏览器代理伴侣扩展；支持按 Git 版本拉取更新并仅保留当前快照。", installed: false, builtin: true, active: false, before-activate: false, status-label: "未安装", status-tone: 4, source-label: "Ive4/Peko-Chrome-Plugin", repo-url: "https://github.com/Ive4/Peko-Chrome-Plugin", install-path: "", storage-summary: "", git-managed: false, track-label: "", current-ref: "", latest-ref: "", update-available: false, busy: false, bridge-ready: false, detail: "peko.chrome-extension · Ive4/Peko-Chrome-Plugin", ref-values: [], ref-options: [], selected-ref-label: "", in-store: true, author: "Ive4", tags: "browser · chrome · edge", store-source: "Ive4/Clash-Plugins", official: true, homepage: "https://github.com/Ive4/Peko-Chrome-Plugin", catalog-version: "1.0.0"},
+            {id: "ive4.nextin", kind: "import_plugin", kind-label: "导入插件", name: "Nextin", version: "0.2.0", description: "支持账户凭证与协议解析的订阅导入扩展插件。", installed: true, builtin: false, active: true, before-activate: true, status-label: "已启用", status-tone: 1, source-label: "Ive4/Clash-Plugins/nextin", repo-url: "https://github.com/Ive4/Clash-Plugins", install-path: "/Users/demo/.local/share/peko/import-plugins/installed/ive4.nextin", storage-summary: "4 个文件 · 12.4 KiB · 仅保留当前版本（无 .git）", git-managed: true, track-label: "分支 main", current-ref: "main (a1b2c3d)", latest-ref: "main (a1b2c3d)", update-available: false, busy: false, bridge-ready: false, detail: "ive4.nextin · Ive4/Clash-Plugins/nextin · nextin://", ref-values: ["latest", "branch:main"], ref-options: ["自动最新（优先稳定标签）", "分支 main"], selected-ref-label: "分支 main", in-store: true, author: "Ive4", tags: "import · subscription", store-source: "Ive4/Clash-Plugins", official: true, homepage: "https://github.com/Ive4/Clash-Plugins/tree/main/nextin", catalog-version: "0.2.0"}
         ];
         if root.preview-long-names {
             root.apply-long-names();

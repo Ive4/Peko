@@ -38,6 +38,49 @@ import { AppDialog } from "dialogs/app-dialog.slint";
 import { YamlDocument, YamlDocumentPanel } from "components/yaml-document.slint";
 export { YamlDocument, YamlHighlight } from "components/yaml-document.slint";
 import "../../../resources/fonts/SourceHanSansCN-Regular.otf";
+
+component ToolsNavigation inherits Rectangle {
+    in property <int> current-page;
+    in property <bool> compact;
+    callback chosen(int);
+    property <[int]> tab-ids: [11, 6, 7, 8];
+    property <[string]> tab-labels: [@tr("环境体检"), @tr("网络诊断"), @tr("IP 检测"), @tr("A÷检测")];
+    background: Theme.inset;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.subtle-line;
+    height: body.preferred-height;
+    body := VerticalLayout {
+        padding: 3px;
+        spacing: 4px;
+        if !root.compact: HorizontalLayout {
+            spacing: 4px;
+            alignment: start;
+            for tab-id[idx] in root.tab-ids: ActionButton {
+                geometry-key: "tools-tab:" + tab-id;
+                text: root.tab-labels[idx];
+                compact: true;
+                quiet: root.current-page != tab-id;
+                selected: root.current-page == tab-id;
+                clicked => { root.chosen(tab-id); }
+            }
+        }
+        if root.compact: GridLayout {
+            spacing: 4px;
+            for tab-id[idx] in root.tab-ids: ActionButton {
+                col: mod(idx, 2);
+                row: floor(idx / 2);
+                geometry-key: "tools-tab:" + tab-id;
+                text: root.tab-labels[idx];
+                compact: true;
+                quiet: root.current-page != tab-id;
+                selected: root.current-page == tab-id;
+                clicked => { root.chosen(tab-id); }
+            }
+        }
+    }
+}
+
 component WindowCornerBorder inherits Rectangle {
     in property <length> window-width;
     in property <length> window-height;
@@ -79,7 +122,13 @@ export component AppWindow inherits Window {
     animate background { duration: Motion.appearance; enabled: Motion.active; }
     in-out property <bool> dark <=> UiData.dark;
     in-out property <int> page <=> UiData.page;
-    changed page => { YamlDocument.close(); if self.page != 9 { root.theme-manager-open = false; } }
+    property <int> last-tools-page: 11;
+    property <bool> tools-hub-active: UiData.page == 11 || UiData.page == 6 || UiData.page == 7 || UiData.page == 8;
+    changed page => {
+        YamlDocument.close();
+        if self.page != 9 { root.theme-manager-open = false; }
+        if self.page == 11 || self.page == 6 || self.page == 7 || self.page == 8 { root.last-tools-page = self.page; }
+    }
     property <bool> document-protected: UiData.protected || UiData.protection-pending;
     changed document-protected => { YamlDocument.protected = self.document-protected; }
     init => { YamlDocument.protected = self.document-protected; }
@@ -129,7 +178,7 @@ export component AppWindow inherits Window {
     changed accent => { Theme.accent-index = root.accent; }
     property <[string]> titles: [@tr("首页"), @tr("代理"), @tr("订阅"), @tr("连接"), @tr("规则"), @tr("日志"), @tr("网络诊断"), @tr("IP 检测"), @tr("A÷检测"), @tr("设置"), @tr("nav" => "应用"), @tr("环境体检"), @tr("流量统计"), @tr("nav" => "插件")];
     out property <string> page-title: root.titles[UiData.page];
-    property <[int]> sidebar-pages: [0, 1, 2, 4, 10, 3, 12, 5, 11, 6, 7, 8, 13];
+    property <[int]> sidebar-pages: [0, 1, 2, 4, 10, 3, 12, 5, 11, 13];
     property <[image]> icons: [@image-url("icons/home.svg"), @image-url("icons/proxies.svg"), @image-url("icons/subscriptions.svg"), @image-url("icons/connections.svg"), @image-url("icons/rules.svg"), @image-url("icons/logs.svg"), @image-url("icons/network.svg"), @image-url("icons/ip.svg"), @image-url("icons/ai.svg"), @image-url("icons/settings.svg"), @image-url("icons/split.svg"), @image-url("icons/shield-check.svg"), @image-url("icons/chart-no-axes-combined.svg"), @image-url("icons/plugins.svg")];
     forward-focus: keys;
     keys := FocusScope {
@@ -282,8 +331,17 @@ export component AppWindow inherits Window {
             VerticalLayout { alignment: start; padding-left: 10px; padding-right: 10px; spacing: 2px;
                 for route-id in root.sidebar-pages: VerticalLayout {
                     spacing: 4px;
-                    if route-id == 11 && !root.compact-sidebar: Caption { text: @tr("工具"); height: 24px; font-size: 12px * Theme.text-scale; color: Theme.chrome-detail; }
-                    NavigationItem { compact: root.compact-sidebar; text: root.titles[route-id]; icon: root.icons[route-id]; trailing: route-id == 3 ? UiData.connection-count : route-id == 11 ? UiData.doctor-issue-count : route-id == 13 ? UiData.plugins-update-count : ""; selected: UiData.page == route-id; clicked => { root.navigate(route-id); } }
+                    if (route-id == 3 || route-id == 11) && root.compact-sidebar: Rectangle { height: 6px; Rectangle { y: 2px; height: 1px; background: Theme.seasonal ? Theme.trim : Theme.subtle-line; } }
+                    if route-id == 3 && !root.compact-sidebar: Caption { text: @tr("观测"); height: 22px; font-size: 11px * Theme.text-scale; color: Theme.chrome-detail; }
+                    if route-id == 11 && !root.compact-sidebar: Caption { text: @tr("扩展"); height: 22px; font-size: 11px * Theme.text-scale; color: Theme.chrome-detail; }
+                    NavigationItem {
+                        compact: root.compact-sidebar;
+                        text: route-id == 11 ? @tr("诊断工具") : root.titles[route-id];
+                        icon: root.icons[route-id];
+                        trailing: route-id == 3 ? UiData.connection-count : route-id == 11 ? UiData.doctor-issue-count : route-id == 13 ? UiData.plugins-update-count : "";
+                        selected: route-id == 11 ? root.tools-hub-active : UiData.page == route-id;
+                        clicked => { root.navigate(route-id == 11 ? root.last-tools-page : route-id); }
+                    }
                 }
             }
         }
@@ -411,6 +469,7 @@ export component AppWindow inherits Window {
                     if UiData.page == 11: ActionButton { text: @tr("导出诊断"); quiet: true; compact: true; spinner: UiData.diagnosing; enabled: !UiData.diagnosing; clicked => { UiActions.dispatch(Intent.export-diagnostics, "", ""); } }
                     if UiData.page == 11: ActionButton { geometry-key: "doctor-header-run"; text: @tr("重新体检"); compact: true; primary: true; spinner: UiData.doctor-busy; enabled: UiData.ready && !UiData.doctor-busy && !UiData.doctor-fixing && !UiData.exiting; clicked => { UiActions.dispatch(Intent.doctor-run, "", ""); } }
                     if UiData.page == 13: ActionButton { geometry-key: "plugins-header-open-root"; text: @tr("打开目录"); quiet: true; compact: true; enabled: UiData.ready && !UiData.exiting; clicked => { UiActions.dispatch(Intent.plugin-action, "open-root", ""); } }
+                    if UiData.page == 13 && UiData.plugins-tab == "store": ActionButton { geometry-key: "plugins-header-store-refresh"; text: @tr("刷新商店"); quiet: true; compact: true; spinner: UiData.plugins-store-busy; enabled: UiData.ready && !UiData.plugins-store-busy && !UiData.protected && !UiData.protection-pending && !UiData.exiting; clicked => { UiActions.dispatch(Intent.plugin-store-refresh, "", ""); } }
                     if UiData.page == 13 && UiData.plugins-update-count != "": ActionButton { geometry-key: "plugins-header-update-all"; text: @tr("全部更新"); compact: true; enabled: UiData.ready && !UiData.plugins-busy && !UiData.plugins-checking && !UiData.protected && !UiData.protection-pending && !UiData.exiting; clicked => { UiActions.dispatch(Intent.plugin-action, "update-all", ""); } }
                     if UiData.page == 13: ActionButton { geometry-key: "plugins-header-check-all"; text: @tr("检查更新"); compact: true; primary: true; spinner: UiData.plugins-checking; enabled: UiData.ready && !UiData.plugins-busy && !UiData.plugins-checking && !UiData.protected && !UiData.protection-pending && !UiData.exiting; clicked => { UiActions.dispatch(Intent.plugin-action, "check-all", ""); } }
                     if UiData.page == 4 && YamlDocument.mode == 0: HorizontalLayout {
@@ -433,6 +492,11 @@ export component AppWindow inherits Window {
                         vertical-stretch: 0;
                     }
                 }
+            }
+            if root.tools-hub-active && YamlDocument.mode == 0 && !root.theme-manager-open: ToolsNavigation {
+                current-page: UiData.page;
+                compact: content-area.width < 560px * Theme.text-scale;
+                chosen(dest) => { root.navigate(dest); }
             }
             if UiData.protection-health == 3: ProtectionAlert {
                 health: UiData.protection-health; message: UiData.protection-message;

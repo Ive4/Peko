@@ -109,12 +109,10 @@ component ProfileCard inherits ContentPanel {
     gap: 0px;
     border-width: root.profile.active ? 1.5px : 1px;
     border-color: root.profile.active ? Theme.accent : Theme.line;
-    drop-shadow-blur: root.profile.active ? 16px : 10px;
-    drop-shadow-offset-y: root.profile.active ? 3px : 2px;
-    drop-shadow-color: root.profile.active ? Theme.accent.transparentize(0.84) : Theme.dark ? transparent : #0000000c;
-    background: !Theme.seasonal && root.profile.active
-        ? @linear-gradient(135deg, Theme.accent.with-alpha(Theme.dark ? 0.11 : 0.06) 0%, transparent 56%)
-        : Theme.panel-fill;
+    drop-shadow-blur: Theme.dark ? 0px : 6px;
+    drop-shadow-offset-y: Theme.dark ? 0px : 1px;
+    drop-shadow-color: Theme.dark ? transparent : #0000000a;
+    background: Theme.panel-fill;
     clip: true;
     if root.list-view: HorizontalLayout {
         spacing: 10px; cross-axis-alignment: center;
@@ -137,8 +135,14 @@ component ProfileCard inherits ContentPanel {
             wrap: no-wrap; overflow: elide;
         }
         Badge {
-            text: root.profile.active ? @tr("使用中") : root.profile.plugin ? @tr("插件") : root.profile.local ? @tr("本地") : @tr("badge" => "订阅");
-            tone: root.profile.active ? 1 : 4;
+            compact: true;
+            text: root.profile.plugin ? @tr("插件") : root.profile.local ? @tr("本地") : @tr("badge" => "订阅");
+            tone: 4;
+        }
+        if root.profile.active: Badge {
+            compact: true;
+            text: @tr("使用中");
+            tone: 1;
         }
         ProfileActions {
             profile: root.profile;
@@ -163,10 +167,16 @@ component ProfileCard inherits ContentPanel {
                     colorize: root.profile.active ? (Theme.seasonal ? Theme.chrome-ink : Theme.accent) : Theme.secondary;
                 }
             }
-            Label { text: root.profile.name; font-size: 14.5px * Theme.text-scale; font-weight: 600; preferred-width: 0px; wrap: no-wrap; overflow: elide; }
+            Label { text: root.profile.name; font-size: 14.5px * Theme.text-scale; font-weight: 600; horizontal-stretch: 1; preferred-width: 0px; wrap: no-wrap; overflow: elide; }
             Badge {
-                text: root.profile.active ? @tr("使用中") : root.profile.plugin ? @tr("插件") : root.profile.local ? @tr("本地") : @tr("badge" => "订阅");
-                tone: root.profile.active ? 1 : 4;
+                compact: true;
+                text: root.profile.plugin ? @tr("插件") : root.profile.local ? @tr("本地") : @tr("badge" => "订阅");
+                tone: 4;
+            }
+            if root.profile.active: Badge {
+                compact: true;
+                text: @tr("使用中");
+                tone: 1;
             }
         }
         Caption {
@@ -320,8 +330,8 @@ export component SubscriptionsPage inherits PageSurface {
                     }
                 }
                 MenuRow {
-                    text: @tr("插件管理");
-                    hint: @tr("使用 Git 版本管理导入插件、Chrome 扩展与自定义插件");
+                    text: @tr("插件商店");
+                    hint: @tr("浏览官方与自定义插件商店，管理导入插件与浏览器扩展");
                     geometry-key: "profile-import-plugins";
                     enabled: UiData.ready && !UiData.working && !UiData.exiting;
                     clicked => {

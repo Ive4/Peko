@@ -4,8 +4,7 @@ import { UiData, UiActions, Intent } from "../state.slint";
 import { ControlAccess } from "../components/control-access.slint";
 import { GeometryTarget, UiGeometry } from "../components/geometry.slint";
 import { PageScroll, Label, Caption, Paragraph, SettingsSection, ListPanel, FormRow, ActionButton, Badge, Divider, Field, Select, Toggle } from "../components/controls.slint";
-import { AccentSwatches, InsetResult } from "../components/sections.slint";
-import { CopyButton } from "../components/desktop-copy.slint";
+import { AccentSwatches } from "../components/sections.slint";
 import { ThemeChoices } from "../components/theme-manager.slint";
 import { FakeIpPage } from "fake-ip.slint";
 import { LanguageOptions } from "../components/language-options.slint";
@@ -402,115 +401,15 @@ export component SettingsPage inherits PageSurface {
                                     toggled(value) => { UiActions.dispatch(Intent.tray-speed, value ? "true" : "false", ""); }
                                 }
                             }
-                        }
-                        SettingsSection {
-                            title: @tr("浏览器扩展");
-                            ListPanel {
-                                FormRow {
-                                    title: @tr("Chrome / Edge 扩展");
-                                    hint: UiData.browser-ext-busy ? @tr("正在注册本地桥接并打开浏览器扩展页…")
-                                        : UiData.browser-ext-installed ? @tr("本地桥接已就绪 · 扩展独立维护于 GitHub 仓库")
-                                        : @tr("配置本地桥接并在浏览器打开扩展安装页，配合独立扩展仓库使用");
-                                    stack: root.compact-rows;
-                                    ActionButton {
-                                        geometry-key: "settings-browser-ext-install";
-                                        text: UiData.browser-ext-installed ? @tr("打开扩展安装页") : @tr("安装浏览器扩展");
-                                        compact: true;
-                                        primary: true;
-                                        busy: UiData.browser-ext-busy;
-                                        enabled: !UiData.exiting && !UiData.browser-ext-busy && !UiData.protected && !UiData.protection-pending;
-                                        clicked => { UiActions.dispatch(Intent.browser-extension-install, "", ""); }
-                                    }
-                                    if UiData.browser-ext-installed: ActionButton {
-                                        geometry-key: "settings-browser-ext-uninstall";
-                                        text: @tr("卸载桥接");
-                                        compact: true;
-                                        quiet: true;
-                                        enabled: !UiData.exiting && !UiData.browser-ext-busy && !UiData.protected && !UiData.protection-pending;
-                                        clicked => { UiActions.dispatch(Intent.browser-extension-uninstall, "", ""); }
-                                    }
-                                    ActionButton {
-                                        geometry-key: "settings-browser-ext-manage";
-                                        text: @tr("插件版本管理");
-                                        compact: true;
-                                        quiet: true;
-                                        enabled: !UiData.exiting;
-                                        clicked => { UiActions.dispatch(Intent.navigate, "13", ""); }
-                                    }
-                                }
-                                if UiData.browser-ext-guide-open || UiData.browser-ext-installed || UiData.browser-ext-feedback != "": Divider { }
-                                if UiData.browser-ext-guide-open || UiData.browser-ext-installed || UiData.browser-ext-feedback != "": VerticalLayout {
-                                    padding-left: Theme.card-padding;
-                                    padding-right: Theme.card-padding;
-                                    padding-top: 12px;
-                                    padding-bottom: 14px;
-                                    spacing: 8px;
-                                    if UiData.browser-ext-feedback != "": Paragraph {
-                                        text: UiData.browser-ext-feedback;
-                                        color: UiData.browser-ext-error ? Theme.danger : Theme.success;
-                                        font-size: Theme.detail-size;
-                                    }
-                                    Paragraph {
-                                        text: @tr("1. 从下方 GitHub 仓库或 Releases 下载并解压扩展程序");
-                                        color: Theme.secondary;
-                                        font-size: Theme.detail-size;
-                                    }
-                                    Paragraph {
-                                        text: @tr("2. 在浏览器扩展页右上角开启「开发者模式」");
-                                        color: Theme.secondary;
-                                        font-size: Theme.detail-size;
-                                    }
-                                    Paragraph {
-                                        text: @tr("3. 点击左上角「加载已解压的扩展程序」，选择解压后的插件目录");
-                                        color: Theme.secondary;
-                                        font-size: Theme.detail-size;
-                                    }
-                                    if UiData.browser-ext-local-path != "": InsetResult {
-                                        Caption {
-                                            text: UiData.browser-ext-version != ""
-                                                ? @tr("已管理本地扩展目录（当前版本 {}）", UiData.browser-ext-version)
-                                                : @tr("已管理本地扩展目录");
-                                        }
-                                        Paragraph {
-                                            text: UiData.browser-ext-local-path;
-                                            color: Theme.ink;
-                                            font-size: Theme.detail-size;
-                                        }
-                                        CopyButton {
-                                            geometry-key: "settings-browser-ext-copy-path";
-                                            value: UiData.browser-ext-local-path;
-                                            label: @tr("复制扩展目录");
-                                            compact: true;
-                                            enabled: !UiData.exiting;
-                                        }
-                                    }
-                                    if UiData.browser-ext-repo-url != "": InsetResult {
-                                        Caption { text: @tr("独立扩展仓库"); }
-                                        Paragraph {
-                                            text: UiData.browser-ext-repo-url;
-                                            color: Theme.ink;
-                                            font-size: Theme.detail-size;
-                                        }
-                                        HorizontalLayout {
-                                            spacing: 8px;
-                                            alignment: start;
-                                            CopyButton {
-                                                geometry-key: "settings-browser-ext-copy-repo";
-                                                value: UiData.browser-ext-repo-url;
-                                                label: @tr("复制仓库地址");
-                                                compact: true;
-                                                enabled: !UiData.exiting;
-                                            }
-                                            ActionButton {
-                                                geometry-key: "settings-browser-ext-open-repo";
-                                                text: @tr("打开仓库");
-                                                compact: true;
-                                                quiet: true;
-                                                enabled: !UiData.exiting;
-                                                clicked => { UiActions.dispatch(Intent.browser-extension-open-repo, "", ""); }
-                                            }
-                                        }
-                                    }
+                            if UiData.tray-speed-supported && UiData.tray-speed-hide-icon-supported: Divider { }
+                            if UiData.tray-speed-supported && UiData.tray-speed-hide-icon-supported: FormRow {
+                                title: @tr("显示网速时隐藏托盘图标");
+                                hint: @tr("仅在托盘显示实时网速时隐藏猫图标以节省菜单栏空间；内核停止或关闭网速时恢复显示");
+                                Toggle {
+                                    geometry-key: "settings-tray-speed-hide-icon";
+                                    checked: UiData.tray-speed-hide-icon;
+                                    enabled: !UiData.working && UiData.tray-speed;
+                                    toggled(value) => { UiActions.dispatch(Intent.tray-speed-hide-icon, value ? "true" : "false", ""); }
                                 }
                             }
                         }

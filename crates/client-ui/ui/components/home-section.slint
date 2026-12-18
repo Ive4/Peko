@@ -39,7 +39,7 @@ component HomeConnectionRow inherits Rectangle {
                 row-host := VerticalLayout {
                     width: root.host-column; horizontal-stretch: 0; spacing: 4px;
                     Label { text: root.item.host; font-size: root.body-size; font-weight: 500; horizontal-alignment: left; preferred-width: 0px; }
-                    Caption { text: root.item.detail; font-size: root.caption-size; horizontal-alignment: left; preferred-width: 0px; }
+                    Caption { text: root.item.app-name != "" ? root.item.app-name + " · " + root.item.detail : root.item.detail; font-size: root.caption-size; horizontal-alignment: left; preferred-width: 0px; }
                 }
                 row-chain := VerticalLayout {
                     width: root.rule-column; horizontal-stretch: 0; spacing: 4px;
@@ -83,7 +83,7 @@ component HomeConnectionRow inherits Rectangle {
                 VerticalLayout {
                     spacing: 2px;
                     Label { text: root.item.host; font-size: root.body-size; font-weight: 500; horizontal-alignment: left; preferred-width: 0px; }
-                    Caption { text: root.item.detail; font-size: root.caption-size; horizontal-alignment: left; preferred-width: 0px; }
+                    Caption { text: root.item.app-name != "" ? root.item.app-name + " · " + root.item.detail : root.item.detail; font-size: root.caption-size; horizontal-alignment: left; preferred-width: 0px; }
                 }
                 VerticalLayout {
                     spacing: 2px;

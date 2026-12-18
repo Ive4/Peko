@@ -4,19 +4,29 @@ use super::*;
 use peko_client_core::{
     network::Route,
     plugins::{
-        InstallPluginOptions, ManagedPluginView, PEKO_CHROME_PLUGIN_ID, PluginCheckReport,
-        PluginKind, PluginUpdateReport, VersionTrack, check_all_plugin_updates,
-        check_plugin_update, install_plugin_from_source, managed_plugin_dir, short_sha,
-        switch_plugin_ref, update_all_plugins, update_plugin,
+        DEFAULT_PLUGIN_STORE_SLUG, InstallPluginOptions, ManagedPluginView, PEKO_CHROME_PLUGIN_ID,
+        PluginCheckReport, PluginKind, PluginStoreCatalogCache, PluginUpdateReport, VersionTrack,
+        check_all_plugin_updates, check_plugin_update, install_plugin_from_source,
+        managed_plugin_dir, refresh_plugin_store_catalog, short_sha, switch_plugin_ref,
+        update_all_plugins, update_plugin,
     },
 };
 use peko_desktop_protocol::{ManagedPluginItem, Text as SharedString, UiData};
 use std::time::Duration;
 
+#[derive(Clone, Debug)]
+pub(super) struct LoadedPlugins {
+    pub items: Vec<ManagedPluginView>,
+    pub store_sources: Vec<String>,
+    pub store_updated_at: Option<u64>,
+}
+
 #[derive(Debug)]
 pub(super) struct State {
     pub loaded: bool,
     pub items: Vec<ManagedPluginView>,
+    pub tab: String,
+    pub search: String,
     pub source_input: String,
     pub filter: String,
     pub busy: bool,
@@ -24,6 +34,13 @@ pub(super) struct State {
     pub busy_plugin_id: Option<String>,
     pub error: String,
     pub status: String,
+    pub store_loaded: bool,
+    pub store_busy: bool,
+    pub store_error: String,
+    pub store_status: String,
+    pub store_source_input: String,
+    pub store_sources: Vec<String>,
+    pub store_updated_at: Option<u64>,
 }
 
 impl Default for State {
@@ -31,6 +48,8 @@ impl Default for State {
         Self {
             loaded: false,
             items: Vec::new(),
+            tab: "store".to_owned(),
+            search: String::new(),
             source_input: String::new(),
             filter: "all".to_owned(),
             busy: false,
@@ -38,6 +57,13 @@ impl Default for State {
             busy_plugin_id: None,
             error: String::new(),
             status: String::new(),
+            store_loaded: false,
+            store_busy: false,
+            store_error: String::new(),
+            store_status: String::new(),
+            store_source_input: String::new(),
+            store_sources: vec![DEFAULT_PLUGIN_STORE_SLUG.to_owned()],
+            store_updated_at: None,
         }
     }
 }
@@ -292,7 +318,42 @@ fn format_plugin_item(
         ref_values: ref_values.into(),
         ref_options: ref_options.into(),
         selected_ref_label,
+        in_store: view.in_store,
+        author: view.author.as_str().into(),
+        tags: view.tags.join(" · ").into(),
+        store_source: view.store_source.as_str().into(),
+        official: view.official,
+        homepage: view.homepage.as_deref().unwrap_or("").into(),
+        catalog_version: view.catalog_version.as_str().into(),
     }
+}
+
+fn matches_plugin_search(view: &ManagedPluginView, query: &str) -> bool {
+    let contains = |haystack: &str| haystack.to_lowercase().contains(query);
+    contains(&view.id)
+        || contains(&view.name)
+        || contains(&view.description)
+        || contains(&view.author)
+        || contains(&view.source_input)
+        || view.repo_url.as_deref().is_some_and(contains)
+        || view.tags.iter().any(|tag| contains(tag))
+}
+
+fn format_store_updated_label(updated_at: Option<u64>, language: Language) -> String {
+    updated_at
+        .and_then(|secs| i64::try_from(secs).ok())
+        .and_then(|secs| chrono::DateTime::from_timestamp(secs, 0))
+        .map(|ts| {
+            let formatted = ts
+                .with_timezone(&chrono::Local)
+                .format("%m-%d %H:%M")
+                .to_string();
+            match language {
+                Language::SimplifiedChinese => format!("目录同步于 {formatted}"),
+                Language::English => format!("Synced {formatted}"),
+            }
+        })
+        .unwrap_or_else(|| language.text("内置官方目录", "Built-in catalog").to_owned())
 }
 
 impl App {
@@ -310,14 +371,137 @@ impl App {
             async move {
                 let store = resolve_store(engine).await?;
                 tokio::task::spawn_blocking(move || {
-                    store
-                        .list_managed_plugins_with_catalog(language)
-                        .map_err(|err| format!("{err:#}"))
+                    let items = store
+                        .list_managed_plugins_with_store(language)
+                        .map_err(|err| format!("{err:#}"))?;
+                    let store_sources = store
+                        .load_plugin_store_sources()
+                        .unwrap_or_else(|_| vec![DEFAULT_PLUGIN_STORE_SLUG.to_owned()]);
+                    let store_updated_at = store
+                        .load_plugin_store_catalog()
+                        .ok()
+                        .and_then(|cache| cache.updated_at);
+                    Ok(LoadedPlugins {
+                        items,
+                        store_sources,
+                        store_updated_at,
+                    })
                 })
                 .await
                 .map_err(|err| err.to_string())?
             },
             Message::PluginsLoaded,
+        )
+    }
+
+    pub(super) fn handle_plugin_tab(&mut self, tab: &str) -> Task<Message> {
+        let next = if tab == "installed" {
+            "installed"
+        } else {
+            "store"
+        };
+        if self.plugins.tab != next {
+            self.plugins.tab = next.to_owned();
+        }
+        let protected =
+            self.settings.claude_protection.is_some() || self.claude.protection_pending.is_some();
+        if next == "store" && !self.plugins.store_loaded && !self.plugins.store_busy && !protected {
+            return self.refresh_plugin_store();
+        }
+        Task::none()
+    }
+
+    pub(super) fn refresh_plugin_store(&mut self) -> Task<Message> {
+        if self.exiting || self.plugins.store_busy {
+            return Task::none();
+        }
+        if self.settings.claude_protection.is_some() || self.claude.protection_pending.is_some() {
+            return Task::none();
+        }
+        self.plugins.store_busy = true;
+        self.plugins.store_error.clear();
+        self.plugins.store_status.clear();
+        let engine = self.engine.clone();
+        let routes = self.plugin_download_routes();
+        Task::perform(
+            async move {
+                let store = resolve_store(engine).await?;
+                refresh_plugin_store_catalog(&store, &routes)
+                    .await
+                    .map_err(|err| format!("{err:#}"))
+            },
+            Message::PluginStoreRefreshed,
+        )
+    }
+
+    pub(super) fn add_plugin_store_source(&mut self, source: &str) -> Task<Message> {
+        if self.exiting || self.plugins.store_busy {
+            return Task::none();
+        }
+        if self.settings.claude_protection.is_some() || self.claude.protection_pending.is_some() {
+            return Task::none();
+        }
+        let target = if !source.trim().is_empty() {
+            source.trim().to_owned()
+        } else {
+            self.plugins.store_source_input.trim().to_owned()
+        };
+        if target.is_empty() {
+            self.plugins.store_error = self
+                .presentation_language
+                .text(
+                    "请输入商店源仓库（如 owner/repo 或 HTTPS URL）",
+                    "Enter a store source repository (e.g. owner/repo or HTTPS URL)",
+                )
+                .to_owned();
+            return Task::none();
+        }
+        self.plugins.store_busy = true;
+        self.plugins.store_error.clear();
+        self.plugins.store_status.clear();
+        let engine = self.engine.clone();
+        Task::perform(
+            async move {
+                let store = resolve_store(engine).await?;
+                tokio::task::spawn_blocking(move || {
+                    store
+                        .add_plugin_store_source(&target)
+                        .map_err(|err| format!("{err:#}"))
+                })
+                .await
+                .map_err(|err| err.to_string())?
+            },
+            Message::PluginStoreSourcesUpdated,
+        )
+    }
+
+    pub(super) fn remove_plugin_store_source(&mut self, source: &str) -> Task<Message> {
+        if self.exiting || self.plugins.store_busy {
+            return Task::none();
+        }
+        if self.settings.claude_protection.is_some() || self.claude.protection_pending.is_some() {
+            return Task::none();
+        }
+        let target = source.trim().to_owned();
+        if target.is_empty() {
+            return Task::none();
+        }
+        self.plugins.store_busy = true;
+        self.plugins.store_error.clear();
+        self.plugins.store_status.clear();
+        let engine = self.engine.clone();
+        Task::perform(
+            async move {
+                let store = resolve_store(engine).await?;
+                tokio::task::spawn_blocking(move || {
+                    store
+                        .remove_plugin_store_source(&target)
+                        .map_err(|err| format!("{err:#}"))
+                })
+                .await
+                .map_err(|err| err.to_string())?
+            },
+            Message::PluginStoreSourcesUpdated,
         )
     }
 
@@ -668,14 +852,84 @@ impl App {
         )
     }
 
-    pub(super) fn finish_plugins_loaded(&mut self, result: Result<Vec<ManagedPluginView>, String>) {
+    pub(super) fn finish_plugins_loaded(&mut self, result: Result<LoadedPlugins, String>) {
         self.plugins.loaded = true;
         match result {
-            Ok(items) => {
-                self.plugins.items = items;
+            Ok(loaded) => {
+                self.plugins.items = loaded.items;
+                if !loaded.store_sources.is_empty() {
+                    self.plugins.store_sources = loaded.store_sources;
+                }
+                if loaded.store_updated_at.is_some() {
+                    self.plugins.store_updated_at = loaded.store_updated_at;
+                }
             }
             Err(err) => {
                 self.plugins.error = err;
+            }
+        }
+    }
+
+    pub(super) fn finish_plugin_store_refreshed(
+        &mut self,
+        result: Result<PluginStoreCatalogCache, String>,
+    ) -> Task<Message> {
+        self.plugins.store_busy = false;
+        match result {
+            Ok(cache) => {
+                self.plugins.store_loaded = true;
+                if !cache.sources.is_empty() {
+                    self.plugins.store_sources = cache.sources;
+                }
+                self.plugins.store_updated_at = cache.updated_at;
+                let count = cache.entries.len();
+                if cache.warnings.is_empty() {
+                    self.plugins.store_error.clear();
+                    self.plugins.store_status = match self.presentation_language {
+                        Language::SimplifiedChinese => {
+                            format!("插件商店目录已刷新，共 {count} 个可用插件")
+                        }
+                        Language::English => {
+                            format!("Plugin store refreshed ({count} catalog plugins)")
+                        }
+                    };
+                } else {
+                    self.plugins.store_status.clear();
+                    self.plugins.store_error = cache.warnings.join("；");
+                }
+                self.reload_managed_plugins()
+            }
+            Err(err) => {
+                self.plugins.store_error = err.clone();
+                self.show_notice(err, true);
+                Task::none()
+            }
+        }
+    }
+
+    pub(super) fn finish_plugin_store_sources_updated(
+        &mut self,
+        result: Result<Vec<String>, String>,
+    ) -> Task<Message> {
+        self.plugins.store_busy = false;
+        match result {
+            Ok(sources) => {
+                self.plugins.store_error.clear();
+                self.plugins.store_source_input.clear();
+                self.plugins.store_sources = sources;
+                self.plugins.store_status = self
+                    .presentation_language
+                    .text(
+                        "商店源已更新，正在刷新目录…",
+                        "Store sources updated; refreshing catalog…",
+                    )
+                    .to_owned();
+                self.refresh_plugin_store()
+            }
+            Err(err) => {
+                self.plugins.store_error = err.clone();
+                self.show_notice(err, true);
+                Task::none()
             }
         }
     }
@@ -690,6 +944,9 @@ impl App {
             Ok(installed) => {
                 self.plugins.source_input.clear();
                 self.plugins.error.clear();
+                if !installed.in_store {
+                    self.plugins.tab = "installed".to_owned();
+                }
                 let msg = match self.presentation_language {
                     Language::SimplifiedChinese => {
                         if installed.kind == PluginKind::BrowserExtension {
@@ -888,6 +1145,7 @@ impl App {
         let state = &self.plugins;
 
         let installed_count = state.items.iter().filter(|item| item.installed).count() as i32;
+        let store_count = state.items.iter().filter(|item| item.in_store).count() as i32;
         let update_count = state
             .items
             .iter()
@@ -898,9 +1156,22 @@ impl App {
         } else {
             String::new()
         };
+        let active_tab = if state.tab == "installed" {
+            "installed"
+        } else {
+            "store"
+        };
+        let updated_label = format_store_updated_label(state.store_updated_at, language);
 
         data.set_plugins_total_count(state.items.len() as i32);
         data.set_plugins_installed_count(installed_count);
+        data.set_plugins_store_count(store_count);
+        if data.get_plugins_tab().as_str() != active_tab {
+            data.set_plugins_tab(active_tab.into());
+        }
+        if data.get_plugins_search().as_str() != state.search.as_str() {
+            data.set_plugins_search(state.search.as_str().into());
+        }
         if data.get_plugins_update_count().as_str() != update_badge.as_str() {
             data.set_plugins_update_count(update_badge.into());
         }
@@ -912,6 +1183,27 @@ impl App {
         }
         data.set_plugins_busy(state.busy);
         data.set_plugins_checking(state.checking);
+        data.set_plugins_store_busy(state.store_busy);
+        if data.get_plugins_store_error().as_str() != state.store_error.as_str() {
+            data.set_plugins_store_error(state.store_error.as_str().into());
+        }
+        if data.get_plugins_store_status().as_str() != state.store_status.as_str() {
+            data.set_plugins_store_status(state.store_status.as_str().into());
+        }
+        if data.get_plugins_store_source_input().as_str() != state.store_source_input.as_str() {
+            data.set_plugins_store_source_input(state.store_source_input.as_str().into());
+        }
+        data.set_plugins_store_sources(presentation::model(
+            data.get_plugins_store_sources(),
+            state
+                .store_sources
+                .iter()
+                .map(|src| SharedString::from(src.as_str()))
+                .collect(),
+        ));
+        if data.get_plugins_store_updated_at().as_str() != updated_label.as_str() {
+            data.set_plugins_store_updated_at(updated_label.into());
+        }
         if data.get_plugins_error().as_str() != state.error.as_str() {
             data.set_plugins_error(state.error.as_str().into());
         }
@@ -950,15 +1242,26 @@ impl App {
             data.set_browser_ext_version(ext_version.into());
         }
 
+        let search_query = state.search.trim().to_lowercase();
         let rows: Vec<ManagedPluginItem> = if self.page == Page::Plugins {
             state
                 .items
                 .iter()
+                .filter(|item| {
+                    if active_tab == "installed" {
+                        item.installed
+                    } else {
+                        item.in_store
+                    }
+                })
                 .filter(|item| match state.filter.as_str() {
                     "import_plugin" => item.kind == PluginKind::ImportPlugin,
                     "browser_extension" => item.kind == PluginKind::BrowserExtension,
                     "generic" => item.kind == PluginKind::Generic,
                     _ => true,
+                })
+                .filter(|item| {
+                    search_query.is_empty() || matches_plugin_search(item, &search_query)
                 })
                 .map(|item| {
                     format_plugin_item(
@@ -1112,6 +1415,13 @@ mod tests {
                 content_sha256: "abc".into(),
                 installed_at: Some(1),
                 updated_at: Some(2),
+                in_store: true,
+                author: "Ive4".into(),
+                tags: vec!["browser".into()],
+                store_source: "Ive4/Clash-Plugins".into(),
+                official: true,
+                homepage: Some(PEKO_CHROME_PLUGIN_REPO.into()),
+                catalog_version: "1.0.0".into(),
             },
             initial
                 .into_iter()
@@ -1230,5 +1540,109 @@ mod tests {
             "branch:main",
         );
         assert!(!app.plugins.busy);
+    }
+
+    #[test]
+    fn plugins_store_tabs_search_and_protection_gating() {
+        let (_root, mut app) = test_app_with_managed_plugins();
+        let store = app.plugin_store().unwrap();
+        let mut items = store
+            .list_managed_plugins_with_store(Language::SimplifiedChinese)
+            .unwrap();
+        let custom_dir = tempfile::tempdir().unwrap();
+        items.push(ManagedPluginView {
+            id: "custom.local.tool".into(),
+            kind: PluginKind::Generic,
+            name: "Custom Local Utility".into(),
+            version: "0.9.0".into(),
+            description: "Local utility outside store".into(),
+            installed: true,
+            builtin: false,
+            install_path: Some(custom_dir.path().display().to_string()),
+            source_input: custom_dir.path().display().to_string(),
+            repo_url: None,
+            git: None,
+            update_available: false,
+            approved: true,
+            enabled: true,
+            before_activate: false,
+            schemes: Vec::new(),
+            allowed_hosts: Vec::new(),
+            file_count: 1,
+            total_bytes: 128,
+            content_sha256: "def".into(),
+            installed_at: Some(10),
+            updated_at: Some(10),
+            in_store: false,
+            author: "Local".into(),
+            tags: vec!["tool".into()],
+            store_source: String::new(),
+            official: false,
+            homepage: None,
+            catalog_version: String::new(),
+        });
+
+        app.page = Page::Plugins;
+        app.plugins.loaded = true;
+        app.plugins.store_loaded = true;
+        app.plugins.items = items;
+
+        let data = UiData::default();
+        let mut models = ViewModels::default();
+        models.attach(&data);
+
+        // Store tab shows store catalog items (2); installed custom tool is only in Installed tab.
+        app.present(&data, &mut models);
+        assert_eq!(data.get_plugins_tab().as_str(), "store");
+        assert_eq!(data.get_plugins_store_count(), 2);
+        assert_eq!(data.get_plugins_installed_count(), 2);
+        assert_eq!(data.get_managed_plugins().row_count(), 2);
+
+        let _ = app.intent(Intent::PluginTab, "installed", "");
+        app.present(&data, &mut models);
+        assert_eq!(data.get_plugins_tab().as_str(), "installed");
+        assert_eq!(data.get_managed_plugins().row_count(), 2);
+        let ids: Vec<String> = (0..data.get_managed_plugins().row_count())
+            .filter_map(|idx| {
+                data.get_managed_plugins()
+                    .row_data(idx)
+                    .map(|row| row.id.to_string())
+            })
+            .collect();
+        assert_eq!(ids, vec!["ive4.nextin", "custom.local.tool"]);
+
+        // Search narrows results cleanly across name, id, author, and tags.
+        let _ = app.intent(Intent::PluginSearch, "utility", "");
+        app.present(&data, &mut models);
+        assert_eq!(data.get_managed_plugins().row_count(), 1);
+        assert_eq!(
+            data.get_managed_plugins().row_data(0).unwrap().id.as_str(),
+            "custom.local.tool"
+        );
+
+        let _ = app.intent(Intent::PluginSearch, "", "");
+        let _ = app.intent(Intent::PluginTab, "store", "");
+        app.present(&data, &mut models);
+        assert_eq!(data.get_plugins_tab().as_str(), "store");
+
+        // Claude protection allows tab/search while blocking store refresh and source edits.
+        app.settings.claude_protection =
+            Some(Arc::new(peko_client_core::protection::Protection::new(
+                "fixture".into(),
+                "node".into(),
+                peko_client_core::protection::Previous {
+                    mode: "rule".into(),
+                    proxy_mode: ProxyMode::Off,
+                    selectors: Vec::new(),
+                },
+            )));
+        let _ = app.intent(Intent::PluginStoreRefresh, "", "");
+        let _ = app.intent(Intent::PluginStoreSourceAdd, "owner/custom-store", "");
+        let _ = app.intent(Intent::PluginStoreSourceRemove, "owner/custom-store", "");
+        assert!(!app.plugins.store_busy);
+
+        let _ = app.intent(Intent::PluginSearch, "nextin", "");
+        app.present(&data, &mut models);
+        assert_eq!(data.get_managed_plugins().row_count(), 1);
     }
 }

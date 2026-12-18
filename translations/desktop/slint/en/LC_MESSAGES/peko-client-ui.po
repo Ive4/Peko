@@ -2873,3 +2873,120 @@ msgstr "Domain, IP, or port (e.g. play.googleapis.com)"
 msgid "针对当前网站"
 msgstr "Current host"
 
+msgid "观测"
+msgstr "Monitor"
+
+msgid "扩展"
+msgstr "Extensions"
+
+msgid "诊断工具"
+msgstr "Diagnostics"
+
+msgid "刷新商店"
+msgstr "Refresh store"
+
+msgid "搜索应用、域名、IP、规则或代理链"
+msgstr "Search app, domain, IP, rule, or chain"
+
+msgid "分流"
+msgstr "Route"
+
+msgid "插件商店"
+msgstr "Plugin Store"
+
+msgid "浏览官方与自定义插件商店，管理导入插件与浏览器扩展"
+msgstr "Browse official and custom stores, manage import plugins and browser extensions"
+
+msgid "基础匹配与分组"
+msgstr "Matching & Group"
+
+msgid "路由与容错"
+msgstr "Routing & Fail-safe"
+
+msgid "移除此应用规则"
+msgstr "Remove app rule"
+
+msgid "显示网速时隐藏托盘图标"
+msgstr "Hide tray icon while showing speeds"
+
+msgid "仅在托盘显示实时网速时隐藏猫图标以节省菜单栏空间；内核停止或关闭网速时恢复显示"
+msgstr "Hide the cat tray icon only while live traffic speeds are shown; restores when stopped or disabled"
+
+msgid "官方"
+msgstr "Official"
+
+msgid "安装"
+msgstr "Install"
+
+msgid "已安装"
+msgstr "Installed"
+
+msgid "管理详情"
+msgstr "Details"
+
+msgid "Chrome / Edge 本地桥接已就绪"
+msgstr "Chrome / Edge native bridge ready"
+
+msgid "Chrome / Edge 本地桥接尚未配置"
+msgstr "Chrome / Edge native bridge not configured"
+
+msgid "1. 点击「配置桥接并打开扩展页」，或直接更新上方 Git 快照目录"
+msgstr "1. Click \"Set up bridge & open extensions\", or update the Git snapshot folder above"
+
+msgid "3. 点击左上角「加载已解压的扩展程序」，选择下方本地扩展目录（更新后点击一次「重新加载」）"
+msgstr "3. Click \"Load unpacked\" at top left and select the local extension folder below (click \"Reload\" after updates)"
+
+msgid "打开扩展仓库"
+msgstr "Open repository"
+
+msgid "手动安装 / 商店源"
+msgstr "Manual Install / Sources"
+
+msgid "搜索插件名称、ID、作者或标签"
+msgstr "Search plugin name, ID, author, or tag"
+
+msgid "从 Git 仓库或本地目录安装"
+msgstr "Install from Git repository or local folder"
+
+msgid "支持 GitHub、GitLab、Codeberg / Gitee（支持分支/标签或子目录，如 owner/repo@v1.0.0）或本地目录；仅保存当前版本快照，无 .git 历史。"
+msgstr "Supports GitHub, GitLab, Codeberg / Gitee (branches/tags or subdirectories, e.g. owner/repo@v1.0.0) or local folders; keeps only the active snapshot with no .git history."
+
+msgid "插件商店源"
+msgstr "Plugin Store Sources"
+
+msgid "默认加载官方目录，也可添加提供 plugins.json 的 Git 仓库或 HTTPS 商店目录地址。"
+msgstr "Loads the official catalog by default; you can also add Git repositories or HTTPS URLs serving plugins.json."
+
+msgid "官方源"
+msgstr "Official"
+
+msgid "输入商店仓库（如 owner/repo 或 HTTPS plugins.json）"
+msgstr "Enter store repo (e.g. owner/repo or HTTPS plugins.json URL)"
+
+msgid "添加源"
+msgstr "Add source"
+
+msgid "当前筛选下暂无已安装插件。可切换到「插件商店」一键安装，或展开「手动安装 / 商店源」从 Git 仓库安装。"
+msgstr "No installed plugins match this filter. Switch to Plugin Store for one-click install or expand Manual Install / Sources."
+
+msgid "当前筛选下暂无商店插件。可尝试调整搜索词或点击上方「刷新商店」。"
+msgstr "No store plugins match this filter. Adjust your search query or click Refresh store above."
+
+msgid "Chrome / Edge 本地桥接（独立扩展模式）"
+msgstr "Chrome / Edge Native Bridge (Standalone Mode)"
+
+msgid "桥接已就绪"
+msgstr "Bridge ready"
+
+msgid "未配置"
+msgstr "Not configured"
+
+msgid "配置浏览器 Native Messaging 本地桥接；也可在「插件商店」一键下载本地扩展快照"
+msgstr "Configure browser Native Messaging bridge, or download the local extension snapshot from the Plugin Store"
+
+msgid "1. 从下方 GitHub 仓库或 Releases 下载并解压扩展程序（或切换至「插件商店」直接安装）"
+msgstr "1. Download and extract the extension from the GitHub repo or Releases below (or install directly in Plugin Store)"
+
+msgid "仓库"
+msgstr "Repo"
+

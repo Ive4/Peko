@@ -27,6 +27,7 @@ fn allowed_during_protection(intent: Intent, value: &str) -> bool {
             | Intent::AccentColor
             | Intent::TextScale
             | Intent::TraySpeed
+            | Intent::TraySpeedHideIcon
             | Intent::Language
             | Intent::NodeSort
             | Intent::GroupPagination
@@ -149,6 +150,8 @@ fn allowed_during_protection(intent: Intent, value: &str) -> bool {
             | Intent::BrowserExtensionStatus
             | Intent::BrowserExtensionOpenRepo
             | Intent::PluginFilter
+            | Intent::PluginTab
+            | Intent::PluginSearch
     ) || (intent == Intent::ApplicationRulesRefresh && value != "reapply")
         || (intent == Intent::ClaudeProtection && value == "false")
         || (intent == Intent::PluginAction
@@ -695,6 +698,7 @@ impl App {
                 Message::Action(Action::Accent(color))
             }
             Intent::TraySpeed => Message::TraySpeed(boolean(a)),
+            Intent::TraySpeedHideIcon => Message::TraySpeedHideIcon(boolean(a)),
             Intent::Language => {
                 let Some(preference) = LanguagePreference::from_tag(a) else {
                     return Task::none();
@@ -981,6 +985,19 @@ impl App {
                 };
                 return Task::none();
             }
+            Intent::PluginTab => return self.handle_plugin_tab(a),
+            Intent::PluginSearch => {
+                self.plugins.search = a.into();
+                return Task::none();
+            }
+            Intent::PluginStoreRefresh => return self.refresh_plugin_store(),
+            Intent::PluginStoreSourceInput => {
+                self.plugins.store_source_input = a.into();
+                self.plugins.store_error.clear();
+                return Task::none();
+            }
+            Intent::PluginStoreSourceAdd => return self.add_plugin_store_source(a),
+            Intent::PluginStoreSourceRemove => return self.remove_plugin_store_source(a),
             Intent::PluginAction => return self.handle_plugin_page_action(a, b),
             Intent::PluginSwitchRef => return self.handle_plugin_switch_ref(a, b),
             Intent::Copy => Message::Copy(a.into()),

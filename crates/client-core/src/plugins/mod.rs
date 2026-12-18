@@ -1,9 +1,16 @@
 //! Unified Git-versioned plugin manager across import plugins, browser extensions, and Git packages.
 //! Local storage keeps ONLY the active clean snapshot directory and JSON version metadata (no `.git`).
 
+pub mod catalog;
 pub mod git;
 pub mod store;
 
+pub use catalog::{
+    DEFAULT_PLUGIN_STORE_REPO, DEFAULT_PLUGIN_STORE_SLUG, PLUGIN_STORE_CATALOG_FILE,
+    PluginCatalogEntry, PluginStoreCatalogCache, PluginStoreMeta, PluginStoreSourcesConfig,
+    default_fallback_catalog, fetch_store_catalog_from_source, is_official_store_source,
+    normalize_store_source_input, parse_and_validate_catalog, refresh_plugin_store_catalog,
+};
 pub use git::{
     GitHostKind, GitRefEntry, GitSourceSpec, ParsedGitInput, RemoteGitRefs, ResolvedGitTarget,
     SnapshotStats, VersionTrack, classify_requested_ref, copy_clean_snapshot_dir,
@@ -147,7 +154,29 @@ pub async fn install_plugin_from_source(
     opts: InstallPluginOptions,
     routes: &[Route],
 ) -> Result<ManagedPluginView> {
-    let local_dir = match resolve_install_source_and_track(source, &opts)? {
+    let mut resolved_source = source.trim().to_owned();
+    let mut effective_opts = opts;
+    if resolve_builtin_alias(&resolved_source).is_none()
+        && !resolved_source.contains("://")
+        && !std::path::Path::new(&resolved_source).exists()
+        && !resolved_source.contains('/')
+        && !resolved_source.contains('\\')
+        && let Ok(catalog) = store.load_plugin_store_catalog()
+        && let Some(entry) = catalog
+            .entries
+            .into_iter()
+            .find(|item| item.id.eq_ignore_ascii_case(&resolved_source))
+    {
+        resolved_source = entry.source_spec;
+        if effective_opts.explicit_kind.is_none() {
+            effective_opts.explicit_kind = Some(entry.kind);
+        }
+        if effective_opts.explicit_id.is_none() {
+            effective_opts.explicit_id = Some(entry.id);
+        }
+    }
+
+    let local_dir = match resolve_install_source_and_track(&resolved_source, &effective_opts)? {
         ResolvedInstallSource::Git {
             source: git_source,
             track: initial_track,
@@ -157,7 +186,7 @@ pub async fn install_plugin_from_source(
             let track = if track_is_final {
                 initial_track
             } else {
-                let requested = opts
+                let requested = effective_opts
                     .requested_ref
                     .as_deref()
                     .or(match &initial_track {
@@ -172,10 +201,10 @@ pub async fn install_plugin_from_source(
                 &git_source,
                 &refs,
                 &track,
-                source.trim(),
-                opts.explicit_kind,
-                opts.explicit_id.as_deref(),
-                opts.enable_import_plugin,
+                resolved_source.trim(),
+                effective_opts.explicit_kind,
+                effective_opts.explicit_id.as_deref(),
+                effective_opts.enable_import_plugin,
                 false,
                 routes,
             )
@@ -191,14 +220,14 @@ pub async fn install_plugin_from_source(
     let detected = detect_plugin_package(
         temp.path(),
         None,
-        opts.explicit_kind,
-        opts.explicit_id.as_deref(),
+        effective_opts.explicit_kind,
+        effective_opts.explicit_id.as_deref(),
         None,
     )?;
 
     let installed_dir =
         store.replace_plugin_dir_clean(detected.kind, &detected.id, temp.path(), false)?;
-    if detected.kind == PluginKind::ImportPlugin && opts.enable_import_plugin {
+    if detected.kind == PluginKind::ImportPlugin && effective_opts.enable_import_plugin {
         store.set_import_plugin_enabled(&detected.id, true)?;
     }
 
@@ -977,5 +1006,71 @@ mod tests {
             }
         );
         assert!(!track_is_final2);
+    }
+
+    #[tokio::test]
+    async fn plugin_store_catalog_lists_and_installs_by_catalog_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let data_dir = dir.path().join("data");
+        let store = Store::at(data_dir).unwrap();
+
+        let local_plugin = dir.path().join("sample-tool");
+        fs::create_dir_all(&local_plugin).unwrap();
+        fs::write(
+            local_plugin.join("peko-plugin.json"),
+            br#"{"id":"sample.tool","name":"Sample Tool","version":"0.4.0","description":"Demo tool"}"#,
+        )
+        .unwrap();
+
+        let cache = PluginStoreCatalogCache {
+            version: 1,
+            updated_at: Some(12345),
+            sources: vec![DEFAULT_PLUGIN_STORE_SLUG.to_owned()],
+            entries: vec![PluginCatalogEntry {
+                id: "sample.tool".to_owned(),
+                kind: PluginKind::Generic,
+                name: "示例工具".to_owned(),
+                name_en: "Sample Tool".to_owned(),
+                description: "测试商店条目".to_owned(),
+                description_en: "Sample store entry".to_owned(),
+                author: "Ive4".to_owned(),
+                version: "0.4.0".to_owned(),
+                tags: vec!["tool".to_owned()],
+                repo: None,
+                subdir: Some("sample-tool".to_owned()),
+                git_ref: None,
+                homepage: Some("https://github.com/Ive4/Clash-Plugins".to_owned()),
+                official: true,
+                source_spec: local_plugin.to_string_lossy().into_owned(),
+                store_source: DEFAULT_PLUGIN_STORE_SLUG.to_owned(),
+            }],
+            warnings: Vec::new(),
+        };
+        store.save_plugin_store_catalog(&cache).unwrap();
+
+        let listed = store
+            .list_managed_plugins_with_store(crate::config::Language::SimplifiedChinese)
+            .unwrap();
+        let store_item = listed.iter().find(|p| p.id == "sample.tool").unwrap();
+        assert!(!store_item.installed);
+        assert!(store_item.in_store);
+        assert!(store_item.official);
+        assert_eq!(store_item.author, "Ive4");
+
+        let installed =
+            install_plugin_from_source(&store, "sample.tool", InstallPluginOptions::default(), &[])
+                .await
+                .unwrap();
+        assert_eq!(installed.id, "sample.tool");
+        assert!(installed.installed);
+
+        let after_list = store
+            .list_managed_plugins_with_store(crate::config::Language::English)
+            .unwrap();
+        let installed_view = after_list.iter().find(|p| p.id == "sample.tool").unwrap();
+        assert!(installed_view.installed);
+        assert!(installed_view.in_store);
+        assert!(installed_view.official);
+        assert_eq!(installed_view.catalog_version, "0.4.0");
     }
 }

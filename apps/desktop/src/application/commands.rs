@@ -30,6 +30,7 @@ pub(super) enum Action {
     Accent(AccentColor),
     TextScale(u16),
     TraySpeed(bool),
+    TraySpeedHideIcon(bool),
     SetLanguage(LanguagePreference),
     UpdatePrereleases(bool),
     DnsOverride(bool),
@@ -101,6 +102,7 @@ impl Action {
                 | Self::Accent(_)
                 | Self::TextScale(_)
                 | Self::TraySpeed(_)
+                | Self::TraySpeedHideIcon(_)
                 | Self::SetLanguage(_)
                 | Self::NodeSort(_)
                 | Self::GroupPagination(_)
@@ -498,6 +500,14 @@ pub(super) async fn execute(
             Action::TraySpeed(tray_speed) => {
                 let settings = Settings {
                     tray_speed,
+                    ..engine.settings.clone()
+                };
+                engine.save_settings(settings).await?;
+                Ok(messages::action_tray_display_saved(language).into())
+            }
+            Action::TraySpeedHideIcon(tray_speed_hide_icon) => {
+                let settings = Settings {
+                    tray_speed_hide_icon,
                     ..engine.settings.clone()
                 };
                 engine.save_settings(settings).await?;
@@ -1006,6 +1016,7 @@ mod synchronization_tests {
             Action::Accent(peko_client_core::config::AccentColor::Blue),
             Action::TextScale(125),
             Action::TraySpeed(true),
+            Action::TraySpeedHideIcon(true),
             Action::SetLanguage(LanguagePreference::English),
             Action::NodeSort(proxy_order::NodeSort::Name),
             Action::GroupPagination(true),

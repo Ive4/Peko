@@ -90,7 +90,7 @@ impl<T: Clone> List<T> {
 }
 include!(concat!(env!("OUT_DIR"), "/contract.rs"));
 
-pub const PROTOCOL: u32 = 62;
+pub const PROTOCOL: u32 = 63;
 pub const LIMIT: usize = 8 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Size {
@@ -518,6 +518,8 @@ mod tests {
                 id: "recorded-request".into(),
                 policy: "Proxy group".into(),
                 outbound: "节点 A".into(),
+                process: "/usr/bin/curl".into(),
+                app_name: "curl".into(),
                 ..Default::default()
             }]
             .into(),
@@ -924,6 +926,13 @@ mod tests {
             Intent::PluginFilter,
             Intent::PluginAction,
             Intent::PluginSwitchRef,
+            Intent::TraySpeedHideIcon,
+            Intent::PluginTab,
+            Intent::PluginSearch,
+            Intent::PluginStoreRefresh,
+            Intent::PluginStoreSourceInput,
+            Intent::PluginStoreSourceAdd,
+            Intent::PluginStoreSourceRemove,
         ] {
             let encoded = encode(&UiEvent::Intent {
                 revision: 10,
@@ -973,15 +982,33 @@ mod tests {
             ref_values: vec!["latest".into(), "tag:v1.0.0".into()].into(),
             ref_options: vec!["Auto Latest".into(), "Tag v1.0.0".into()].into(),
             selected_ref_label: "Auto Latest".into(),
+            in_store: true,
+            author: "Ive4".into(),
+            tags: "browser, chrome".into(),
+            store_source: "Ive4/Clash-Plugins".into(),
+            official: true,
+            homepage: "https://github.com/Ive4/Peko-Chrome-Plugin".into(),
+            catalog_version: "1.0.0".into(),
         };
+        data.set_tray_speed_hide_icon(true);
+        data.set_tray_speed_hide_icon_supported(true);
         data.set_scroll_plugins(-42.0);
         data.set_browser_ext_local_path("/tmp/ext".into());
         data.set_browser_ext_version("1.0.0".into());
         data.set_managed_plugins(vec![managed_plugin.clone()].into());
+        data.set_plugins_tab("store".into());
+        data.set_plugins_search("chrome".into());
         data.set_plugins_source_input("Ive4/Peko-Chrome-Plugin".into());
         data.set_plugins_filter("browser_extension".into());
         data.set_plugins_busy(false);
         data.set_plugins_checking(true);
+        data.set_plugins_store_busy(true);
+        data.set_plugins_store_error(String::new().into());
+        data.set_plugins_store_status("Store refreshed".into());
+        data.set_plugins_store_source_input("owner/store".into());
+        data.set_plugins_store_sources(vec!["Ive4/Clash-Plugins".into()].into());
+        data.set_plugins_store_updated_at("12-18 09:30".into());
+        data.set_plugins_store_count(2);
         data.set_plugins_error(String::new().into());
         data.set_plugins_status("Checked".into());
         data.set_plugins_update_count("1".into());
@@ -996,9 +1023,17 @@ mod tests {
         else {
             panic!("wrong packet")
         };
+        assert!(decoded.tray_speed_hide_icon);
+        assert!(decoded.tray_speed_hide_icon_supported);
         assert_eq!(decoded.scroll_plugins, -42.0);
         assert_eq!(decoded.browser_ext_local_path, "/tmp/ext");
         assert_eq!(decoded.browser_ext_version, "1.0.0");
+        assert_eq!(decoded.plugins_tab, "store");
+        assert_eq!(decoded.plugins_search, "chrome");
+        assert!(decoded.plugins_store_busy);
+        assert_eq!(decoded.plugins_store_status, "Store refreshed");
+        assert_eq!(decoded.plugins_store_source_input, "owner/store");
+        assert_eq!(decoded.plugins_store_count, 2);
         assert_eq!(decoded.plugins_source_input, "Ive4/Peko-Chrome-Plugin");
         assert_eq!(decoded.plugins_filter, "browser_extension");
         assert!(decoded.plugins_checking);

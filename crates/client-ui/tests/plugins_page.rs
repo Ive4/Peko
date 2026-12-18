@@ -68,11 +68,20 @@ fn populate_sample_plugins_data(window: &peko_client_ui::AppWindow) {
     let data = window.global::<UiData>();
     data.set_page(13);
     data.set_ready(true);
+    data.set_plugins_tab("store".into());
     data.set_plugins_filter("all".into());
     data.set_plugins_total_count(2);
+    data.set_plugins_store_count(2);
     data.set_plugins_installed_count(2);
     data.set_plugins_update_count("1".into());
     data.set_plugins_source_input("Ive4/Peko-Chrome-Plugin".into());
+    data.set_plugins_store_sources(
+        std::rc::Rc::new(slint::VecModel::from(vec![slint::SharedString::from(
+            "Ive4/Clash-Plugins",
+        )]))
+        .into(),
+    );
+    data.set_plugins_store_updated_at("内置官方目录".into());
     data.set_plugins_managed_items(window);
     let _ = ManagedPluginItem::default();
 }
@@ -131,6 +140,13 @@ impl UiDataExt for peko_client_ui::UiData<'_> {
                     ]))
                     .into(),
                     selected_ref_label: "自动最新（优先稳定标签）".into(),
+                    in_store: true,
+                    author: "Ive4".into(),
+                    tags: "browser · chrome".into(),
+                    store_source: "Ive4/Clash-Plugins".into(),
+                    official: true,
+                    homepage: "https://github.com/Ive4/Peko-Chrome-Plugin".into(),
+                    catalog_version: "1.1.0".into(),
                 },
                 ManagedPluginItem {
                     id: "ive4.nextin".into(),
@@ -168,6 +184,13 @@ impl UiDataExt for peko_client_ui::UiData<'_> {
                     ]))
                     .into(),
                     selected_ref_label: "分支 main".into(),
+                    in_store: true,
+                    author: "Ive4".into(),
+                    tags: "import · subscription".into(),
+                    store_source: "Ive4/Clash-Plugins".into(),
+                    official: true,
+                    homepage: "https://github.com/Ive4/Clash-Plugins/tree/main/nextin".into(),
+                    catalog_version: "0.2.0".into(),
                 },
             ]))
             .into(),
@@ -229,13 +252,18 @@ fn plugins_page_renders_across_sizes_scales_and_dispatches_intents() {
 
         let recorded = targets.borrow();
         for required in [
+            "plugins-header-store-refresh",
             "plugins-header-check-all",
             "plugins-header-update-all",
+            "plugins-tab:store",
+            "plugins-tab:installed",
+            "plugins-drawer-toggle",
             "plugins-install-submit",
+            "plugins-store-source-add",
             "plugins-filter:all",
             "plugins-filter:browser_extension",
             "plugin-update:peko.chrome-extension",
-            "plugin-ref-select:peko.chrome-extension",
+            "plugin-manage:peko.chrome-extension",
         ] {
             let bounds = recorded.get(required).unwrap_or_else(|| {
                 panic!(
@@ -263,7 +291,8 @@ fn plugins_page_renders_across_sizes_scales_and_dispatches_intents() {
     let recorded = targets.borrow().clone();
     click(&adapter, &recorded["plugins-filter:browser_extension"]);
     click(&adapter, &recorded["plugins-install-submit"]);
-    click(&adapter, &recorded["plugin-update:peko.chrome-extension"]);
+    click(&adapter, &recorded["plugins-header-store-refresh"]);
+    click(&adapter, &recorded["plugins-tab:installed"]);
 
     let events = dispatched.borrow();
     assert_eq!(
@@ -280,16 +309,53 @@ fn plugins_page_renders_across_sizes_scales_and_dispatches_intents() {
     );
     assert_eq!(
         events[2],
-        (
-            Intent::PluginAction,
-            "update".to_owned(),
-            "peko.chrome-extension".to_owned()
-        )
+        (Intent::PluginStoreRefresh, String::new(), String::new())
+    );
+    assert_eq!(
+        events[3],
+        (Intent::PluginTab, "installed".to_owned(), String::new())
     );
     drop(events);
 
-    // Enabling Claude protection locks mutations while keeping category filtering responsive.
+    // Switch to installed tab: git version controls and remove action render cleanly and respond to updates.
+    window
+        .global::<UiData>()
+        .set_plugins_tab("installed".into());
+    window
+        .global::<UiData>()
+        .set_plugins_source_input("".into());
     adapter.set_size(slint::PhysicalSize::new(950, 900));
+    advance(&clock, Duration::from_millis(100));
+    targets.borrow_mut().clear();
+    geometry.set_revision(geometry.get_revision().wrapping_add(1));
+    frame(&adapter, 950, 900);
+
+    let installed_recorded = targets.borrow().clone();
+    for required in [
+        "plugin-update:peko.chrome-extension",
+        "plugin-ref-select:peko.chrome-extension",
+        "plugin-remove:peko.chrome-extension",
+    ] {
+        let bounds = installed_recorded.get(required).unwrap_or_else(|| {
+            panic!("missing installed geometry target {required}");
+        });
+        assert!(bounds[1] + bounds[3] <= 900.0, "{required}: {bounds:?}");
+    }
+    dispatched.borrow_mut().clear();
+    click(
+        &adapter,
+        &installed_recorded["plugin-update:peko.chrome-extension"],
+    );
+    assert_eq!(
+        dispatched.borrow().as_slice(),
+        &[(
+            Intent::PluginAction,
+            "update".to_owned(),
+            "peko.chrome-extension".to_owned()
+        )]
+    );
+
+    // Enabling Claude protection locks mutations while keeping category filtering and store tab navigation responsive.
     window.global::<UiData>().set_protected(true);
     advance(&clock, Duration::from_millis(100));
     targets.borrow_mut().clear();
@@ -298,15 +364,9 @@ fn plugins_page_renders_across_sizes_scales_and_dispatches_intents() {
 
     let locked_recorded = targets.borrow().clone();
     let count_before_locked = dispatched.borrow().len();
-    click(&adapter, &locked_recorded["plugins-install-submit"]);
     click(
         &adapter,
         &locked_recorded["plugin-update:peko.chrome-extension"],
-    );
-    assert!(
-        locked_recorded
-            .get("plugin-remove:peko.chrome-extension")
-            .is_some_and(|bounds| bounds[1] + bounds[3] <= 900.0)
     );
     click(
         &adapter,
@@ -315,11 +375,16 @@ fn plugins_page_renders_across_sizes_scales_and_dispatches_intents() {
     assert_eq!(dispatched.borrow().len(), count_before_locked);
 
     click(&adapter, &locked_recorded["plugins-filter:all"]);
+    click(&adapter, &locked_recorded["plugins-tab:store"]);
     let events = dispatched.borrow();
-    assert_eq!(events.len(), count_before_locked + 1);
+    assert_eq!(events.len(), count_before_locked + 2);
     assert_eq!(
         events[count_before_locked],
         (Intent::PluginFilter, "all".to_owned(), String::new())
+    );
+    assert_eq!(
+        events[count_before_locked + 1],
+        (Intent::PluginTab, "store".to_owned(), String::new())
     );
     drop(events);
 

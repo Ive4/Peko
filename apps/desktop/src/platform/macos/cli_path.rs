@@ -197,22 +197,34 @@ mod tests {
         configure(&home, "zsh", Some(&config), &executable)?;
         configure(&home, "zsh", Some(&config), &executable)?;
         assert!(!home.join(".zprofile").exists());
-        let shell = |line: &str| {
+        let shell_with_path = |path: &str, line: &str| {
             Command::new("/bin/sh")
                 .env_clear()
                 .env("HOME", &home)
-                .env("PATH", "/usr/bin:/bin")
+                .env("PATH", path)
                 .env("ZDOTDIR", &config)
                 .args(["-c", line])
                 .output()
         };
+        let shell = |line: &str| shell_with_path("/usr/bin:/bin", line);
         let launched = shell(r#". "$ZDOTDIR/.zprofile"; peko-cli 'argument with spaces'"#)?;
         assert!(launched.status.success(), "{:?}", launched.stderr);
         assert_eq!(launched.stdout, b"argument with spaces\n");
-        let existing =
-            shell(r#"peko-cli() { printf '%s\n' existing; }; . "$ZDOTDIR/.zprofile"; peko-cli"#)?;
+        let existing_bin = root.path().join("existing bin");
+        fs::create_dir(&existing_bin)?;
+        let existing_cli = existing_bin.join("peko-cli");
+        fs::write(&existing_cli, "#!/bin/sh\nprintf '%s\\n' existing\n")?;
+        fs::set_permissions(&existing_cli, fs::Permissions::from_mode(0o755))?;
+        let existing_path = format!("{}:/usr/bin:/bin", existing_bin.display());
+        let existing = shell_with_path(
+            &existing_path,
+            r#". "$ZDOTDIR/.zprofile"; peko-cli; printf '%s\n' "$PATH""#,
+        )?;
         assert!(existing.status.success(), "{:?}", existing.stderr);
-        assert_eq!(existing.stdout, b"existing\n");
+        assert_eq!(
+            existing.stdout,
+            format!("existing\n{existing_path}\n").as_bytes()
+        );
         fs::remove_file(&executable)?;
         let removed = shell(r#". "$ZDOTDIR/.zprofile"; test "$PATH" = /usr/bin:/bin"#)?;
         assert!(removed.status.success(), "{:?}", removed.stderr);

@@ -2309,6 +2309,10 @@ class BuildTests(unittest.TestCase):
                         'win32_error': 32 if kind == 'locked' else 5,
                         'exit_code': 68,
                     }))
+                elif installer == reference:
+                    self.assertTrue((installed/'clash-of-rust.exe').is_file())
+                    self.assertEqual(len(active), 1)
+                    self.assertTrue((installed/active[0][0]).is_file())
                 elif expected_code == 0:
                     if installer == package:
                         self.assertFalse(active, 'Retry must happen after access is restored')

@@ -308,6 +308,25 @@ mod tests {
     use peko_client_core::config::Language;
     use std::sync::Arc;
 
+    fn write_stale_control_endpoint(root: &std::path::Path) -> (PathBuf, Vec<u8>) {
+        let control = root.join("control.json");
+        let bytes = serde_json::to_vec(&serde_json::json!({
+            "protocol": crate::control::PROTOCOL,
+            "port": 65531,
+            "pid": 999_999,
+            "owner": "daemon",
+            "token": "0".repeat(64)
+        }))
+        .unwrap();
+        std::fs::write(&control, &bytes).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&control, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        (control, bytes)
+    }
+
     #[tokio::test]
     async fn nonexistent_data_root_remains_nonexistent() {
         let temporary = tempfile::tempdir().unwrap();
@@ -333,19 +352,7 @@ mod tests {
     async fn stale_control_endpoint_warns_without_deleting_file() {
         let temporary = tempfile::tempdir().unwrap();
         let root = temporary.path();
-        let control = root.join("control.json");
-        std::fs::write(
-            &control,
-            serde_json::to_vec(&serde_json::json!({
-                "protocol": crate::control::PROTOCOL,
-                "port": 65531,
-                "pid": 999_999,
-                "owner": "daemon",
-                "token": "0".repeat(64)
-            }))
-            .unwrap(),
-        )
-        .unwrap();
+        let (control, _) = write_stale_control_endpoint(root);
         let report = run(DoctorContext {
             data_root: root.to_path_buf(),
             explicit_resources: None,
@@ -490,16 +497,7 @@ mod tests {
     async fn fix_dry_run_makes_zero_mutations_and_plans_clean_stale_endpoint() {
         let temporary = tempfile::tempdir().unwrap();
         let root = temporary.path();
-        let control = root.join("control.json");
-        let bytes = serde_json::to_vec(&serde_json::json!({
-            "protocol": crate::control::PROTOCOL,
-            "port": 65531,
-            "pid": 999_999,
-            "owner": "daemon",
-            "token": "0".repeat(64)
-        }))
-        .unwrap();
-        std::fs::write(&control, &bytes).unwrap();
+        let (control, bytes) = write_stale_control_endpoint(root);
 
         let report = fix(
             DoctorContext {
@@ -535,19 +533,7 @@ mod tests {
     async fn fix_cleans_stale_endpoint_and_post_report_passes() {
         let temporary = tempfile::tempdir().unwrap();
         let root = temporary.path();
-        let control = root.join("control.json");
-        std::fs::write(
-            &control,
-            serde_json::to_vec(&serde_json::json!({
-                "protocol": crate::control::PROTOCOL,
-                "port": 65531,
-                "pid": 999_999,
-                "owner": "daemon",
-                "token": "0".repeat(64)
-            }))
-            .unwrap(),
-        )
-        .unwrap();
+        let (control, _) = write_stale_control_endpoint(root);
 
         let result = fix(
             DoctorContext {

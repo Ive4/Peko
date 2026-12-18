@@ -467,10 +467,13 @@ def verify_write_failures(package, installed, payload, execute):
                         'locked-cli': ('cor.exe', 'peko-cli.exe'),
                         'locked-core': ('resources/mihomo.exe', 'resources/meow.exe'),
                     }
-                    if label == 'reference' and name in legacy_targets:
-                        legacy_rel, source_rel = legacy_targets[name]
-                        barrier = installed/legacy_rel
-                        shutil.copyfile(payload/source_rel, barrier)
+                    if label == 'reference':
+                        shutil.copyfile(payload/'peko.exe', installed/'clash-of-rust.exe')
+                        if name in legacy_targets:
+                            legacy_rel, source_rel = legacy_targets[name]
+                            barrier = installed/legacy_rel
+                            if legacy_rel != 'clash-of-rust.exe':
+                                shutil.copyfile(payload/source_rel, barrier)
                     renderer.write_bytes(original+b'installer-rollback-probe')
                     (installer.parent/'installer-failure.json').unlink(missing_ok=True)
                     before = installed_hashes(installed)

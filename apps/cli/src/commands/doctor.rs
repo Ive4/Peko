@@ -236,6 +236,11 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&control, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
         control
     }
 

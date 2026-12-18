@@ -5,7 +5,7 @@ use crate::{
     import_plugins::manifest::is_blocked_local_host,
     network::{Route, request_error},
 };
-use anyhow::{Context, Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -1364,7 +1364,7 @@ async fn git_clone_snapshot_to_dir(
             .env("GIT_TERMINAL_PROMPT", "0")
             .status()
             .await
-            .map_err(|err| anyhow!("未找到系统 git 命令或启动失败：{err}"))?;
+            .map_err(|err| anyhow::anyhow!("未找到系统 git 命令或启动失败：{err}"))?;
         if !init_status.success() {
             errors.push(format!("{}：git init 失败", route.label));
             continue;

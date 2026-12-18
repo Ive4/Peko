@@ -372,6 +372,7 @@ struct TestDelayPayload {
     name: Option<String>,
 }
 
+#[cfg(any(unix, test))]
 const MAX_CALLER_PARENT_HOPS: usize = 4;
 
 fn canonical_browser_name(segment: &str) -> Option<&'static str> {
@@ -411,6 +412,7 @@ fn canonical_browser_name(segment: &str) -> Option<&'static str> {
     }
 }
 
+#[cfg(any(unix, test))]
 fn is_skippable_helper_process(comm: &str) -> bool {
     let leaf = comm
         .trim()
@@ -433,6 +435,7 @@ fn is_skippable_helper_process(comm: &str) -> bool {
         )
 }
 
+#[cfg(any(unix, test))]
 fn classify_browser_comm(comm: &str) -> Option<&'static str> {
     let trimmed = comm.trim();
     if trimmed.is_empty() || is_skippable_helper_process(trimmed) {
@@ -461,7 +464,7 @@ fn parse_proc_stat_ppid(stat: &str) -> Option<u32> {
     fields.next()?.parse::<u32>().ok()
 }
 
-#[cfg(any(unix, test))]
+#[cfg(any(all(unix, not(target_os = "linux")), test))]
 fn parse_ps_ppid_comm(line: &str) -> Option<(u32, String)> {
     let trimmed = line.trim();
     if trimmed.is_empty() {
@@ -473,6 +476,7 @@ fn parse_ps_ppid_comm(line: &str) -> Option<(u32, String)> {
     Some((ppid, comm))
 }
 
+#[cfg(any(unix, test))]
 fn detect_caller_app_with<F>(start_pid: u32, mut lookup: F) -> Option<String>
 where
     F: FnMut(u32) -> Option<(u32, String)>,

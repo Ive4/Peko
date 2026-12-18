@@ -20,6 +20,7 @@
 - [跨平台应用代理设计与实施计划](superpowers/specs/2026-12-07-cross-platform-application-routing-design.md)
 - [FlClashX 功能设计与实施计划](superpowers/specs/2026-12-07-flclashx-feature-adoption.md)
 - [流量统计页面与分项统计设计](superpowers/specs/2026-12-13-traffic-statistics-design.md)
+- [统一路由架构设计（路线 C）](superpowers/specs/2026-12-18-unified-routing-architecture-design.md)
 
 ## 构建、缓存与发布
 

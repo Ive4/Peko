@@ -2437,54 +2437,6 @@ msgstr "Starting"
 msgid "重载中"
 msgstr "Reloading"
 
-msgid "同 IP 协议合并"
-msgstr "Same-IP protocol merge"
-
-msgid "合并同 IP 节点协议"
-msgstr "Merge same-IP protocols"
-
-msgid "保留优先级最高的协议节点，合并同地址兼容协议并自动重定向引用"
-msgstr "Keep the highest-priority protocol for each shared address and redirect references"
-
-msgid "同域名也参与合并"
-msgstr "Include matching domains"
-
-msgid "关闭后仅合并服务器地址为相同纯 IP 的节点"
-msgstr "When off, only nodes with matching raw IP addresses are merged"
-
-msgid "协议优先级"
-msgstr "Protocol priority"
-
-msgid "恢复推荐顺序"
-msgstr "Restore recommended"
-
-msgid "应用顺序"
-msgstr "Apply order"
-
-msgid "同地址存在多个协议时优先保留排在前面的协议；同协议优先保留 Reality、其次 TLS。"
-msgstr "When multiple protocols share an address, earlier protocols win; ties prefer Reality, then TLS."
-
-msgid "置顶"
-msgstr "Top"
-
-msgid "上移"
-msgstr "Move up"
-
-msgid "下移"
-msgstr "Move down"
-
-msgid "当前订阅合并预览"
-msgstr "Active subscription merge preview"
-
-msgid "保留优先级最高的协议并自动重定向策略组和规则引用"
-msgstr "Keep the highest-priority protocol and redirect proxy groups and rules"
-
-msgid "协议优先级与合并预览"
-msgstr "Protocol priority & preview"
-
-msgid "节点合并"
-msgstr "Merge nodes"
-
 msgid "自动切换策略"
 msgstr "Auto-switch policy"
 
@@ -2893,4 +2845,31 @@ msgstr "Git plugins"
 
 msgid "当前筛选下暂无插件。上方输入 Git 仓库地址即可安装，且本地仅保留最新快照文件。"
 msgstr "No plugins match this filter. Enter a Git repository above to install only the active version snapshot."
+
+msgid "拦截"
+msgstr "Reject"
+
+msgid "分流方式"
+msgstr "Routing mode"
+
+msgid "强制出口"
+msgstr "Force outbound"
+
+msgid "{} 条规则"
+msgstr "{} rule(s)"
+
+msgid "忽略订阅直连和拦截规则，全部流量走指定出口"
+msgstr "Bypass subscription direct/reject rules and send all traffic through this outbound"
+
+msgid "保留订阅直连和拦截规则，仅代理流量走指定出口"
+msgstr "Keep subscription direct/reject rules and route only proxy traffic through this outbound"
+
+msgid "应用专属规则"
+msgstr "Per-app exception rules"
+
+msgid "域名 / IP / 端口，如 play.googleapis.com"
+msgstr "Domain, IP, or port (e.g. play.googleapis.com)"
+
+msgid "针对当前网站"
+msgstr "Current host"
 

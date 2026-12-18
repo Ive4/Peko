@@ -707,6 +707,7 @@ impl Engine {
             rules,
             default_target: default_outbound.target,
             default_reject_missing: default_outbound.reject_missing,
+            default_route_mode: default_outbound.route_mode,
             targets: rules::targets_with_context(&raw, lb_groups, &secondary_views)?,
             status,
         })
@@ -815,6 +816,7 @@ impl Engine {
         let next_default = DefaultOutbound {
             target: change.default_target.clone(),
             reject_missing: change.default_reject_missing,
+            route_mode: change.default_route_mode,
         };
         rules::validate_default_outbound(&next_default)?;
         *stage = "canonicalize_path";
@@ -861,6 +863,7 @@ impl Engine {
             rules: change.rules.clone(),
             default_target: normalized_default.target.clone(),
             default_reject_missing: normalized_default.reject_missing,
+            default_route_mode: normalized_default.route_mode,
         };
         let mut settings = self.settings.clone();
         if change.rules.is_empty() {
@@ -908,8 +911,13 @@ impl Engine {
     }
 }
 
-fn same_application_table(left: &str, right: &str) -> Result<bool> {
+pub(super) fn same_application_table(left: &str, right: &str) -> Result<bool> {
     let left = peko_client_core::config::rule_sets::parse_compiled_payload(left)?;
     let right = peko_client_core::config::rule_sets::parse_compiled_payload(right)?;
-    Ok(left["local-application-rules"] == right["local-application-rules"])
+    Ok(
+        left["local-application-rules"] == right["local-application-rules"]
+            && left["sub-rules"] == right["sub-rules"]
+            && left["proxies"] == right["proxies"]
+            && left["proxy-groups"] == right["proxy-groups"],
+    )
 }

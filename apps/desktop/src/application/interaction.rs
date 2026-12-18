@@ -817,9 +817,6 @@ impl App {
                             self.fake_ip_input.clear();
                             self.fake_ip_error.clear();
                             none()
-                        } else if self.same_ip_merge_editor {
-                            self.close_same_ip_merge_editor();
-                            none()
                         } else if self.page == Page::Rules {
                             self.update_rules(rules_view::Event::CloseEditor)
                         } else if self.page == Page::Websites {

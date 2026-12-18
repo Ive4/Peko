@@ -1,7 +1,8 @@
-use crate::application_rules::{Target, TargetKind, targets};
+use crate::application_rules::{RouteMode, Target, TargetKind, targets};
 use crate::config::{Settings, Store, parse_profile, runtime_config};
 use crate::desktop_application_rules::{
-    Ingress, MatchMode, Rule, parent_directory, runtime, runtime_for_ingress, validate,
+    APP_CUSTOM_RULE_KINDS, APP_CUSTOM_RULE_LIMIT, AppCustomRule, Ingress, MatchMode, Rule,
+    parent_directory, referenced_secondary_profiles, runtime, runtime_for_ingress, validate,
 };
 use std::sync::Arc;
 use yaml_serde::Mapping;
@@ -153,6 +154,7 @@ fn outbound_follows_target_identity() {
         .find(|target| target.kind == TargetKind::Group)
         .unwrap();
     let mut rule = binding(TargetKind::Node);
+    rule.route_mode = RouteMode::ForceOutbound;
     rule.target.name = node.name.clone();
     assert!(validate(&[rule.clone()]).is_err());
     rule.target = node.clone();
@@ -234,6 +236,7 @@ fn merged_outbound_names_cannot_rebind_or_shadow_desktop_targets() {
         .unwrap();
     let saved = settings(Rule {
         target: node,
+        route_mode: RouteMode::ForceOutbound,
         ..binding(TargetKind::Node)
     });
     for name in [
@@ -278,6 +281,7 @@ fn declared_global_routes_without_an_extra_hop() {
             let saved = settings(Rule {
                 target: target.clone(),
                 reject_missing,
+                route_mode: RouteMode::ForceOutbound,
                 ..binding(TargetKind::Group)
             });
             let compiled = compile(&source, &saved, true);
@@ -308,6 +312,7 @@ fn leniently_dropped_group_respects_missing_policy_for_direct_names_and_selector
             .unwrap();
         let mut rule = Rule {
             target,
+            route_mode: RouteMode::ForceOutbound,
             ..binding(TargetKind::Group)
         };
         let rejected = compile(&source, &settings(rule.clone()), true);
@@ -358,6 +363,7 @@ fn internal_selectors_preserve_exact_names_and_avoid_subscription_outbounds() {
             .unwrap();
         let saved = settings(Rule {
             target,
+            route_mode: RouteMode::ForceOutbound,
             ..binding(TargetKind::Group)
         });
         let first = compile(&source, &saved, true);
@@ -510,6 +516,8 @@ fn directory_image_and_process_name_modes_compile_for_versioned_paths_and_both_i
         },
         reject_missing: true,
         group: None,
+        route_mode: RouteMode::default(),
+        custom_rules: Vec::new(),
     };
     validate(std::slice::from_ref(&dir_rule)).unwrap();
     let dir_settings = settings(dir_rule.clone());
@@ -555,6 +563,8 @@ fn directory_image_and_process_name_modes_compile_for_versioned_paths_and_both_i
         },
         reject_missing: true,
         group: None,
+        route_mode: RouteMode::default(),
+        custom_rules: Vec::new(),
     };
     validate(std::slice::from_ref(&posix_rule)).unwrap();
     let posix_compiled = compile(SOURCE, &settings(posix_rule), true);
@@ -584,6 +594,8 @@ fn directory_image_and_process_name_modes_compile_for_versioned_paths_and_both_i
         },
         reject_missing: true,
         group: None,
+        route_mode: RouteMode::default(),
+        custom_rules: Vec::new(),
     };
     validate(std::slice::from_ref(&name_rule)).unwrap();
     let name_settings = settings(name_rule);
@@ -641,6 +653,8 @@ fn matching_modes_order_by_specificity_and_honor_narrower_follow_override() {
         },
         reject_missing: true,
         group: None,
+        route_mode: RouteMode::default(),
+        custom_rules: Vec::new(),
     };
     let shallow_dir = Rule {
         image_path: r"C:\Tools\codex\v2\codex.exe".into(),
@@ -652,6 +666,8 @@ fn matching_modes_order_by_specificity_and_honor_narrower_follow_override() {
         },
         reject_missing: true,
         group: None,
+        route_mode: RouteMode::default(),
+        custom_rules: Vec::new(),
     };
     let deep_dir = Rule {
         image_path: r"C:\Tools\codex\canary\v3\codex.exe".into(),
@@ -663,6 +679,8 @@ fn matching_modes_order_by_specificity_and_honor_narrower_follow_override() {
         },
         reject_missing: true,
         group: None,
+        route_mode: RouteMode::default(),
+        custom_rules: Vec::new(),
     };
     let exact_follow = Rule::exact(
         r"C:\Tools\codex\canary\pinned\codex.exe",
@@ -752,6 +770,8 @@ fn match_mode_validation_parent_directory_and_legacy_json_compatibility() {
         target: Target::default(),
         reject_missing: true,
         group: None,
+        route_mode: RouteMode::default(),
+        custom_rules: Vec::new(),
     };
     assert!(validate(&[missing_dir]).is_err());
 
@@ -763,6 +783,8 @@ fn match_mode_validation_parent_directory_and_legacy_json_compatibility() {
             target: Target::default(),
             reject_missing: true,
             group: None,
+            route_mode: RouteMode::default(),
+            custom_rules: Vec::new(),
         };
         assert!(
             validate(&[rule]).is_err(),
@@ -777,6 +799,8 @@ fn match_mode_validation_parent_directory_and_legacy_json_compatibility() {
         target: Target::default(),
         reject_missing: true,
         group: None,
+        route_mode: RouteMode::default(),
+        custom_rules: Vec::new(),
     };
     let dup_name_b = Rule {
         image_path: r"D:\Tools\v2\CODEX.EXE".into(),
@@ -785,6 +809,8 @@ fn match_mode_validation_parent_directory_and_legacy_json_compatibility() {
         target: Target::default(),
         reject_missing: true,
         group: None,
+        route_mode: RouteMode::default(),
+        custom_rules: Vec::new(),
     };
     assert!(validate(&[dup_name_a, dup_name_b]).is_err());
 
@@ -795,6 +821,8 @@ fn match_mode_validation_parent_directory_and_legacy_json_compatibility() {
         target: Target::default(),
         reject_missing: true,
         group: None,
+        route_mode: RouteMode::default(),
+        custom_rules: Vec::new(),
     };
     let dup_dir_b = Rule {
         image_path: r"C:\Tools\codex\v2\Codex.exe".into(),
@@ -803,6 +831,8 @@ fn match_mode_validation_parent_directory_and_legacy_json_compatibility() {
         target: Target::default(),
         reject_missing: true,
         group: None,
+        route_mode: RouteMode::default(),
+        custom_rules: Vec::new(),
     };
     assert!(validate(&[dup_dir_a, dup_dir_b]).is_err());
 }
@@ -833,6 +863,7 @@ fn default_outbound_and_explicit_follow_pass() {
                 ..Default::default()
             },
             reject_missing: true,
+            route_mode: RouteMode::ForceOutbound,
         },
     );
 
@@ -877,11 +908,10 @@ fn custom_load_balance_group_target_validates_and_compiles() {
         .insert(PROFILE.into(), vec![lb_group]);
     settings.desktop_application_rules.insert(
         PROFILE.into(),
-        std::sync::Arc::new(vec![Rule::exact(
-            r"C:\Apps\lb.exe",
-            lb_target.clone(),
-            true,
-        )]),
+        std::sync::Arc::new(vec![Rule {
+            route_mode: RouteMode::ForceOutbound,
+            ..Rule::exact(r"C:\Apps\lb.exe", lb_target.clone(), true)
+        }]),
     );
     let payload = crate::config::runtime_config(raw, &settings).unwrap();
     let compiled = runtime_for_ingress(raw, &payload, &settings, PROFILE, Ingress::Tun).unwrap();
@@ -1022,7 +1052,10 @@ rules:
         PROFILE.into(),
         std::sync::Arc::new(vec![
             Rule::exact(r"C:\Apps\work.exe", profile_target.clone(), true),
-            Rule::exact(r"C:\Apps\node.exe", sec_node.clone(), true),
+            Rule {
+                route_mode: RouteMode::ForceOutbound,
+                ..Rule::exact(r"C:\Apps\node.exe", sec_node.clone(), true)
+            },
             Rule::exact(
                 r"C:\Apps\missing.exe",
                 Target {
@@ -1039,6 +1072,7 @@ rules:
         DefaultOutbound {
             target: profile_target,
             reject_missing: true,
+            ..Default::default()
         },
     );
     let payload = crate::config::runtime_config(primary, &settings).unwrap();
@@ -1238,6 +1272,7 @@ fn global_scope_rules_and_default_outbound_apply_across_profile_switches() {
                 ..Default::default()
             },
             reject_missing: true,
+            ..Default::default()
         },
     );
     settings.desktop_application_default_outbound.insert(
@@ -1248,6 +1283,7 @@ fn global_scope_rules_and_default_outbound_apply_across_profile_switches() {
                 ..Default::default()
             },
             reject_missing: true,
+            ..Default::default()
         },
     );
 
@@ -1436,6 +1472,8 @@ fn process_name_matches_macos_app_bundle_executables_and_helpers() {
         },
         reject_missing: true,
         group: None,
+        route_mode: RouteMode::default(),
+        custom_rules: Vec::new(),
     };
     let follow_helper = Rule::exact(
         "/Applications/iMe.app/Contents/MacOS/Telegram",
@@ -1493,4 +1531,653 @@ fn process_name_matches_macos_app_bundle_executables_and_helpers() {
     ] {
         assert!(!re.is_match(unmatched), "unexpected match: {unmatched}");
     }
+}
+
+#[test]
+fn route_mode_defaults_follow_rules_rewrites_proxies_and_deduplicates_blocks() {
+    use crate::desktop_application_rules::supports_route_mode;
+
+    assert_eq!(RouteMode::default(), RouteMode::FollowRules);
+    assert_eq!(
+        RouteMode::ALL,
+        [RouteMode::FollowRules, RouteMode::ForceOutbound]
+    );
+    assert_eq!(RouteMode::from_index(0), Some(RouteMode::FollowRules));
+    assert_eq!(RouteMode::from_index(1), Some(RouteMode::ForceOutbound));
+    assert_eq!(RouteMode::from_index(2), None);
+    assert_eq!(RouteMode::FollowRules.index(), 0);
+    assert_eq!(RouteMode::ForceOutbound.index(), 1);
+    assert!(RouteMode::FollowRules.is_default());
+    assert!(!RouteMode::ForceOutbound.is_default());
+
+    assert!(supports_route_mode(&TargetKind::Node));
+    assert!(supports_route_mode(&TargetKind::Group));
+    assert!(supports_route_mode(&TargetKind::LoadBalanceGroup));
+    assert!(!supports_route_mode(&TargetKind::Direct));
+    assert!(!supports_route_mode(&TargetKind::Reject));
+    assert!(!supports_route_mode(&TargetKind::Follow));
+    assert!(!supports_route_mode(&TargetKind::Profile));
+
+    let raw = r#"
+proxies:
+  - {name: LeafA, type: socks5, server: 10.0.0.1, port: 1080}
+proxy-groups:
+  - {name: Proxy, type: select, proxies: [LeafA, DIRECT]}
+  - {name: AutoAll, type: url-test, include-all: true, url: "http://example.com", interval: 300}
+  - {name: ExistingExcl, type: select, include-all-proxies: true, exclude-filter: "Traffic"}
+  - {name: RelayAll, type: relay, include-all: true}
+sub-rules:
+  sub_blk:
+    - DOMAIN,inner.direct,DIRECT
+    - DOMAIN,inner.proxy,Proxy
+rules:
+  - GEOSITE,category-ads-all,REJECT
+  - GEOSITE,cn,DIRECT
+  - IP-CIDR,192.168.0.0/16,Proxy,no-resolve,src
+  - AND,((DOMAIN,and.test),(DST-PORT,443)),Proxy
+  - DOMAIN-REGEX,^api[0-9]{1,3}\.example$,Proxy
+  - SUB-RULE,(DOMAIN-SUFFIX,corp.internal),sub_blk
+  - MATCH,Proxy
+"#;
+    let leaf_target = targets(raw)
+        .unwrap()
+        .into_iter()
+        .find(|t| t.kind == TargetKind::Node && t.name == "LeafA")
+        .unwrap();
+
+    // Two distinct apps share the same FollowRules target -> deduplicated into one rematch block.
+    let mut cfg = Settings::default();
+    cfg.desktop_application_rules.insert(
+        PROFILE.into(),
+        Arc::new(vec![
+            Rule::exact(r"C:\Apps\app1.exe", leaf_target.clone(), true),
+            Rule::exact(r"C:\Apps\app2.exe", leaf_target.clone(), true),
+        ]),
+    );
+    let compiled = compile(raw, &cfg, true);
+    let routes: Vec<&str> = compiled[RULES]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(routes.len(), 4);
+    let entry1 = routes[0].rsplit_once(',').unwrap().1;
+    let entry2 = routes[2].rsplit_once(',').unwrap().1;
+    assert_eq!(
+        entry1, entry2,
+        "identical FollowRules blocks must share one rematch entry"
+    );
+    assert!(entry1.starts_with("peko-app-") && entry1.ends_with("-entry"));
+    assert_eq!(routes[1].rsplit_once(',').unwrap().1, "REJECT");
+
+    let rematch_proxies: Vec<_> = compiled["proxies"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .filter(|p| p["type"].as_str() == Some("rematch"))
+        .collect();
+    assert_eq!(rematch_proxies.len(), 1);
+    assert_eq!(rematch_proxies[0]["name"].as_str(), Some(entry1));
+    assert_eq!(rematch_proxies[0]["reject-missing"].as_bool(), Some(true));
+    let sub_name = rematch_proxies[0]["target-sub-rule"].as_str().unwrap();
+
+    let sub_lines: Vec<&str> = compiled["sub-rules"][sub_name]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(sub_lines[0], "GEOSITE,category-ads-all,REJECT");
+    assert_eq!(sub_lines[1], "GEOSITE,cn,DIRECT");
+    assert_eq!(sub_lines[2], "IP-CIDR,192.168.0.0/16,LeafA,no-resolve,src");
+    assert_eq!(sub_lines[3], "AND,((DOMAIN,and.test),(DST-PORT,443)),LeafA");
+    assert_eq!(sub_lines[4], r"DOMAIN-REGEX,^api[0-9]{1,3}\.example$,LeafA");
+    assert!(sub_lines[5].starts_with("SUB-RULE,(DOMAIN-SUFFIX,corp.internal),peko-app-sub-"));
+    assert_eq!(sub_lines[6], "MATCH,LeafA");
+
+    let cloned_sub_name = sub_lines[5].rsplit_once(',').unwrap().1;
+    let cloned_sub: Vec<&str> = compiled["sub-rules"][cloned_sub_name]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(
+        cloned_sub,
+        ["DOMAIN,inner.direct,DIRECT", "DOMAIN,inner.proxy,LeafA"]
+    );
+
+    // include-all / include-all-proxies non-relay groups exclude ^peko-app-; relay is untouched.
+    let pg = compiled["proxy-groups"].as_sequence().unwrap();
+    let auto_all = pg
+        .iter()
+        .find(|g| g["name"].as_str() == Some("AutoAll"))
+        .unwrap();
+    assert_eq!(auto_all["exclude-filter"].as_str(), Some("^peko-app-"));
+    let existing_excl = pg
+        .iter()
+        .find(|g| g["name"].as_str() == Some("ExistingExcl"))
+        .unwrap();
+    assert_eq!(
+        existing_excl["exclude-filter"].as_str(),
+        Some("(?:Traffic)|^peko-app-")
+    );
+    let relay_all = pg
+        .iter()
+        .find(|g| g["name"].as_str() == Some("RelayAll"))
+        .unwrap();
+    // `runtime_config` sets `include-all-proxies: true` when `include-all: true`, so `RelayAll` also gets `^peko-app-`.
+    assert_eq!(relay_all["exclude-filter"].as_str(), Some("^peko-app-"));
+
+    // Without `runtime_config`'s `include-all-proxies` expansion, `type: relay` + `include-all: true` stays untouched.
+    let direct_compiled =
+        parse_profile(&runtime_for_ingress(raw, raw, &cfg, PROFILE, Ingress::Tun).unwrap())
+            .unwrap();
+    let direct_pg = direct_compiled["proxy-groups"].as_sequence().unwrap();
+    let direct_relay = direct_pg
+        .iter()
+        .find(|g| g["name"].as_str() == Some("RelayAll"))
+        .unwrap();
+    assert!(direct_relay.get("exclude-filter").is_none());
+
+    // With udp=false, rewritten proxy rules get UDP reject guards while DIRECT rules stay open.
+    cfg.udp = false;
+    let udp_off = compile(raw, &cfg, true);
+    let udp_entry = udp_off[RULES][0]
+        .as_str()
+        .unwrap()
+        .rsplit_once(',')
+        .unwrap()
+        .1;
+    let udp_sub = udp_off["proxies"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .find(|p| p["name"].as_str() == Some(udp_entry))
+        .unwrap()["target-sub-rule"]
+        .as_str()
+        .unwrap();
+    let udp_lines: Vec<&str> = udp_off["sub-rules"][udp_sub]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(
+        udp_lines,
+        vec![
+            "GEOSITE,category-ads-all,REJECT",
+            "GEOSITE,cn,DIRECT",
+            "AND,((NETWORK,UDP),(IP-CIDR,192.168.0.0/16,no-resolve,src)),REJECT",
+            "IP-CIDR,192.168.0.0/16,LeafA,no-resolve,src",
+            "AND,((NETWORK,UDP),(AND,((DOMAIN,and.test),(DST-PORT,443)))),REJECT",
+            "AND,((DOMAIN,and.test),(DST-PORT,443)),LeafA",
+            r"AND,((NETWORK,UDP),(DOMAIN-REGEX,^api[0-9]{1,3}\.example$)),REJECT",
+            r"DOMAIN-REGEX,^api[0-9]{1,3}\.example$,LeafA",
+            &format!("SUB-RULE,(DOMAIN-SUFFIX,corp.internal),{cloned_sub_name}"),
+            "NETWORK,UDP,REJECT",
+            "MATCH,LeafA",
+        ]
+    );
+}
+
+#[test]
+fn follow_rules_appends_trailing_match_when_base_rules_has_no_match() {
+    let raw = "proxies:\n  - {name: Leaf, type: socks5, server: 10.0.0.1, port: 1080}\nrules:\n  - DOMAIN,direct.test,DIRECT\n";
+    let leaf = targets(raw)
+        .unwrap()
+        .into_iter()
+        .find(|t| t.kind == TargetKind::Node)
+        .unwrap();
+    let mut cfg = settings(Rule::exact(r"C:\Apps\nomatch.exe", leaf, true));
+    cfg.udp = false;
+    let compiled = compile(raw, &cfg, true);
+    let entry = route(&compiled).rsplit_once(',').unwrap().1;
+    let sub_name = compiled["proxies"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .find(|p| p["name"].as_str() == Some(entry))
+        .unwrap()["target-sub-rule"]
+        .as_str()
+        .unwrap();
+    let sub_lines: Vec<&str> = compiled["sub-rules"][sub_name]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(
+        sub_lines,
+        vec![
+            "DOMAIN,direct.test,DIRECT",
+            "NETWORK,UDP,REJECT",
+            "MATCH,Leaf"
+        ]
+    );
+}
+
+#[test]
+fn force_outbound_without_custom_rules_emits_directly_without_sub_rules() {
+    let leaf = targets(SOURCE)
+        .unwrap()
+        .into_iter()
+        .find(|t| t.kind == TargetKind::Node)
+        .unwrap();
+    let mut rule = Rule::exact(r"C:\Apps\direct_emit.exe", leaf, true);
+    rule.route_mode = RouteMode::ForceOutbound;
+    let compiled = compile(SOURCE, &settings(rule), true);
+    assert!(route(&compiled).ends_with(",Original"));
+    assert!(!compiled.contains_key("sub-rules"));
+    assert!(
+        !compiled["proxies"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .any(|p| p["type"].as_str() == Some("rematch"))
+    );
+}
+
+#[test]
+fn app_custom_rule_validation_and_group_consistency() {
+    let valid_node = targets(SOURCE)
+        .unwrap()
+        .into_iter()
+        .find(|t| t.kind == TargetKind::Node)
+        .unwrap();
+    let custom = |kind: &str, value: &str, target: Target| AppCustomRule {
+        kind: kind.into(),
+        value: value.into(),
+        target,
+        reject_missing: true,
+    };
+
+    // All 9 supported kinds normalize cleanly.
+    let mut rule = Rule::exact(
+        r"C:\Apps\custom.exe",
+        Target {
+            kind: TargetKind::Direct,
+            ..Default::default()
+        },
+        true,
+    );
+    rule.custom_rules = APP_CUSTOM_RULE_KINDS
+        .iter()
+        .map(|k| {
+            custom(
+                &format!(" {} ", k.to_ascii_lowercase()),
+                " example.test ",
+                Target {
+                    kind: TargetKind::Reject,
+                    ..Default::default()
+                },
+            )
+        })
+        .collect();
+    validate(std::slice::from_ref(&rule)).unwrap();
+
+    // Limit check: 64 ok, 65 fails.
+    rule.custom_rules = (0..APP_CUSTOM_RULE_LIMIT)
+        .map(|i| custom("DOMAIN", &format!("d{i}.example"), valid_node.clone()))
+        .collect();
+    validate(std::slice::from_ref(&rule)).unwrap();
+    rule.custom_rules
+        .push(custom("DOMAIN", "extra.example", valid_node.clone()));
+    assert!(validate(std::slice::from_ref(&rule)).is_err());
+
+    // Invalid kinds, empty/oversized/control/comma values, and invalid targets fail.
+    for bad in [
+        custom("MATCH", "DIRECT", Target::default()),
+        custom("PROCESS-NAME", "foo.exe", Target::default()),
+        custom("DOMAIN", "", Target::default()),
+        custom("DOMAIN", "   ", Target::default()),
+        custom("DOMAIN", &"a".repeat(513), Target::default()),
+        custom("DOMAIN", "bad\nline", Target::default()),
+        custom("DOMAIN-REGEX", "a{1,3}", Target::default()),
+        custom(
+            "DOMAIN",
+            "ok.example",
+            Target {
+                kind: TargetKind::Node,
+                name: "NodeNoFp".into(),
+                ..Default::default()
+            },
+        ),
+        custom(
+            "DOMAIN",
+            "ok.example",
+            Target {
+                kind: TargetKind::Node,
+                name: "ProvNode".into(),
+                provider: "feed".into(),
+                ..Default::default()
+            },
+        ),
+    ] {
+        let mut r = Rule::exact(r"C:\Apps\bad.exe", Target::default(), true);
+        r.custom_rules = vec![bad];
+        assert!(validate(&[r]).is_err());
+    }
+
+    // Group consistency includes route_mode, while custom_rules stays per-app.
+    let label = crate::application_rules::groups::Label {
+        id: "grp-1".into(),
+        name: "My Group".into(),
+    };
+    let mut g1 = Rule::exact(r"C:\Apps\g1.exe", valid_node.clone(), true);
+    g1.group = Some(label.clone());
+    g1.custom_rules = vec![custom(
+        "DOMAIN",
+        "one.test",
+        Target {
+            kind: TargetKind::Direct,
+            ..Default::default()
+        },
+    )];
+    let mut g2 = Rule::exact(r"C:\Apps\g2.exe", valid_node, true);
+    g2.group = Some(label);
+    g2.custom_rules = vec![custom(
+        "DOMAIN",
+        "two.test",
+        Target {
+            kind: TargetKind::Reject,
+            ..Default::default()
+        },
+    )];
+    validate(&[g1.clone(), g2.clone()]).unwrap();
+
+    g2.route_mode = RouteMode::ForceOutbound;
+    assert!(validate(&[g1, g2]).is_err());
+}
+
+#[test]
+fn app_custom_rules_compile_across_targets_follow_entry_and_secondary_profiles() {
+    use crate::config::multi_subscription::SecondaryProfile;
+    use crate::desktop_application_rules::runtime_for_ingress_with_context;
+
+    const SEC_ID: &str = "22345678-1234-4234-8234-123456789abc";
+    let primary = r#"
+proxies:
+  - {name: Leaf, type: socks5, server: 10.0.0.1, port: 1080}
+proxy-groups:
+  - {name: Proxy, type: select, proxies: [Leaf, DIRECT]}
+  - {name: AllGroup, type: select, include-all: true}
+rules:
+  - GEOSITE,cn,DIRECT
+  - MATCH,Proxy
+"#;
+    let secondary = r#"
+proxies:
+  - {name: SecNode, type: socks5, server: 10.0.0.2, port: 1081}
+rules:
+  - MATCH,SecNode
+"#;
+    let sec = SecondaryProfile {
+        id: SEC_ID,
+        name: "SecSub",
+        raw: secondary,
+    };
+
+    let leaf = targets(primary)
+        .unwrap()
+        .into_iter()
+        .find(|t| t.kind == TargetKind::Node && t.name == "Leaf")
+        .unwrap();
+    let missing_node = Target {
+        kind: TargetKind::Node,
+        name: "Gone".into(),
+        fingerprint: "0".repeat(64),
+        ..Default::default()
+    };
+
+    // 1. Follow main target + custom rules including Follow -> peko-app-main-entry & secondary Profile ref.
+    let mut app_follow = Rule::exact(r"C:\Apps\cursor.exe", Target::default(), true);
+    app_follow.custom_rules = vec![
+        AppCustomRule {
+            kind: "ip-cidr".into(),
+            value: " 10.10.0.0/16 ".into(),
+            target: Target {
+                kind: TargetKind::Direct,
+                ..Default::default()
+            },
+            reject_missing: true,
+        },
+        AppCustomRule {
+            kind: "geoip".into(),
+            value: "CN".into(),
+            target: Target::default(), // Follow -> lazy peko-app-main-entry
+            reject_missing: true,
+        },
+        AppCustomRule {
+            kind: "domain-suffix".into(),
+            value: "work.internal".into(),
+            target: Target {
+                kind: TargetKind::Profile,
+                name: "SecSub".into(),
+                profile_id: SEC_ID.into(),
+                ..Default::default()
+            },
+            reject_missing: true,
+        },
+        AppCustomRule {
+            kind: "domain".into(),
+            value: "skipped.test".into(),
+            target: missing_node.clone(),
+            reject_missing: false,
+        },
+        AppCustomRule {
+            kind: "dst-port".into(),
+            value: "8443".into(),
+            target: missing_node.clone(),
+            reject_missing: true,
+        },
+    ];
+
+    // 2. ForceOutbound main target + Follow exception rule + udp=false.
+    let mut app_force = Rule::exact(r"C:\Apps\forced.exe", leaf.clone(), true);
+    app_force.route_mode = RouteMode::ForceOutbound;
+    app_force.custom_rules = vec![
+        AppCustomRule {
+            kind: "domain-keyword".into(),
+            value: "openai".into(),
+            target: leaf,
+            reject_missing: true,
+        },
+        AppCustomRule {
+            kind: "geosite".into(),
+            value: "cn".into(),
+            target: Target::default(),
+            reject_missing: true,
+        },
+    ];
+
+    // 3. Missing main target with reject_missing=false falls back to verbatim base_rules after custom_rules.
+    let mut app_missing_open = Rule::exact(r"C:\Apps\open_missing.exe", missing_node, false);
+    app_missing_open.custom_rules = vec![AppCustomRule {
+        kind: "domain".into(),
+        value: "override.test".into(),
+        target: Target {
+            kind: TargetKind::Reject,
+            ..Default::default()
+        },
+        reject_missing: true,
+    }];
+
+    // referenced_secondary_profiles must collect SEC_ID from custom_rules even when main target is Follow.
+    let refs = referenced_secondary_profiles(std::slice::from_ref(&app_follow), None, PROFILE);
+    assert!(refs.contains(SEC_ID));
+
+    let mut cfg = Settings {
+        udp: false,
+        ..Default::default()
+    };
+    cfg.desktop_application_rules.insert(
+        PROFILE.into(),
+        Arc::new(vec![app_follow, app_force, app_missing_open]),
+    );
+    let payload = runtime_config(primary, &cfg).unwrap();
+    let compiled = parse_profile(
+        &runtime_for_ingress_with_context(primary, &payload, &cfg, PROFILE, Ingress::Tun, &[sec])
+            .unwrap(),
+    )
+    .unwrap();
+
+    // AllGroup must exclude both ^peko-sub- and ^peko-app-.
+    let all_group = compiled["proxy-groups"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .find(|g| g["name"].as_str() == Some("AllGroup"))
+        .unwrap();
+    assert_eq!(
+        all_group["exclude-filter"].as_str(),
+        Some("(?:^peko-sub-)|^peko-app-")
+    );
+
+    // Single peko-app-main-entry pointing to peko-app-main-rules with verbatim base_rules.
+    let proxies = compiled["proxies"].as_sequence().unwrap();
+    let main_proxies: Vec<_> = proxies
+        .iter()
+        .filter(|p| p["name"].as_str() == Some("peko-app-main-entry"))
+        .collect();
+    assert_eq!(main_proxies.len(), 1);
+    assert_eq!(
+        main_proxies[0]["target-sub-rule"].as_str(),
+        Some("peko-app-main-rules")
+    );
+    assert_eq!(main_proxies[0]["reject-missing"].as_bool(), Some(true));
+    assert_eq!(
+        compiled["sub-rules"]["peko-app-main-rules"],
+        yaml_serde::to_value(["GEOSITE,cn,DIRECT", "MATCH,Proxy"]).unwrap()
+    );
+
+    let sub_entry = proxies
+        .iter()
+        .find(|p| {
+            p["name"]
+                .as_str()
+                .is_some_and(|n| n.starts_with("peko-sub-") && n.ends_with("-entry"))
+        })
+        .unwrap()["name"]
+        .as_str()
+        .unwrap();
+
+    let routes: Vec<&str> = compiled[RULES]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    let find_sub = |needle: &str| -> Vec<&str> {
+        let entry = routes
+            .iter()
+            .find(|r| r.contains(needle) && !r.ends_with(",REJECT"))
+            .unwrap()
+            .rsplit_once(',')
+            .unwrap()
+            .1;
+        let sub_name = proxies
+            .iter()
+            .find(|p| p["name"].as_str() == Some(entry))
+            .unwrap()["target-sub-rule"]
+            .as_str()
+            .unwrap();
+        compiled["sub-rules"][sub_name]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect()
+    };
+
+    assert_eq!(
+        find_sub("cursor\\.exe"),
+        vec![
+            "IP-CIDR,10.10.0.0/16,DIRECT,no-resolve",
+            "GEOIP,CN,peko-app-main-entry,no-resolve",
+            &format!("DOMAIN-SUFFIX,work.internal,{sub_entry}"),
+            "DST-PORT,8443,REJECT",
+            "GEOSITE,cn,DIRECT",
+            "MATCH,Proxy",
+        ]
+    );
+    assert_eq!(
+        find_sub("forced\\.exe"),
+        vec![
+            "AND,((NETWORK,UDP),(DOMAIN-KEYWORD,openai)),REJECT",
+            "DOMAIN-KEYWORD,openai,Leaf",
+            "GEOSITE,cn,peko-app-main-entry",
+            "NETWORK,UDP,REJECT",
+            "MATCH,Leaf",
+        ]
+    );
+    assert_eq!(
+        find_sub("open_missing\\.exe"),
+        vec![
+            "DOMAIN,override.test,REJECT",
+            "GEOSITE,cn,DIRECT",
+            "MATCH,Proxy",
+        ]
+    );
+}
+
+#[test]
+fn default_outbound_follow_rules_rewrites_proxy_and_respects_explicit_follow_pass() {
+    use crate::desktop_application_rules::DefaultOutbound;
+
+    let raw = "proxies:\n  - {name: Leaf, type: socks5, server: 10.0.0.1, port: 1080}\nproxy-groups:\n  - {name: Proxy, type: select, proxies: [Leaf, DIRECT]}\nrules:\n  - GEOSITE,cn,DIRECT\n  - MATCH,Proxy\n";
+    let leaf = targets(raw)
+        .unwrap()
+        .into_iter()
+        .find(|t| t.kind == TargetKind::Node)
+        .unwrap();
+
+    let mut cfg = Settings::default();
+    cfg.desktop_application_rules.insert(
+        PROFILE.into(),
+        Arc::new(vec![Rule::exact(
+            r"C:\Apps\follow.exe",
+            Target::default(),
+            true,
+        )]),
+    );
+    cfg.desktop_application_default_outbound.insert(
+        PROFILE.into(),
+        DefaultOutbound {
+            target: leaf,
+            reject_missing: true,
+            route_mode: RouteMode::FollowRules,
+        },
+    );
+    assert!(!cfg.desktop_application_default_outbound[PROFILE].is_default());
+
+    let compiled = compile(raw, &cfg, true);
+    let routes: Vec<&str> = compiled[RULES]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(routes.len(), 3);
+    assert!(routes[0].contains("follow\\.exe") && routes[0].ends_with(",PASS"));
+    assert!(routes[1].starts_with("IN-TYPE,TUN,peko-app-") && routes[1].ends_with("-entry"));
+    assert_eq!(routes[2], "IN-TYPE,TUN,REJECT");
+
+    let entry = routes[1].rsplit_once(',').unwrap().1;
+    let sub_name = compiled["proxies"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .find(|p| p["name"].as_str() == Some(entry))
+        .unwrap()["target-sub-rule"]
+        .as_str()
+        .unwrap();
+    let sub_lines: Vec<&str> = compiled["sub-rules"][sub_name]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(sub_lines, vec!["GEOSITE,cn,DIRECT", "MATCH,Leaf"]);
 }

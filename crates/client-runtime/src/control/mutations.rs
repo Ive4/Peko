@@ -57,13 +57,7 @@ pub(super) fn setting(settings: &Settings, key: &str, value: Value) -> Result<Se
         "该设置不能直接修改；订阅、规则、模式和保护请使用对应命令"
     );
     let mut next = serde_json::to_value(settings)?;
-    let value = if key == "merge_same_ip_protocol_priority"
-        && let Some(raw) = value.as_str()
-    {
-        serde_json::to_value(crate::config::same_ip_merge::parse_protocol_priority_input(
-            raw,
-        ))?
-    } else if key == "auto_switch_policy"
+    let value = if key == "auto_switch_policy"
         && let Some(raw) = value.as_str()
         && let Some(policy) = crate::config::AutoSwitchPolicy::parse(raw)
     {
@@ -422,68 +416,6 @@ mod tests {
             .is_err()
         );
         assert_eq!(draft, before);
-    }
-
-    #[test]
-    fn same_ip_merge_settings_accept_arrays_comma_strings_and_recommended_reset() {
-        let settings = Settings::default();
-        let enabled = setting(
-            &settings,
-            "merge_same_ip_protocols",
-            serde_json::json!(true),
-        )
-        .unwrap();
-        assert!(enabled.merge_same_ip_protocols);
-
-        let domains = setting(
-            &enabled,
-            "merge_same_ip_match_domains",
-            serde_json::json!(false),
-        )
-        .unwrap();
-        assert!(!domains.merge_same_ip_match_domains);
-
-        let comma = setting(
-            &domains,
-            "merge_same_ip_protocol_priority",
-            serde_json::json!("hy2, shadowsocks, vless"),
-        )
-        .unwrap();
-        assert_eq!(
-            comma.merge_same_ip_protocol_priority,
-            vec!["hysteria2", "ss", "vless"]
-        );
-
-        let reset = setting(
-            &comma,
-            "merge_same_ip_protocol_priority",
-            serde_json::json!("recommended"),
-        )
-        .unwrap();
-        assert_eq!(
-            reset.merge_same_ip_protocol_priority,
-            crate::config::same_ip_merge::recommended_protocol_priority()
-        );
-
-        let empty_reset = setting(
-            &comma,
-            "merge_same_ip_protocol_priority",
-            serde_json::json!([]),
-        )
-        .unwrap();
-        assert_eq!(
-            empty_reset.merge_same_ip_protocol_priority,
-            crate::config::same_ip_merge::recommended_protocol_priority()
-        );
-
-        assert!(
-            setting(
-                &settings,
-                "merge_same_ip_protocol_priority",
-                serde_json::json!(["bad proto"]),
-            )
-            .is_err()
-        );
     }
 
     #[test]

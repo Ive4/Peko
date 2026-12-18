@@ -65,6 +65,7 @@ fn desktop_application_document(
         rules: Vec::new(),
         default_target: Default::default(),
         default_reject_missing: true,
+        default_route_mode: Default::default(),
         targets: peko_client_core::desktop_application_rules::targets(
             "proxies: []\nrules: ['MATCH,DIRECT']\n",
         )
@@ -163,6 +164,7 @@ fn desktop_application_rules_editor_refreshes_a_save_observed_before_a_newer_pol
         rules: second.rules.clone(),
         default_target: second.default_target.clone(),
         default_reject_missing: second.default_reject_missing,
+        default_route_mode: second.default_route_mode,
     };
     let mut third = desktop_applied_rules_document("r3");
     third.rules[0].target = third.targets[2].clone();
@@ -587,6 +589,7 @@ fn desktop_application_rules_editor_explains_availability() {
         rules: doc.rules.clone(),
         default_target: doc.default_target.clone(),
         default_reject_missing: doc.default_reject_missing,
+        default_route_mode: doc.default_route_mode,
     };
     app.snapshot.system_proxy = false;
     app.snapshot.tun = true;
@@ -697,6 +700,7 @@ fn desktop_application_rules_unconfirmed_status_offers_reapply_recovery() {
         rules: applied.rules.clone(),
         default_target: applied.default_target.clone(),
         default_reject_missing: applied.default_reject_missing,
+        default_route_mode: applied.default_route_mode,
     };
     let generation = app.application_rules.generation;
     let _ = app.update(Message::ApplicationRulesSaved(
@@ -958,6 +962,7 @@ fn desktop_application_rules_editor_edits_saves_and_reverts_default_target() {
         rules: saved_doc.rules.clone(),
         default_target: saved_doc.default_target.clone(),
         default_reject_missing: saved_doc.default_reject_missing,
+        default_route_mode: saved_doc.default_route_mode,
     };
     let _ = app.update(Message::ApplicationRulesSaved(
         generation,
@@ -11373,283 +11378,6 @@ fn core_loading_home_and_status_light_render_distinct_visuals() {
 }
 
 #[test]
-fn same_ip_merge_editor_priority_draft_preview_and_memory_release() {
-    use peko_client_core::config::same_ip_merge::{
-        RECOMMENDED_PROTOCOL_PRIORITY, SameIpMergeGroupPreview, SameIpMergeNodeInfo,
-        SameIpMergePreview,
-    };
-
-    ui_testing::initialize(950, 700);
-    let mut app = fixture(Page::Settings);
-    app.visible = true;
-    app.presentation_language = Language::SimplifiedChinese;
-    let window = AppWindow::new().unwrap();
-    let data = window.global::<UiData>();
-    let mut models = ViewModels::default();
-    models.attach(&data);
-    app.present_slint(&data, &mut models);
-
-    assert!(!data.get_same_ip_merge());
-    assert!(data.get_same_ip_merge_domains());
-    assert!(!data.get_same_ip_merge_editor());
-    assert!(data.get_same_ip_priority_recommended());
-    assert!(!data.get_same_ip_priority_dirty());
-    assert_eq!(data.get_same_ip_protocol_priority().row_count(), 0);
-    assert_eq!(data.get_same_ip_preview_rows().row_count(), 0);
-
-    // Open editor: populates priority list and preserves default recommended order.
-    let _ = app.ui_intent(Intent::SameIpMergeEditor, "true", "");
-    assert!(app.same_ip_merge_editor);
-    app.present_slint(&data, &mut models);
-    assert!(data.get_same_ip_merge_editor());
-    assert_eq!(
-        data.get_same_ip_protocol_priority().row_count(),
-        RECOMMENDED_PROTOCOL_PRIORITY.len()
-    );
-    assert_eq!(
-        data.get_same_ip_protocol_priority()
-            .row_data(0)
-            .unwrap()
-            .key
-            .as_str(),
-        RECOMMENDED_PROTOCOL_PRIORITY[0]
-    );
-
-    // Reorder priority in draft: top/up/down update dirty & recommended flags.
-    let _ = app.ui_intent(Intent::SameIpPriorityMove, "trojan", "top");
-    assert_eq!(app.same_ip_priority_draft[0], "trojan");
-    app.present_slint(&data, &mut models);
-    assert!(data.get_same_ip_priority_dirty());
-    assert!(!data.get_same_ip_priority_recommended());
-    assert_eq!(
-        data.get_same_ip_protocol_priority()
-            .row_data(0)
-            .unwrap()
-            .key
-            .as_str(),
-        "trojan"
-    );
-
-    let _ = app.ui_intent(Intent::SameIpPriorityMove, "trojan", "down");
-    assert_eq!(app.same_ip_priority_draft[1], "trojan");
-
-    let _ = app.ui_intent(Intent::SameIpPriorityMove, "trojan", "up");
-    assert_eq!(app.same_ip_priority_draft[0], "trojan");
-
-    // Apply queues Action::SameIpProtocolPriority with current draft.
-    app.busy = true;
-    let _ = app.ui_intent(Intent::SameIpPriorityApply, "", "");
-    assert!(matches!(
-        app.queued_actions.pop_back(),
-        Some(Action::SameIpProtocolPriority(ref list)) if list.first().map(String::as_str) == Some("trojan")
-    ));
-    app.busy = false;
-
-    // Preview result populates bounded summary & group rows.
-    let generation = app.same_ip_preview_generation;
-    let _ = app.update(Message::SameIpMergePreviewLoaded(
-        generation,
-        Ok(SameIpMergePreview {
-            profile_name: "fixture".into(),
-            builtin: false,
-            total_nodes: 5,
-            merged_group_count: 1,
-            resulting_nodes: 3,
-            removed_nodes: 2,
-            groups: vec![SameIpMergeGroupPreview {
-                address: "203.0.113.10".into(),
-                kept: SameIpMergeNodeInfo {
-                    name: "HK Trojan".into(),
-                    protocol: "trojan".into(),
-                    detail: "Trojan · TLS · 443".into(),
-                },
-                removed: vec![
-                    SameIpMergeNodeInfo {
-                        name: "HK VLESS".into(),
-                        protocol: "vless".into(),
-                        detail: "VLESS · Reality · 443".into(),
-                    },
-                    SameIpMergeNodeInfo {
-                        name: "HK SS".into(),
-                        protocol: "ss".into(),
-                        detail: "Shadowsocks · 8388".into(),
-                    },
-                ],
-            }],
-        }),
-    ));
-    app.present_slint(&data, &mut models);
-    assert_eq!(data.get_same_ip_preview_rows().row_count(), 1);
-    let row = data.get_same_ip_preview_rows().row_data(0).unwrap();
-    assert_eq!(row.address.as_str(), "203.0.113.10");
-    assert!(row.kept.contains("HK Trojan"));
-    assert!(row.removed.contains("HK VLESS") && row.removed.contains("HK SS"));
-    assert!(data.get_same_ip_preview_status().contains("5 → 3"));
-
-    // Reset restores recommended order cleanly.
-    let _ = app.ui_intent(Intent::SameIpPriorityReset, "", "");
-    assert!(same_ip_merge::is_recommended_protocol_priority(
-        &app.same_ip_priority_draft
-    ));
-
-    // Hiding window releases large Slint list models; showing restores; Escape closes editor.
-    app.visible = false;
-    app.present_slint(&data, &mut models);
-    assert_eq!(data.get_same_ip_protocol_priority().row_count(), 0);
-    assert_eq!(data.get_same_ip_preview_rows().row_count(), 0);
-
-    app.visible = true;
-    app.present_slint(&data, &mut models);
-    assert_eq!(
-        data.get_same_ip_protocol_priority().row_count(),
-        RECOMMENDED_PROTOCOL_PRIORITY.len()
-    );
-
-    // Opening from Proxies or Profiles jumps directly to Settings with the merge editor open.
-    for start_page in [Page::Proxies, Page::Profiles] {
-        let mut cross_page = fixture(start_page);
-        let _ = cross_page.ui_intent(Intent::SameIpMergeEditor, "true", "");
-        assert_eq!(cross_page.page, Page::Settings);
-        assert!(cross_page.same_ip_merge_editor);
-        assert!(!cross_page.fake_ip_editor);
-    }
-
-    let _ = app.ui_intent(Intent::Escape, "", "");
-    assert!(!app.same_ip_merge_editor);
-    assert!(app.same_ip_preview.is_none());
-    app.present_slint(&data, &mut models);
-    assert_eq!(data.get_same_ip_protocol_priority().row_count(), 0);
-    assert_eq!(data.get_same_ip_preview_rows().row_count(), 0);
-    window.hide().unwrap();
-}
-
-#[test]
-fn same_ip_merge_respects_claude_protection_lock_while_allowing_viewer() {
-    use peko_client_core::protection::{Previous, Protection};
-
-    let mut app = fixture(Page::Settings);
-    app.settings.claude_protection = Some(Arc::new(Protection::new(
-        "fixture".into(),
-        "node".into(),
-        Previous {
-            mode: "rule".into(),
-            proxy_mode: ProxyMode::Off,
-            selectors: vec![],
-        },
-    )));
-
-    // Opening/closing the viewer and refreshing preview remain permitted read-only inspection.
-    let _ = app.ui_intent(Intent::SameIpMergeEditor, "true", "");
-    assert!(app.same_ip_merge_editor);
-
-    // Mutating toggles and priority changes are blocked under protection.
-    app.busy = true;
-    let _ = app.ui_intent(Intent::SameIpMerge, "true", "");
-    let _ = app.ui_intent(Intent::SameIpMergeDomains, "false", "");
-    let _ = app.ui_intent(Intent::SameIpPriorityMove, "trojan", "top");
-    let _ = app.ui_intent(Intent::SameIpPriorityApply, "", "");
-    assert!(app.queued_actions.is_empty());
-    assert_eq!(app.same_ip_priority_draft[0], "vless");
-
-    let _ = app.ui_intent(Intent::SameIpMergeEditor, "false", "");
-    assert!(!app.same_ip_merge_editor);
-}
-
-#[test]
-fn same_ip_merge_editor_preserves_navigation_task_and_unsaved_guard() {
-    use futures_util::StreamExt;
-
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-
-    for start_page in [Page::Proxies, Page::Profiles] {
-        let mut app = fixture(start_page);
-        app.browser_extension.loaded = false;
-        app.plugins.loaded = true;
-        let task = app.ui_intent(Intent::SameIpMergeEditor, "true", "");
-        assert_eq!(app.page, Page::Settings);
-        assert!(app.same_ip_merge_editor);
-        assert!(!app.fake_ip_editor);
-        let messages: Vec<Message> = runtime.block_on(task.0.collect());
-        assert_eq!(messages.len(), 1);
-        assert!(matches!(messages[0], Message::BrowserExtensionDone(_)));
-    }
-
-    let mut app = fixture(Page::Home);
-    app.snapshot.tun = true;
-    app.snapshot.mode = "rule".into();
-    let _ = app.ui_intent(Intent::Navigate, "10", "");
-    let doc = desktop_applied_rules_document("r1");
-    let _ = app.update(Message::ApplicationRulesLoaded(1, Ok(Some(doc.clone()))));
-    let _ = app.ui_intent(
-        Intent::ApplicationRulesMissing,
-        &doc.rules[0].image_path,
-        "false",
-    );
-    let _ = app.ui_intent(Intent::SameIpMergeEditor, "true", "");
-    assert_eq!(app.page, Page::ApplicationProxy);
-    assert!(!app.same_ip_merge_editor);
-    assert!(app.confirmation.is_some());
-}
-
-#[cfg(not(target_os = "macos"))]
-#[test]
-fn same_ip_merge_editor_cross_page_refresh_completes_and_clears_busy() {
-    use futures_util::StreamExt;
-
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-
-    for start_page in [Page::Proxies, Page::Profiles] {
-        let directory = tempfile::tempdir().unwrap();
-        let engine = inactive_engine(directory.path());
-        let mut app = fixture(start_page);
-        app.settings = engine.settings.clone();
-        app.snapshot.running = false;
-        app.engine = Some(Arc::new(Mutex::new(engine)));
-        app.browser_extension.loaded = true;
-        app.plugins.loaded = true;
-
-        let task = app.ui_intent(Intent::SameIpMergeEditor, "true", "");
-        assert_eq!(app.page, Page::Settings);
-        assert!(app.same_ip_merge_editor);
-        assert!(app.busy);
-        assert!(!app.working);
-        assert!(app.pac_settings.busy);
-        assert!(app.same_ip_preview_busy);
-
-        let messages: Vec<Message> = runtime.block_on(task.0.collect());
-        assert!(
-            messages
-                .iter()
-                .any(|message| matches!(message, Message::Finished(_)))
-        );
-        assert!(
-            messages
-                .iter()
-                .any(|message| matches!(message, Message::PacSettingsDone(_)))
-        );
-        assert!(
-            messages
-                .iter()
-                .any(|message| matches!(message, Message::SameIpMergePreviewLoaded(..)))
-        );
-
-        for message in messages {
-            let _ = app.update(message);
-        }
-        assert!(!app.busy);
-        assert!(!app.working);
-        assert!(!app.pac_settings.busy);
-        assert!(!app.same_ip_preview_busy);
-    }
-}
-
-#[test]
 fn vpn_master_switch_decouples_from_proxy_toggles_and_preserves_saved_state() {
     use peko_desktop_shell::tray;
 
@@ -12333,6 +12061,8 @@ fn desktop_application_rules_target_select_switches_subscription_categories_for_
         target: doc.targets[0].clone(),
         reject_missing: true,
         group: None,
+        route_mode: Default::default(),
+        custom_rules: Vec::new(),
     });
 
     let _ = app.ui_intent(Intent::ApplicationRulesOpen, "", "");
@@ -12371,4 +12101,497 @@ fn desktop_application_rules_target_select_switches_subscription_categories_for_
     assert!(row.target_label.as_str().contains(long_node_name));
     assert!(row.target_category > 0);
     window.hide().unwrap();
+}
+
+#[test]
+fn desktop_application_rules_route_mode_syncs_groups_resets_non_proxy_and_reverts() {
+    use peko::control::DesktopApplicationRulesStatus as Status;
+    use peko_client_core::{
+        application_rules::{RouteMode, TargetKind, groups::Label as GroupLabel},
+        desktop_application_rules::Rule,
+    };
+
+    ui_testing::initialize(950, 700);
+    let mut app = fixture(Page::Settings);
+    let window = AppWindow::new().unwrap();
+    let data = window.global::<UiData>();
+    let mut models = ViewModels::default();
+    models.attach(&data);
+    let mut doc = desktop_application_document(Status::Applied);
+    doc.targets = peko_client_core::desktop_application_rules::targets(
+        "proxies: []\nproxy-groups:\n  - name: Proxy\n    type: select\n    proxies: [DIRECT]\nrules: ['MATCH,Proxy']\n",
+    )
+    .unwrap();
+    let direct_idx = doc
+        .targets
+        .iter()
+        .position(|t| t.kind == TargetKind::Direct)
+        .unwrap();
+    let proxy_idx = doc
+        .targets
+        .iter()
+        .position(|t| t.kind == TargetKind::Group && t.name == "Proxy")
+        .unwrap();
+    let group = GroupLabel {
+        id: "g-sync".into(),
+        name: "Sync Group".into(),
+    };
+    let mut rule_a = Rule::exact(
+        r"C:\Fixture\alpha.exe",
+        doc.targets[proxy_idx].clone(),
+        true,
+    );
+    rule_a.group = Some(group.clone());
+    let mut rule_b = Rule::exact(r"C:\Fixture\beta.exe", doc.targets[proxy_idx].clone(), true);
+    rule_b.group = Some(group);
+    let rule_c = Rule::exact(
+        r"C:\Fixture\direct.exe",
+        doc.targets[direct_idx].clone(),
+        true,
+    );
+    doc.rules = vec![rule_a, rule_b, rule_c];
+
+    let _ = app.ui_intent(Intent::ApplicationRulesOpen, "", "");
+    let _ = app.update(Message::ApplicationRulesLoaded(1, Ok(Some(doc))));
+    app.present_slint(&data, &mut models);
+
+    assert!(!data.get_application_rules_default_show_route_mode());
+    assert_eq!(data.get_application_rules_route_modes().row_count(), 2);
+    let rows = data.get_application_rules_rows();
+    assert!(rows.row_data(0).unwrap().show_route_mode);
+    assert!(rows.row_data(1).unwrap().show_route_mode);
+    assert!(!rows.row_data(2).unwrap().show_route_mode);
+
+    let ctx = data.get_application_rules_target_context().to_string();
+    let _ = app.ui_intent(
+        Intent::ApplicationRulesDefaultTarget,
+        &format!("{ctx}:{proxy_idx}"),
+        "",
+    );
+    let _ = app.ui_intent(Intent::ApplicationRulesDefaultRouteMode, "1", "");
+    let _ = app.ui_intent(
+        Intent::ApplicationRulesRouteMode,
+        r"C:\Fixture\alpha.exe",
+        "1",
+    );
+    app.present_slint(&data, &mut models);
+
+    assert!(data.get_application_rules_default_show_route_mode());
+    assert_eq!(data.get_application_rules_default_route_mode(), 1);
+    assert!(data.get_application_rules_can_save());
+    let rows = data.get_application_rules_rows();
+    assert_eq!(rows.row_data(0).unwrap().route_mode, 1);
+    assert_eq!(rows.row_data(1).unwrap().route_mode, 1);
+
+    // Switching default target back to Direct resets default_route_mode to FollowRules.
+    let _ = app.ui_intent(
+        Intent::ApplicationRulesDefaultTarget,
+        &format!("{ctx}:{direct_idx}"),
+        "",
+    );
+    app.present_slint(&data, &mut models);
+    assert!(!data.get_application_rules_default_show_route_mode());
+    assert_eq!(
+        data.get_application_rules_default_route_mode(),
+        RouteMode::FollowRules.index() as i32
+    );
+
+    // Switching grouped member target to Direct syncs FollowRules to group.
+    let _ = app.ui_intent(
+        Intent::ApplicationRulesTarget,
+        r"C:\Fixture\alpha.exe",
+        &format!("{ctx}:{direct_idx}"),
+    );
+    app.present_slint(&data, &mut models);
+    let rows = data.get_application_rules_rows();
+    assert!(!rows.row_data(0).unwrap().show_route_mode);
+    assert_eq!(rows.row_data(0).unwrap().route_mode, 0);
+    assert_eq!(rows.row_data(1).unwrap().route_mode, 0);
+
+    // Revert discards draft changes including route_mode.
+    let _ = app.ui_intent(Intent::ApplicationRulesRevert, "", "");
+    app.present_slint(&data, &mut models);
+    assert!(!data.get_application_rules_dirty());
+    let rows = data.get_application_rules_rows();
+    assert!(rows.row_data(0).unwrap().show_route_mode);
+    assert_eq!(rows.row_data(0).unwrap().route_mode, 0);
+}
+
+#[test]
+fn desktop_application_rules_custom_rules_add_validate_limit_and_remove() {
+    use peko::control::DesktopApplicationRulesStatus as Status;
+    use peko_client_core::{
+        application_rules::{Target, TargetKind},
+        desktop_application_rules::{
+            APP_CUSTOM_RULE_KINDS, APP_CUSTOM_RULE_LIMIT, AppCustomRule, Rule,
+        },
+    };
+
+    ui_testing::initialize(950, 700);
+    let mut app = fixture(Page::Settings);
+    let window = AppWindow::new().unwrap();
+    let data = window.global::<UiData>();
+    let mut models = ViewModels::default();
+    models.attach(&data);
+    let mut doc = desktop_application_document(Status::Applied);
+    doc.rules.push(Rule::exact(
+        r"C:\Fixture\app.exe",
+        doc.targets[1].clone(),
+        true,
+    ));
+
+    let _ = app.ui_intent(Intent::ApplicationRulesOpen, "", "");
+    let _ = app.update(Message::ApplicationRulesLoaded(1, Ok(Some(doc))));
+    app.present_slint(&data, &mut models);
+
+    assert_eq!(
+        data.get_application_rules_custom_rule_kinds().row_count(),
+        APP_CUSTOM_RULE_KINDS.len()
+    );
+
+    // Invalid value triggers error and adds nothing.
+    let _ = app.ui_intent(Intent::ApplicationRulesCustomRuleKind, "0", "");
+    let _ = app.ui_intent(Intent::ApplicationRulesCustomRuleValue, "bad,domain", "");
+    let _ = app.ui_intent(
+        Intent::ApplicationRulesCustomRuleAdd,
+        r"C:\Fixture\app.exe",
+        "",
+    );
+    app.present_slint(&data, &mut models);
+    assert!(!data.get_application_rules_error().is_empty());
+    assert_eq!(
+        data.get_application_rules_rows()
+            .row_data(0)
+            .unwrap()
+            .custom_rule_count,
+        0
+    );
+
+    // Valid value adds custom rule, clears input, and enables save.
+    let ctx = data.get_application_rules_target_context().to_string();
+    let _ = app.ui_intent(
+        Intent::ApplicationRulesCustomRuleValue,
+        "play.googleapis.com",
+        "",
+    );
+    let _ = app.ui_intent(
+        Intent::ApplicationRulesCustomRuleTarget,
+        &format!("{ctx}:1"),
+        "",
+    );
+    let _ = app.ui_intent(
+        Intent::ApplicationRulesCustomRuleAdd,
+        r"C:\Fixture\app.exe",
+        "",
+    );
+    app.present_slint(&data, &mut models);
+    assert!(data.get_application_rules_error().is_empty());
+    assert!(data.get_application_rules_custom_rule_value().is_empty());
+    assert!(data.get_application_rules_can_save());
+    let row = data.get_application_rules_rows().row_data(0).unwrap();
+    assert_eq!(row.custom_rule_count, 1);
+    let cr = row.custom_rules.row_data(0).unwrap();
+    assert_eq!(cr.kind.as_str(), "DOMAIN");
+    assert_eq!(cr.value.as_str(), "play.googleapis.com");
+    assert!(!cr.target_missing);
+
+    // Remove deletes the custom rule.
+    let _ = app.ui_intent(
+        Intent::ApplicationRulesCustomRuleRemove,
+        r"C:\Fixture\app.exe",
+        "0",
+    );
+    app.present_slint(&data, &mut models);
+    assert_eq!(
+        data.get_application_rules_rows()
+            .row_data(0)
+            .unwrap()
+            .custom_rule_count,
+        0
+    );
+
+    // Reaching APP_CUSTOM_RULE_LIMIT blocks adding another rule and shows limit error.
+    let mut full_doc = desktop_application_document(Status::Applied);
+    let mut full_rule = Rule::exact(r"C:\Fixture\full.exe", full_doc.targets[1].clone(), true);
+    for idx in 0..APP_CUSTOM_RULE_LIMIT {
+        full_rule.custom_rules.push(AppCustomRule {
+            kind: "DOMAIN".into(),
+            value: format!("host-{idx}.example.com"),
+            target: Target {
+                kind: TargetKind::Direct,
+                ..Default::default()
+            },
+            reject_missing: true,
+        });
+    }
+    full_doc.rules.push(full_rule);
+    let _ = app.ui_intent(Intent::ApplicationRulesRefresh, "", "");
+    app.present_slint(&data, &mut models);
+    let req: u64 = data
+        .get_application_rules_target_context()
+        .to_string()
+        .parse()
+        .unwrap();
+    let _ = app.update(Message::ApplicationRulesLoaded(req, Ok(Some(full_doc))));
+    let _ = app.ui_intent(
+        Intent::ApplicationRulesCustomRuleValue,
+        "extra.example.com",
+        "",
+    );
+    let _ = app.ui_intent(
+        Intent::ApplicationRulesCustomRuleAdd,
+        r"C:\Fixture\full.exe",
+        "",
+    );
+    app.present_slint(&data, &mut models);
+    assert!(
+        data.get_application_rules_error()
+            .contains(&APP_CUSTOM_RULE_LIMIT.to_string())
+    );
+    assert_eq!(
+        data.get_application_rules_rows()
+            .row_data(0)
+            .unwrap()
+            .custom_rule_count,
+        APP_CUSTOM_RULE_LIMIT as i32
+    );
+}
+
+#[test]
+fn traffic_detail_route_mode_host_quick_actions_and_follow_guard() {
+    use peko::control::{
+        DesktopApplicationRulesDocument as Document, DesktopApplicationRulesStatus as Status,
+    };
+    use peko_client_core::{
+        application_rules::{RouteMode, Target, TargetKind},
+        desktop_application_rules::{AppCustomRule, MatchMode, Rule},
+    };
+
+    ui_testing::initialize(950, 700);
+    let mut app = fixture(Page::Traffic);
+    app.settings.traffic_stats_enabled = true;
+    app.traffic.envelope = Some(peko_client_runtime::control::TrafficLedgerEnvelope {
+        enabled: true,
+        record_hosts: true,
+        record_apps: true,
+        running: true,
+        core_v2: true,
+        db_size_bytes: 2 * 1024 * 1024,
+        profile_labels: [("fixture".into(), "Fixture".into())].into_iter().collect(),
+        report: Some(peko_client_core::api::TrafficLedgerReport {
+            enabled: true,
+            from: "2026-12-07".into(),
+            to: "2026-12-13".into(),
+            by: Some(peko_client_core::api::TrafficGroupBy::App),
+            group_by: vec![peko_client_core::api::TrafficGroupBy::App],
+            upload: 200,
+            download: 1_000,
+            requests: 4,
+            proxy_upload: 200,
+            proxy_download: 1_000,
+            direct_upload: 0,
+            direct_download: 0,
+            db_size_bytes: 2 * 1024 * 1024,
+            others: None,
+            rows: vec![peko_client_core::api::TrafficLedgerRow {
+                app: "chrome.exe".into(),
+                host: "play.googleapis.com".into(),
+                group: "Proxy".into(),
+                policy: "HK-01".into(),
+                source: "fixture".into(),
+                download: 1_000,
+                upload: 200,
+                requests: 4,
+                ..Default::default()
+            }],
+        }),
+    });
+
+    let data = peko_desktop_protocol::UiData::default();
+    app.present_traffic(&data);
+    let row_id = data
+        .get_traffic_rows()
+        .row_data(0)
+        .unwrap()
+        .row_id
+        .to_string();
+    let _ = app.open_traffic_detail(&row_id);
+    let generation = app.traffic.detail.as_ref().unwrap().generation;
+
+    let targets = peko_client_core::desktop_application_rules::targets(
+        "proxies: []\nproxy-groups:\n  - name: Proxy\n    type: select\n    proxies: [DIRECT]\nrules: ['MATCH,Proxy']\n",
+    )
+    .unwrap();
+    let proxy_idx = targets
+        .iter()
+        .position(|t| t.kind == TargetKind::Group && t.name == "Proxy")
+        .unwrap();
+    let follow_idx = targets
+        .iter()
+        .position(|t| t.kind == TargetKind::Follow)
+        .unwrap();
+
+    let mut rule = Rule {
+        image_path: "chrome.exe".into(),
+        match_mode: MatchMode::ProcessName,
+        match_directory: None,
+        target: targets[proxy_idx].clone(),
+        reject_missing: true,
+        group: None,
+        route_mode: RouteMode::FollowRules,
+        custom_rules: Vec::new(),
+    };
+    let doc = Document {
+        profile: "fixture".into(),
+        source_digest: "src-1".into(),
+        rules_revision: "r1".into(),
+        applied_rules_revision: Some("r1".into()),
+        rules: vec![rule.clone()],
+        default_target: Target::default(),
+        default_reject_missing: true,
+        default_route_mode: RouteMode::FollowRules,
+        targets: targets.clone(),
+        status: Status::Applied,
+    };
+    app.accept_traffic_detail_rule(generation, Ok(Some(doc.clone())));
+    app.present_traffic_detail(&data, Language::SimplifiedChinese);
+
+    assert!(data.get_traffic_detail_rule_show_route_mode());
+    assert_eq!(data.get_traffic_detail_rule_route_mode(), 0);
+    assert!(!data.get_traffic_detail_rule_can_save());
+
+    // Changing route_mode alone enables can_save_detail_rule.
+    let _ = app.ui_intent(Intent::TrafficDetailRuleRouteMode, "1", "");
+    app.present_traffic_detail(&data, Language::SimplifiedChinese);
+    assert_eq!(data.get_traffic_detail_rule_route_mode(), 1);
+    assert!(data.get_traffic_detail_rule_can_save());
+
+    // Switching target to Follow clears route_mode and hides route_mode selector.
+    let ctx = data.get_traffic_detail_rule_context().to_string();
+    let _ = app.ui_intent(
+        Intent::TrafficDetailRuleTarget,
+        &format!("{ctx}:{follow_idx}"),
+        "",
+    );
+    app.present_traffic_detail(&data, Language::SimplifiedChinese);
+    assert!(!data.get_traffic_detail_rule_show_route_mode());
+    assert_eq!(data.get_traffic_detail_rule_route_mode(), 0);
+
+    // Pure rule change preserves rule when custom_rules is non-empty even on Follow.
+    rule.custom_rules.push(AppCustomRule {
+        kind: "DOMAIN".into(),
+        value: "keep.example.com".into(),
+        target: Target {
+            kind: TargetKind::Direct,
+            ..Default::default()
+        },
+        reject_missing: true,
+    });
+    let mut doc_with_custom = doc.clone();
+    doc_with_custom.rules = vec![rule];
+    let keep_change = traffic::build_detail_rule_save_change(
+        &doc_with_custom,
+        "chrome.exe",
+        targets[follow_idx].clone(),
+        RouteMode::FollowRules,
+        Language::SimplifiedChinese,
+    )
+    .unwrap();
+    assert_eq!(keep_change.rules.len(), 1);
+    assert_eq!(keep_change.rules[0].target.kind, TargetKind::Follow);
+    assert_eq!(keep_change.rules[0].custom_rules.len(), 1);
+
+    // Quick host rule builders handle Domain, IPv4 (/32), IPv6 (/128) and case-insensitive upsert.
+    let domain_change = traffic::build_detail_host_rule_change(
+        &doc,
+        "chrome.exe",
+        "Play.Googleapis.Com",
+        Target {
+            kind: TargetKind::Direct,
+            ..Default::default()
+        },
+        Language::SimplifiedChinese,
+    )
+    .unwrap();
+    assert_eq!(domain_change.rules[0].custom_rules.len(), 1);
+    assert_eq!(domain_change.rules[0].custom_rules[0].kind, "DOMAIN");
+    assert_eq!(
+        domain_change.rules[0].custom_rules[0].value,
+        "Play.Googleapis.Com"
+    );
+    assert_eq!(
+        domain_change.rules[0].custom_rules[0].target.kind,
+        TargetKind::Direct
+    );
+
+    let mut upsert_doc = doc.clone();
+    upsert_doc.rules = domain_change.rules;
+    let upserted = traffic::build_detail_host_rule_change(
+        &upsert_doc,
+        "chrome.exe",
+        "play.googleapis.com",
+        Target {
+            kind: TargetKind::Reject,
+            ..Default::default()
+        },
+        Language::SimplifiedChinese,
+    )
+    .unwrap();
+    assert_eq!(upserted.rules[0].custom_rules.len(), 1);
+    assert_eq!(
+        upserted.rules[0].custom_rules[0].target.kind,
+        TargetKind::Reject
+    );
+
+    let v4_change = traffic::build_detail_host_rule_change(
+        &doc,
+        "chrome.exe",
+        "1.1.1.1",
+        Target {
+            kind: TargetKind::Reject,
+            ..Default::default()
+        },
+        Language::SimplifiedChinese,
+    )
+    .unwrap();
+    assert_eq!(v4_change.rules[0].custom_rules[0].kind, "IP-CIDR");
+    assert_eq!(v4_change.rules[0].custom_rules[0].value, "1.1.1.1/32");
+
+    let v6_change = traffic::build_detail_host_rule_change(
+        &doc,
+        "chrome.exe",
+        "2606:4700:4700::1111",
+        Target {
+            kind: TargetKind::Direct,
+            ..Default::default()
+        },
+        Language::SimplifiedChinese,
+    )
+    .unwrap();
+    assert_eq!(v6_change.rules[0].custom_rules[0].kind, "IP-CIDR6");
+    assert_eq!(
+        v6_change.rules[0].custom_rules[0].value,
+        "2606:4700:4700::1111/128"
+    );
+
+    // Claude protection blocks TrafficDetailRuleRouteMode and TrafficDetailHostRule.
+    app.accept_traffic_detail_rule(generation, Ok(Some(doc)));
+    app.settings.claude_protection = Some(Arc::new(peko_client_core::protection::Protection::new(
+        "fixture".into(),
+        "node".into(),
+        peko_client_core::protection::Previous {
+            mode: "rule".into(),
+            proxy_mode: ProxyMode::Off,
+            selectors: vec![],
+        },
+    )));
+    let _ = app.ui_intent(Intent::TrafficDetailRuleRouteMode, "1", "");
+    let _ = app.ui_intent(
+        Intent::TrafficDetailHostRule,
+        "blocked.example.com",
+        "direct",
+    );
+    app.present_traffic_detail(&data, Language::SimplifiedChinese);
+    assert!(!data.get_traffic_detail_rule_writable());
+    assert_eq!(data.get_traffic_detail_rule_route_mode(), 0);
 }

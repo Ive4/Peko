@@ -1,7 +1,5 @@
 export struct DetailItem { label: string, value: string }
 export struct FakeIpExclusionItem { domain: string, source: string }
-export struct SameIpProtocolItem { key: string, label: string, rank: int }
-export struct SameIpMergePreviewItem { address: string, kept: string, removed: string }
 export struct NodeItem { group: string, name: string, kind: string, delay: string, tone: int, selected: bool, valid: bool, testing: bool, details: string }
 export struct NodePair { left: NodeItem, right: NodeItem }
 export struct GroupItem { id: string, title: string, detail: string, current: string, expanded: bool, testing: bool, health-available: bool, auto-managed: bool, active-route: bool, switch-policy-available: bool, switch-policy: string, switch-policy-label: string, page: string, previous: bool, next: bool, nodes: [NodePair] }
@@ -15,7 +13,8 @@ export struct ConnectionItem { id: string, host: string, detail: string, rule: s
 export struct RuleItem { id: string, position: string, kind: string, value: string, policy: string, source: string, selected: bool, enabled: bool, raw: string }
 export struct TargetOptionItem { index: int, label: string, badge: string, full-label: string }
 export struct TargetCategoryItem { key: string, label: string, count: string, items: [TargetOptionItem] }
-export struct ApplicationRuleItem { path: string, name: string, match-scope: string, match-mode: int, match-mode-label: string, match-directory: string, can-parent-dir: bool, can-reset-dir: bool, target-label: string, reject-missing: bool, group-id: string, group-name: string, target-missing: bool, passthrough: bool, show-missing: bool, target-index: int, target-category: int }
+export struct AppCustomRuleItem { index: int, kind: string, value: string, target-label: string, target-missing: bool }
+export struct ApplicationRuleItem { path: string, name: string, match-scope: string, match-mode: int, match-mode-label: string, match-directory: string, can-parent-dir: bool, can-reset-dir: bool, target-label: string, reject-missing: bool, group-id: string, group-name: string, target-missing: bool, passthrough: bool, show-missing: bool, target-index: int, target-category: int, route-mode: int, route-mode-label: string, show-route-mode: bool, custom-rule-count: int, custom-rules: [AppCustomRuleItem] }
 export struct RunningProcessItem { name: string, path: string, suggested-dir: string, added: bool }
 export struct ApplicationCaptureItem { name: string, id: string }
 export struct LogItem { time: string, level: string, message: string, original: string, tone: int }

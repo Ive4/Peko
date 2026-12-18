@@ -48,35 +48,10 @@ pub(super) async fn probe_binary_capabilities(
     Ok(parsed)
 }
 
-fn extract_source_snapshot_for_settings(
-    profile: &Profile,
-    raw: Option<&str>,
-    settings: &Settings,
-) -> SourceSnapshot {
-    let merged_raw = raw.and_then(|text| {
-        if !settings.merge_same_ip_protocols || profile.is_default() {
-            return None;
-        }
-        let mut map = parse_profile(text).ok()?;
-        let removed = peko_client_core::config::same_ip_merge::apply(
-            &mut map,
-            settings.merge_same_ip_match_domains,
-            &settings.merge_same_ip_protocol_priority,
-        )
-        .ok()?;
-        if removed == 0 {
-            return None;
-        }
-        yaml_serde::to_string(&map).ok()
-    });
-    extract_source_snapshot(profile, merged_raw.as_deref().or(raw))
-}
-
 pub(super) fn load_snapshots_from_store(
     store: &Store,
     profiles: &[Profile],
     groups: &[CrossSubLoadBalanceGroup],
-    settings: &Settings,
 ) -> BTreeMap<String, SourceSnapshot> {
     let mut needed = BTreeSet::new();
     for group in groups {
@@ -95,7 +70,7 @@ pub(super) fn load_snapshots_from_store(
                 .profile_path(source_id)
                 .ok()
                 .and_then(|path| read_profile(&path).ok());
-            extract_source_snapshot_for_settings(profile, raw.as_deref(), settings)
+            extract_source_snapshot(profile, raw.as_deref())
         } else {
             SourceSnapshot {
                 profile_id: source_id.to_owned(),
@@ -182,8 +157,7 @@ impl Engine {
         let (_, target_source) = self.rule_source(profile_id)?;
         let target_map = parse_profile(&target_source).ok();
         let group_slice = std::slice::from_ref(group);
-        let snapshots =
-            load_snapshots_from_store(&self.store, &self.profiles, group_slice, &self.settings);
+        let snapshots = load_snapshots_from_store(&self.store, &self.profiles, group_slice);
         Ok(preview_group_with_policy(
             group,
             &snapshots,
@@ -217,8 +191,7 @@ impl Engine {
         validate_profile_groups(&normalized)?;
         self.ensure_lb_capabilities(&normalized).await?;
 
-        let snapshots =
-            load_snapshots_from_store(&self.store, &self.profiles, &normalized, &self.settings);
+        let snapshots = load_snapshots_from_store(&self.store, &self.profiles, &normalized);
         let raw = read_profile(&self.store.profile_path(profile_id)?)?;
         let extended = self
             .store
@@ -295,8 +268,7 @@ impl Engine {
             return Ok(());
         }
 
-        let snapshot =
-            extract_source_snapshot_for_settings(updated_profile, Some(new_raw), &self.settings);
+        let snapshot = extract_source_snapshot(updated_profile, Some(new_raw));
         if snapshot.error.is_some() {
             // Keep previously extracted lb-sources snapshot on transient unparseable snapshot.
             return Ok(());

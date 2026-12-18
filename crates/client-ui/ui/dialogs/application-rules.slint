@@ -66,6 +66,24 @@ export component ApplicationRulesEditor inherits VerticalLayout {
                     toggled(value) => { UiActions.dispatch(Intent.application-rules-default-missing, value ? "true" : "false", ""); }
                 }
             }
+            if UiData.application-rules-default-show-route-mode: HorizontalLayout {
+                spacing: Theme.content-gap; cross-axis-alignment: center;
+                Caption { text: @tr("分流方式"); horizontal-stretch: 1; }
+                Select {
+                    geometry-key: "desktop-application-rules-default-route-mode";
+                    modal-control: true;
+                    width: 180px * Theme.text-scale;
+                    minimum-popup-width: 200px * Theme.text-scale;
+                    align-popup-end: true;
+                    options: UiData.application-rules-route-modes;
+                    selected-index: UiData.application-rules-default-route-mode;
+                    value: UiData.application-rules-default-route-mode-label;
+                    enabled: UiData.application-rules-writable;
+                    selected(selected-index, value) => {
+                        UiActions.dispatch(Intent.application-rules-default-route-mode, "" + selected-index, "");
+                    }
+                }
+            }
         }
     }
     HorizontalLayout {
@@ -148,6 +166,24 @@ export component ApplicationRulesEditor inherits VerticalLayout {
                     modal-control: true; checked: rule.reject-missing;
                     enabled: UiData.application-rules-writable;
                     toggled(value) => { UiActions.dispatch(Intent.application-rules-missing, rule.path, value ? "true" : "false"); }
+                }
+            }
+            if rule.show-route-mode: HorizontalLayout {
+                spacing: Theme.content-gap; cross-axis-alignment: center;
+                Caption { text: @tr("分流方式"); horizontal-stretch: 1; }
+                Select {
+                    geometry-key: "desktop-application-rules-dialog-route-mode:" + index;
+                    modal-control: true;
+                    width: 180px * Theme.text-scale;
+                    minimum-popup-width: 200px * Theme.text-scale;
+                    align-popup-end: true;
+                    options: UiData.application-rules-route-modes;
+                    selected-index: rule.route-mode;
+                    value: rule.route-mode-label;
+                    enabled: UiData.application-rules-writable;
+                    selected(selected-index, value) => {
+                        UiActions.dispatch(Intent.application-rules-route-mode, rule.path, "" + selected-index);
+                    }
                 }
             }
         }

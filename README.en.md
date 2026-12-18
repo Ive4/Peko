@@ -40,7 +40,7 @@ The [local HarmonyOS H1 candidate](apps/harmonyos/README.md) imports local Clash
 
 | Feature | What you can do |
 | --- | --- |
-| 🖥️ Native interface | English and Simplified Chinese, light and dark themes, accent colors, grid and list views, same-IP node merging, and auto-switch presets, adapted for phones and tablets. |
+| 🖥️ Native interface | English and Simplified Chinese, light and dark themes, accent colors, grid and list views, and auto-switch presets, adapted for phones and tablets. |
 | 📊 Traffic & app routing | Desktop traffic statistics and breakdown views with direct per-app routing rule management from traffic details. |
 | 🧩 Browser extension | Desktop and `peko-cli` configure the local `org.peko.browser` native bridge for [Peko-Chrome-Plugin](https://github.com/Ive4/Peko-Chrome-Plugin) to inspect and toggle per-site routing in Chrome and Edge. |
 | ⌨️ Terminal and command line | Run headless on Windows, Linux and macOS, including over SSH. The TUI supports keyboard navigation, clicks and scrolling. |

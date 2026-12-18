@@ -2046,10 +2046,7 @@ fn setting_values(key: &str) -> &'static [&'static str] {
         | "profiles_paginated"
         | "traffic_stats_enabled"
         | "traffic_stats_record_hosts"
-        | "traffic_stats_record_apps"
-        | "merge_same_ip_protocols"
-        | "merge_same_ip_match_domains" => &["false", "true"],
-        "merge_same_ip_protocol_priority" => &["recommended"],
+        | "traffic_stats_record_apps" => &["false", "true"],
         "auto_switch_policy" => &["balanced", "conservative", "sensitive", "classic"],
         "log_level" => &["debug", "info", "warning", "error", "silent"],
         "theme_mode" => &["system", "light", "dark"],

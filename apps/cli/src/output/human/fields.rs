@@ -54,27 +54,11 @@ pub(super) fn scalar_in(key: &str, value: &Value, language: Language) -> String 
             ("running", true) => messages::output_value_running(language),
             ("running", false) => messages::output_value_stopped(language),
             (
-                "enabled"
-                | "protected"
-                | "dns_override"
-                | "ipv6"
-                | "udp"
-                | "merge_same_ip_protocols"
-                | "merge_same_ip_match_domains"
-                | "tray_speed"
-                | "dark",
+                "enabled" | "protected" | "dns_override" | "ipv6" | "udp" | "tray_speed" | "dark",
                 true,
             ) => messages::output_value_on(language),
             (
-                "enabled"
-                | "protected"
-                | "dns_override"
-                | "ipv6"
-                | "udp"
-                | "merge_same_ip_protocols"
-                | "merge_same_ip_match_domains"
-                | "tray_speed"
-                | "dark",
+                "enabled" | "protected" | "dns_override" | "ipv6" | "udp" | "tray_speed" | "dark",
                 false,
             ) => messages::output_value_off(language),
             ("pending_activation", true) => messages::output_value_pending_restart(language),
@@ -297,13 +281,6 @@ pub(super) fn label_in(key: &str, language: Language) -> &str {
         "dns_override" => messages::output_label_dns_override(language),
         "ipv6" => "IPv6",
         "udp" => "UDP",
-        "merge_same_ip_protocols" => messages::output_label_merge_same_ip_protocols(language),
-        "merge_same_ip_match_domains" => {
-            messages::output_label_merge_same_ip_match_domains(language)
-        }
-        "merge_same_ip_protocol_priority" => {
-            messages::output_label_merge_same_ip_protocol_priority(language)
-        }
         "delay_interval_minutes" => messages::output_label_delay_interval_minutes(language),
         "auto_switch_policy" => messages::output_label_auto_switch_policy(language),
         "subscription_update_interval_minutes" => {

@@ -102,8 +102,6 @@ export component Preview inherits AppWindow {
     }
     in-out property <bool> preview-fake-ip-editor;
     changed preview-fake-ip-editor => { UiData.fake-ip-editor = root.preview-fake-ip-editor; }
-    in-out property <bool> preview-same-ip-merge-editor;
-    changed preview-same-ip-merge-editor => { UiData.same-ip-merge-editor = root.preview-same-ip-merge-editor; }
     in-out property <bool> preview-dark <=> UiData.dark;
     in-out property <bool> preview-seasonal;
     in-out property <bool> preview-seasonal-unlocked;
@@ -331,16 +329,6 @@ export component Preview inherits AppWindow {
             {domain: "+.tailscale.com", source: "DNS 覆盖"}];
         UiData.fake-ip-removed-defaults = 2;
         UiData.fake-ip-input = "new.example.test";
-        UiData.same-ip-merge-editor = root.preview-same-ip-merge-editor;
-        UiData.same-ip-merge-summary = "推荐顺序：VLESS > AnyTLS > Hysteria2 > TUIC";
-        UiData.same-ip-protocol-priority = [
-            {key: "vless", label: "VLESS", rank: 1},
-            {key: "anytls", label: "AnyTLS", rank: 2},
-            {key: "hysteria2", label: "Hysteria2", rank: 3},
-            {key: "tuic", label: "TUIC", rank: 4}];
-        UiData.same-ip-preview-status = "发现 1 组同地址，合并后 3 → 1 个节点";
-        UiData.same-ip-preview-rows = [
-            {address: "203.0.113.10", kept: "保留：HK VLESS（VLESS · Reality · 443）", removed: "合并：HK Trojan (Trojan · TLS · 443) · HK SS (Shadowsocks · 8388)"}];
         UiData.ipv6 = true; UiData.udp = true;
         UiData.mixed-port = "7890";
         UiData.window-width = "950"; UiData.window-height = "700"; UiData.interval = "0"; UiData.subscription-interval = "360"; UiData.update-interval = "360"; UiData.geo-interval = "1440"; UiData.pac-interval = "360";
@@ -385,6 +373,16 @@ export component Preview inherits AppWindow {
         UiData.application-rules-default-target-category = 0;
         UiData.application-rules-default-chain = "当前未匹配的应用将按路由规则与默认代理链路处理。";
         UiData.application-rules-match-modes = ["精确路径", "目录内同名", "仅进程名"];
+        UiData.application-rules-route-modes = ["遵循规则（推荐）", "强制出口"];
+        UiData.application-rules-default-route-mode = 0;
+        UiData.application-rules-default-route-mode-label = "遵循规则（推荐）";
+        UiData.application-rules-default-show-route-mode = false;
+        UiData.application-rules-custom-rule-kinds = ["DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "DOMAIN-REGEX", "IP-CIDR", "IP-CIDR6", "GEOSITE", "GEOIP", "DST-PORT"];
+        UiData.application-rules-custom-rule-kind-index = 0;
+        UiData.application-rules-custom-rule-kind-label = "DOMAIN";
+        UiData.application-rules-custom-rule-target-index = 2;
+        UiData.application-rules-custom-rule-target-category = 0;
+        UiData.application-rules-custom-rule-target-label = "REJECT（拦截）";
         UiData.application-rules-group-options = ["无分组", "AI 工具", "游戏直连"];
         UiData.application-rules-status-tone = 1;
         UiData.application-rules-status-text = "已应用 3 条应用规则（TUN 与规则模式运行中）";
@@ -398,9 +396,9 @@ export component Preview inherits AppWindow {
             {name: "Obsidian.exe", path: "C:\\Users\\Demo\\AppData\\Local\\Programs\\Obsidian\\Obsidian.exe", suggested-dir: "C:\\Users\\Demo\\AppData\\Local\\Programs\\Obsidian", added: false}
         ];
         UiData.application-rules-rows = [
-            {path: "C:\\Users\\Demo\\AppData\\Local\\Discord\\app-1.0.9163\\Discord.exe", name: "Discord.exe", match-scope: "C:\\Users\\Demo\\AppData\\Local\\Discord\\**\\Discord.exe", match-mode: 1, match-mode-label: "目录内同名", match-directory: "C:\\Users\\Demo\\AppData\\Local\\Discord", can-parent-dir: true, can-reset-dir: false, target-label: "策略组：Proxy", reject-missing: true, group-id: "g1", group-name: "AI 工具", target-missing: false, passthrough: false, show-missing: true, target-index: 3, target-category: 1},
-            {path: "C:\\Program Files\\Microsoft VS Code\\Code.exe", name: "Code.exe", match-scope: "C:\\Program Files\\Microsoft VS Code\\Code.exe", match-mode: 0, match-mode-label: "精确路径", match-directory: "", can-parent-dir: false, can-reset-dir: false, target-label: "策略组：AI 工具", reject-missing: false, group-id: "g1", group-name: "AI 工具", target-missing: false, passthrough: true, show-missing: true, target-index: 4, target-category: 1},
-            {path: "C:\\Games\\Launcher\\GameClient.exe", name: "GameClient.exe", match-scope: "仅按进程名：GameClient.exe", match-mode: 2, match-mode-label: "仅进程名", match-directory: "", can-parent-dir: false, can-reset-dir: false, target-label: "DIRECT（直连）", reject-missing: true, group-id: "", group-name: "", target-missing: false, passthrough: false, show-missing: false, target-index: 1, target-category: 0}
+            {path: "C:\\Users\\Demo\\AppData\\Local\\Discord\\app-1.0.9163\\Discord.exe", name: "Discord.exe", match-scope: "C:\\Users\\Demo\\AppData\\Local\\Discord\\**\\Discord.exe", match-mode: 1, match-mode-label: "目录内同名", match-directory: "C:\\Users\\Demo\\AppData\\Local\\Discord", can-parent-dir: true, can-reset-dir: false, target-label: "策略组：Proxy", reject-missing: true, group-id: "g1", group-name: "AI 工具", target-missing: false, passthrough: false, show-missing: true, target-index: 3, target-category: 1, route-mode: 1, route-mode-label: "强制出口", show-route-mode: true, custom-rule-count: 1, custom-rules: [{index: 0, kind: "DOMAIN", value: "gateway.discord.gg", target-label: "DIRECT（直连）", target-missing: false}]},
+            {path: "C:\\Program Files\\Microsoft VS Code\\Code.exe", name: "Code.exe", match-scope: "C:\\Program Files\\Microsoft VS Code\\Code.exe", match-mode: 0, match-mode-label: "精确路径", match-directory: "", can-parent-dir: false, can-reset-dir: false, target-label: "策略组：AI 工具", reject-missing: false, group-id: "g1", group-name: "AI 工具", target-missing: false, passthrough: true, show-missing: true, target-index: 4, target-category: 1, route-mode: 0, route-mode-label: "遵循规则（推荐）", show-route-mode: true, custom-rule-count: 0, custom-rules: []},
+            {path: "C:\\Games\\Launcher\\GameClient.exe", name: "GameClient.exe", match-scope: "仅按进程名：GameClient.exe", match-mode: 2, match-mode-label: "仅进程名", match-directory: "", can-parent-dir: false, can-reset-dir: false, target-label: "DIRECT（直连）", reject-missing: true, group-id: "", group-name: "", target-missing: false, passthrough: false, show-missing: false, target-index: 1, target-category: 0, route-mode: 0, route-mode-label: "遵循规则（推荐）", show-route-mode: false, custom-rule-count: 0, custom-rules: []}
         ];
         UiData.traffic-enabled = true;
         UiData.traffic-record-hosts = true;
@@ -476,6 +474,9 @@ export component Preview inherits AppWindow {
         UiData.traffic-detail-rule-selected-index = 3;
         UiData.traffic-detail-rule-selected-category = 1;
         UiData.traffic-detail-rule-target-label = "策略组: AI 分组";
+        UiData.traffic-detail-rule-route-mode = 0;
+        UiData.traffic-detail-rule-route-mode-label = "遵循规则（推荐）";
+        UiData.traffic-detail-rule-show-route-mode = true;
         UiData.traffic-detail-primary-title = "关联网站（Top 5）";
         UiData.traffic-detail-secondary-title = "关联订阅（Top 5）";
         UiData.traffic-detail-primary = [

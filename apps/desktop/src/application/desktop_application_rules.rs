@@ -5,16 +5,18 @@ use peko::control::{
 };
 use peko::engine::RunningProcess;
 use peko_client_core::{
-    application_rules::{LIMIT, Target, TargetKind, groups::Label as GroupLabel},
+    application_rules::{LIMIT, RouteMode, Target, TargetKind, groups::Label as GroupLabel},
     desktop_application_rules::{
-        DefaultOutbound, GLOBAL_PROFILE_ID, MatchMode, Rule, absolute_image_path, parent_directory,
-        validate, validate_default_outbound,
+        APP_CUSTOM_RULE_KINDS, APP_CUSTOM_RULE_LIMIT, AppCustomRule, DefaultOutbound,
+        GLOBAL_PROFILE_ID, MatchMode, Rule, absolute_image_path, parent_directory,
+        supports_route_mode, validate, validate_default_outbound,
     },
 };
 use peko_desktop_protocol::{
-    ApplicationRuleItem, RunningProcessItem, TargetCategoryItem, TargetOptionItem, UiData,
+    AppCustomRuleItem, ApplicationRuleItem, RunningProcessItem, TargetCategoryItem,
+    TargetOptionItem, UiData,
 };
-use std::path::PathBuf;
+use std::{borrow::Cow, path::PathBuf};
 
 #[derive(Debug, Clone)]
 pub(super) enum Event {
@@ -41,11 +43,16 @@ pub(super) enum Event {
         index: usize,
     },
     Missing(String, bool),
+    RouteMode {
+        path: String,
+        mode: RouteMode,
+    },
     DefaultTarget {
         context: u64,
         index: usize,
     },
     DefaultMissing(bool),
+    DefaultRouteMode(RouteMode),
     GroupName(String),
     GroupAssign {
         path: String,
@@ -59,6 +66,21 @@ pub(super) enum Event {
     GroupMissing {
         group_id: String,
         reject: bool,
+    },
+    GroupRouteMode {
+        group_id: String,
+        mode: RouteMode,
+    },
+    CustomRuleKind(usize),
+    CustomRuleValue(String),
+    CustomRuleTarget {
+        context: u64,
+        index: usize,
+    },
+    CustomRuleAdd(String),
+    CustomRuleRemove {
+        path: String,
+        index: usize,
     },
     Remove(String),
     Revert,
@@ -89,20 +111,33 @@ enum Issue {
     InvalidPath,
     DuplicateMatch,
     InvalidDirectory,
+    CustomRuleLimit,
+    CustomRuleInvalid,
 }
 
 impl Issue {
-    fn text(self, lang: Language) -> &'static str {
+    fn text(self, lang: Language) -> Cow<'static, str> {
         match self {
-            Self::Legacy => messages::application_rules_legacy(lang),
-            Self::Load => messages::application_rules_load_error(lang),
-            Self::Save => messages::application_rules_save_error(lang),
-            Self::Conflict => messages::application_rules_conflict(lang),
-            Self::Unconfirmed => messages::application_rules_save_unconfirmed(lang),
-            Self::Pick => messages::application_rules_pick_error(lang),
-            Self::InvalidPath => messages::application_rules_invalid_path(lang),
-            Self::DuplicateMatch => messages::application_rules_duplicate_match(lang),
-            Self::InvalidDirectory => messages::application_rules_invalid_directory(lang),
+            Self::Legacy => Cow::Borrowed(messages::application_rules_legacy(lang)),
+            Self::Load => Cow::Borrowed(messages::application_rules_load_error(lang)),
+            Self::Save => Cow::Borrowed(messages::application_rules_save_error(lang)),
+            Self::Conflict => Cow::Borrowed(messages::application_rules_conflict(lang)),
+            Self::Unconfirmed => Cow::Borrowed(messages::application_rules_save_unconfirmed(lang)),
+            Self::Pick => Cow::Borrowed(messages::application_rules_pick_error(lang)),
+            Self::InvalidPath => Cow::Borrowed(messages::application_rules_invalid_path(lang)),
+            Self::DuplicateMatch => {
+                Cow::Borrowed(messages::application_rules_duplicate_match(lang))
+            }
+            Self::InvalidDirectory => {
+                Cow::Borrowed(messages::application_rules_invalid_directory(lang))
+            }
+            Self::CustomRuleLimit => Cow::Owned(messages::application_rules_custom_rule_limit(
+                lang,
+                APP_CUSTOM_RULE_LIMIT,
+            )),
+            Self::CustomRuleInvalid => {
+                Cow::Borrowed(messages::application_rules_custom_rule_invalid(lang))
+            }
         }
     }
 }
@@ -154,6 +189,10 @@ pub(super) struct Editor {
     draft: Vec<Rule>,
     default_target: Target,
     default_reject_missing: bool,
+    default_route_mode: RouteMode,
+    custom_rule_kind_index: usize,
+    custom_rule_value: String,
+    custom_rule_target: Target,
     query: String,
     filter: String,
     picker_open: bool,
@@ -178,6 +217,13 @@ impl Default for Editor {
             draft: Vec::new(),
             default_target: Target::default(),
             default_reject_missing: true,
+            default_route_mode: RouteMode::default(),
+            custom_rule_kind_index: 0,
+            custom_rule_value: String::new(),
+            custom_rule_target: Target {
+                kind: TargetKind::Reject,
+                ..Default::default()
+            },
             query: String::new(),
             filter: "all".into(),
             picker_open: false,
@@ -221,10 +267,10 @@ impl Editor {
                 let localized = peko_client_core::error_message::localize_diagnostic(detail, lang);
                 return format!("{}\n{localized}", issue.text(lang));
             }
-            return issue.text(lang).to_owned();
+            return issue.text(lang).into_owned();
         }
         self.draft_issue()
-            .map_or_else(String::new, |issue| issue.text(lang).to_owned())
+            .map_or_else(String::new, |issue| issue.text(lang).into_owned())
     }
 
     fn dirty(&self) -> bool {
@@ -232,6 +278,7 @@ impl Editor {
             doc.rules != self.draft
                 || doc.default_target != self.default_target
                 || doc.default_reject_missing != self.default_reject_missing
+                || doc.default_route_mode != self.default_route_mode
         })
     }
 
@@ -243,6 +290,7 @@ impl Editor {
         self.draft.clone_from(&doc.rules);
         self.default_target.clone_from(&doc.default_target);
         self.default_reject_missing = doc.default_reject_missing;
+        self.default_route_mode = doc.default_route_mode;
         self.document = Some(doc);
         self.latest = None;
         self.confirmed = true;
@@ -290,6 +338,7 @@ impl Editor {
         let default_outbound = DefaultOutbound {
             target: self.default_target.clone(),
             reject_missing: self.default_reject_missing,
+            route_mode: self.default_route_mode,
         };
         self.dirty()
             && self.writable()
@@ -325,6 +374,7 @@ impl Editor {
             rules: self.draft.clone(),
             default_target: self.default_target.clone(),
             default_reject_missing: self.default_reject_missing,
+            default_route_mode: self.default_route_mode,
         })
     }
 
@@ -333,6 +383,7 @@ impl Editor {
         let default_outbound = DefaultOutbound {
             target: doc.default_target.clone(),
             reject_missing: doc.default_reject_missing,
+            route_mode: doc.default_route_mode,
         };
         (doc.status == Status::RuntimeUnconfirmed
             && !self.dirty()
@@ -346,6 +397,7 @@ impl Editor {
             rules: doc.rules.clone(),
             default_target: doc.default_target.clone(),
             default_reject_missing: doc.default_reject_missing,
+            default_route_mode: doc.default_route_mode,
         })
     }
 
@@ -561,6 +613,8 @@ impl App {
                     target: Target::default(),
                     reject_missing: true,
                     group: None,
+                    route_mode: RouteMode::default(),
+                    custom_rules: Vec::new(),
                 }
             } else if peko::engine::running_processes::is_windows_apps_path(&process) {
                 Rule {
@@ -570,6 +624,8 @@ impl App {
                     target: Target::default(),
                     reject_missing: true,
                     group: None,
+                    route_mode: RouteMode::default(),
+                    custom_rules: Vec::new(),
                 }
             } else {
                 Rule::exact(process.clone(), Target::default(), true)
@@ -582,6 +638,8 @@ impl App {
                 target: Target::default(),
                 reject_missing: true,
                 group: None,
+                route_mode: RouteMode::default(),
+                custom_rules: Vec::new(),
             }
         };
         if validate(std::slice::from_ref(&rule)).is_ok() {
@@ -736,6 +794,8 @@ impl App {
                         target: Target::default(),
                         reject_missing: true,
                         group: None,
+                        route_mode: RouteMode::default(),
+                        custom_rules: Vec::new(),
                     }
                 } else if peko::engine::running_processes::is_windows_apps_path(&path) {
                     Rule {
@@ -745,6 +805,8 @@ impl App {
                         target: Target::default(),
                         reject_missing: true,
                         group: None,
+                        route_mode: RouteMode::default(),
+                        custom_rules: Vec::new(),
                     }
                 } else {
                     Rule::exact(path.clone(), Target::default(), true)
@@ -772,16 +834,17 @@ impl App {
                 } else {
                     let existing = editor.draft.iter().find_map(|r| {
                         r.group.as_ref().and_then(|g| {
-                            g.name
-                                .eq_ignore_ascii_case(trimmed)
-                                .then(|| (g.clone(), r.target.clone(), r.reject_missing))
+                            g.name.eq_ignore_ascii_case(trimmed).then(|| {
+                                (g.clone(), r.target.clone(), r.reject_missing, r.route_mode)
+                            })
                         })
                     });
                     if let Some(rule) = editor.rule_mut(&path) {
-                        if let Some((label, target, reject_missing)) = existing {
+                        if let Some((label, target, reject_missing, route_mode)) = existing {
                             rule.group = Some(label);
                             rule.target = target;
                             rule.reject_missing = reject_missing;
+                            rule.route_mode = route_mode;
                         } else {
                             let label = GroupLabel {
                                 id: uuid::Uuid::new_v4().to_string(),
@@ -810,7 +873,7 @@ impl App {
                 {
                     for rule in &mut editor.draft {
                         if rule.group.as_ref().is_some_and(|g| g.id == group_id) {
-                            rule.target = target.clone();
+                            apply_rule_target(rule, target.clone());
                         }
                     }
                     editor.clear_issue();
@@ -824,6 +887,16 @@ impl App {
                 }
                 editor.clear_issue();
             }
+            Event::GroupRouteMode { group_id, mode } if writable => {
+                for rule in &mut editor.draft {
+                    if rule.group.as_ref().is_some_and(|g| g.id == group_id)
+                        && supports_route_mode(&rule.target.kind)
+                    {
+                        rule.route_mode = mode;
+                    }
+                }
+                editor.clear_issue();
+            }
             Event::Revert if !editor.busy() => {
                 if let Some(doc) = editor.latest.take() {
                     editor.replace_document(doc);
@@ -831,6 +904,7 @@ impl App {
                     editor.draft.clone_from(&doc.rules);
                     editor.default_target.clone_from(&doc.default_target);
                     editor.default_reject_missing = doc.default_reject_missing;
+                    editor.default_route_mode = doc.default_route_mode;
                     editor.clear_issue();
                 }
                 return self.refresh_application_rules();
@@ -889,11 +963,11 @@ impl App {
                     if let Some(group_id) = group_id {
                         for rule in &mut editor.draft {
                             if rule.group.as_ref().is_some_and(|g| g.id == group_id) {
-                                rule.target = target.clone();
+                                apply_rule_target(rule, target.clone());
                             }
                         }
                     } else if let Some(rule) = editor.rule_mut(&path) {
-                        rule.target = target;
+                        apply_rule_target(rule, target);
                     }
                     editor.clear_issue();
                 }
@@ -915,6 +989,27 @@ impl App {
                 }
                 editor.clear_issue();
             }
+            Event::RouteMode { path, mode } if writable => {
+                let group_id = editor
+                    .draft
+                    .iter()
+                    .find(|r| r.image_path == path)
+                    .and_then(|r| r.group.as_ref().map(|g| g.id.clone()));
+                if let Some(group_id) = group_id {
+                    for rule in &mut editor.draft {
+                        if rule.group.as_ref().is_some_and(|g| g.id == group_id)
+                            && supports_route_mode(&rule.target.kind)
+                        {
+                            rule.route_mode = mode;
+                        }
+                    }
+                } else if let Some(rule) = editor.rule_mut(&path)
+                    && supports_route_mode(&rule.target.kind)
+                {
+                    rule.route_mode = mode;
+                }
+                editor.clear_issue();
+            }
             Event::DefaultTarget { context, index }
                 if writable && context == self.application_rules.request =>
             {
@@ -928,12 +1023,98 @@ impl App {
                     if editor.default_target.kind == TargetKind::Follow {
                         editor.default_reject_missing = true;
                     }
+                    if !supports_route_mode(&editor.default_target.kind) {
+                        editor.default_route_mode = RouteMode::FollowRules;
+                    }
                     editor.clear_issue();
                 }
             }
             Event::DefaultMissing(reject) if writable => {
                 editor.default_reject_missing = reject;
                 editor.clear_issue();
+            }
+            Event::DefaultRouteMode(mode) if writable => {
+                if supports_route_mode(&editor.default_target.kind) {
+                    editor.default_route_mode = mode;
+                } else {
+                    editor.default_route_mode = RouteMode::FollowRules;
+                }
+                editor.clear_issue();
+            }
+            Event::CustomRuleKind(index) if writable => {
+                if index < APP_CUSTOM_RULE_KINDS.len() {
+                    editor.custom_rule_kind_index = index;
+                    editor.clear_issue();
+                }
+            }
+            Event::CustomRuleValue(value) if writable => {
+                editor.custom_rule_value = value;
+                editor.clear_issue();
+            }
+            Event::CustomRuleTarget { context, index }
+                if writable && context == self.application_rules.request =>
+            {
+                if let Some(target) = editor
+                    .document
+                    .as_ref()
+                    .and_then(|doc| doc.targets.get(index))
+                    .cloned()
+                {
+                    editor.custom_rule_target = target;
+                    editor.clear_issue();
+                }
+            }
+            Event::CustomRuleAdd(path) if writable => {
+                let kind = APP_CUSTOM_RULE_KINDS
+                    .get(editor.custom_rule_kind_index)
+                    .copied()
+                    .unwrap_or(APP_CUSTOM_RULE_KINDS[0])
+                    .to_owned();
+                let candidate_cr = AppCustomRule {
+                    kind,
+                    value: editor.custom_rule_value.trim().to_owned(),
+                    target: editor.custom_rule_target.clone(),
+                    reject_missing: true,
+                };
+                if let Some(rule) = editor.draft.iter().find(|r| r.image_path == path) {
+                    if rule.custom_rules.len() >= APP_CUSTOM_RULE_LIMIT {
+                        editor.set_issue(Issue::CustomRuleLimit, None);
+                    } else {
+                        let probe = Rule {
+                            image_path: rule.image_path.clone(),
+                            match_mode: rule.match_mode,
+                            match_directory: rule.match_directory.clone(),
+                            target: rule.target.clone(),
+                            reject_missing: rule.reject_missing,
+                            group: None,
+                            route_mode: rule.route_mode,
+                            custom_rules: vec![candidate_cr.clone()],
+                        };
+                        match validate(std::slice::from_ref(&probe)) {
+                            Ok(()) => {
+                                if let Some(rule_mut) = editor.rule_mut(&path) {
+                                    rule_mut.custom_rules.push(candidate_cr);
+                                    editor.custom_rule_value.clear();
+                                    editor.clear_issue();
+                                }
+                            }
+                            Err(err) => {
+                                editor.set_issue(
+                                    Issue::CustomRuleInvalid,
+                                    sanitize_ui_error(&err.to_string()),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            Event::CustomRuleRemove { path, index } if writable => {
+                if let Some(rule) = editor.rule_mut(&path)
+                    && index < rule.custom_rules.len()
+                {
+                    rule.custom_rules.remove(index);
+                    editor.clear_issue();
+                }
             }
             Event::Remove(path) if writable => {
                 editor.draft.retain(|rule| rule.image_path != path);
@@ -1057,7 +1238,8 @@ impl App {
                     && receipt.rules_revision == doc.rules_revision
                     && receipt.rules == doc.rules
                     && receipt.default_target == doc.default_target
-                    && receipt.default_reject_missing == doc.default_reject_missing =>
+                    && receipt.default_reject_missing == doc.default_reject_missing
+                    && receipt.default_route_mode == doc.default_route_mode =>
             {
                 if editor
                     .document
@@ -1159,21 +1341,8 @@ impl App {
             Vec::new()
         };
         let default_target = editor.map_or_else(Target::default, |e| e.default_target.clone());
-        let default_target_index = editor
-            .filter(|_| !targets.is_empty())
-            .and_then(|_| {
-                targets
-                    .iter()
-                    .position(|candidate| default_target.matches(candidate))
-            })
-            .map_or(-1, |idx| idx as i32);
-        let default_target_category = target_category_index(&target_groups, default_target_index);
-        let default_label = target_label(&default_target, profiles, lang);
-        let default_present = editor.is_none()
-            || targets.is_empty()
-            || targets
-                .iter()
-                .any(|candidate| default_target.matches(candidate));
+        let (default_target_index, default_target_category, default_label, default_present) =
+            resolve_target_selection(&default_target, targets, &target_groups, profiles, lang);
         let default_show_missing = editor.is_some()
             && !matches!(
                 default_target.kind,
@@ -1181,7 +1350,7 @@ impl App {
             );
         data.set_application_rules_default_target_label(
             if editor.is_some() {
-                if default_present {
+                if default_present || targets.is_empty() {
                     default_label.clone()
                 } else {
                     messages::application_rules_target_missing(lang, &default_label)
@@ -1191,11 +1360,84 @@ impl App {
             }
             .into(),
         );
-        data.set_application_rules_default_target_index(default_target_index);
-        data.set_application_rules_default_target_category(default_target_category);
+        data.set_application_rules_default_target_index(if editor.is_some() {
+            default_target_index
+        } else {
+            -1
+        });
+        data.set_application_rules_default_target_category(if editor.is_some() {
+            default_target_category
+        } else {
+            -1
+        });
         let default_reject_missing = editor.is_none_or(|e| e.default_reject_missing);
         data.set_application_rules_default_reject_missing(default_reject_missing);
         data.set_application_rules_default_show_missing(default_show_missing);
+        let default_show_route_mode = editor.is_some() && supports_route_mode(&default_target.kind);
+        let default_route_mode = if default_show_route_mode {
+            editor.map_or(RouteMode::FollowRules, |e| e.default_route_mode)
+        } else {
+            RouteMode::FollowRules
+        };
+        data.set_application_rules_default_route_mode(default_route_mode.index() as i32);
+        data.set_application_rules_default_route_mode_label(
+            route_mode_label(default_route_mode, lang).into(),
+        );
+        data.set_application_rules_default_show_route_mode(default_show_route_mode);
+        let custom_rule_kind_index = editor.map_or(0, |e| {
+            e.custom_rule_kind_index
+                .min(APP_CUSTOM_RULE_KINDS.len().saturating_sub(1))
+        });
+        data.set_application_rules_custom_rule_kinds(presentation::model(
+            data.get_application_rules_custom_rule_kinds(),
+            APP_CUSTOM_RULE_KINDS
+                .iter()
+                .copied()
+                .map(Into::into)
+                .collect(),
+        ));
+        data.set_application_rules_custom_rule_kind_index(custom_rule_kind_index as i32);
+        data.set_application_rules_custom_rule_kind_label(
+            APP_CUSTOM_RULE_KINDS
+                .get(custom_rule_kind_index)
+                .copied()
+                .unwrap_or(APP_CUSTOM_RULE_KINDS[0])
+                .into(),
+        );
+        data.set_application_rules_custom_rule_value(
+            editor.map_or("", |e| e.custom_rule_value.as_str()).into(),
+        );
+        let custom_rule_target = editor.map_or_else(
+            || Target {
+                kind: TargetKind::Reject,
+                ..Default::default()
+            },
+            |e| e.custom_rule_target.clone(),
+        );
+        let (cr_target_idx, cr_target_cat, cr_target_label, cr_target_present) =
+            resolve_target_selection(&custom_rule_target, targets, &target_groups, profiles, lang);
+        data.set_application_rules_custom_rule_target_index(if editor.is_some() {
+            cr_target_idx
+        } else {
+            -1
+        });
+        data.set_application_rules_custom_rule_target_category(if editor.is_some() {
+            cr_target_cat
+        } else {
+            -1
+        });
+        data.set_application_rules_custom_rule_target_label(
+            if editor.is_some() {
+                if cr_target_present || targets.is_empty() {
+                    cr_target_label
+                } else {
+                    messages::application_rules_target_missing(lang, &cr_target_label)
+                }
+            } else {
+                String::new()
+            }
+            .into(),
+        );
         let default_chain = if editor.is_none() {
             String::new()
         } else if default_target.kind == TargetKind::Follow {
@@ -1278,6 +1520,13 @@ impl App {
                 .map(|mode| match_mode_label(mode, lang).into())
                 .collect(),
         ));
+        data.set_application_rules_route_modes(presentation::model(
+            data.get_application_rules_route_modes(),
+            RouteMode::ALL
+                .into_iter()
+                .map(|mode| route_mode_label(mode, lang).into())
+                .collect(),
+        ));
         let context = editor
             .map(|_| self.application_rules.request.to_string())
             .unwrap_or_default();
@@ -1290,12 +1539,15 @@ impl App {
                 .draft
                 .iter()
                 .filter_map(|rule| {
-                    let label = target_label(&rule.target, profiles, lang);
-                    let target_present = targets.is_empty()
-                        || targets
-                            .iter()
-                            .any(|candidate| rule.target.matches(candidate));
-                    let target_missing = !target_present;
+                    let (rule_target_index, rule_target_category, label, target_present) =
+                        resolve_target_selection(
+                            &rule.target,
+                            targets,
+                            &target_groups,
+                            profiles,
+                            lang,
+                        );
+                    let target_missing = !target_present && !targets.is_empty();
                     let matches_filter = match filter {
                         "proxy" => matches!(
                             rule.target.kind,
@@ -1320,7 +1572,10 @@ impl App {
                             .as_deref()
                             .is_some_and(|dir| contains_query(dir, &query))
                         || contains_query(group_name, &query)
-                        || contains_query(&label, &query);
+                        || contains_query(&label, &query)
+                        || rule.custom_rules.iter().any(|cr| {
+                            contains_query(&cr.value, &query) || contains_query(&cr.kind, &query)
+                        });
                     if !matches_query {
                         return None;
                     }
@@ -1331,12 +1586,39 @@ impl App {
                         TargetKind::Follow | TargetKind::Direct | TargetKind::Reject
                     );
                     let passthrough = show_missing && !rule.reject_missing;
-                    let rule_target_index = targets
+                    let show_route_mode = supports_route_mode(&rule.target.kind);
+                    let effective_route_mode = if show_route_mode {
+                        rule.route_mode
+                    } else {
+                        RouteMode::FollowRules
+                    };
+                    let custom_rules: Vec<AppCustomRuleItem> = rule
+                        .custom_rules
                         .iter()
-                        .position(|candidate| rule.target.matches(candidate))
-                        .map_or(-1, |idx| idx as i32);
-                    let rule_target_category =
-                        target_category_index(&target_groups, rule_target_index);
+                        .enumerate()
+                        .map(|(index, cr)| {
+                            let (_, _, cr_label, cr_present) = resolve_target_selection(
+                                &cr.target,
+                                targets,
+                                &target_groups,
+                                profiles,
+                                lang,
+                            );
+                            let cr_missing = !cr_present && !targets.is_empty();
+                            AppCustomRuleItem {
+                                index: index as i32,
+                                kind: cr.normalized_kind().into(),
+                                value: cr.normalized_value().into(),
+                                target_label: if cr_missing {
+                                    messages::application_rules_target_missing(lang, &cr_label)
+                                } else {
+                                    cr_label
+                                }
+                                .into(),
+                                target_missing: cr_missing,
+                            }
+                        })
+                        .collect();
                     Some(ApplicationRuleItem {
                         path: rule.image_path.as_str().into(),
                         name: image_name(&rule.image_path).into(),
@@ -1349,7 +1631,7 @@ impl App {
                         can_reset_dir: rule.match_mode == MatchMode::DirectoryImage
                             && default_dir.is_some()
                             && rule.match_directory != default_dir,
-                        target_label: if target_present {
+                        target_label: if !target_missing {
                             label
                         } else {
                             messages::application_rules_target_missing(lang, &label)
@@ -1363,6 +1645,11 @@ impl App {
                         show_missing,
                         target_index: rule_target_index,
                         target_category: rule_target_category,
+                        route_mode: effective_route_mode.index() as i32,
+                        route_mode_label: route_mode_label(effective_route_mode, lang).into(),
+                        show_route_mode,
+                        custom_rule_count: custom_rules.len() as i32,
+                        custom_rules: custom_rules.into(),
                     })
                 })
                 .collect()
@@ -1746,6 +2033,37 @@ pub(super) fn target_label(target: &Target, profiles: &[Profile], lang: Language
             }
         }
     }
+}
+
+pub(super) fn route_mode_label(mode: RouteMode, lang: Language) -> &'static str {
+    match mode {
+        RouteMode::FollowRules => messages::application_rules_route_mode_follow_rules(lang),
+        RouteMode::ForceOutbound => messages::application_rules_route_mode_force_outbound(lang),
+    }
+}
+
+fn apply_rule_target(rule: &mut Rule, target: Target) {
+    rule.target = target;
+    if !supports_route_mode(&rule.target.kind) {
+        rule.route_mode = RouteMode::FollowRules;
+    }
+}
+
+fn resolve_target_selection(
+    target: &Target,
+    targets: &[Target],
+    target_groups: &[TargetCategoryItem],
+    profiles: &[Profile],
+    lang: Language,
+) -> (i32, i32, String, bool) {
+    let index = targets
+        .iter()
+        .position(|candidate| target.matches(candidate))
+        .map_or(-1, |idx| idx as i32);
+    let category = target_category_index(target_groups, index);
+    let label = target_label(target, profiles, lang);
+    let present = targets.is_empty() || index >= 0;
+    (index, category, label, present)
 }
 
 pub(super) fn match_mode_label(mode: MatchMode, lang: Language) -> &'static str {

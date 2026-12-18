@@ -100,12 +100,43 @@ fn reject_when_missing() -> bool {
     true
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RouteMode {
+    /// Keep subscription/override DIRECT & REJECT rules; rewrite proxy targets to this outbound.
+    #[default]
+    FollowRules,
+    /// Short-circuit rules and send all traffic directly to this outbound.
+    ForceOutbound,
+}
+
+impl RouteMode {
+    pub const ALL: [Self; 2] = [Self::FollowRules, Self::ForceOutbound];
+
+    pub fn from_index(index: usize) -> Option<Self> {
+        Self::ALL.get(index).copied()
+    }
+
+    pub const fn index(self) -> usize {
+        match self {
+            Self::FollowRules => 0,
+            Self::ForceOutbound => 1,
+        }
+    }
+
+    pub fn is_default(&self) -> bool {
+        *self == Self::FollowRules
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DefaultOutbound {
     pub target: Target,
     #[serde(default = "reject_when_missing")]
     pub reject_missing: bool,
+    #[serde(default, skip_serializing_if = "RouteMode::is_default")]
+    pub route_mode: RouteMode,
 }
 
 impl Default for DefaultOutbound {
@@ -113,13 +144,16 @@ impl Default for DefaultOutbound {
         Self {
             target: Target::default(),
             reject_missing: true,
+            route_mode: RouteMode::FollowRules,
         }
     }
 }
 
 impl DefaultOutbound {
     pub fn is_default(&self) -> bool {
-        self.target.kind == TargetKind::Follow && self.reject_missing
+        self.target.kind == TargetKind::Follow
+            && self.reject_missing
+            && self.route_mode.is_default()
     }
 
     pub fn is_follow(&self) -> bool {
@@ -962,6 +996,7 @@ rules:
                     ..Default::default()
                 },
                 reject_missing: true,
+                ..Default::default()
             },
         );
         settings.validate().unwrap();

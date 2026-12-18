@@ -269,6 +269,35 @@ export component ApplicationProxyPage inherits PageSurface {
                             }
                         }
 
+                        if UiData.application-rules-default-show-route-mode: VerticalLayout {
+                            spacing: 4px;
+                            HorizontalLayout {
+                                spacing: Theme.content-gap;
+                                cross-axis-alignment: center;
+                                Caption { text: @tr("分流方式"); horizontal-stretch: 1; }
+                                Select {
+                                    geometry-key: "app-proxy-default-route-mode";
+                                    width: 180px * Theme.text-scale;
+                                    minimum-popup-width: 200px * Theme.text-scale;
+                                    align-popup-end: true;
+                                    options: UiData.application-rules-route-modes;
+                                    selected-index: UiData.application-rules-default-route-mode;
+                                    value: UiData.application-rules-default-route-mode-label;
+                                    enabled: UiData.application-rules-writable;
+                                    selected(selected-index, value) => {
+                                        UiActions.dispatch(Intent.application-rules-default-route-mode, "" + selected-index, "");
+                                    }
+                                }
+                            }
+                            Paragraph {
+                                text: UiData.application-rules-default-route-mode == 1
+                                    ? @tr("忽略订阅直连和拦截规则，全部流量走指定出口")
+                                    : @tr("保留订阅直连和拦截规则，仅代理流量走指定出口");
+                                color: Theme.muted;
+                                font-size: Theme.detail-size;
+                            }
+                        }
+
                         Divider { }
 
                         HorizontalLayout {
@@ -548,6 +577,8 @@ export component ApplicationProxyPage inherits PageSurface {
                                         if rule.group-name != "": Badge { text: rule.group-name; tone: 0; }
                                         if rule.target-missing: Badge { text: @tr("目标失效"); tone: 3; }
                                         if rule.passthrough: Badge { text: @tr("穿透回默认订阅"); tone: 2; }
+                                        if rule.show-route-mode && rule.route-mode == 1: Badge { text: @tr("强制出口"); tone: 2; }
+                                        if rule.custom-rule-count > 0: Badge { text: @tr("{} 条规则", rule.custom-rule-count); tone: 0; }
                                         Rectangle { horizontal-stretch: 1; }
                                     }
                                     Caption {
@@ -608,6 +639,8 @@ export component ApplicationProxyPage inherits PageSurface {
                                         if rule.group-name != "": Badge { text: rule.group-name; tone: 0; }
                                         if rule.target-missing: Badge { text: @tr("目标失效"); tone: 3; }
                                         if rule.passthrough: Badge { text: @tr("穿透回默认订阅"); tone: 2; }
+                                        if rule.show-route-mode && rule.route-mode == 1: Badge { text: @tr("强制出口"); tone: 2; }
+                                        if rule.custom-rule-count > 0: Badge { text: @tr("{} 条规则", rule.custom-rule-count); tone: 0; }
                                         Rectangle { horizontal-stretch: 1; }
                                     }
                                     Caption {
@@ -780,9 +813,213 @@ export component ApplicationProxyPage inherits PageSurface {
                                             Caption { text: @tr("出口失效时拦截"); horizontal-stretch: 1; }
                                             Toggle {
                                                 checked: rule.reject-missing;
+                                            enabled: UiData.application-rules-writable;
+                                            toggled(value) => {
+                                                UiActions.dispatch(Intent.application-rules-missing, rule.path, value ? "true" : "false");
+                                            }
+                                        }
+                                    }
+                                }
+
+                                    if rule.show-route-mode: VerticalLayout {
+                                        spacing: 4px;
+                                        HorizontalLayout {
+                                            spacing: Theme.content-gap;
+                                            cross-axis-alignment: center;
+                                            Caption { text: @tr("分流方式"); horizontal-stretch: 1; }
+                                            Select {
+                                                geometry-key: "desktop-application-rules-route-mode:" + index;
+                                                width: 170px * Theme.text-scale;
+                                                minimum-popup-width: 196px * Theme.text-scale;
+                                                align-popup-end: true;
+                                                options: UiData.application-rules-route-modes;
+                                                selected-index: rule.route-mode;
+                                                value: rule.route-mode-label;
                                                 enabled: UiData.application-rules-writable;
-                                                toggled(value) => {
-                                                    UiActions.dispatch(Intent.application-rules-missing, rule.path, value ? "true" : "false");
+                                                selected(selected-index, value) => {
+                                                    UiActions.dispatch(Intent.application-rules-route-mode, rule.path, "" + selected-index);
+                                                }
+                                            }
+                                        }
+                                        Paragraph {
+                                            text: rule.route-mode == 1
+                                                ? @tr("忽略订阅直连和拦截规则，全部流量走指定出口")
+                                                : @tr("保留订阅直连和拦截规则，仅代理流量走指定出口");
+                                            color: Theme.muted;
+                                            font-size: Theme.detail-size;
+                                        }
+                                    }
+
+                                    Divider { }
+
+                                    VerticalLayout {
+                                        spacing: 6px;
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            cross-axis-alignment: center;
+                                            Caption { text: @tr("应用专属规则"); font-weight: 600; color: Theme.secondary; }
+                                            if rule.custom-rule-count > 0: Badge {
+                                                text: @tr("{} 条规则", rule.custom-rule-count);
+                                                tone: 0;
+                                                compact: true;
+                                            }
+                                            Rectangle { horizontal-stretch: 1; }
+                                        }
+                                        for cr in rule.custom-rules: HorizontalLayout {
+                                            spacing: 6px;
+                                            cross-axis-alignment: center;
+                                            Badge { text: cr.kind; tone: 4; compact: true; }
+                                            Label {
+                                                text: cr.value;
+                                                font-size: Theme.detail-size;
+                                                horizontal-stretch: 1;
+                                                min-width: 0px;
+                                                overflow: elide;
+                                                wrap: no-wrap;
+                                            }
+                                            Caption { text: "→"; horizontal-stretch: 0; }
+                                            Caption {
+                                                text: cr.target-label;
+                                                color: cr.target-missing ? Theme.danger : Theme.secondary;
+                                                horizontal-stretch: 0;
+                                            }
+                                            if cr.target-missing: Badge { text: @tr("目标失效"); tone: 3; compact: true; }
+                                            ActionButton {
+                                                geometry-key: "desktop-application-rules-cr-remove:" + index + ":" + cr.index;
+                                                text: @tr("移除");
+                                                compact: true;
+                                                quiet: true;
+                                                danger: true;
+                                                enabled: UiData.application-rules-writable;
+                                                clicked => {
+                                                    UiActions.dispatch(Intent.application-rules-custom-rule-remove, rule.path, "" + cr.index);
+                                                }
+                                            }
+                                        }
+                                        if !root.compact-layout: HorizontalLayout {
+                                            spacing: 6px;
+                                            cross-axis-alignment: center;
+                                            Select {
+                                                geometry-key: "desktop-application-rules-cr-kind:" + index;
+                                                width: 146px * Theme.text-scale;
+                                                minimum-popup-width: 168px * Theme.text-scale;
+                                                horizontal-stretch: 0;
+                                                options: UiData.application-rules-custom-rule-kinds;
+                                                selected-index: UiData.application-rules-custom-rule-kind-index;
+                                                value: UiData.application-rules-custom-rule-kind-label;
+                                                enabled: UiData.application-rules-writable;
+                                                selected(selected-index, value) => {
+                                                    UiActions.dispatch(Intent.application-rules-custom-rule-kind, "" + selected-index, "");
+                                                }
+                                            }
+                                            Field {
+                                                focus-id: "desktop-application-rules-cr-value:" + index;
+                                                min-width: 140px;
+                                                placeholder: @tr("域名 / IP / 端口，如 play.googleapis.com");
+                                                text <=> UiData.application-rules-custom-rule-value;
+                                                enabled: UiData.application-rules-writable;
+                                                edited(value) => {
+                                                    UiActions.dispatch(Intent.application-rules-custom-rule-value, value, "");
+                                                }
+                                                accepted => {
+                                                    UiActions.dispatch(Intent.application-rules-custom-rule-add, rule.path, "");
+                                                }
+                                            }
+                                            TargetSelect {
+                                                geometry-key: "desktop-application-rules-cr-target:" + index;
+                                                popup-context: UiData.application-rules-target-context;
+                                                align-popup-end: true;
+                                                width: 170px * Theme.text-scale;
+                                                minimum-popup-width: min(560px * Theme.text-scale, max(340px, root.width - 32px));
+                                                horizontal-stretch: 0;
+                                                selected-index: UiData.application-rules-custom-rule-target-index;
+                                                selected-category-index: UiData.application-rules-custom-rule-target-category;
+                                                groups: UiData.application-rules-target-groups;
+                                                options: UiData.application-rules-targets;
+                                                value: UiData.application-rules-custom-rule-target-label;
+                                                enabled: UiData.application-rules-writable && (UiData.application-rules-target-groups.length > 0 || UiData.application-rules-targets.length > 0);
+                                                selected(selected-index, value) => {
+                                                    UiActions.dispatch(
+                                                        Intent.application-rules-custom-rule-target,
+                                                        UiData.application-rules-target-context + ":" + selected-index,
+                                                        ""
+                                                    );
+                                                }
+                                            }
+                                            ActionButton {
+                                                geometry-key: "desktop-application-rules-cr-add:" + index;
+                                                text: @tr("添加");
+                                                compact: true;
+                                                primary: true;
+                                                enabled: UiData.application-rules-writable;
+                                                clicked => {
+                                                    UiActions.dispatch(Intent.application-rules-custom-rule-add, rule.path, "");
+                                                }
+                                            }
+                                        }
+                                        if root.compact-layout: VerticalLayout {
+                                            spacing: 6px;
+                                            HorizontalLayout {
+                                                spacing: 6px;
+                                                cross-axis-alignment: center;
+                                                Select {
+                                                    geometry-key: "desktop-application-rules-cr-kind-compact:" + index;
+                                                    width: 146px * Theme.text-scale;
+                                                    minimum-popup-width: 168px * Theme.text-scale;
+                                                    horizontal-stretch: 0;
+                                                    options: UiData.application-rules-custom-rule-kinds;
+                                                    selected-index: UiData.application-rules-custom-rule-kind-index;
+                                                    value: UiData.application-rules-custom-rule-kind-label;
+                                                    enabled: UiData.application-rules-writable;
+                                                    selected(selected-index, value) => {
+                                                        UiActions.dispatch(Intent.application-rules-custom-rule-kind, "" + selected-index, "");
+                                                    }
+                                                }
+                                                Field {
+                                                    focus-id: "desktop-application-rules-cr-value-compact:" + index;
+                                                    placeholder: @tr("域名 / IP / 端口，如 play.googleapis.com");
+                                                    text <=> UiData.application-rules-custom-rule-value;
+                                                    enabled: UiData.application-rules-writable;
+                                                    edited(value) => {
+                                                        UiActions.dispatch(Intent.application-rules-custom-rule-value, value, "");
+                                                    }
+                                                    accepted => {
+                                                        UiActions.dispatch(Intent.application-rules-custom-rule-add, rule.path, "");
+                                                    }
+                                                }
+                                            }
+                                            HorizontalLayout {
+                                                spacing: 6px;
+                                                cross-axis-alignment: center;
+                                                TargetSelect {
+                                                    geometry-key: "desktop-application-rules-cr-target-compact:" + index;
+                                                    popup-context: UiData.application-rules-target-context;
+                                                    align-popup-end: true;
+                                                    horizontal-stretch: 1;
+                                                    minimum-popup-width: max(300px, root.width - 32px);
+                                                    selected-index: UiData.application-rules-custom-rule-target-index;
+                                                    selected-category-index: UiData.application-rules-custom-rule-target-category;
+                                                    groups: UiData.application-rules-target-groups;
+                                                    options: UiData.application-rules-targets;
+                                                    value: UiData.application-rules-custom-rule-target-label;
+                                                    enabled: UiData.application-rules-writable && (UiData.application-rules-target-groups.length > 0 || UiData.application-rules-targets.length > 0);
+                                                    selected(selected-index, value) => {
+                                                        UiActions.dispatch(
+                                                            Intent.application-rules-custom-rule-target,
+                                                            UiData.application-rules-target-context + ":" + selected-index,
+                                                            ""
+                                                        );
+                                                    }
+                                                }
+                                                ActionButton {
+                                                    geometry-key: "desktop-application-rules-cr-add-compact:" + index;
+                                                    text: @tr("添加");
+                                                    compact: true;
+                                                    primary: true;
+                                                    enabled: UiData.application-rules-writable;
+                                                    clicked => {
+                                                        UiActions.dispatch(Intent.application-rules-custom-rule-add, rule.path, "");
+                                                    }
                                                 }
                                             }
                                         }

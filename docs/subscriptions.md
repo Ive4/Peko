@@ -126,7 +126,7 @@ append-rules:
 
 ## 桌面应用分流后台
 
-在 Windows、macOS 或 Linux 的「设置 → 网络 → 应用分流」打开订阅的应用规则。选择可执行文件后，列表显示文件名和完整路径，按名称和路径均可搜索。同名的不同路径可以分别设置。独立建立连接的辅助程序需要单独添加。每条规则可跟随订阅、直连、拦截或选择有效的静态节点／策略组。目录刷新时，已打开的出口菜单会关闭。指定出口失效时默认拦截，可将其改为跟随订阅。
+在 Windows、macOS 或 Linux 的「设置 → 网络 → 应用分流」打开订阅的应用规则。选择可执行文件后，列表显示文件名和完整路径，按名称和路径均可搜索。同名的不同路径可以分别设置。独立建立连接的辅助程序需要单独添加。每条规则可跟随订阅、直连、拦截或选择有效的静态节点／策略组／负载均衡组／跨订阅出口。当应用或未指定应用的默认出口指向节点、策略组或负载均衡组时，「分流方式」默认采用「遵循规则（推荐）」：保留当前订阅及覆写中的内建 `DIRECT` / `REJECT` 规则，通过合成隐藏 `sub-rules` 与 `type: rematch` 入口把非内建代理目标改写为所选出口；也可切换为「强制出口」以绕过订阅规则并将全部流量直接送往所选出口。每条应用规则另支持最多 64 条「应用专属规则」（支持 `DOMAIN`、`DOMAIN-SUFFIX`、`DOMAIN-KEYWORD`、`DOMAIN-REGEX`、`IP-CIDR`、`IP-CIDR6`、`GEOSITE`、`GEOIP`、`DST-PORT`），会在该应用兜底出口或规则改写之前优先匹配；在流量详情弹窗中也可直接为域名或 IP 一键添加直连或拦截专属规则。目录刷新时，已打开的出口菜单会关闭。指定出口失效时默认拦截，可将其改为跟随订阅。
 
 「保存」提交当前草稿。取消文件选择、校验失败、重载失败或保存冲突时保留草稿。收到冲突或无法确认保存的提示时，可先刷新，再撤销草稿修改以采用后台读到的新版本。关闭编辑器、切换订阅或离开页面前会确认是否放弃未保存的修改。
 
@@ -153,12 +153,3 @@ append-rules:
 所有订阅内容在写入前完成 YAML 与规则结构校验，未选中的订阅也不能用错误规则覆盖有效缓存。配置事务恢复记录未清除时，移动会话拒绝设置、订阅和规则写盘并要求重启；启动时若 `profiles/` 已有 YAML 而 `settings.json`、`profiles.json` 缺失或索引为空，也拒绝创建新默认订阅，保留原文件供恢复。
 
 权威实现见[共享调度](../crates/client-core/src/subscription/schedule.rs)、[桌面/CLI 后台](../crates/client-runtime/src/control/subscriptions.rs)与[Android 宿主](../apps/android/native/src/android.rs)。
-
-## 同 IP 协议合并
-
-面向同一服务器地址部署了多条兼容协议（如同时下发 VLESS、Trojan、Shadowsocks 等）的订阅，Peko 支持在**运行配置合成阶段**自动合并重复节点、仅保留每组优先级最高的协议，而不改写磁盘上保存的原始订阅源文件。
-
-- **边界**：该能力完全由 Peko 的配置编译与预览层实现（参见 [same_ip_merge.rs](../crates/client-core/src/config/same_ip_merge.rs) 与 [runtime_config_with_extensions](../crates/client-core/src/config/mod.rs)），不修改 `meow-rs` 内核协议或远端订阅内容。
-- **默认推荐顺序**：`vless > anytls > hysteria2 > tuic > trojan > wireguard > snell > vmess > ss > hysteria > ssr > socks5 > http`；桌面端与移动端均可在**设置 → 网络 → 协议优先级与合并预览**中开关同域名合并、置顶/上移/下移调整协议顺序、恢复推荐顺序、应用顺序并在应用前预览当前激活订阅的分组结果；CLI/TUI 可通过 `peko-cli config set merge_same_ip_protocol_priority ...`（支持逗号分隔或 `recommended`）调整。
-- **同组判定与平局裁决**：IPv4/IPv6 与可选同域名（`merge_same_ip_match_domains`）经规范化后按 `(server, dialer-proxy)` 分组（保证中继链不同的节点不会误合并）；内置虚拟出站（`dns`、`rematch`、`direct`、`reject`）不参与合并；同一协议多条节点按 `reality-opts` > TLS > 原始订阅顺序裁决。
-- **引用安全重定向**：合并发生在订阅扩展与跨订阅均衡组注入之后、DNS 覆写与引用校验之前，被合并节点的引用会自动重定向并去重到保留节点（覆盖 `proxy-groups`、上游 `dialer-proxy`、`proxy-providers`、`rule-providers`、`listeners`、`rules`/`sub-rules` 与 DNS 配置）。

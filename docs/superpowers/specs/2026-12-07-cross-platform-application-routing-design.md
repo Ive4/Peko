@@ -35,7 +35,13 @@ D1 与 H1 为首期，分别验收。D2 与 H2 完成对应能力后再公布覆
 
 每个订阅下，一个应用最多绑定一个出口。支持直连、拦截、静态节点、订阅策略组、当前订阅的自定义跨订阅负载均衡组（`load_balance_group`），以及指向其他已保存订阅的完整规则（`profile`）或其命名空间内的策略组/静态节点。已有策略组可以包含动态节点。直接绑定单个 provider 节点沿用现有 Android 的身份与失效语义，在桌面和鸿蒙通过同一固定内核的刷新回归后再开放。
 
-桌面还支持「未指定应用的默认出口」（`desktop_application_default_outbound`），默认为跟随当前订阅。当默认出口为非「跟随订阅」目标时，在 `local-application-rules` 末尾追加按受信入站限定的兜底规则（`IN-TYPE,<kind>,<target>`），并遵循 UDP 开关与失效拦截策略；此时显式配置为「跟随订阅」的单应用规则会编译为 `PASS`，跳过默认出口并回落到普通订阅规则。
+桌面应用规则和默认出口指向静态节点、策略组或负载均衡组时，支持 `RouteMode`（`follow_rules` 默认 / `force_outbound`）：
+- `follow_rules`（遵循规则，默认）：保留主订阅/覆写规则链（含已展开 `SUB-RULE` 块）中的内建目标（`DIRECT`/`REJECT`/`REJECT-DROP`/`COMPATIBLE`/`PASS`/`PASS-RULE`），仅将非内建代理目标改写为所绑定的出口，通过合成确定性命名的隐藏 `peko-app-*` `sub-rules` 与 `type: rematch`（`reject-missing: true`）入口代理编译，并在非 `relay` 的 `include-all` / `include-all-proxies` 策略组中注入 `^peko-app-` 的 `exclude-filter`。
+- `force_outbound`（强制出口）：绕过常规规则链，将命中流量的全部连接（在遵循 UDP 开关的前提下）直接发往所选出口。
+
+桌面每条应用规则还支持最多 64 条「应用专属规则」（`custom_rules`，支持 `DOMAIN`、`DOMAIN-SUFFIX`、`DOMAIN-KEYWORD`、`DOMAIN-REGEX`、`IP-CIDR`、`IP-CIDR6`、`GEOSITE`、`GEOIP`、`DST-PORT`），编译进同一个 `peko-app-*` `rematch` 块的前段，先于该应用的兜底出口/改写规则匹配；当专属规则指向当前订阅时，惰性合成 `peko-app-main-entry` / `peko-app-main-rules` 回落主规则链。
+
+桌面还支持「未指定应用的默认出口」（`desktop_application_default_outbound`），默认为跟随当前订阅。当默认出口为非「跟随订阅」目标时，在 `local-application-rules` 末尾追加按受信入站限定的兜底规则（`IN-TYPE,<kind>,<target>`），同样支持 `route_mode` 并遵循 UDP 开关与失效拦截策略；此时显式配置为「跟随订阅」且无专属规则的单应用规则会编译为 `PASS`，跳过默认出口并回落到普通订阅规则。
 
 #### 多订阅命名空间合成
 

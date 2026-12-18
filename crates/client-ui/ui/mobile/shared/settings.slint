@@ -118,22 +118,6 @@ export component NetworkToggles inherits VerticalLayout {
         enabled: !MobileData.working && !MobileData.protected && !MobileData.protection-pending;
         selected(index, value) => { MobileActions.request(MobileIntent.auto-switch-policy, value, ""); }
     }
-    MDivider { }
-    MSwitch { title: @tr("合并同 IP 节点协议"); checked: MobileData.same-ip-merge; enabled: !MobileData.protected && !MobileData.protection-pending;
-        toggled(value) => { MobileActions.request(MobileIntent.same-ip-merge, value ? "true" : "false", ""); }
-    }
-    MDivider { }
-    MRow {
-        geometry-key: "same-ip-merge-open";
-        title: @tr("协议优先级与合并预览");
-        subtitle: MobileData.same-ip-priority-summary;
-        arrow: true;
-        interactive: true;
-        clicked => {
-            MobileActions.request(MobileIntent.same-ip-editor, "true", "");
-            MobileView.detail = 24;
-        }
-    }
 }
 export component ScheduleSettings inherits VerticalLayout {
     alignment: start; spacing: 10px;

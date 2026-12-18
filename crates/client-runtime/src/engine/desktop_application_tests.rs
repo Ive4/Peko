@@ -5,8 +5,8 @@ use crate::control::{
     DesktopApplicationRulesChange as Change, DesktopApplicationRulesStatus as Status,
 };
 use peko_client_core::{
-    application_rules::{Target, TargetKind},
-    desktop_application_rules::{MatchMode, Rule},
+    application_rules::{RouteMode, Target, TargetKind},
+    desktop_application_rules::{AppCustomRule, MatchMode, Rule},
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use yaml_serde::Value as Yaml;
@@ -145,6 +145,8 @@ async fn desktop_application_rules_global_scope_persists_across_profile_switches
         },
         reject_missing: true,
         group: None,
+        route_mode: RouteMode::default(),
+        custom_rules: Vec::new(),
     };
     let receipt = engine
         .save_desktop_application_rules(Change {
@@ -154,6 +156,7 @@ async fn desktop_application_rules_global_scope_persists_across_profile_switches
             rules: vec![global_rule],
             default_target: sub_b_target,
             default_reject_missing: false,
+            default_route_mode: RouteMode::default(),
         })
         .await
         .unwrap()
@@ -433,6 +436,7 @@ async fn desktop_application_rules_rollback_failure_invalidates_attached_clients
             rules,
             default_target: Default::default(),
             default_reject_missing: true,
+            default_route_mode: RouteMode::default(),
         },
     };
     controller.lock().unwrap().rejected_reloads = 2;
@@ -516,6 +520,7 @@ async fn desktop_application_rules_save_is_transactional() {
         rules: vec![reject(image.to_str().unwrap().into())],
         default_target: Default::default(),
         default_reject_missing: true,
+        default_route_mode: RouteMode::default(),
     };
     assert!(
         engine
@@ -615,6 +620,7 @@ async fn desktop_application_rules_save_is_transactional() {
         rules: direct,
         default_target: Default::default(),
         default_reject_missing: true,
+        default_route_mode: RouteMode::default(),
     };
     let failure = engine
         .save_desktop_application_rules(staged.clone())
@@ -653,6 +659,7 @@ async fn desktop_application_rules_save_is_transactional() {
             rules: vec![],
             default_target: Default::default(),
             default_reject_missing: true,
+            default_route_mode: RouteMode::default(),
         })
         .await
         .unwrap();
@@ -689,6 +696,8 @@ async fn desktop_application_rules_save_directory_image_and_process_name_modes()
         },
         reject_missing: true,
         group: None,
+        route_mode: RouteMode::default(),
+        custom_rules: Vec::new(),
     };
     let receipt = engine
         .save_desktop_application_rules(Change {
@@ -698,6 +707,7 @@ async fn desktop_application_rules_save_directory_image_and_process_name_modes()
             rules: vec![dir_rule],
             default_target: Default::default(),
             default_reject_missing: true,
+            default_route_mode: RouteMode::default(),
         })
         .await
         .unwrap()
@@ -739,6 +749,7 @@ async fn desktop_application_rules_save_directory_image_and_process_name_modes()
             rules: as_process_name,
             default_target: Default::default(),
             default_reject_missing: true,
+            default_route_mode: RouteMode::default(),
         })
         .await
         .unwrap()
@@ -835,6 +846,7 @@ async fn desktop_application_rules_follow_engine_lifecycle() {
             rules: inactive.rules,
             default_target: Default::default(),
             default_reject_missing: true,
+            default_route_mode: RouteMode::default(),
         })
         .await
         .unwrap();
@@ -868,6 +880,7 @@ async fn desktop_application_rules_follow_engine_lifecycle() {
             rules: bound,
             default_target: Default::default(),
             default_reject_missing: true,
+            default_route_mode: RouteMode::default(),
         })
         .await
         .unwrap();
@@ -954,6 +967,7 @@ async fn desktop_application_rules_follow_engine_lifecycle() {
                     rules: vec![],
                     default_target: Default::default(),
                     default_reject_missing: true,
+                    default_route_mode: RouteMode::default(),
                 })
                 .await
                 .is_err()
@@ -1079,6 +1093,8 @@ async fn desktop_application_rules_save_does_not_reapply_profile_extension() {
         },
         reject_missing: true,
         group: None,
+        route_mode: RouteMode::default(),
+        custom_rules: Vec::new(),
     };
     engine
         .save_desktop_application_rules(Change {
@@ -1088,6 +1104,7 @@ async fn desktop_application_rules_save_does_not_reapply_profile_extension() {
             rules: vec![rule],
             default_target: Default::default(),
             default_reject_missing: true,
+            default_route_mode: RouteMode::default(),
         })
         .await
         .unwrap()
@@ -1214,6 +1231,7 @@ async fn desktop_application_rules_source_waits_for_confirmed_recovery_after_rol
                 rules,
                 default_target: Default::default(),
                 default_reject_missing: true,
+                default_route_mode: RouteMode::default(),
             })
             .await
             .is_err()
@@ -1409,6 +1427,7 @@ rules:
             rules: vec![],
             default_target: profile_target.clone(),
             default_reject_missing: true,
+            default_route_mode: RouteMode::default(),
         })
         .await
         .unwrap()
@@ -1450,6 +1469,7 @@ rules:
             rules: vec![],
             default_target: Target::default(),
             default_reject_missing: true,
+            default_route_mode: RouteMode::default(),
         })
         .await
         .unwrap();
@@ -1559,6 +1579,8 @@ async fn desktop_application_rules_process_name_and_directory_skip_missing_image
             },
             reject_missing: true,
             group: None,
+            route_mode: RouteMode::default(),
+            custom_rules: Vec::new(),
         },
         Rule {
             image_path: missing_under_dir.to_str().unwrap().into(),
@@ -1570,6 +1592,8 @@ async fn desktop_application_rules_process_name_and_directory_skip_missing_image
             },
             reject_missing: true,
             group: None,
+            route_mode: RouteMode::default(),
+            custom_rules: Vec::new(),
         },
     ];
     let receipt = engine
@@ -1580,6 +1604,7 @@ async fn desktop_application_rules_process_name_and_directory_skip_missing_image
             rules,
             default_target: Default::default(),
             default_reject_missing: true,
+            default_route_mode: RouteMode::default(),
         })
         .await
         .unwrap()
@@ -1615,6 +1640,7 @@ async fn desktop_application_rules_save_failure_logs_to_buffer_and_client_events
             rules: vec![reject(image.to_str().unwrap().into())],
             default_target: Default::default(),
             default_reject_missing: true,
+            default_route_mode: RouteMode::default(),
         })
         .await
         .unwrap_err();
@@ -1684,6 +1710,8 @@ async fn desktop_application_rules_global_save_does_not_reapply_profile_extensio
         },
         reject_missing: true,
         group: None,
+        route_mode: RouteMode::default(),
+        custom_rules: Vec::new(),
     };
     engine
         .save_desktop_application_rules(Change {
@@ -1693,6 +1721,7 @@ async fn desktop_application_rules_global_save_does_not_reapply_profile_extensio
             rules: vec![rule],
             default_target: Default::default(),
             default_reject_missing: true,
+            default_route_mode: RouteMode::default(),
         })
         .await
         .unwrap()
@@ -1735,6 +1764,137 @@ fn desktop_application_windows_win32_path_normalization_and_windowsapps_detectio
     assert!(!desktop_application::is_windows_apps_exe(
         r"C:\Program Files\WindowsApps\App_1.0_x64__abc\AppxManifest.xml"
     ));
+}
+
+#[tokio::test]
+async fn desktop_application_rules_route_mode_and_custom_rules_reload_and_detect_table_diffs() {
+    let (_root, mut engine, id) = fixture();
+    let controller = attach(&mut engine, &id).await;
+
+    let doc = engine
+        .desktop_application_rules_document(&id)
+        .await
+        .unwrap();
+    assert_eq!(doc.default_route_mode, RouteMode::FollowRules);
+    let leaf = doc
+        .targets
+        .iter()
+        .find(|t| t.kind == TargetKind::Node && t.name == "Leaf")
+        .unwrap()
+        .clone();
+
+    // 1. Saving a Node target defaults to FollowRules -> synthesizes rematch + sub-rules.
+    let rule = Rule {
+        image_path: "browser.exe".into(),
+        match_mode: MatchMode::ProcessName,
+        match_directory: None,
+        target: leaf.clone(),
+        reject_missing: true,
+        group: None,
+        route_mode: RouteMode::FollowRules,
+        custom_rules: vec![],
+    };
+    let r1 = engine
+        .save_desktop_application_rules(Change {
+            profile: id.clone(),
+            expected_source_digest: doc.source_digest.clone(),
+            expected_rules_revision: doc.rules_revision.clone(),
+            rules: vec![rule.clone()],
+            default_target: Default::default(),
+            default_reject_missing: true,
+            default_route_mode: RouteMode::FollowRules,
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    assert_ne!(r1.rules_revision, doc.rules_revision);
+    assert!(controller.lock().unwrap().yaml["sub-rules"].is_mapping());
+
+    // 2. Switching route_mode -> ForceOutbound updates revision and drops sub-rules.
+    let mut forced = rule.clone();
+    forced.route_mode = RouteMode::ForceOutbound;
+    let r2 = engine
+        .save_desktop_application_rules(Change {
+            profile: id.clone(),
+            expected_source_digest: r1.source_digest.clone(),
+            expected_rules_revision: r1.rules_revision.clone(),
+            rules: vec![forced.clone()],
+            default_target: Default::default(),
+            default_reject_missing: true,
+            default_route_mode: RouteMode::FollowRules,
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    assert_ne!(r2.rules_revision, r1.rules_revision);
+    assert!(controller.lock().unwrap().yaml["sub-rules"].is_null());
+
+    // 3. Adding custom_rules updates revision and re-synthesizes sub-rules.
+    let mut with_custom = forced.clone();
+    with_custom.custom_rules = vec![AppCustomRule {
+        kind: "DOMAIN-SUFFIX".into(),
+        value: "corp.test".into(),
+        target: Target {
+            kind: TargetKind::Direct,
+            ..Default::default()
+        },
+        reject_missing: true,
+    }];
+    let r3 = engine
+        .save_desktop_application_rules(Change {
+            profile: id.clone(),
+            expected_source_digest: r2.source_digest.clone(),
+            expected_rules_revision: r2.rules_revision.clone(),
+            rules: vec![with_custom.clone()],
+            default_target: leaf.clone(),
+            default_reject_missing: true,
+            default_route_mode: RouteMode::ForceOutbound,
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    assert_ne!(r3.rules_revision, r2.rules_revision);
+    assert_eq!(r3.default_route_mode, RouteMode::ForceOutbound);
+    assert!(controller.lock().unwrap().yaml["sub-rules"].is_mapping());
+
+    // 4. Changing default_route_mode updates revision and document.
+    let r4 = engine
+        .save_desktop_application_rules(Change {
+            profile: id.clone(),
+            expected_source_digest: r3.source_digest.clone(),
+            expected_rules_revision: r3.rules_revision.clone(),
+            rules: vec![with_custom],
+            default_target: leaf,
+            default_reject_missing: true,
+            default_route_mode: RouteMode::FollowRules,
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    assert_ne!(r4.rules_revision, r3.rules_revision);
+    assert_eq!(r4.default_route_mode, RouteMode::FollowRules);
+    let doc_after = engine
+        .desktop_application_rules_document(&id)
+        .await
+        .unwrap();
+    assert_eq!(doc_after.default_route_mode, RouteMode::FollowRules);
+    assert_eq!(doc_after.rules_revision, r4.rules_revision);
+
+    // 5. same_application_table detects sub-rules / proxies changes even when local-application-rules string matches.
+    let left_yaml = "proxies: [{name: peko-app-1-entry, type: rematch, target-sub-rule: peko-app-1-rules}]\nsub-rules:\n  peko-app-1-rules: ['DOMAIN,a.test,DIRECT', 'MATCH,Leaf']\nlocal-application-rules: ['IN-TYPE,TUN,peko-app-1-entry']\n";
+    let right_yaml = "proxies: [{name: peko-app-1-entry, type: rematch, target-sub-rule: peko-app-1-rules}]\nsub-rules:\n  peko-app-1-rules: ['DOMAIN,b.test,DIRECT', 'MATCH,Leaf']\nlocal-application-rules: ['IN-TYPE,TUN,peko-app-1-entry']\n";
+    assert!(desktop_application::same_application_table(left_yaml, left_yaml).unwrap());
+    assert!(!desktop_application::same_application_table(left_yaml, right_yaml).unwrap());
+
+    // 6. Legacy JSON Change without default_route_mode defaults to FollowRules.
+    let legacy_change: Change = serde_json::from_value(serde_json::json!({
+        "profile": id,
+        "expected_source_digest": "d",
+        "expected_rules_revision": "r",
+        "rules": []
+    }))
+    .unwrap();
+    assert_eq!(legacy_change.default_route_mode, RouteMode::FollowRules);
 }
 
 #[cfg(target_os = "linux")]

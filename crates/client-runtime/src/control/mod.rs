@@ -136,6 +136,8 @@ pub struct DesktopApplicationRulesChange {
     pub default_target: peko_client_core::application_rules::Target,
     #[serde(default = "default_reject_missing_true")]
     pub default_reject_missing: bool,
+    #[serde(default)]
+    pub default_route_mode: peko_client_core::application_rules::RouteMode,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -148,6 +150,8 @@ pub struct DesktopApplicationRulesReceipt {
     pub default_target: peko_client_core::application_rules::Target,
     #[serde(default = "default_reject_missing_true")]
     pub default_reject_missing: bool,
+    #[serde(default)]
+    pub default_route_mode: peko_client_core::application_rules::RouteMode,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -176,6 +180,8 @@ pub struct DesktopApplicationRulesDocument {
     pub default_target: peko_client_core::application_rules::Target,
     #[serde(default = "default_reject_missing_true")]
     pub default_reject_missing: bool,
+    #[serde(default)]
+    pub default_route_mode: peko_client_core::application_rules::RouteMode,
     pub targets: Vec<peko_client_core::application_rules::Target>,
     pub status: DesktopApplicationRulesStatus,
 }
@@ -480,10 +486,6 @@ pub enum Command {
     FakeIpFilterPresetSet {
         preset: peko_client_core::config::FakeIpFilterPreset,
     },
-    SameIpMergePreview {
-        match_domains: bool,
-        priority: Vec<String>,
-    },
     CheckConfig,
     EffectiveConfig,
     Notify {
@@ -610,21 +612,6 @@ pub async fn desktop_profile_extension_request<T: serde::de::DeserializeOwned + 
     desktop_json_request(shared, operation).await
 }
 
-pub async fn desktop_same_ip_merge_preview(
-    shared: &std::sync::Arc<tokio::sync::Mutex<crate::engine::Engine>>,
-    match_domains: bool,
-    priority: Vec<String>,
-) -> anyhow::Result<peko_client_core::config::same_ip_merge::SameIpMergePreview> {
-    desktop_json_request(
-        shared,
-        Command::SameIpMergePreview {
-            match_domains,
-            priority,
-        },
-    )
-    .await
-}
-
 async fn desktop_json_request<T: serde::de::DeserializeOwned + Send + 'static>(
     shared: &std::sync::Arc<tokio::sync::Mutex<crate::engine::Engine>>,
     operation: Command,
@@ -738,7 +725,6 @@ impl Command {
             | Self::DesktopApplicationRulesDocument { .. }
             | Self::ListRunningProcesses
             | Self::GlobalOverrideDocument
-            | Self::SameIpMergePreview { .. }
             | Self::SubscriptionSource { .. }
             | Self::ProfilePluginBindingShow { .. }
             | Self::ProfileExtensionShow { .. }
@@ -1015,10 +1001,6 @@ mod tests {
                 summary_only: false,
             },
             Command::GlobalOverrideDocument,
-            Command::SameIpMergePreview {
-                match_domains: true,
-                priority: peko_client_core::config::same_ip_merge::recommended_protocol_priority(),
-            },
             Command::TrayNodes,
             Command::Delay {
                 name: None,

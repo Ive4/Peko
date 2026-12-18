@@ -110,6 +110,16 @@ fn is_true(value: &bool) -> bool {
     *value
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct RetiredField;
+
+impl<'de> Deserialize<'de> for RetiredField {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let _ = de::IgnoredAny::deserialize(deserializer)?;
+        Ok(Self)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PortableSettings {
@@ -169,16 +179,12 @@ pub struct PortableSettings {
         skip_serializing_if = "crate::config::SubscriptionGroupConflictPolicy::is_default"
     )]
     pub subscription_group_conflict_policy: crate::config::SubscriptionGroupConflictPolicy,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub merge_same_ip_protocols: bool,
-    #[serde(default = "default_true", skip_serializing_if = "is_true")]
-    pub merge_same_ip_match_domains: bool,
-    #[serde(
-        default = "crate::config::same_ip_merge::recommended_protocol_priority",
-        skip_serializing_if = "crate::config::same_ip_merge::is_recommended_protocol_priority",
-        deserialize_with = "deserialize_bounded_vec::<_, _, { crate::config::same_ip_merge::MAX_PROTOCOL_PRIORITY_ENTRIES }>"
-    )]
-    pub merge_same_ip_protocol_priority: Vec<String>,
+    #[serde(default, skip_serializing)]
+    merge_same_ip_protocols: RetiredField,
+    #[serde(default, skip_serializing)]
+    merge_same_ip_match_domains: RetiredField,
+    #[serde(default, skip_serializing)]
+    merge_same_ip_protocol_priority: RetiredField,
     #[serde(default, skip_serializing_if = "crate::config::LogLevel::is_default")]
     pub log_level: crate::config::LogLevel,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -275,9 +281,9 @@ impl From<&Settings> for PortableSettings {
             group_auto_switch_policies: settings.group_auto_switch_policies.clone(),
             subscription_update_interval_minutes: settings.subscription_update_interval_minutes,
             subscription_group_conflict_policy: settings.subscription_group_conflict_policy,
-            merge_same_ip_protocols: settings.merge_same_ip_protocols,
-            merge_same_ip_match_domains: settings.merge_same_ip_match_domains,
-            merge_same_ip_protocol_priority: settings.merge_same_ip_protocol_priority.clone(),
+            merge_same_ip_protocols: RetiredField,
+            merge_same_ip_match_domains: RetiredField,
+            merge_same_ip_protocol_priority: RetiredField,
             log_level: settings.log_level,
             traffic_stats_enabled: settings.traffic_stats_enabled,
             traffic_stats_record_hosts: settings.traffic_stats_record_hosts,
@@ -321,11 +327,6 @@ impl PortableSettings {
             .clone_from(&self.group_auto_switch_policies);
         settings.subscription_update_interval_minutes = self.subscription_update_interval_minutes;
         settings.subscription_group_conflict_policy = self.subscription_group_conflict_policy;
-        settings.merge_same_ip_protocols = self.merge_same_ip_protocols;
-        settings.merge_same_ip_match_domains = self.merge_same_ip_match_domains;
-        settings
-            .merge_same_ip_protocol_priority
-            .clone_from(&self.merge_same_ip_protocol_priority);
         settings.log_level = self.log_level;
         settings.traffic_stats_enabled = self.traffic_stats_enabled;
         settings.traffic_stats_record_hosts = self.traffic_stats_record_hosts;
@@ -1176,6 +1177,37 @@ mod tests {
         };
         portable.apply_to(&mut target);
         assert_eq!(target.appearance_style, Style::Christmas);
+    }
+
+    #[test]
+    fn backup_ignores_retired_same_ip_merge_settings_and_still_rejects_unknown_fields() {
+        let mut value = serde_json::to_value(PortableSettings::from(&Settings::default())).unwrap();
+        for key in [
+            "merge_same_ip_protocols",
+            "merge_same_ip_match_domains",
+            "merge_same_ip_protocol_priority",
+        ] {
+            assert!(value.get(key).is_none(), "{key}");
+        }
+        value["merge_same_ip_protocols"] = json!(true);
+        value["merge_same_ip_match_domains"] = json!(false);
+        value["merge_same_ip_protocol_priority"] = json!(["trojan", "vless"]);
+        let decoded: PortableSettings =
+            serde_json::from_slice(&serde_json::to_vec(&value).unwrap()).unwrap();
+        decoded.validate().unwrap();
+        let reserialized = serde_json::to_value(&decoded).unwrap();
+        for key in [
+            "merge_same_ip_protocols",
+            "merge_same_ip_match_domains",
+            "merge_same_ip_protocol_priority",
+        ] {
+            assert!(reserialized.get(key).is_none(), "{key}");
+        }
+        value["secret"] = json!("fixture");
+        assert!(
+            serde_json::from_slice::<PortableSettings>(&serde_json::to_vec(&value).unwrap())
+                .is_err()
+        );
     }
 
     #[test]

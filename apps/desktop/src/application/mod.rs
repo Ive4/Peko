@@ -50,9 +50,7 @@ use interaction as desktop_view;
 use peko::{
     config::{
         AccentColor, Language, LanguagePreference, Profile, Settings, Store, ThemeMode,
-        backup::RestoreScope,
-        parse_fake_ip_exclusions,
-        same_ip_merge::{self, SameIpMergePreview},
+        backup::RestoreScope, parse_fake_ip_exclusions,
     },
     connection::{self, Field as ConnectionField, Sort as ConnectionSort},
     engine::{CoreRecoveryStatus, Engine, ProxyMode, Scope, Snapshot},
@@ -494,11 +492,6 @@ enum Message {
     FakeIpAdd,
     FakeIpRemove(String),
     FakeIpRestoreDefaults,
-    SameIpMergeEditor(bool),
-    SameIpPriorityMove(String, String),
-    SameIpPriorityReset,
-    SameIpMergePreviewRefresh,
-    SameIpMergePreviewLoaded(u64, Result<SameIpMergePreview, String>),
     PeriodicDelay,
     PeriodicDone(u64, Result<BTreeMap<String, u32>, String>),
     SiteProbe(String),
@@ -560,6 +553,11 @@ enum Message {
     TrafficDetailRuleSelect {
         context: u64,
         index: usize,
+    },
+    TrafficDetailRuleRouteMode(peko_client_core::application_rules::RouteMode),
+    TrafficDetailHostRule {
+        host: String,
+        action: String,
     },
     TrafficDetailRuleSave,
     TrafficDetailRuleSaved(u64, application_rules_view::SaveResult),
@@ -735,12 +733,6 @@ struct App {
     fake_ip_editor: bool,
     fake_ip_input: String,
     fake_ip_error: String,
-    same_ip_merge_editor: bool,
-    same_ip_priority_draft: Vec<String>,
-    same_ip_preview_busy: bool,
-    same_ip_preview_generation: u64,
-    same_ip_preview: Option<SameIpMergePreview>,
-    same_ip_preview_error: String,
     periodic_testing: bool,
     site_results: Vec<ResultSlot>,
     site_category: CategoryFilter,
@@ -985,12 +977,6 @@ impl App {
             fake_ip_editor: false,
             fake_ip_input: String::new(),
             fake_ip_error: String::new(),
-            same_ip_merge_editor: false,
-            same_ip_priority_draft: same_ip_merge::recommended_protocol_priority(),
-            same_ip_preview_busy: false,
-            same_ip_preview_generation: 0,
-            same_ip_preview: None,
-            same_ip_preview_error: String::new(),
             periodic_testing: false,
             mixed_port: settings.mixed_port.to_string(),
             window_width: format!("{:.0}", DEFAULT_WINDOW_SIZE.width),
@@ -1178,9 +1164,6 @@ impl App {
             | Action::FakeIpFilterPreset(_)
             | Action::Ipv6(_)
             | Action::Udp(_)
-            | Action::SameIpMerge(_)
-            | Action::SameIpMergeDomains(_)
-            | Action::SameIpProtocolPriority(_)
             | Action::SubscriptionGroupConflict(_)
             | Action::LogLevel(_)
             | Action::TrafficStatsEnabled(_)
@@ -1238,37 +1221,6 @@ impl App {
                     .map_err(|error| error.to_string())
             },
             move |result| Message::UpdateChecked(id, result),
-        )
-    }
-
-    fn close_same_ip_merge_editor(&mut self) {
-        self.same_ip_merge_editor = false;
-        self.same_ip_preview_busy = false;
-        self.same_ip_preview_generation = self.same_ip_preview_generation.wrapping_add(1);
-        self.same_ip_preview = None;
-        self.same_ip_preview_error.clear();
-        self.same_ip_priority_draft = self.settings.merge_same_ip_protocol_priority.clone();
-    }
-
-    fn refresh_same_ip_preview(&mut self) -> Task<Message> {
-        self.same_ip_preview_generation = self.same_ip_preview_generation.wrapping_add(1);
-        let generation = self.same_ip_preview_generation;
-        self.same_ip_preview_error.clear();
-        let Some(engine) = self.engine.clone() else {
-            self.same_ip_preview_busy = false;
-            self.same_ip_preview = None;
-            return Task::none();
-        };
-        self.same_ip_preview_busy = true;
-        let match_domains = self.settings.merge_same_ip_match_domains;
-        let priority = self.same_ip_priority_draft.clone();
-        Task::perform(
-            async move {
-                peko::control::desktop_same_ip_merge_preview(&engine, match_domains, priority)
-                    .await
-                    .map_err(|error| format!("{error:#}"))
-            },
-            move |result| Message::SameIpMergePreviewLoaded(generation, result),
         )
     }
 
@@ -1546,9 +1498,6 @@ impl App {
                 | Action::FakeIpRestoreDefaults
                 | Action::Ipv6(_)
                 | Action::Udp(_)
-                | Action::SameIpMerge(_)
-                | Action::SameIpMergeDomains(_)
-                | Action::SameIpProtocolPriority(_)
                 | Action::ClaudeProtection(_)
                 | Action::SaveRules(..)
                 | Action::Activate(_)
@@ -1584,7 +1533,6 @@ impl App {
             Action::SaveRules(..) => "save-rules".into(),
             Action::RestoreBackup { .. } => "restore-backup".into(),
             Action::SavePorts(_) => "save-ports".into(),
-            Action::SameIpProtocolPriority(_) => "same-ip-priority".into(),
             Action::FakeIpAdd(_)
             | Action::FakeIpRemove(_)
             | Action::FakeIpRestoreDefaults
@@ -2068,8 +2016,6 @@ impl App {
                                 self.settings.pac_update_interval_minutes.to_string();
                             self.backup_webdav_url_input = self.settings.webdav_backup_url.clone();
                             self.node_sort = self.settings.node_sort;
-                            self.same_ip_priority_draft =
-                                self.settings.merge_same_ip_protocol_priority.clone();
                         }
                         self.update_connection_session(false, false, false);
                         self.engine = Some(engine);
@@ -2331,7 +2277,6 @@ impl App {
                 self.fake_ip_editor = false;
                 self.fake_ip_input.clear();
                 self.fake_ip_error.clear();
-                self.close_same_ip_merge_editor();
                 if page == Page::Rules && self.page != Page::Rules {
                     self.rule_library.loaded = false;
                 }
@@ -3163,86 +3108,6 @@ impl App {
                     return self.dispatch(Action::FakeIpRestoreDefaults);
                 }
             }
-            Message::SameIpMergeEditor(open) => {
-                if open {
-                    let navigate = if self.page != Page::Settings {
-                        let task = self.update(Message::Navigate(Page::Settings));
-                        if self.page != Page::Settings {
-                            return task;
-                        }
-                        task
-                    } else {
-                        Task::none()
-                    };
-                    self.fake_ip_editor = false;
-                    self.same_ip_merge_editor = true;
-                    self.same_ip_priority_draft =
-                        self.settings.merge_same_ip_protocol_priority.clone();
-                    return Task::batch([navigate, self.refresh_same_ip_preview()]);
-                } else {
-                    self.close_same_ip_merge_editor();
-                }
-            }
-            Message::SameIpPriorityMove(key, direction) => {
-                if let Some(index) = self
-                    .same_ip_priority_draft
-                    .iter()
-                    .position(|item| item == &key)
-                {
-                    let changed = match direction.as_str() {
-                        "top" if index > 0 => {
-                            let item = self.same_ip_priority_draft.remove(index);
-                            self.same_ip_priority_draft.insert(0, item);
-                            true
-                        }
-                        "up" if index > 0 => {
-                            self.same_ip_priority_draft.swap(index, index - 1);
-                            true
-                        }
-                        "down" if index + 1 < self.same_ip_priority_draft.len() => {
-                            self.same_ip_priority_draft.swap(index, index + 1);
-                            true
-                        }
-                        _ => false,
-                    };
-                    if changed && self.same_ip_merge_editor {
-                        return self.refresh_same_ip_preview();
-                    }
-                }
-            }
-            Message::SameIpPriorityReset => {
-                let recommended = same_ip_merge::recommended_protocol_priority();
-                if self.same_ip_priority_draft != recommended {
-                    self.same_ip_priority_draft = recommended;
-                    if self.same_ip_merge_editor {
-                        return self.refresh_same_ip_preview();
-                    }
-                }
-            }
-            Message::SameIpMergePreviewRefresh => {
-                if self.same_ip_merge_editor {
-                    return self.refresh_same_ip_preview();
-                }
-            }
-            Message::SameIpMergePreviewLoaded(generation, result) => {
-                if generation != self.same_ip_preview_generation {
-                    return Task::none();
-                }
-                self.same_ip_preview_busy = false;
-                match result {
-                    Ok(preview) => {
-                        self.same_ip_preview = Some(preview);
-                        self.same_ip_preview_error.clear();
-                    }
-                    Err(error) => {
-                        self.same_ip_preview_error = peko_client_core::error_message::localize(
-                            &error,
-                            self.presentation_language,
-                        )
-                        .into_owned();
-                    }
-                }
-            }
             Message::PeriodicDelay => {
                 if !self.snapshot.running
                     || self.working
@@ -3933,13 +3798,6 @@ impl App {
                 let update_channel_changed =
                     self.settings.update_prereleases != reply.settings.update_prereleases;
                 let language_changed = self.settings.language != reply.settings.language;
-                let same_ip_settings_changed = self.settings.merge_same_ip_protocols
-                    != reply.settings.merge_same_ip_protocols
-                    || self.settings.merge_same_ip_match_domains
-                        != reply.settings.merge_same_ip_match_domains
-                    || self.settings.merge_same_ip_protocol_priority
-                        != reply.settings.merge_same_ip_protocol_priority
-                    || self.settings.active_profile != reply.settings.active_profile;
                 let traffic_settings_changed = self.settings.traffic_stats_enabled
                     != reply.settings.traffic_stats_enabled
                     || self.settings.traffic_stats_record_hosts
@@ -3947,10 +3805,6 @@ impl App {
                     || self.settings.traffic_stats_record_apps
                         != reply.settings.traffic_stats_record_apps
                     || self.snapshot.running != reply.running;
-                let priority_changed = self.settings.merge_same_ip_protocol_priority
-                    != reply.settings.merge_same_ip_protocol_priority;
-                let draft_was_clean =
-                    self.same_ip_priority_draft == self.settings.merge_same_ip_protocol_priority;
                 self.settings = reply.settings;
                 if !self.settings.traffic_stats_enabled {
                     self.traffic.detail = None;
@@ -3959,10 +3813,6 @@ impl App {
                     || self.settings.claude_protection.is_some()
                 {
                     self.cancel_periodic_delay();
-                }
-                if priority_changed || draft_was_clean {
-                    self.same_ip_priority_draft =
-                        self.settings.merge_same_ip_protocol_priority.clone();
                 }
                 self.rule_state.set_geo_source(self.settings.geo_source);
                 if language_changed {
@@ -4255,12 +4105,6 @@ impl App {
                 } else {
                     Task::none()
                 };
-                let same_ip_preview_refresh =
-                    if self.same_ip_merge_editor && same_ip_settings_changed {
-                        self.refresh_same_ip_preview()
-                    } else {
-                        Task::none()
-                    };
                 let traffic_refresh = if (traffic_settings_changed || reply.profile_updated)
                     && self.page == Page::Traffic
                     && self.engine.is_some()
@@ -4278,7 +4122,6 @@ impl App {
                     application_rules,
                     application_capture,
                     doctor_refresh,
-                    same_ip_preview_refresh,
                     traffic_refresh,
                 ]);
             }
@@ -4560,6 +4403,12 @@ impl App {
             }
             Message::TrafficDetailRuleSelect { context, index } => {
                 self.select_traffic_detail_rule_target(context, index);
+            }
+            Message::TrafficDetailRuleRouteMode(mode) => {
+                self.select_traffic_detail_rule_route_mode(mode);
+            }
+            Message::TrafficDetailHostRule { host, action } => {
+                return self.apply_traffic_detail_host_rule(host, &action);
             }
             Message::TrafficDetailRuleSave => return self.save_traffic_detail_rule(),
             Message::TrafficDetailRuleSaved(generation, result) => {

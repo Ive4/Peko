@@ -1922,8 +1922,7 @@ impl Engine {
                     loaded.as_slice()
                 }
             };
-            let snapshots =
-                load_balance_groups::load_snapshots_from_store(store, list, lb_groups, settings);
+            let snapshots = load_balance_groups::load_snapshots_from_store(store, list, lb_groups);
             if !inline_lb_providers {
                 load_balance_groups::sync_source_files(&store.runtime(), &snapshots)?;
             }
@@ -2309,55 +2308,6 @@ impl Engine {
         Ok((profile.is_default(), source.into_owned()))
     }
 
-    pub fn preview_same_ip_merge(
-        &self,
-        match_domains: bool,
-        priority: &[String],
-    ) -> Result<peko_client_core::config::same_ip_merge::SameIpMergePreview> {
-        let mut normalized = priority.to_vec();
-        peko_client_core::config::same_ip_merge::normalize_protocol_priority(&mut normalized);
-        peko_client_core::config::same_ip_merge::validate_protocol_priority(&normalized)?;
-        let Some(active_id) = self.settings.active_profile.as_deref() else {
-            return Ok(Default::default());
-        };
-        let Some(profile) = self.profiles.iter().find(|p| p.id == active_id) else {
-            return Ok(Default::default());
-        };
-        if profile.is_default() {
-            return peko_client_core::config::same_ip_merge::preview(
-                "",
-                &profile.name,
-                true,
-                match_domains,
-                &normalized,
-            );
-        }
-        let (_, source) = self.rule_source(active_id)?;
-        peko_client_core::config::same_ip_merge::preview(
-            &source,
-            &profile.name,
-            false,
-            match_domains,
-            &normalized,
-        )
-    }
-
-    pub async fn preview_same_ip_merge_remote_or_local(
-        &self,
-        match_domains: bool,
-        priority: Vec<String>,
-    ) -> Result<peko_client_core::config::same_ip_merge::SameIpMergePreview> {
-        if let Some(remote) = &self.remote {
-            return remote
-                .request(ControlCommand::SameIpMergePreview {
-                    match_domains,
-                    priority,
-                })
-                .await;
-        }
-        self.preview_same_ip_merge(match_domains, &priority)
-    }
-
     pub async fn save_profile_rules(
         &mut self,
         id: &str,
@@ -2538,11 +2488,6 @@ impl Engine {
                 || settings.fake_ip_disabled_defaults != self.settings.fake_ip_disabled_defaults
                 || settings.ipv6 != self.settings.ipv6
                 || settings.udp != self.settings.udp
-                || settings.merge_same_ip_protocols != self.settings.merge_same_ip_protocols
-                || settings.merge_same_ip_match_domains
-                    != self.settings.merge_same_ip_match_domains
-                || settings.merge_same_ip_protocol_priority
-                    != self.settings.merge_same_ip_protocol_priority
                 || settings.auto_switch_policy != self.settings.auto_switch_policy
                 || settings.group_auto_switch_policies != self.settings.group_auto_switch_policies
                 || settings.subscription_group_conflict_policy

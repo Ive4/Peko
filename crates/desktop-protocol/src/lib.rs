@@ -90,7 +90,7 @@ impl<T: Clone> List<T> {
 }
 include!(concat!(env!("OUT_DIR"), "/contract.rs"));
 
-pub const PROTOCOL: u32 = 60;
+pub const PROTOCOL: u32 = 62;
 pub const LIMIT: usize = 8 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Size {
@@ -386,6 +386,18 @@ mod tests {
             show_missing: true,
             target_index: 3,
             target_category: 1,
+            route_mode: 1,
+            route_mode_label: "强制出口".into(),
+            show_route_mode: true,
+            custom_rule_count: 1,
+            custom_rules: vec![AppCustomRuleItem {
+                index: 0,
+                kind: "DOMAIN".into(),
+                value: "play.googleapis.com".into(),
+                target_label: "直连".into(),
+                target_missing: false,
+            }]
+            .into(),
         };
         data.set_application_rules_rows(vec![application.clone()].into());
         data.set_application_rules_target_groups(
@@ -436,6 +448,24 @@ mod tests {
         data.set_application_rules_default_reject_missing(false);
         data.set_application_rules_default_show_missing(true);
         data.set_application_rules_applied("confirmed-revision".into());
+        data.set_application_rules_route_modes(
+            vec!["遵循规则（推荐）".into(), "强制出口".into()].into(),
+        );
+        data.set_application_rules_default_route_mode(1);
+        data.set_application_rules_default_route_mode_label("强制出口".into());
+        data.set_application_rules_default_show_route_mode(true);
+        data.set_application_rules_custom_rule_kinds(
+            vec!["DOMAIN".into(), "IP-CIDR".into()].into(),
+        );
+        data.set_application_rules_custom_rule_kind_index(1);
+        data.set_application_rules_custom_rule_kind_label("IP-CIDR".into());
+        data.set_application_rules_custom_rule_value("1.1.1.1/32".into());
+        data.set_application_rules_custom_rule_target_index(2);
+        data.set_application_rules_custom_rule_target_category(0);
+        data.set_application_rules_custom_rule_target_label("拦截".into());
+        data.set_traffic_detail_rule_route_mode(1);
+        data.set_traffic_detail_rule_route_mode_label("强制出口".into());
+        data.set_traffic_detail_rule_show_route_mode(true);
         data.set_focus_target("profile-name".into());
         data.set_focus_revision(7);
         data.set_fake_ip_exclusions(
@@ -446,7 +476,6 @@ mod tests {
             .into(),
         );
         data.set_fake_ip_removed_defaults(2);
-        data.set_same_ip_merge(true);
         data.set_auto_switch_policy_options(
             vec![
                 "均衡（推荐）".into(),
@@ -476,30 +505,6 @@ mod tests {
                 "sensitive".into(),
                 "classic".into(),
             ]
-            .into(),
-        );
-        data.set_same_ip_merge_domains(false);
-        data.set_same_ip_merge_editor(true);
-        data.set_same_ip_merge_summary("VLESS → AnyTLS (推荐顺序)".into());
-        data.set_same_ip_protocol_priority(
-            vec![SameIpProtocolItem {
-                key: "vless".into(),
-                label: "VLESS".into(),
-                rank: 1,
-            }]
-            .into(),
-        );
-        data.set_same_ip_priority_dirty(true);
-        data.set_same_ip_priority_recommended(false);
-        data.set_same_ip_preview_busy(false);
-        data.set_same_ip_preview_status("发现 1 组同地址，合并后 2 → 1 个节点".into());
-        data.set_same_ip_preview_error(String::new().into());
-        data.set_same_ip_preview_rows(
-            vec![SameIpMergePreviewItem {
-                address: "203.0.113.10".into(),
-                kept: "保留：HK VLESS".into(),
-                removed: "合并：HK SS".into(),
-            }]
             .into(),
         );
         data.set_proxy_system(true);
@@ -608,6 +613,16 @@ mod tests {
         for intent in [
             Intent::ApplicationRulesMatchMode,
             Intent::ApplicationRulesMatchDir,
+            Intent::ApplicationRulesRouteMode,
+            Intent::ApplicationRulesDefaultRouteMode,
+            Intent::ApplicationRulesGroupRouteMode,
+            Intent::ApplicationRulesCustomRuleKind,
+            Intent::ApplicationRulesCustomRuleValue,
+            Intent::ApplicationRulesCustomRuleTarget,
+            Intent::ApplicationRulesCustomRuleAdd,
+            Intent::ApplicationRulesCustomRuleRemove,
+            Intent::TrafficDetailRuleRouteMode,
+            Intent::TrafficDetailHostRule,
         ] {
             let encoded = encode(&UiEvent::Intent {
                 revision: 8,
@@ -659,6 +674,23 @@ mod tests {
         assert!(!decoded.application_rules_default_reject_missing);
         assert!(decoded.application_rules_default_show_missing);
         assert_eq!(decoded.application_rules_applied, "confirmed-revision");
+        assert_eq!(decoded.application_rules_route_modes.row_count(), 2);
+        assert_eq!(decoded.application_rules_default_route_mode, 1);
+        assert_eq!(
+            decoded.application_rules_default_route_mode_label,
+            "强制出口"
+        );
+        assert!(decoded.application_rules_default_show_route_mode);
+        assert_eq!(decoded.application_rules_custom_rule_kinds.row_count(), 2);
+        assert_eq!(decoded.application_rules_custom_rule_kind_index, 1);
+        assert_eq!(decoded.application_rules_custom_rule_kind_label, "IP-CIDR");
+        assert_eq!(decoded.application_rules_custom_rule_value, "1.1.1.1/32");
+        assert_eq!(decoded.application_rules_custom_rule_target_index, 2);
+        assert_eq!(decoded.application_rules_custom_rule_target_category, 0);
+        assert_eq!(decoded.application_rules_custom_rule_target_label, "拦截");
+        assert_eq!(decoded.traffic_detail_rule_route_mode, 1);
+        assert_eq!(decoded.traffic_detail_rule_route_mode_label, "强制出口");
+        assert!(decoded.traffic_detail_rule_show_route_mode);
         assert_eq!(decoded.focus_target, "profile-name");
         assert_eq!(decoded.focus_revision, 7);
         assert_eq!(decoded.site_exit_flag, "🇩🇪");
@@ -676,35 +708,14 @@ mod tests {
         assert_eq!(exclusion.domain, "localhost");
         assert_eq!(exclusion.source, "用户自定义、DNS 覆盖");
         assert_eq!(decoded.fake_ip_removed_defaults, 2);
-        assert!(decoded.same_ip_merge);
         assert_eq!(decoded.auto_switch_policy_options.row_count(), 4);
         assert_eq!(decoded.auto_switch_policy, "稳健（少切换）");
         assert_eq!(decoded.auto_switch_policy_hint, "尽量减少主动切线");
         assert_eq!(decoded.group_auto_switch_policy_options.row_count(), 5);
         assert_eq!(decoded.group_auto_switch_policy_ids.row_count(), 5);
-        assert!(!decoded.same_ip_merge_domains);
-        assert!(decoded.same_ip_merge_editor);
-        assert_eq!(decoded.same_ip_merge_summary, "VLESS → AnyTLS (推荐顺序)");
-        let proto_row = decoded.same_ip_protocol_priority.row_data(0).unwrap();
-        assert_eq!(proto_row.key, "vless");
-        assert_eq!(proto_row.label, "VLESS");
-        assert_eq!(proto_row.rank, 1);
-        assert!(decoded.same_ip_priority_dirty);
-        assert!(!decoded.same_ip_priority_recommended);
-        let preview_row = decoded.same_ip_preview_rows.row_data(0).unwrap();
-        assert_eq!(preview_row.address, "203.0.113.10");
-        assert_eq!(preview_row.kept, "保留：HK VLESS");
-        assert_eq!(preview_row.removed, "合并：HK SS");
         for intent in [
             Intent::StartCore,
             Intent::StopCore,
-            Intent::SameIpMerge,
-            Intent::SameIpMergeDomains,
-            Intent::SameIpMergeEditor,
-            Intent::SameIpPriorityMove,
-            Intent::SameIpPriorityReset,
-            Intent::SameIpPriorityApply,
-            Intent::SameIpMergePreviewRefresh,
             Intent::AutoSwitchPolicy,
             Intent::GroupAutoSwitchPolicy,
         ] {

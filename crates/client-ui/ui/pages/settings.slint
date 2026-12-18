@@ -8,7 +8,6 @@ import { AccentSwatches, InsetResult } from "../components/sections.slint";
 import { CopyButton } from "../components/desktop-copy.slint";
 import { ThemeChoices } from "../components/theme-manager.slint";
 import { FakeIpPage } from "fake-ip.slint";
-import { SameIpMergePage } from "same-ip-merge.slint";
 import { LanguageOptions } from "../components/language-options.slint";
 import { BackupScopeSelect, RemoteBackupSettings } from "backup-remote.slint";
 
@@ -314,18 +313,11 @@ export component SettingsPage inherits PageSurface {
     property <bool> dns-locked: !UiData.working && !UiData.update-busy && !UiData.protected && !UiData.protection-pending;
     property <bool> schedule-editable: !UiData.protected && !UiData.protection-pending;
     property <bool> schedule-saveable: !UiData.working && !UiData.protected && !UiData.protection-pending;
-    property <bool> same-ip-editor-open: UiData.same-ip-merge-editor;
-    changed same-ip-editor-open => {
-        if self.same-ip-editor-open {
-            root.go-to-section(1);
-        }
-    }
 
     if UiData.fake-ip-editor: FakeIpPage { }
-    if !UiData.fake-ip-editor && UiData.same-ip-merge-editor: SameIpMergePage { }
 
     VerticalLayout {
-        visible: !UiData.fake-ip-editor && !UiData.same-ip-merge-editor;
+        visible: !UiData.fake-ip-editor;
         spacing: root.inline-navigation ? Theme.page-gap : 0px;
 
         if root.inline-navigation: VerticalLayout {
@@ -619,18 +611,6 @@ export component SettingsPage inherits PageSurface {
                                         enabled: root.dns-locked;
                                         selected(index, value) => { UiActions.dispatch(Intent.auto-switch-policy, value, ""); }
                                     }
-                                }
-                                Divider { }
-                                FormRow {
-                                    title: @tr("合并同 IP 节点协议");
-                                    hint: @tr("保留优先级最高的协议并自动重定向策略组和规则引用");
-                                    Toggle { checked: UiData.same-ip-merge; enabled: root.dns-locked; toggled(value) => { UiActions.dispatch(Intent.same-ip-merge, value ? "true" : "false", ""); } }
-                                }
-                                Divider { }
-                                FormRow {
-                                    title: @tr("协议优先级与合并预览");
-                                    hint: UiData.same-ip-merge-summary;
-                                    ActionButton { geometry-key: "same-ip-merge-manage"; text: @tr("管理"); compact: true; enabled: UiData.ready && !UiData.exiting; clicked => { UiActions.dispatch(Intent.same-ip-merge-editor, "true", ""); } }
                                 }
                             }
                         }
@@ -1035,7 +1015,7 @@ export component SettingsPage inherits PageSurface {
                                 }
                             }
                         }
-                        RemoteBackupSettings { active: root.visible && !UiData.fake-ip-editor && !UiData.same-ip-merge-editor && root.active-section == 5; }
+                        RemoteBackupSettings { active: root.visible && !UiData.fake-ip-editor && root.active-section == 5; }
                     }
             }
         }

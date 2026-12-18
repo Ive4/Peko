@@ -55,9 +55,6 @@ mod request_diagnostics;
 #[cfg(any(target_os = "android", test))]
 mod request_gate;
 #[cfg(any(target_os = "android", test))]
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
-mod same_ip_merge;
-#[cfg(any(target_os = "android", test))]
 mod session_worker;
 #[cfg(any(target_os = "android", test))]
 mod settings_input;

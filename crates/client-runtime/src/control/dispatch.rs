@@ -855,12 +855,6 @@ async fn dispatch_locked_inner(
         Command::LoadBalancePreview { profile_id, group } => {
             return json_payload(engine.preview_load_balance_group(&profile_id, &group)?);
         }
-        Command::SameIpMergePreview {
-            match_domains,
-            priority,
-        } => {
-            return json_payload(engine.preview_same_ip_merge(match_domains, &priority)?);
-        }
         Command::LoadBalanceSave { profile_id, groups } => {
             engine
                 .save_profile_load_balance_groups(&profile_id, groups)

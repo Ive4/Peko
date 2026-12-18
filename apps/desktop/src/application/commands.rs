@@ -40,9 +40,6 @@ pub(super) enum Action {
     FakeIpFilterPreset(peko_client_core::config::FakeIpFilterPreset),
     Ipv6(bool),
     Udp(bool),
-    SameIpMerge(bool),
-    SameIpMergeDomains(bool),
-    SameIpProtocolPriority(Vec<String>),
     AutoSwitchPolicy(peko_client_core::config::AutoSwitchPolicy),
     GroupAutoSwitchPolicy(String, Option<peko_client_core::config::AutoSwitchPolicy>),
     LogLevel(peko_client_core::config::LogLevel),
@@ -361,9 +358,6 @@ pub(super) async fn execute(
             | Action::FakeIpFilterPreset(_)
             | Action::Ipv6(_)
             | Action::Udp(_)
-            | Action::SameIpMerge(_)
-            | Action::SameIpMergeDomains(_)
-            | Action::SameIpProtocolPriority(_)
             | Action::AutoSwitchPolicy(_)
             | Action::LogLevel(_)
             | Action::TrafficStatsEnabled(_)
@@ -605,30 +599,6 @@ pub(super) async fn execute(
                 };
                 engine.save_settings(settings).await?;
                 Ok(messages::action_udp_saved(language).into())
-            }
-            Action::SameIpMerge(merge_same_ip_protocols) => {
-                let settings = Settings {
-                    merge_same_ip_protocols,
-                    ..engine.settings.clone()
-                };
-                engine.save_settings(settings).await?;
-                Ok(messages::action_same_ip_merge_saved(language).into())
-            }
-            Action::SameIpMergeDomains(merge_same_ip_match_domains) => {
-                let settings = Settings {
-                    merge_same_ip_match_domains,
-                    ..engine.settings.clone()
-                };
-                engine.save_settings(settings).await?;
-                Ok(messages::action_same_ip_merge_saved(language).into())
-            }
-            Action::SameIpProtocolPriority(merge_same_ip_protocol_priority) => {
-                let settings = Settings {
-                    merge_same_ip_protocol_priority,
-                    ..engine.settings.clone()
-                };
-                engine.save_settings(settings).await?;
-                Ok(messages::action_same_ip_priority_saved(language).into())
             }
             Action::AutoSwitchPolicy(auto_switch_policy) => {
                 let settings = Settings {
@@ -1052,9 +1022,6 @@ mod synchronization_tests {
             Action::FakeIpRestoreDefaults,
             Action::Ipv6(true),
             Action::Udp(true),
-            Action::SameIpMerge(true),
-            Action::SameIpMergeDomains(true),
-            Action::SameIpProtocolPriority(vec!["vless".into()]),
             Action::AutoSwitchPolicy(peko_client_core::config::AutoSwitchPolicy::Conservative),
             Action::Import("fixture".into(), "https://example.test".into(), None),
             Action::EditProfile(

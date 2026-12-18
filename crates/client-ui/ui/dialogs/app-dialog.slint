@@ -66,6 +66,7 @@ component TrafficDimensionRow inherits VerticalLayout {
 component TrafficBreakdownSection inherits VerticalLayout {
     in property <string> title;
     in property <[TrafficDetailItem]> items;
+    in property <bool> show-host-quick-actions: false;
     spacing: 6px;
     Caption {
         text: root.title;
@@ -168,6 +169,31 @@ component TrafficBreakdownSection inherits VerticalLayout {
                                     : item.verdict-tone == 2 ? Theme.warning.with-alpha(0.78)
                                     : item.verdict-tone == 3 ? Theme.danger.with-alpha(0.78)
                                     : Theme.accent.with-alpha(0.75);
+                            }
+                        }
+                    }
+                    if root.show-host-quick-actions && item.dimension == "host" && item.key != "": HorizontalLayout {
+                        spacing: 4px;
+                        horizontal-stretch: 0;
+                        cross-axis-alignment: center;
+                        ActionButton {
+                            geometry-key: "traffic-detail-host-direct:" + idx + ":" + item.key;
+                            dense: true;
+                            quiet: true;
+                            modal-control: true;
+                            text: @tr("直连");
+                            clicked => {
+                                UiActions.dispatch(Intent.traffic-detail-host-rule, item.key, "direct");
+                            }
+                        }
+                        ActionButton {
+                            geometry-key: "traffic-detail-host-reject:" + idx + ":" + item.key;
+                            dense: true;
+                            quiet: true;
+                            modal-control: true;
+                            text: @tr("拦截");
+                            clicked => {
+                                UiActions.dispatch(Intent.traffic-detail-host-rule, item.key, "reject");
                             }
                         }
                     }
@@ -783,6 +809,65 @@ export component AppDialog inherits Rectangle {
                                         clicked => { UiActions.dispatch(Intent.traffic-detail-rule-save, "", ""); }
                                     }
                                 }
+                                if UiData.traffic-detail-rule-show-route-mode: HorizontalLayout {
+                                    spacing: 8px;
+                                    cross-axis-alignment: center;
+                                    Caption {
+                                        text: @tr("分流方式");
+                                        horizontal-stretch: 1;
+                                    }
+                                    Select {
+                                        geometry-key: "traffic-detail-rule-route-mode";
+                                        modal-control: true;
+                                        compact: true;
+                                        width: 170px * Theme.text-scale;
+                                        minimum-popup-width: 196px * Theme.text-scale;
+                                        align-popup-end: true;
+                                        options: UiData.application-rules-route-modes;
+                                        selected-index: UiData.traffic-detail-rule-route-mode;
+                                        value: UiData.traffic-detail-rule-route-mode-label;
+                                        enabled: UiData.traffic-detail-rule-writable;
+                                        selected(index, _label) => {
+                                            UiActions.dispatch(
+                                                Intent.traffic-detail-rule-route-mode,
+                                                "" + index,
+                                                ""
+                                            );
+                                        }
+                                    }
+                                }
+                                if UiData.traffic-detail-host-raw != "" && UiData.traffic-detail-rule-writable: HorizontalLayout {
+                                    spacing: 8px;
+                                    cross-axis-alignment: center;
+                                    Caption {
+                                        text: @tr("针对当前网站");
+                                        horizontal-stretch: 1;
+                                    }
+                                    ActionButton {
+                                        geometry-key: "traffic-detail-current-host-direct";
+                                        dense: true;
+                                        quiet: true;
+                                        modal-control: true;
+                                        text: @tr("直连");
+                                        busy: UiData.traffic-detail-rule-busy;
+                                        enabled: UiData.traffic-detail-rule-writable;
+                                        clicked => {
+                                            UiActions.dispatch(Intent.traffic-detail-host-rule, UiData.traffic-detail-host-raw, "direct");
+                                        }
+                                    }
+                                    ActionButton {
+                                        geometry-key: "traffic-detail-current-host-reject";
+                                        dense: true;
+                                        quiet: true;
+                                        modal-control: true;
+                                        text: @tr("拦截");
+                                        busy: UiData.traffic-detail-rule-busy;
+                                        enabled: UiData.traffic-detail-rule-writable;
+                                        clicked => {
+                                            UiActions.dispatch(Intent.traffic-detail-host-rule, UiData.traffic-detail-host-raw, "reject");
+                                        }
+                                    }
+                                }
                                 if UiData.traffic-detail-rule-saved: Caption {
                                     text: @tr("已保存并应用分流调整");
                                     color: Theme.success;
@@ -814,10 +899,12 @@ export component AppDialog inherits Rectangle {
                             if !UiData.traffic-detail-busy && UiData.traffic-detail-primary-title != "": TrafficBreakdownSection {
                                 title: UiData.traffic-detail-primary-title;
                                 items: UiData.traffic-detail-primary;
+                                show-host-quick-actions: UiData.traffic-detail-app-raw != "" && UiData.traffic-detail-rule-writable;
                             }
                             if !UiData.traffic-detail-busy && UiData.traffic-detail-secondary-title != "": TrafficBreakdownSection {
                                 title: UiData.traffic-detail-secondary-title;
                                 items: UiData.traffic-detail-secondary;
+                                show-host-quick-actions: UiData.traffic-detail-app-raw != "" && UiData.traffic-detail-rule-writable;
                             }
                         }
                     }

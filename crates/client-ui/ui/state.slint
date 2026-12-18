@@ -1,7 +1,7 @@
 import { ControlAccess } from "components/control-access.slint";
 import { YamlDocument } from "components/yaml-document.slint";
-import { DetailItem, FakeIpExclusionItem, SameIpProtocolItem, SameIpMergePreviewItem, NodeItem, NodePair, GroupItem, LbGroupListItem, LbSourceCheckItem, LbMemberHealthItem, ProfileItem, ImportPluginItem, PluginFieldItem, ManagedPluginItem, ConnectionItem, RuleItem, ApplicationRuleItem, RunningProcessItem, ApplicationCaptureItem, LogItem, ReportItem, OverviewItem, CategoryItem, DoctorCategoryItem, DoctorCheckItem, DoctorFixItem, TrafficTableRow, TrafficChipItem, TrafficDetailItem, TargetOptionItem, TargetCategoryItem } from "models.slint";
-export { DetailItem, FakeIpExclusionItem, SameIpProtocolItem, SameIpMergePreviewItem, NodeItem, NodePair, GroupItem, LbGroupListItem, LbSourceCheckItem, LbMemberHealthItem, ProfileItem, ImportPluginItem, PluginFieldItem, ManagedPluginItem, ConnectionItem, RuleItem, ApplicationRuleItem, RunningProcessItem, ApplicationCaptureItem, LogItem, ReportItem, OverviewItem, CategoryItem, DoctorCategoryItem, DoctorCheckItem, DoctorFixItem, TrafficTableRow, TrafficChipItem, TrafficDetailItem, TargetOptionItem, TargetCategoryItem } from "models.slint";
+import { DetailItem, FakeIpExclusionItem, NodeItem, NodePair, GroupItem, LbGroupListItem, LbSourceCheckItem, LbMemberHealthItem, ProfileItem, ImportPluginItem, PluginFieldItem, ManagedPluginItem, ConnectionItem, RuleItem, AppCustomRuleItem, ApplicationRuleItem, RunningProcessItem, ApplicationCaptureItem, LogItem, ReportItem, OverviewItem, CategoryItem, DoctorCategoryItem, DoctorCheckItem, DoctorFixItem, TrafficTableRow, TrafficChipItem, TrafficDetailItem, TargetOptionItem, TargetCategoryItem } from "models.slint";
+export { DetailItem, FakeIpExclusionItem, NodeItem, NodePair, GroupItem, LbGroupListItem, LbSourceCheckItem, LbMemberHealthItem, ProfileItem, ImportPluginItem, PluginFieldItem, ManagedPluginItem, ConnectionItem, RuleItem, AppCustomRuleItem, ApplicationRuleItem, RunningProcessItem, ApplicationCaptureItem, LogItem, ReportItem, OverviewItem, CategoryItem, DoctorCategoryItem, DoctorCheckItem, DoctorFixItem, TrafficTableRow, TrafficChipItem, TrafficDetailItem, TargetOptionItem, TargetCategoryItem } from "models.slint";
 
 // Presentation values only. Rust owns validation, effects and saved settings.
 export enum Intent {
@@ -34,7 +34,6 @@ export enum Intent {
     claude-import, claude-export,
     appearance, theme-choice, text-scale, accent-picker, accent-color, tray-speed, core-log-level, language, dns-override, fake-ip,
     fake-ip-editor, fake-ip-input, fake-ip-add, fake-ip-remove, fake-ip-restore-defaults, fake-ip-filter-preset, ipv6, udp,
-    same-ip-merge, same-ip-merge-domains, same-ip-merge-editor, same-ip-priority-move, same-ip-priority-reset, same-ip-priority-apply, same-ip-merge-preview-refresh,
     auto-switch-policy, group-auto-switch-policy,
     autostart, mixed-port, save-ports, window-width, window-height,
     reset-window, interval-input, save-interval, subscription-interval-input, save-subscription-interval, subscription-group-conflict, subscription-conflict-resolve, update-geo, geo-source,
@@ -55,6 +54,10 @@ export enum Intent {
     application-rules-picker-refresh, application-rules-picker-add,
     application-rules-group-name, application-rules-group-assign,
     application-rules-group-target, application-rules-group-missing,
+    application-rules-route-mode, application-rules-default-route-mode,
+    application-rules-group-route-mode, application-rules-custom-rule-kind,
+    application-rules-custom-rule-value, application-rules-custom-rule-target,
+    application-rules-custom-rule-add, application-rules-custom-rule-remove,
     connection-route-app, proxy-sub-filter,
     application-capture-open, application-capture-mode, application-capture-search,
     application-capture-pick, application-capture-remove, application-capture-revert,
@@ -72,6 +75,7 @@ export enum Intent {
     traffic-set-scope, traffic-set-search, traffic-set-sort, traffic-set-page,
     traffic-add-filter, traffic-remove-filter, traffic-clear-filters, traffic-open-detail,
     traffic-detail-rule-target, traffic-detail-rule-save, traffic-detail-route-app,
+    traffic-detail-rule-route-mode, traffic-detail-host-rule,
     traffic-clear-request,
     browser-extension-status, browser-extension-install, browser-extension-uninstall, browser-extension-open-repo,
     plugin-source, plugin-filter, plugin-action, plugin-switch-ref,
@@ -255,6 +259,17 @@ export global UiData {
     in-out property <[RunningProcessItem]> application-rules-running-processes;
     in-out property <string> application-rules-new-group-name;
     in-out property <[string]> application-rules-group-options;
+    in-out property <[string]> application-rules-route-modes;
+    in-out property <int> application-rules-default-route-mode;
+    in-out property <string> application-rules-default-route-mode-label;
+    in-out property <bool> application-rules-default-show-route-mode;
+    in-out property <[string]> application-rules-custom-rule-kinds;
+    in-out property <int> application-rules-custom-rule-kind-index;
+    in-out property <string> application-rules-custom-rule-kind-label;
+    in-out property <string> application-rules-custom-rule-value;
+    in-out property <int> application-rules-custom-rule-target-index: -1;
+    in-out property <int> application-rules-custom-rule-target-category: -1;
+    in-out property <string> application-rules-custom-rule-target-label;
     in-out property <string> application-capture-summary;
     in-out property <[string]> application-capture-mode-options;
     in-out property <[string]> application-capture-mode-values;
@@ -423,17 +438,6 @@ export global UiData {
     in-out property <string> auto-switch-policy-hint;
     in-out property <[string]> group-auto-switch-policy-options;
     in-out property <[string]> group-auto-switch-policy-ids;
-    in-out property <bool> same-ip-merge;
-    in-out property <bool> same-ip-merge-domains: true;
-    in-out property <bool> same-ip-merge-editor;
-    in-out property <string> same-ip-merge-summary;
-    in-out property <[SameIpProtocolItem]> same-ip-protocol-priority;
-    in-out property <bool> same-ip-priority-dirty;
-    in-out property <bool> same-ip-priority-recommended: true;
-    in-out property <bool> same-ip-preview-busy;
-    in-out property <string> same-ip-preview-status;
-    in-out property <string> same-ip-preview-error;
-    in-out property <[SameIpMergePreviewItem]> same-ip-preview-rows;
     in-out property <string> mixed-port;
     in-out property <bool> ports-dirty;
     in-out property <string> window-width;
@@ -640,6 +644,9 @@ export global UiData {
     in-out property <int> traffic-detail-rule-selected-index: -1;
     in-out property <int> traffic-detail-rule-selected-category: -1;
     in-out property <string> traffic-detail-rule-target-label;
+    in-out property <int> traffic-detail-rule-route-mode;
+    in-out property <string> traffic-detail-rule-route-mode-label;
+    in-out property <bool> traffic-detail-rule-show-route-mode;
     in-out property <string> traffic-detail-rule-hint;
     in-out property <int> traffic-detail-rule-hint-tone: 4;
     in-out property <string> traffic-detail-rule-error;

@@ -10,8 +10,11 @@ use peko_client_core::api::{
 };
 use peko_client_core::config::multi_subscription::strip_any_secondary_prefix;
 use peko_client_core::{
-    application_rules::{LIMIT, Target, TargetKind},
-    desktop_application_rules::{GLOBAL_PROFILE_ID, MatchMode, Rule, validate},
+    application_rules::{LIMIT, RouteMode, Target, TargetKind},
+    desktop_application_rules::{
+        APP_CUSTOM_RULE_LIMIT, AppCustomRule, GLOBAL_PROFILE_ID, MatchMode, Rule,
+        supports_route_mode, validate,
+    },
 };
 use peko_client_runtime::control::{Command, TrafficLedgerEnvelope, desktop_traffic_request};
 use peko_desktop_protocol::{TrafficChipItem, TrafficDetailItem, TrafficTableRow, UiData};
@@ -81,6 +84,7 @@ pub(crate) struct TrafficDetailState {
     pub(crate) rule_profile: String,
     pub(crate) rule_doc: Option<Document>,
     pub(crate) rule_selected_target: Option<Target>,
+    pub(crate) rule_selected_route_mode: RouteMode,
     pub(crate) rule_context: u64,
     pub(crate) rule_loading: bool,
     pub(crate) rule_saving: bool,
@@ -1626,6 +1630,7 @@ impl App {
             rule_profile: rule_profile.clone(),
             rule_doc: None,
             rule_selected_target: None,
+            rule_selected_route_mode: RouteMode::default(),
             rule_context: 1,
             rule_loading,
             rule_saving: false,
@@ -1771,17 +1776,8 @@ impl App {
         detail.rule_task = None;
         match result {
             Ok(Some(doc)) if doc.profile == detail.rule_profile => {
-                let selected = detail
-                    .app_raw
-                    .as_deref()
-                    .filter(|s| !s.is_empty())
-                    .and_then(|app_raw| {
-                        application_rules_view::find_matching_app_rule_index(&doc.rules, app_raw)
-                    })
-                    .map_or_else(
-                        || doc.default_target.clone(),
-                        |idx| doc.rules[idx].target.clone(),
-                    );
+                let (selected, selected_route_mode) =
+                    matched_rule_target_and_route_mode(&doc, detail.app_raw.as_deref());
                 if detail
                     .rule_doc
                     .as_ref()
@@ -1790,6 +1786,7 @@ impl App {
                     detail.rule_context = detail.rule_context.wrapping_add(1);
                 }
                 detail.rule_selected_target = Some(selected);
+                detail.rule_selected_route_mode = selected_route_mode;
                 detail.rule_doc = Some(doc);
                 detail.rule_error = None;
             }
@@ -1797,11 +1794,13 @@ impl App {
             Ok(None) => {
                 detail.rule_doc = None;
                 detail.rule_selected_target = None;
+                detail.rule_selected_route_mode = RouteMode::default();
                 detail.rule_error = Some(messages::application_rules_legacy(language).to_owned());
             }
             Err(error) => {
                 detail.rule_doc = None;
                 detail.rule_selected_target = None;
+                detail.rule_selected_route_mode = RouteMode::default();
                 detail.rule_error = Some(error);
             }
         }
@@ -1835,8 +1834,10 @@ impl App {
             return false;
         };
         let existing = application_rules_view::find_matching_app_rule_index(&doc.rules, app_raw);
-        let baseline = existing.map_or(&doc.default_target, |idx| &doc.rules[idx].target);
-        if selected == baseline {
+        let (baseline_target, baseline_route_mode) = baseline_target_and_route_mode(doc, existing);
+        let effective_route_mode =
+            effective_route_mode(&selected.kind, detail.rule_selected_route_mode);
+        if selected == baseline_target && effective_route_mode == baseline_route_mode {
             return false;
         }
         if existing.is_none() && doc.rules.len() >= LIMIT {
@@ -1861,7 +1862,31 @@ impl App {
             return;
         };
         if let Some(detail) = &mut self.traffic.detail {
+            detail.rule_selected_route_mode =
+                effective_route_mode(&target.kind, detail.rule_selected_route_mode);
             detail.rule_selected_target = Some(target);
+            detail.rule_saved = false;
+            detail.rule_error = None;
+        }
+    }
+
+    pub(super) fn select_traffic_detail_rule_route_mode(&mut self, mode: RouteMode) {
+        let Some(detail) = &self.traffic.detail else {
+            return;
+        };
+        if !self.detail_rule_writable(detail) {
+            return;
+        }
+        let supported = detail
+            .rule_selected_target
+            .as_ref()
+            .is_some_and(|t| supports_route_mode(&t.kind));
+        if let Some(detail) = &mut self.traffic.detail {
+            detail.rule_selected_route_mode = if supported {
+                mode
+            } else {
+                RouteMode::FollowRules
+            };
             detail.rule_saved = false;
             detail.rule_error = None;
         }
@@ -1881,65 +1906,71 @@ impl App {
         let Some(selected) = detail.rule_selected_target.clone() else {
             return Task::none();
         };
+        let selected_route_mode = detail.rule_selected_route_mode;
         let Some(app_raw) = detail.app_raw.clone().filter(|s| !s.is_empty()) else {
             return Task::none();
         };
-        let mut next_rules = doc.rules.clone();
-        if let Some(idx) =
-            application_rules_view::find_matching_app_rule_index(&next_rules, &app_raw)
-        {
-            if selected.kind == TargetKind::Follow
-                && doc.default_target.kind == TargetKind::Follow
-                && next_rules[idx].match_mode == MatchMode::ProcessName
-                && next_rules[idx].group.is_none()
-            {
-                next_rules.remove(idx);
-            } else if let Some(group_id) = next_rules[idx].group.as_ref().map(|g| g.id.clone()) {
-                for rule in &mut next_rules {
-                    if rule.group.as_ref().is_some_and(|g| g.id == group_id) {
-                        rule.target = selected.clone();
-                    }
-                }
-            } else {
-                next_rules[idx].target = selected;
-            }
-        } else {
-            if next_rules.len() >= LIMIT {
+        let generation = detail.generation;
+        let change = match build_detail_rule_save_change(
+            &doc,
+            &app_raw,
+            selected,
+            selected_route_mode,
+            lang,
+        ) {
+            Ok(change) => change,
+            Err(error) => {
                 if let Some(detail) = &mut self.traffic.detail {
-                    detail.rule_error = Some(messages::traffic_detail_rule_limit(lang).to_owned());
+                    detail.rule_error = Some(error);
                 }
                 return Task::none();
             }
-            next_rules.push(Rule {
-                image_path: app_raw,
-                match_mode: MatchMode::ProcessName,
-                match_directory: None,
-                target: selected,
-                reject_missing: true,
-                group: None,
-            });
-        }
-        if let Err(error) = validate(&next_rules) {
-            if let Some(detail) = &mut self.traffic.detail {
-                detail.rule_error = Some(error.to_string());
-            }
+        };
+        self.commit_traffic_detail_change(generation, change)
+    }
+
+    pub(super) fn apply_traffic_detail_host_rule(
+        &mut self,
+        host: String,
+        action: &str,
+    ) -> Task<Message> {
+        let lang = self.presentation_language;
+        let Some(detail) = &self.traffic.detail else {
+            return Task::none();
+        };
+        if !self.detail_rule_writable(detail) {
             return Task::none();
         }
+        let Some(doc) = detail.rule_doc.clone() else {
+            return Task::none();
+        };
+        let Some(app_raw) = detail.app_raw.clone().filter(|s| !s.is_empty()) else {
+            return Task::none();
+        };
+        let Some(target) = quick_host_rule_target(action) else {
+            return Task::none();
+        };
+        let generation = detail.generation;
+        let change = match build_detail_host_rule_change(&doc, &app_raw, &host, target, lang) {
+            Ok(change) => change,
+            Err(error) => {
+                if let Some(detail) = &mut self.traffic.detail {
+                    detail.rule_error = Some(error);
+                }
+                return Task::none();
+            }
+        };
+        self.commit_traffic_detail_change(generation, change)
+    }
+
+    fn commit_traffic_detail_change(&mut self, generation: u64, change: Change) -> Task<Message> {
+        let lang = self.presentation_language;
         let Some(engine) = self.engine.clone() else {
             if let Some(detail) = &mut self.traffic.detail {
                 detail.rule_error = Some(messages::traffic_engine_unavailable(lang).to_owned());
             }
             return Task::none();
         };
-        let change = Change {
-            profile: doc.profile.clone(),
-            expected_source_digest: doc.source_digest.clone(),
-            expected_rules_revision: doc.rules_revision.clone(),
-            rules: next_rules,
-            default_target: doc.default_target.clone(),
-            default_reject_missing: doc.default_reject_missing,
-        };
-        let generation = detail.generation;
         if let Some(detail) = &mut self.traffic.detail {
             detail.rule_saving = true;
             detail.rule_saved = false;
@@ -1993,7 +2024,8 @@ impl App {
                     && receipt.rules_revision == doc.rules_revision
                     && receipt.rules == doc.rules
                     && receipt.default_target == doc.default_target
-                    && receipt.default_reject_missing == doc.default_reject_missing =>
+                    && receipt.default_reject_missing == doc.default_reject_missing
+                    && receipt.default_route_mode == doc.default_route_mode =>
             {
                 if detail
                     .rule_doc
@@ -2002,18 +2034,10 @@ impl App {
                 {
                     detail.rule_context = detail.rule_context.wrapping_add(1);
                 }
-                let selected = detail
-                    .app_raw
-                    .as_deref()
-                    .filter(|s| !s.is_empty())
-                    .and_then(|app_raw| {
-                        application_rules_view::find_matching_app_rule_index(&doc.rules, app_raw)
-                    })
-                    .map_or_else(
-                        || doc.default_target.clone(),
-                        |idx| doc.rules[idx].target.clone(),
-                    );
+                let (selected, selected_route_mode) =
+                    matched_rule_target_and_route_mode(&doc, detail.app_raw.as_deref());
                 detail.rule_selected_target = Some(selected);
+                detail.rule_selected_route_mode = selected_route_mode;
                 detail.rule_doc = Some(doc);
                 detail.rule_saved = true;
                 detail.rule_error = None;
@@ -2632,9 +2656,30 @@ impl App {
                 data.get_traffic_detail_rule_target_groups(),
                 target_groups,
             ));
+            let show_route_mode = detail
+                .rule_selected_target
+                .as_ref()
+                .is_some_and(|target| supports_route_mode(&target.kind));
+            let selected_route_mode = if show_route_mode {
+                detail.rule_selected_route_mode
+            } else {
+                RouteMode::FollowRules
+            };
+            data.set_application_rules_route_modes(presentation::model(
+                data.get_application_rules_route_modes(),
+                RouteMode::ALL
+                    .into_iter()
+                    .map(|mode| application_rules_view::route_mode_label(mode, language).into())
+                    .collect(),
+            ));
             data.set_traffic_detail_rule_selected_index(selected_index);
             data.set_traffic_detail_rule_selected_category(selected_category);
             data.set_traffic_detail_rule_target_label(selected_label.into());
+            data.set_traffic_detail_rule_route_mode(selected_route_mode.index() as i32);
+            data.set_traffic_detail_rule_route_mode_label(
+                application_rules_view::route_mode_label(selected_route_mode, language).into(),
+            );
+            data.set_traffic_detail_rule_show_route_mode(show_route_mode);
             data.set_traffic_detail_rule_hint(hint_text.into());
             data.set_traffic_detail_rule_hint_tone(hint_tone);
             data.set_traffic_detail_rule_error(detail.rule_error.as_deref().unwrap_or("").into());
@@ -2658,11 +2703,189 @@ impl App {
             data.set_traffic_detail_rule_selected_index(-1);
             data.set_traffic_detail_rule_selected_category(-1);
             data.set_traffic_detail_rule_target_label("".into());
+            data.set_traffic_detail_rule_route_mode(0);
+            data.set_traffic_detail_rule_route_mode_label("".into());
+            data.set_traffic_detail_rule_show_route_mode(false);
             data.set_traffic_detail_rule_hint("".into());
             data.set_traffic_detail_rule_hint_tone(4);
             data.set_traffic_detail_rule_error("".into());
         }
     }
+}
+
+fn effective_route_mode(kind: &TargetKind, mode: RouteMode) -> RouteMode {
+    if supports_route_mode(kind) {
+        mode
+    } else {
+        RouteMode::FollowRules
+    }
+}
+
+fn baseline_target_and_route_mode(doc: &Document, existing: Option<usize>) -> (&Target, RouteMode) {
+    existing.map_or_else(
+        || {
+            (
+                &doc.default_target,
+                effective_route_mode(&doc.default_target.kind, doc.default_route_mode),
+            )
+        },
+        |idx| {
+            let rule = &doc.rules[idx];
+            (
+                &rule.target,
+                effective_route_mode(&rule.target.kind, rule.route_mode),
+            )
+        },
+    )
+}
+
+fn matched_rule_target_and_route_mode(
+    doc: &Document,
+    app_raw: Option<&str>,
+) -> (Target, RouteMode) {
+    let idx = app_raw.filter(|s| !s.is_empty()).and_then(|app_raw| {
+        application_rules_view::find_matching_app_rule_index(&doc.rules, app_raw)
+    });
+    let (target, route_mode) = baseline_target_and_route_mode(doc, idx);
+    (target.clone(), route_mode)
+}
+
+fn quick_host_rule_target(action: &str) -> Option<Target> {
+    let kind = match action {
+        "direct" => TargetKind::Direct,
+        "reject" => TargetKind::Reject,
+        _ => return None,
+    };
+    Some(Target {
+        kind,
+        ..Default::default()
+    })
+}
+
+fn host_rule_kind_and_value(host: &str) -> (&'static str, String) {
+    let trimmed = host.trim();
+    match trimmed.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(ip)) => ("IP-CIDR", format!("{ip}/32")),
+        Ok(std::net::IpAddr::V6(ip)) => ("IP-CIDR6", format!("{ip}/128")),
+        Err(_) => ("DOMAIN", trimmed.to_owned()),
+    }
+}
+
+pub(super) fn build_detail_rule_save_change(
+    doc: &Document,
+    app_raw: &str,
+    selected: Target,
+    selected_route_mode: RouteMode,
+    lang: Language,
+) -> Result<Change, String> {
+    let next_route_mode = effective_route_mode(&selected.kind, selected_route_mode);
+    let mut next_rules = doc.rules.clone();
+    if let Some(idx) = application_rules_view::find_matching_app_rule_index(&next_rules, app_raw) {
+        if selected.kind == TargetKind::Follow
+            && doc.default_target.kind == TargetKind::Follow
+            && next_rules[idx].match_mode == MatchMode::ProcessName
+            && next_rules[idx].group.is_none()
+            && next_rules[idx].custom_rules.is_empty()
+            && next_route_mode.is_default()
+        {
+            next_rules.remove(idx);
+        } else if let Some(group_id) = next_rules[idx].group.as_ref().map(|g| g.id.clone()) {
+            for rule in &mut next_rules {
+                if rule.group.as_ref().is_some_and(|g| g.id == group_id) {
+                    rule.target = selected.clone();
+                    rule.route_mode = next_route_mode;
+                }
+            }
+        } else {
+            next_rules[idx].target = selected;
+            next_rules[idx].route_mode = next_route_mode;
+        }
+    } else {
+        if next_rules.len() >= LIMIT {
+            return Err(messages::traffic_detail_rule_limit(lang).to_owned());
+        }
+        next_rules.push(Rule {
+            image_path: app_raw.to_owned(),
+            match_mode: MatchMode::ProcessName,
+            match_directory: None,
+            target: selected,
+            reject_missing: true,
+            group: None,
+            route_mode: next_route_mode,
+            custom_rules: Vec::new(),
+        });
+    }
+    validate(&next_rules).map_err(|error| error.to_string())?;
+    Ok(Change {
+        profile: doc.profile.clone(),
+        expected_source_digest: doc.source_digest.clone(),
+        expected_rules_revision: doc.rules_revision.clone(),
+        rules: next_rules,
+        default_target: doc.default_target.clone(),
+        default_reject_missing: doc.default_reject_missing,
+        default_route_mode: doc.default_route_mode,
+    })
+}
+
+pub(super) fn build_detail_host_rule_change(
+    doc: &Document,
+    app_raw: &str,
+    host: &str,
+    target: Target,
+    lang: Language,
+) -> Result<Change, String> {
+    let mut next_rules = doc.rules.clone();
+    let idx = if let Some(idx) =
+        application_rules_view::find_matching_app_rule_index(&next_rules, app_raw)
+    {
+        idx
+    } else {
+        if next_rules.len() >= LIMIT {
+            return Err(messages::traffic_detail_rule_limit(lang).to_owned());
+        }
+        next_rules.push(Rule {
+            image_path: app_raw.to_owned(),
+            match_mode: MatchMode::ProcessName,
+            match_directory: None,
+            target: doc.default_target.clone(),
+            reject_missing: doc.default_reject_missing,
+            group: None,
+            route_mode: effective_route_mode(&doc.default_target.kind, doc.default_route_mode),
+            custom_rules: Vec::new(),
+        });
+        next_rules.len() - 1
+    };
+    let (kind, value) = host_rule_kind_and_value(host);
+    if let Some(existing) = next_rules[idx].custom_rules.iter_mut().find(|cr| {
+        cr.normalized_kind().eq_ignore_ascii_case(kind)
+            && cr.normalized_value().eq_ignore_ascii_case(&value)
+    }) {
+        existing.target = target;
+        existing.reject_missing = true;
+    } else {
+        if next_rules[idx].custom_rules.len() >= APP_CUSTOM_RULE_LIMIT {
+            return Err(messages::application_rules_custom_rule_limit(
+                lang,
+                APP_CUSTOM_RULE_LIMIT,
+            ));
+        }
+        next_rules[idx].custom_rules.push(AppCustomRule {
+            kind: kind.to_owned(),
+            value,
+            target,
+            reject_missing: true,
+        });
+    }
+    validate(&next_rules).map_err(|error| error.to_string())?;
+    Ok(Change {
+        profile: doc.profile.clone(),
+        expected_source_digest: doc.source_digest.clone(),
+        expected_rules_revision: doc.rules_revision.clone(),
+        rules: next_rules,
+        default_target: doc.default_target.clone(),
+        default_reject_missing: doc.default_reject_missing,
+        default_route_mode: doc.default_route_mode,
+    })
 }
 
 #[cfg(test)]
@@ -2833,6 +3056,7 @@ mod tests {
             rules: Vec::new(),
             default_target: Target::default(),
             default_reject_missing: true,
+            default_route_mode: RouteMode::default(),
             targets: targets.clone(),
             status: Status::NoRules,
         };
@@ -2876,6 +3100,8 @@ mod tests {
             target: targets[proxy_idx].clone(),
             reject_missing: true,
             group: None,
+            route_mode: RouteMode::default(),
+            custom_rules: Vec::new(),
         };
         let saved_doc = Document {
             profile: "fixture".into(),
@@ -2885,6 +3111,7 @@ mod tests {
             rules: vec![saved_rule.clone()],
             default_target: Target::default(),
             default_reject_missing: true,
+            default_route_mode: RouteMode::default(),
             targets: targets.clone(),
             status: Status::Applied,
         };
@@ -2895,6 +3122,7 @@ mod tests {
             rules: vec![saved_rule],
             default_target: Target::default(),
             default_reject_missing: true,
+            default_route_mode: RouteMode::default(),
         };
         app.traffic.detail.as_mut().unwrap().rule_saving = true;
         let _ =
@@ -2972,6 +3200,7 @@ mod tests {
             rules: Vec::new(),
             default_target: Target::default(),
             default_reject_missing: true,
+            default_route_mode: RouteMode::default(),
             targets,
             status: Status::NoRules,
         };
@@ -3048,6 +3277,7 @@ mod tests {
             rules: Vec::new(),
             default_target: Target::default(),
             default_reject_missing: true,
+            default_route_mode: RouteMode::default(),
             targets,
             status: Status::Applied,
         };

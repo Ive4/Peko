@@ -2,8 +2,8 @@ use crate::test_ui::{
     AndroidActions, AndroidData, AndroidIntent, AndroidWindow, ConnectionDetailSnapshot,
     ConnectionDetailStatus, DetailItem, MobileActions, MobileData, MobileImportPluginItem,
     MobileIntent, MobileView, PluginFieldItem, ProfileItem, RequestDiagnosticsRow,
-    RequestDiagnosticsSnapshotStatus, RequestDiagnosticsStatus, SameIpMergePreviewItem,
-    SameIpProtocolItem, SelectOption, Theme, UiGeometry, YamlDocument,
+    RequestDiagnosticsSnapshotStatus, RequestDiagnosticsStatus, SelectOption, Theme, UiGeometry,
+    YamlDocument,
 };
 use slint::{
     ComponentHandle, LogicalPosition, Model, PhysicalSize, Rgb8Pixel,
@@ -1172,120 +1172,5 @@ fn android_import_plugin_views_render_forms_catalog_and_reauth_actions() {
             "p-nextin".to_owned(),
             "open".to_owned()
         )]
-    );
-}
-
-#[test]
-fn android_same_ip_merge_settings_open_reorder_preview_and_back() {
-    let controls = AndroidControls::new(9);
-    let data = controls.window.global::<MobileData>();
-    let view = controls.window.global::<MobileView>();
-    data.set_same_ip_merge(true);
-    data.set_same_ip_merge_domains(true);
-    data.set_same_ip_priority_summary("推荐顺序：VLESS > AnyTLS > Hysteria2 > TUIC".into());
-    controls.render();
-
-    let bounds = controls.targets.borrow()["same-ip-merge-open"].clone();
-    let center = bounds[1] + bounds[3] / 2.;
-    let min_scroll =
-        (view.get_settings_viewport_height() - view.get_settings_content_height()).min(0.);
-    view.set_settings_scroll_y(
-        (view.get_settings_scroll_y() + HEIGHT as f32 / 2. - center).clamp(min_scroll, 0.),
-    );
-    controls.render();
-    controls.requests.borrow_mut().clear();
-    controls.click("same-ip-merge-open", None);
-    assert_eq!(controls.window.get_current_detail(), 24);
-    assert_eq!(
-        controls.requests.borrow().as_slice(),
-        &[(MobileIntent::SameIpEditor, "true".into(), "".into())]
-    );
-
-    controls.adapter.set_size(PhysicalSize::new(740, 2200));
-    data.set_same_ip_priority_recommended(false);
-    data.set_same_ip_priority_dirty(true);
-    data.set_same_ip_preview_status("发现 1 组同地址，合并后 2 → 1 个节点".into());
-    data.set_same_ip_protocol_priority(
-        Rc::new(slint::VecModel::from(vec![
-            SameIpProtocolItem {
-                key: "vless".into(),
-                label: "VLESS".into(),
-                rank: 1,
-            },
-            SameIpProtocolItem {
-                key: "trojan".into(),
-                label: "Trojan".into(),
-                rank: 2,
-            },
-        ]))
-        .into(),
-    );
-    data.set_same_ip_preview_rows(
-        Rc::new(slint::VecModel::from(vec![SameIpMergePreviewItem {
-            address: "203.0.113.10".into(),
-            kept: "保留：Node-VLESS（VLESS · TLS · 443）".into(),
-            removed: "合并：Node-Trojan（Trojan · TLS · 443）".into(),
-        }]))
-        .into(),
-    );
-    controls.render();
-
-    for (target_key, expected_intent, expected_a, expected_b) in [
-        (
-            "same-ip-top:trojan",
-            MobileIntent::SameIpPriorityMove,
-            "trojan",
-            "top",
-        ),
-        (
-            "same-ip-up:trojan",
-            MobileIntent::SameIpPriorityMove,
-            "trojan",
-            "up",
-        ),
-        (
-            "same-ip-down:vless",
-            MobileIntent::SameIpPriorityMove,
-            "vless",
-            "down",
-        ),
-        (
-            "same-ip-priority-reset",
-            MobileIntent::SameIpPriorityReset,
-            "",
-            "",
-        ),
-        (
-            "same-ip-priority-apply",
-            MobileIntent::SameIpPriorityApply,
-            "",
-            "",
-        ),
-        (
-            "same-ip-preview-refresh",
-            MobileIntent::SameIpPreviewRefresh,
-            "",
-            "",
-        ),
-    ] {
-        controls.requests.borrow_mut().clear();
-        controls.click(target_key, None);
-        assert_eq!(
-            controls.requests.borrow().as_slice(),
-            &[(
-                expected_intent,
-                expected_a.to_owned(),
-                expected_b.to_owned()
-            )],
-            "clicking {target_key}"
-        );
-    }
-
-    controls.requests.borrow_mut().clear();
-    controls.window.invoke_native_back();
-    assert_eq!(controls.window.get_current_detail(), 0);
-    assert_eq!(
-        controls.requests.borrow().as_slice(),
-        &[(MobileIntent::SameIpEditor, "false".into(), "".into())]
     );
 }

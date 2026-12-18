@@ -1,6 +1,17 @@
 use super::*;
 use peko_desktop_protocol::Intent;
 
+fn parse_context_index(raw: &str) -> Option<(u64, usize)> {
+    let (context, index) = raw.split_once(':')?;
+    Some((context.parse().ok()?, index.parse().ok()?))
+}
+
+fn parse_route_mode(raw: &str) -> Option<peko_client_core::application_rules::RouteMode> {
+    raw.parse::<usize>()
+        .ok()
+        .and_then(peko_client_core::application_rules::RouteMode::from_index)
+}
+
 fn allowed_during_protection(intent: Intent, value: &str) -> bool {
     matches!(
         intent,
@@ -135,8 +146,6 @@ fn allowed_during_protection(intent: Intent, value: &str) -> bool {
             | Intent::TrafficRemoveFilter
             | Intent::TrafficClearFilters
             | Intent::TrafficOpenDetail
-            | Intent::SameIpMergeEditor
-            | Intent::SameIpMergePreviewRefresh
             | Intent::BrowserExtensionStatus
             | Intent::BrowserExtensionOpenRepo
             | Intent::PluginFilter
@@ -196,11 +205,6 @@ impl App {
                     | Intent::GeoSource
                     | Intent::Ipv6
                     | Intent::Udp
-                    | Intent::SameIpMerge
-                    | Intent::SameIpMergeDomains
-                    | Intent::SameIpPriorityMove
-                    | Intent::SameIpPriorityReset
-                    | Intent::SameIpPriorityApply
             ))
         {
             return Task::none();
@@ -263,6 +267,15 @@ impl App {
                 group_id: a.into(),
                 reject: boolean(b),
             }),
+            Intent::ApplicationRulesGroupRouteMode => {
+                let Some(mode) = parse_route_mode(b) else {
+                    return Task::none();
+                };
+                Message::ApplicationRules(A::GroupRouteMode {
+                    group_id: a.into(),
+                    mode,
+                })
+            }
             Intent::ApplicationRulesSave => Message::ApplicationRules(A::Save),
             Intent::ConnectionRouteApp => Message::ConnectionRouteApp(a.into()),
             Intent::ProxySubFilter => Message::ProxySubFilter(a.into()),
@@ -306,17 +319,56 @@ impl App {
             Intent::ApplicationRulesMissing => {
                 Message::ApplicationRules(A::Missing(a.into(), boolean(b)))
             }
-            Intent::ApplicationRulesDefaultTarget => {
-                let Some((context, index)) = a.split_once(':') else {
+            Intent::ApplicationRulesRouteMode => {
+                let Some(mode) = parse_route_mode(b) else {
                     return Task::none();
                 };
-                let (Ok(context), Ok(index)) = (context.parse(), index.parse()) else {
+                Message::ApplicationRules(A::RouteMode {
+                    path: a.into(),
+                    mode,
+                })
+            }
+            Intent::ApplicationRulesDefaultTarget => {
+                let Some((context, index)) = parse_context_index(a) else {
                     return Task::none();
                 };
                 Message::ApplicationRules(A::DefaultTarget { context, index })
             }
             Intent::ApplicationRulesDefaultMissing => {
                 Message::ApplicationRules(A::DefaultMissing(boolean(a)))
+            }
+            Intent::ApplicationRulesDefaultRouteMode => {
+                let Some(mode) = parse_route_mode(a) else {
+                    return Task::none();
+                };
+                Message::ApplicationRules(A::DefaultRouteMode(mode))
+            }
+            Intent::ApplicationRulesCustomRuleKind => {
+                let Ok(index) = a.parse::<usize>() else {
+                    return Task::none();
+                };
+                Message::ApplicationRules(A::CustomRuleKind(index))
+            }
+            Intent::ApplicationRulesCustomRuleValue => {
+                Message::ApplicationRules(A::CustomRuleValue(a.into()))
+            }
+            Intent::ApplicationRulesCustomRuleTarget => {
+                let Some((context, index)) = parse_context_index(a) else {
+                    return Task::none();
+                };
+                Message::ApplicationRules(A::CustomRuleTarget { context, index })
+            }
+            Intent::ApplicationRulesCustomRuleAdd => {
+                Message::ApplicationRules(A::CustomRuleAdd(a.into()))
+            }
+            Intent::ApplicationRulesCustomRuleRemove => {
+                let Ok(index) = b.parse::<usize>() else {
+                    return Task::none();
+                };
+                Message::ApplicationRules(A::CustomRuleRemove {
+                    path: a.into(),
+                    index,
+                })
             }
             Intent::ApplicationRulesRemove => Message::ApplicationRules(A::Remove(a.into())),
             Intent::ApplicationRulesRevert => Message::ApplicationRules(A::Revert),
@@ -673,15 +725,6 @@ impl App {
             }
             Intent::Ipv6 => Message::Action(Action::Ipv6(boolean(a))),
             Intent::Udp => Message::Action(Action::Udp(boolean(a))),
-            Intent::SameIpMerge => Message::Action(Action::SameIpMerge(boolean(a))),
-            Intent::SameIpMergeDomains => Message::Action(Action::SameIpMergeDomains(boolean(a))),
-            Intent::SameIpMergeEditor => Message::SameIpMergeEditor(boolean(a)),
-            Intent::SameIpPriorityMove => Message::SameIpPriorityMove(a.into(), b.into()),
-            Intent::SameIpPriorityReset => Message::SameIpPriorityReset,
-            Intent::SameIpPriorityApply => Message::Action(Action::SameIpProtocolPriority(
-                self.same_ip_priority_draft.clone(),
-            )),
-            Intent::SameIpMergePreviewRefresh => Message::SameIpMergePreviewRefresh,
             Intent::AutoSwitchPolicy => {
                 use peko_client_core::config::AutoSwitchPolicy;
                 let language = self.presentation_language;
@@ -905,14 +948,21 @@ impl App {
             Intent::TrafficClearFilters => Message::TrafficClearFilters,
             Intent::TrafficOpenDetail => Message::TrafficOpenDetail(a.into()),
             Intent::TrafficDetailRuleTarget => {
-                let Some((context, index)) = a.split_once(':') else {
-                    return Task::none();
-                };
-                let (Ok(context), Ok(index)) = (context.parse(), index.parse()) else {
+                let Some((context, index)) = parse_context_index(a) else {
                     return Task::none();
                 };
                 Message::TrafficDetailRuleSelect { context, index }
             }
+            Intent::TrafficDetailRuleRouteMode => {
+                let Some(mode) = parse_route_mode(a) else {
+                    return Task::none();
+                };
+                Message::TrafficDetailRuleRouteMode(mode)
+            }
+            Intent::TrafficDetailHostRule => Message::TrafficDetailHostRule {
+                host: a.into(),
+                action: b.into(),
+            },
             Intent::TrafficDetailRuleSave => Message::TrafficDetailRuleSave,
             Intent::TrafficDetailRouteApp => Message::TrafficDetailRouteApp,
             Intent::BrowserExtensionStatus => Message::BrowserExtensionStatus,

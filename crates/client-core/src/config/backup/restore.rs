@@ -204,10 +204,6 @@ impl RestorePlan {
             || self.settings.fake_ip_filter_preset != current.fake_ip_filter_preset
             || self.settings.auto_switch_policy != current.auto_switch_policy
             || self.settings.group_auto_switch_policies != current.group_auto_switch_policies
-            || self.settings.merge_same_ip_protocols != current.merge_same_ip_protocols
-            || self.settings.merge_same_ip_match_domains != current.merge_same_ip_match_domains
-            || self.settings.merge_same_ip_protocol_priority
-                != current.merge_same_ip_protocol_priority
             || self.settings.log_level != current.log_level
             || self.settings.traffic_stats_enabled != current.traffic_stats_enabled
             || self.settings.traffic_stats_record_hosts != current.traffic_stats_record_hosts

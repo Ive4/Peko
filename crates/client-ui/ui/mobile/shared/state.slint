@@ -1,6 +1,6 @@
 // Mobile presentation contract. Native hosts supply data and execute requests.
 // Only domain row types are reused; mobile views never read desktop UiData.
-import { GroupItem, ProfileItem, PluginFieldItem, ConnectionItem, RuleItem, LogItem, CategoryItem, ReportItem, DetailItem, FakeIpExclusionItem, SameIpProtocolItem, SameIpMergePreviewItem, OverviewItem } from "../../models.slint";
+import { GroupItem, ProfileItem, PluginFieldItem, ConnectionItem, RuleItem, LogItem, CategoryItem, ReportItem, DetailItem, FakeIpExclusionItem, OverviewItem } from "../../models.slint";
 import { ControlAccess } from "../../components/control-access.slint";
 import { YamlDocument } from "../../components/yaml-document.slint";
 
@@ -11,7 +11,7 @@ export enum MobileIntent {
     rule-set, rule-select, rule-edit, rule-add, rule-save, rule-move, rule-drop, rule-enable, rule-restore, rule-filter, rule-delete, rule-apply, rule-discard,
     rule-shortcut, log-level, clear-logs, export-logs, export-diagnostics, copy-diagnostics, report-issue, probe, network-tool, probe-cancel,
     site-start, site-cancel, site-category, site-filter, site-retest, site-probe, site-detail, claude-start, claude-browser-retry, claude-cancel, claude-protection, export-report,
-    appearance, appearance-style, theme-choice, accent, text-scale, core-log-level, language, dns-override, ipv6, udp, auto-switch-policy, group-auto-switch-policy, same-ip-merge, same-ip-merge-domains, same-ip-priority-reset, same-ip-editor, same-ip-priority-move, same-ip-priority-apply, same-ip-preview-refresh, save-ports, interval, subscription-interval, subscription-group-conflict, subscription-conflict-resolve, update-interval, geo-interval, update-geo, geo-source, check-update, install-update, cancel-update, open-release, update-prereleases, fake-ip, fake-ip-add, fake-ip-remove, fake-ip-restore-defaults, fake-ip-filter-preset, open-guide,
+    appearance, appearance-style, theme-choice, accent, text-scale, core-log-level, language, dns-override, ipv6, udp, auto-switch-policy, group-auto-switch-policy, save-ports, interval, subscription-interval, subscription-group-conflict, subscription-conflict-resolve, update-interval, geo-interval, update-geo, geo-source, check-update, install-update, cancel-update, open-release, update-prereleases, fake-ip, fake-ip-add, fake-ip-remove, fake-ip-restore-defaults, fake-ip-filter-preset, open-guide,
     hide-seasonal-greeting, open-website, import-theme, remove-theme, export-theme-prompt,
     import-plugin-open, import-plugin-action, import-mode, import-plugin-select, import-plugin-input, import-plugin-field, import-plugin-clear-secret, import-plugin-reauth, edit-profile-open,
     request-diagnostics,
@@ -170,16 +170,6 @@ export global MobileData {
     in-out property <string> core-log-level;
     in-out property <string> core-log-level-label;
     in-out property <string> core-log-level-hint;
-    in-out property <bool> same-ip-merge;
-    in-out property <bool> same-ip-merge-domains: true;
-    in-out property <string> same-ip-priority-summary;
-    in-out property <bool> same-ip-priority-recommended: true;
-    in-out property <[SameIpProtocolItem]> same-ip-protocol-priority;
-    in-out property <bool> same-ip-priority-dirty;
-    in-out property <bool> same-ip-preview-busy;
-    in-out property <string> same-ip-preview-status;
-    in-out property <string> same-ip-preview-error;
-    in-out property <[SameIpMergePreviewItem]> same-ip-preview-rows;
     in-out property <bool> update-prereleases;
     in-out property <bool> update-preview;
     in-out property <string> update-version;
@@ -251,7 +241,7 @@ export global MobileView {
     in-out property <int> page;
     in-out property <bool> network-open;
     // 1 risks, 2 rule editor, 3 profile editor, 4 delete, 5 connection,
-    // 14 Fake-IP, 15 rule actions, 16 IP result, 17 Android detection options, 24 same-IP merge.
+    // 14 Fake-IP, 15 rule actions, 16 IP result, 17 Android detection options.
     in-out property <int> detail;
     out property <bool> modal: self.detail == 4 || self.detail == 8 || self.detail == 11 || self.detail == 12 || self.detail == 13 || self.detail == 21 || YamlDocument.confirm-close;
     in-out property <string> selected-id;
@@ -342,7 +332,6 @@ export global MobileView {
             self.pending-page = destination; self.pending-detail = self.detail; self.detail = 12;
         } else {
             if self.detail == 3 { MobileActions.request(MobileIntent.profile-close, "", ""); }
-            if self.detail == 24 { MobileActions.request(MobileIntent.same-ip-editor, "false", ""); }
             self.dismiss-connection-detail();
             if self.page != destination {
                 self.network-open = false; self.query = "";
@@ -389,7 +378,6 @@ export global MobileView {
             self.pending-page = -1; self.pending-detail = self.detail; self.detail = 12;
         } else {
             if self.detail == 3 { MobileActions.request(MobileIntent.profile-close, "", ""); }
-            if self.detail == 24 { MobileActions.request(MobileIntent.same-ip-editor, "false", ""); }
             self.dismiss-connection-detail();
             self.detail = self.detail == 16 ? 6 : 0;
         }

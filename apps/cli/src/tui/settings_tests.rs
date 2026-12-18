@@ -938,37 +938,6 @@ fn included_shortcuts_are_read_only_and_scoped_metadata_is_released_on_page_exit
 }
 
 #[test]
-fn same_ip_merge_settings_open_and_display_cleanly() {
-    let mut poll = demo_poll();
-    for key in [
-        "merge_same_ip_protocols",
-        "merge_same_ip_match_domains",
-        "merge_same_ip_protocol_priority",
-    ] {
-        assert!(settings::KEYS.contains(&key));
-        assert_eq!(settings::category(key, SimplifiedChinese), "网络");
-        assert!(!settings::display(&poll, key, SimplifiedChinese).is_empty());
-        assert!(!settings::display(&poll, key, English).is_empty());
-    }
-
-    let toggle_form = settings::open(&poll, "merge_same_ip_protocols", SimplifiedChinese).unwrap();
-    assert_eq!(toggle_form.fields[1].choices.len(), 2);
-
-    let domain_form =
-        settings::open(&poll, "merge_same_ip_match_domains", SimplifiedChinese).unwrap();
-    assert_eq!(domain_form.fields[1].choices.len(), 2);
-
-    poll.meta.settings.merge_same_ip_protocol_priority = vec!["trojan".into(), "vless".into()];
-    assert_eq!(
-        settings::display(&poll, "merge_same_ip_protocol_priority", English),
-        "trojan, vless"
-    );
-    let priority_form =
-        settings::open(&poll, "merge_same_ip_protocol_priority", SimplifiedChinese).unwrap();
-    assert_eq!(priority_form.fields[1].value, "trojan, vless");
-}
-
-#[test]
 fn auto_switch_policy_setting_opens_and_displays_choices() {
     let mut poll = demo_poll();
     assert!(settings::KEYS.contains(&"auto_switch_policy"));

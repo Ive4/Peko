@@ -486,7 +486,6 @@ struct State {
     theme_revision: i32,
     picked_profile_name: Option<String>,
     import_plugins: crate::import_plugins::MobileImportPluginState,
-    same_ip_merge: crate::same_ip_merge::MobileSameIpMergeState,
     notice_reauth_profile: Option<String>,
     notice_reauth_clear: bool,
     notice_update_actions: bool,
@@ -722,10 +721,6 @@ fn run(app: slint::android::AndroidApp) -> Result<()> {
                                 | MobileIntent::ImportPluginClearSecret
                                 | MobileIntent::ImportPluginOpen
                                 | MobileIntent::EditProfileOpen
-                                | MobileIntent::SameIpEditor
-                                | MobileIntent::SameIpPriorityMove
-                                | MobileIntent::SameIpPriorityReset
-                                | MobileIntent::SameIpPreviewRefresh
                         )),
             );
             let detail_request = if intent == MobileIntent::ConnectionDetail {
@@ -1330,7 +1325,6 @@ async fn run_loop(
         SavedProtectionRecovery::for_process(&session.store.root, startup.language);
     let theme_revision = config::theme_pack::revision(&session.store.root);
     let import_plugins = crate::import_plugins::MobileImportPluginState::open(&session.store);
-    let same_ip_merge = crate::same_ip_merge::MobileSameIpMergeState::new(&session.settings);
     let mut state = State {
         session,
         presentation_language: startup.language,
@@ -1415,7 +1409,6 @@ async fn run_loop(
         theme_revision,
         picked_profile_name: None,
         import_plugins,
-        same_ip_merge,
         notice_reauth_profile: None,
         notice_reauth_clear: false,
         notice_update_actions: false,
@@ -1555,8 +1548,7 @@ async fn run_loop(
                     | MobileIntent::SavePorts | MobileIntent::ClaudeProtection | MobileIntent::DnsOverride
                     | MobileIntent::FakeIp | MobileIntent::FakeIpAdd | MobileIntent::FakeIpRemove
                     | MobileIntent::FakeIpRestoreDefaults | MobileIntent::Ipv6 | MobileIntent::Udp
-                    | MobileIntent::SameIpMerge | MobileIntent::SameIpMergeDomains
-                    | MobileIntent::SameIpPriorityApply | MobileIntent::RuleApply)
+                    | MobileIntent::RuleApply)
                     || plugin_reauth_mutates
                     || plugin_action_mutates
                 {
@@ -1572,8 +1564,7 @@ async fn run_loop(
                     | MobileIntent::ActivateProfile | MobileIntent::UpdateProfile | MobileIntent::SaveProfile
                     | MobileIntent::ClaudeProtection | MobileIntent::DnsOverride | MobileIntent::FakeIp
                     | MobileIntent::FakeIpAdd | MobileIntent::FakeIpRemove | MobileIntent::FakeIpRestoreDefaults
-                    | MobileIntent::Ipv6 | MobileIntent::Udp | MobileIntent::SameIpMerge
-                    | MobileIntent::SameIpMergeDomains | MobileIntent::SameIpPriorityApply
+                    | MobileIntent::Ipv6 | MobileIntent::Udp
                     | MobileIntent::SavePorts | MobileIntent::RuleApply)
                     || plugin_reauth_mutates
                 {
@@ -2048,7 +2039,7 @@ async fn run_loop(
                             }
                             if matches!(intent,MobileIntent::SelectNode|MobileIntent::ActivateProfile|MobileIntent::UpdateProfile
                                 |MobileIntent::SaveProfile|MobileIntent::DeleteProfile|MobileIntent::RestartCore|MobileIntent::Mode
-                                |MobileIntent::DnsOverride|MobileIntent::FakeIp|MobileIntent::FakeIpAdd|MobileIntent::FakeIpRemove|MobileIntent::FakeIpRestoreDefaults|MobileIntent::Ipv6|MobileIntent::Udp|MobileIntent::SameIpMerge|MobileIntent::SameIpMergeDomains|MobileIntent::SameIpPriorityApply|MobileIntent::SavePorts
+                                |MobileIntent::DnsOverride|MobileIntent::FakeIp|MobileIntent::FakeIpAdd|MobileIntent::FakeIpRemove|MobileIntent::FakeIpRestoreDefaults|MobileIntent::Ipv6|MobileIntent::Udp|MobileIntent::SavePorts
                                 |MobileIntent::RuleApply|MobileIntent::ClaudeProtection)
                                 || plugin_reauth_refreshes
                                 || plugin_edit_refreshes
@@ -2078,9 +2069,7 @@ async fn run_loop(
                                 | MobileIntent::Appearance | MobileIntent::AppearanceStyle | MobileIntent::ThemeChoice | MobileIntent::Accent | MobileIntent::TextScale
                                 | MobileIntent::HideSeasonalGreeting | MobileIntent::OpenWebsite
                                 | MobileIntent::ImportTheme | MobileIntent::RemoveTheme | MobileIntent::ExportThemePrompt
-                                | MobileIntent::Language
-                                | MobileIntent::SameIpEditor | MobileIntent::SameIpPriorityMove
-                                | MobileIntent::SameIpPriorityReset | MobileIntent::SameIpPreviewRefresh)
+                                | MobileIntent::Language)
                                 && (!matches!(intent, MobileIntent::ImportPluginReauth) || plugin_reauth_refreshes)
                             {
                                 if let Some(job) = refresh_job.take() { job.abort(); }
@@ -4218,7 +4207,6 @@ async fn handle(state: &mut State, request: Request, updates: &mpsc::Sender<Upda
     } = request;
     if intent == MobileIntent::Navigate {
         state.application_policies.clear();
-        state.same_ip_merge.close(&state.session.settings);
     }
     crate::protection_intent::check(
         intent,
@@ -4267,9 +4255,6 @@ async fn handle(state: &mut State, request: Request, updates: &mpsc::Sender<Upda
                     | MobileIntent::DnsOverride
                     | MobileIntent::FakeIp
                     | MobileIntent::Udp
-                    | MobileIntent::SameIpMerge
-                    | MobileIntent::SameIpMergeDomains
-                    | MobileIntent::SameIpPriorityApply
                     | MobileIntent::ClaudeProtection
             ),
         "{}",
@@ -5233,38 +5218,6 @@ async fn handle(state: &mut State, request: Request, updates: &mpsc::Sender<Upda
                 };
             }
         }
-        MobileIntent::SameIpMerge | MobileIntent::SameIpMergeDomains => {
-            let mut next = session.settings.clone();
-            match intent {
-                MobileIntent::SameIpMerge => next.merge_same_ip_protocols = a == "true",
-                _ => next.merge_same_ip_match_domains = a == "true",
-            }
-            session.commit_settings(next)?;
-            state
-                .same_ip_merge
-                .sync_after_session_change(session, true, language);
-            state.notice = crate::messages::same_ip_merge_saved(language).into();
-        }
-        MobileIntent::SameIpEditor => {
-            if a == "true" {
-                state.same_ip_merge.open(session, language);
-            } else {
-                state.same_ip_merge.close(&session.settings);
-            }
-        }
-        MobileIntent::SameIpPriorityMove => {
-            state.same_ip_merge.move_item(session, &a, &b, language);
-        }
-        MobileIntent::SameIpPriorityReset => {
-            state.same_ip_merge.reset_draft(session, language);
-        }
-        MobileIntent::SameIpPreviewRefresh => {
-            state.same_ip_merge.refresh_preview(session, language);
-        }
-        MobileIntent::SameIpPriorityApply => {
-            state.same_ip_merge.apply(session, language)?;
-            state.notice = crate::messages::same_ip_priority_saved(language).into();
-        }
         MobileIntent::GeoSource | MobileIntent::FakeIpFilterPreset => {
             // Handled asynchronously in run_loop.
         }
@@ -5495,30 +5448,6 @@ async fn handle(state: &mut State, request: Request, updates: &mpsc::Sender<Upda
             }
         }
         _ => {}
-    }
-    if !matches!(
-        intent,
-        MobileIntent::SameIpEditor
-            | MobileIntent::SameIpPriorityMove
-            | MobileIntent::SameIpPriorityReset
-            | MobileIntent::SameIpPreviewRefresh
-            | MobileIntent::SameIpPriorityApply
-            | MobileIntent::SameIpMerge
-            | MobileIntent::SameIpMergeDomains
-    ) {
-        let force_preview = matches!(
-            intent,
-            MobileIntent::ActivateProfile
-                | MobileIntent::UpdateProfile
-                | MobileIntent::SaveProfile
-                | MobileIntent::DeleteProfile
-                | MobileIntent::SubscriptionConflictResolve
-                | MobileIntent::ImportPluginAction
-                | MobileIntent::ImportPluginReauth
-        );
-        state
-            .same_ip_merge
-            .sync_after_session_change(&state.session, force_preview, language);
     }
     Ok(())
 }
@@ -5795,7 +5724,6 @@ struct Projection {
     protection_health: core::protection::status::Status,
     theme_pack_revision: i32,
     import_plugins: crate::import_plugins::PluginManagerProjection,
-    same_ip_merge: crate::same_ip_merge::SameIpMergeProjection,
     notice_reauth_clear: bool,
 }
 struct ReportRow {
@@ -6474,7 +6402,6 @@ fn project(state: &mut State, appearance: config::appearance::Appearance) -> Pro
         connection_detail,
         diagnostics,
         import_plugins: state.import_plugins.take_projection(),
-        same_ip_merge: state.same_ip_merge.project(&s.settings, state.visible, language),
         notice_reauth_clear: std::mem::take(&mut state.notice_reauth_clear),
     }
 }
@@ -7065,7 +6992,6 @@ fn apply(
     data.set_fake_ip(p.settings.fake_ip_enabled());
     data.set_ipv6(p.settings.ipv6);
     data.set_udp(p.settings.udp);
-    data.set_same_ip_merge(p.settings.merge_same_ip_protocols);
     data.set_auto_switch_policy(p.settings.auto_switch_policy.as_str().into());
     data.set_auto_switch_policy_label(p.settings.auto_switch_policy.label(language).into());
     data.set_auto_switch_policy_hint(p.settings.auto_switch_policy.description(language).into());
@@ -7116,41 +7042,6 @@ fn apply(
                     }),
             )
             .collect(),
-        ),
-    ));
-    data.set_same_ip_merge_domains(p.settings.merge_same_ip_match_domains);
-    data.set_same_ip_priority_recommended(p.same_ip_merge.priority_recommended);
-    data.set_same_ip_priority_dirty(p.same_ip_merge.priority_dirty);
-    data.set_same_ip_priority_summary(p.same_ip_merge.summary.into());
-    data.set_same_ip_preview_busy(p.same_ip_merge.preview_busy);
-    data.set_same_ip_preview_status(p.same_ip_merge.preview_status.into());
-    data.set_same_ip_preview_error(p.same_ip_merge.preview_error.into());
-    data.set_same_ip_protocol_priority(stable(
-        data.get_same_ip_protocol_priority(),
-        rows(
-            p.same_ip_merge
-                .priority_rows
-                .into_iter()
-                .map(|row| SameIpProtocolItem {
-                    key: row.key.into(),
-                    label: row.label.into(),
-                    rank: row.rank,
-                })
-                .collect(),
-        ),
-    ));
-    data.set_same_ip_preview_rows(stable(
-        data.get_same_ip_preview_rows(),
-        rows(
-            p.same_ip_merge
-                .preview_rows
-                .into_iter()
-                .map(|row| SameIpMergePreviewItem {
-                    address: row.address.into(),
-                    kept: row.kept.into(),
-                    removed: row.removed.into(),
-                })
-                .collect(),
         ),
     ));
     if !android.get_ports_dirty() {

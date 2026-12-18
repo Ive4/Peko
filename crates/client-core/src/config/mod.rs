@@ -25,7 +25,6 @@ pub mod overrides;
 mod rule_set_catalog;
 pub mod rule_set_presets;
 pub mod rule_sets;
-pub mod same_ip_merge;
 pub mod source_view;
 
 pub use locale::{Language, LanguagePreference};
@@ -136,9 +135,6 @@ pub const READABLE_SETTINGS: &[&str] = &[
     "auto_switch_policy",
     "subscription_update_interval_minutes",
     "subscription_group_conflict_policy",
-    "merge_same_ip_protocols",
-    "merge_same_ip_match_domains",
-    "merge_same_ip_protocol_priority",
     "active_profile",
     "run_mode",
     "proxy_mode",
@@ -183,9 +179,6 @@ pub const MUTABLE_SETTINGS: &[&str] = &[
     "auto_switch_policy",
     "subscription_update_interval_minutes",
     "subscription_group_conflict_policy",
-    "merge_same_ip_protocols",
-    "merge_same_ip_match_domains",
-    "merge_same_ip_protocol_priority",
     "node_sort",
     "proxy_groups_paginated",
     "profiles_paginated",
@@ -555,9 +548,6 @@ pub struct Settings {
     pub subscription_update_interval_minutes: u32,
     #[serde(default)]
     pub subscription_group_conflict_policy: SubscriptionGroupConflictPolicy,
-    pub merge_same_ip_protocols: bool,
-    pub merge_same_ip_match_domains: bool,
-    pub merge_same_ip_protocol_priority: Vec<String>,
     pub active_profile: Option<String>,
     pub run_mode: String,
     pub proxy_mode: crate::model::ProxyMode,
@@ -650,9 +640,6 @@ impl Default for Settings {
             group_auto_switch_policies: Default::default(),
             subscription_update_interval_minutes: 360,
             subscription_group_conflict_policy: SubscriptionGroupConflictPolicy::default(),
-            merge_same_ip_protocols: false,
-            merge_same_ip_match_domains: true,
-            merge_same_ip_protocol_priority: same_ip_merge::recommended_protocol_priority(),
             active_profile: None,
             run_mode: "rule".into(),
             proxy_mode: crate::model::ProxyMode::Off,
@@ -902,7 +889,6 @@ impl Settings {
                 *group = normalized;
             }
         }
-        same_ip_merge::normalize_protocol_priority(&mut self.merge_same_ip_protocol_priority);
         self.group_auto_switch_policies
             .retain(|name, _| !name.trim().is_empty());
         self.webdav_backup_url = self.webdav_backup_url.trim().to_owned();
@@ -1017,7 +1003,6 @@ impl Settings {
                 "策略组自动切换覆写名称无效"
             );
         }
-        same_ip_merge::validate_protocol_priority(&self.merge_same_ip_protocol_priority)?;
         if let Some(protection) = &self.claude_protection {
             protection.validate()?;
             if self.active_profile.as_deref() != Some(&protection.profile_id) {
@@ -1557,13 +1542,6 @@ pub fn runtime_config_mapping_with_secondary(
     }
     if let Some(sets) = sets {
         rule_sets::inject_rule_sets(&mut map, sets)?;
-    }
-    if !builtin && settings.merge_same_ip_protocols {
-        same_ip_merge::apply(
-            &mut map,
-            settings.merge_same_ip_match_domains,
-            &settings.merge_same_ip_protocol_priority,
-        )?;
     }
     if !settings.browser_site_rules.is_empty() {
         crate::rule_manager::apply_browser_site_rules_with_context(
@@ -2109,9 +2087,6 @@ mod tests {
             ("fake_ip_disabled_defaults", json!(["example.test"])),
             ("ipv6", json!(false)),
             ("udp", json!(false)),
-            ("merge_same_ip_protocols", json!(true)),
-            ("merge_same_ip_match_domains", json!(false)),
-            ("merge_same_ip_protocol_priority", json!(["ss", "vless"])),
             (
                 "group_auto_switch_policies",
                 json!({"AutoMain": "conservative"}),
@@ -2165,6 +2140,28 @@ mod tests {
         assert!(!READABLE_SETTINGS.contains(&"ip_reputation_key"));
         assert!(!MUTABLE_SETTINGS.contains(&"ip_reputation_key"));
     }
+
+    #[test]
+    fn retired_same_ip_merge_keys_are_ignored_and_not_saved_again() {
+        let settings: Settings = serde_json::from_value(serde_json::json!({
+            "merge_same_ip_protocols": true,
+            "merge_same_ip_match_domains": false,
+            "merge_same_ip_protocol_priority": ["trojan", "vless"],
+            "mixed_port": 7897
+        }))
+        .unwrap();
+        assert_eq!(settings.mixed_port, 7897);
+        let saved = serde_json::to_value(settings).unwrap();
+        for key in [
+            "merge_same_ip_protocols",
+            "merge_same_ip_match_domains",
+            "merge_same_ip_protocol_priority",
+        ] {
+            assert!(saved.get(key).is_none(), "{key}");
+            assert!(!READABLE_SETTINGS.contains(&key), "{key}");
+            assert!(!MUTABLE_SETTINGS.contains(&key), "{key}");
+        }
+    }
     #[test]
     fn completion_and_mutation_keys_cover_the_settings_schema() {
         let settings = serde_json::to_value(Settings::default()).unwrap();
@@ -2195,12 +2192,6 @@ mod tests {
         assert!(!settings.traffic_stats_enabled);
         assert!(settings.traffic_stats_record_hosts);
         assert!(settings.traffic_stats_record_apps);
-        assert!(!settings.merge_same_ip_protocols);
-        assert!(settings.merge_same_ip_match_domains);
-        assert_eq!(
-            settings.merge_same_ip_protocol_priority,
-            same_ip_merge::recommended_protocol_priority()
-        );
         let root = tempfile::tempdir().unwrap();
         let store = Store {
             root: root.path().to_owned(),
@@ -3564,37 +3555,6 @@ dns:
         store.save_settings(&settings).unwrap();
         let loaded = store.load_settings().unwrap();
         assert_eq!(loaded.proxy_selection(), tun_pac);
-    }
-
-    #[test]
-    fn runtime_config_applies_same_ip_merge_only_for_non_builtin_when_enabled() {
-        let raw = "proxies:\n  - {name: node-ss, type: ss, server: 203.0.113.10, port: 8388}\n  - {name: node-vless, type: vless, server: 203.0.113.10, port: 443}\nproxy-groups:\n  - {name: Main, type: select, proxies: [node-ss, node-vless]}\nrules:\n  - DOMAIN,example.test,node-ss\n  - MATCH,Main\n";
-        let disabled = Settings::default();
-        let off_yaml: Value =
-            yaml_serde::from_str(&runtime_config(raw, &disabled).unwrap()).unwrap();
-        assert_eq!(off_yaml["proxies"].as_sequence().unwrap().len(), 2);
-
-        let enabled = Settings {
-            merge_same_ip_protocols: true,
-            ..Settings::default()
-        };
-        let on_yaml: Value = yaml_serde::from_str(&runtime_config(raw, &enabled).unwrap()).unwrap();
-        assert_eq!(on_yaml["proxies"].as_sequence().unwrap().len(), 1);
-        assert_eq!(on_yaml["proxies"][0]["name"], "node-vless");
-        assert_eq!(
-            on_yaml["proxy-groups"][0]["proxies"]
-                .as_sequence()
-                .unwrap()
-                .len(),
-            1
-        );
-        assert_eq!(on_yaml["proxy-groups"][0]["proxies"][0], "node-vless");
-        assert_eq!(on_yaml["rules"][0], "DOMAIN,example.test,node-vless");
-
-        let builtin_yaml: Value =
-            yaml_serde::from_str(&runtime_config_with_rules(raw, &enabled, None, true).unwrap())
-                .unwrap();
-        assert_eq!(builtin_yaml["proxies"].as_sequence().unwrap().len(), 2);
     }
 
     #[test]

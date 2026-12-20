@@ -51,6 +51,7 @@ fn allowed_during_protection(intent: Intent, value: &str) -> bool {
             | Intent::ApplicationRulesPickerSearch
             | Intent::ApplicationRulesPickerRefresh
             | Intent::ApplicationRulesRevert
+            | Intent::ApplicationRulesTestNodes
             | Intent::ConnectionRouteApp
             | Intent::TrafficDetailRouteApp
             | Intent::ProxySubFilter
@@ -383,6 +384,7 @@ impl App {
                     Message::ApplicationRules(A::Refresh)
                 }
             }
+            Intent::ApplicationRulesTestNodes => Message::ApplicationRulesTestNodes(a.into()),
             Intent::ApplicationCaptureOpen => Message::ApplicationCapture(AC::Open),
             Intent::ApplicationCaptureMode => Message::ApplicationCapture(AC::Mode(a.into())),
             Intent::ApplicationCaptureSearch => Message::ApplicationCapture(AC::Search(a.into())),

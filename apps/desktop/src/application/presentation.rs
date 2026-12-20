@@ -283,6 +283,17 @@ impl App {
         (None, "__default__".into())
     }
 
+    pub(super) fn friendly_proxy_display_name<'a>(
+        &self,
+        name: &'a str,
+        language: Language,
+    ) -> std::borrow::Cow<'a, str> {
+        let (title, _) = self.proxy_group_meta(name, language);
+        title
+            .map(std::borrow::Cow::Owned)
+            .unwrap_or(std::borrow::Cow::Borrowed(name))
+    }
+
     pub(super) fn present_proxy_sub_filter(&self, data: &UiData) {
         let language = self.presentation_language;
         let mut has_secondary = false;

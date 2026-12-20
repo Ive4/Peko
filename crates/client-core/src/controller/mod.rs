@@ -546,6 +546,24 @@ fn delay_all_roots(proxies: &Proxies) -> Vec<Text> {
         .collect()
 }
 
+fn delay_targets_roots(proxies: &Proxies, names: &[String]) -> Vec<Text> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut roots = Vec::new();
+    for name in names {
+        let name = name.as_str();
+        if name.is_empty() || !seen.insert(name) {
+            continue;
+        }
+        if let Some(proxy) = proxies.proxies.get(name)
+            && !is_non_dialable_control_kind(proxy.kind.as_str())
+            && !proxy.kind.eq_ignore_ascii_case("direct")
+        {
+            roots.push(Text::from(name));
+        }
+    }
+    roots
+}
+
 struct DelayPlan {
     automatic_groups: Vec<(Text, Vec<Text>)>,
     targets: Vec<Text>,
@@ -653,6 +671,18 @@ pub fn delay_node_targets(proxies: &Proxies, name: &str) -> std::collections::BT
     } else {
         std::collections::BTreeSet::from([name.to_owned()])
     }
+}
+
+/// Nodes and automatic groups that [`Api::delay_targets_with`] will measure.
+pub fn delay_targets_planned(
+    proxies: &Proxies,
+    names: &[String],
+) -> std::collections::BTreeSet<String> {
+    let roots = delay_targets_roots(proxies, names);
+    if roots.is_empty() {
+        return std::collections::BTreeSet::new();
+    }
+    DelayPlan::build(proxies, roots, false).planned_nodes()
 }
 
 fn recovery_targets(proxies: &Proxies) -> std::collections::BTreeSet<Text> {
@@ -1725,6 +1755,27 @@ impl Api {
         let roots = delay_all_roots(&proxies);
         self.delay_batch(proxies, roots, false, measurement, on_result)
             .await
+    }
+
+    pub async fn delay_targets_with(
+        &self,
+        names: &[String],
+        mut on_result: impl FnMut(&str, u32),
+    ) -> Result<BTreeMap<String, u32>> {
+        let mut measurement = Measurement::new("targets");
+        let result = async {
+            measurement.phase("fetch_proxies");
+            let proxies: Proxies = self.get("proxies").await?;
+            let roots = delay_targets_roots(&proxies, names);
+            if roots.is_empty() {
+                return Ok(BTreeMap::new());
+            }
+            self.delay_batch(proxies, roots, false, &mut measurement, &mut on_result)
+                .await
+        }
+        .await;
+        self.finish_measurement(measurement, &result);
+        result
     }
 
     pub async fn confirm_all_nodes_unreachable(&self) -> Result<bool> {
@@ -4132,6 +4183,139 @@ rules: ['MATCH,group']\n";
             .map(|name| name.to_string())
             .collect();
         assert_eq!(recovery, set(&["a", "b", "c"]));
+    }
+
+    #[test]
+    fn delay_targets_planned_filters_controls_and_deduplicates() {
+        let proxies: Proxies = serde_json::from_str(
+            r#"{"proxies":{"Proxy":{"type":"Selector","now":"Auto","all":["Auto","a","DIRECT"]},"Auto":{"type":"URLTest","now":"b","all":["b","DIRECT"]},"LB":{"type":"LoadBalance","all":["c"]},"a":{"type":"Shadowsocks"},"b":{"type":"Trojan"},"c":{"type":"VMess"},"DIRECT":{"type":"Direct"},"REJECT":{"type":"Reject"},"peko-sub-a89b562e-entry":{"type":"Rematch"}}}"#,
+        )
+        .unwrap();
+        let names = |items: &[&str]| items.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let set = |items: &[&str]| {
+            items
+                .iter()
+                .map(|s| (*s).to_owned())
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        assert_eq!(delay_targets_planned(&proxies, &[]), set(&[]));
+        assert_eq!(
+            delay_targets_planned(
+                &proxies,
+                &names(&[
+                    "",
+                    "DIRECT",
+                    "REJECT",
+                    "Missing",
+                    "peko-sub-a89b562e-entry",
+                    "Proxy",
+                    "Proxy",
+                    "Auto",
+                    "LB",
+                    "a",
+                    "b",
+                ])
+            ),
+            set(&["Auto", "LB", "Proxy", "a", "b"])
+        );
+    }
+
+    #[tokio::test]
+    async fn delay_targets_with_probes_mixed_nodes_and_groups() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                tokio::spawn(async move {
+                    let mut request = Vec::new();
+                    let mut buffer = [0; 4096];
+                    while !request.windows(4).any(|s| s == b"\r\n\r\n") {
+                        let Ok(n) = socket.read(&mut buffer).await else {
+                            return;
+                        };
+                        if n == 0 {
+                            return;
+                        }
+                        request.extend_from_slice(&buffer[..n]);
+                    }
+                    let request = String::from_utf8(request).unwrap();
+                    let (status, body) = if request.starts_with("GET /proxies HTTP") {
+                        (
+                            "200 OK",
+                            r#"{"proxies":{"Proxy":{"type":"Selector","now":"Auto","all":["Auto","a","DIRECT"]},"Auto":{"type":"URLTest","now":"b","all":["b","DIRECT"]},"LB":{"type":"LoadBalance","all":["c"]},"a":{"type":"Shadowsocks"},"b":{"type":"Trojan"},"c":{"type":"VMess"},"DIRECT":{"type":"Direct"},"REJECT":{"type":"Reject"},"peko-sub-a89b562e-entry":{"type":"Rematch"}}}"#,
+                        )
+                    } else if request.starts_with("GET /proxies/b/delay?") {
+                        ("200 OK", r#"{"delay":35}"#)
+                    } else if request.starts_with("DELETE /proxies/Auto HTTP") {
+                        ("204 No Content", "")
+                    } else if request.starts_with("GET /proxies/Auto HTTP") {
+                        (
+                            "200 OK",
+                            r#"{"type":"URLTest","now":"b","all":["b","DIRECT"]}"#,
+                        )
+                    } else if request.starts_with("GET /proxies/Proxy/delay?") {
+                        ("200 OK", r#"{"delay":42}"#)
+                    } else if request.starts_with("GET /proxies/LB/delay?") {
+                        ("200 OK", r#"{"delay":58}"#)
+                    } else if request.starts_with("GET /proxies/a/delay?") {
+                        ("200 OK", r#"{"delay":21}"#)
+                    } else {
+                        panic!("unexpected request: {request}");
+                    };
+                    let _ = socket
+                        .write_all(
+                            format!(
+                                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                                body.len()
+                            )
+                            .as_bytes(),
+                        )
+                        .await;
+                });
+            }
+        });
+        let api = Api::new(&Settings {
+            controller_port: port,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut streamed = BTreeMap::new();
+        let names: Vec<String> = [
+            "Proxy",
+            "Auto",
+            "LB",
+            "a",
+            "a",
+            "DIRECT",
+            "REJECT",
+            "Missing",
+            "peko-sub-a89b562e-entry",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        let delays = api
+            .delay_targets_with(&names, |name, delay| {
+                streamed.insert(name.to_owned(), delay);
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            delays,
+            BTreeMap::from([
+                ("Auto".into(), 35),
+                ("LB".into(), 58),
+                ("Proxy".into(), 42),
+                ("a".into(), 21),
+                ("b".into(), 35),
+            ])
+        );
+        assert_eq!(streamed, delays);
+        server.abort();
     }
 
     #[tokio::test]

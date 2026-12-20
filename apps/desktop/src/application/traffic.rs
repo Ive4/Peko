@@ -2636,16 +2636,18 @@ impl App {
                 ("", 4)
             };
 
+            let scope_profile = detail.rule_doc.as_ref().map_or("", |d| d.profile.as_str());
             let current_scope_id = detail
                 .rule_doc
                 .as_ref()
                 .map(|d| d.profile.as_str())
                 .filter(|id| *id != GLOBAL_PROFILE_ID)
                 .unwrap_or("");
-            let target_groups = application_rules_view::build_target_categories(
+            let target_groups = self.build_target_categories(
                 targets,
-                &self.profiles,
                 current_scope_id,
+                scope_profile,
+                None,
                 language,
             );
             let selected_category =

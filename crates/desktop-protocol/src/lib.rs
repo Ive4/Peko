@@ -90,7 +90,7 @@ impl<T: Clone> List<T> {
 }
 include!(concat!(env!("OUT_DIR"), "/contract.rs"));
 
-pub const PROTOCOL: u32 = 65;
+pub const PROTOCOL: u32 = 66;
 pub const LIMIT: usize = 8 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Size {
@@ -397,8 +397,18 @@ mod tests {
                 value: "play.googleapis.com".into(),
                 target_label: "直连".into(),
                 target_missing: false,
+                target_proxy_name: "Proxy".into(),
+                target_delay: "42 ms".into(),
+                target_delay_tone: 1,
+                target_testing: false,
+                target_testable: true,
             }]
             .into(),
+            target_proxy_name: "peko-sub-12345678-HK-01".into(),
+            target_delay: "35 ms".into(),
+            target_delay_tone: 1,
+            target_testing: false,
+            target_testable: true,
         };
         data.set_application_rules_rows(vec![application.clone()].into());
         data.set_application_rules_target_groups(
@@ -411,11 +421,25 @@ mod tests {
                     label: "超长节点名 HK-IPLC-01".into(),
                     badge: "节点".into(),
                     full_label: "备用订阅 · 节点 · 超长节点名 HK-IPLC-01".into(),
+                    proxy_name: "peko-sub-12345678-HK-IPLC-01".into(),
+                    delay: "58 ms".into(),
+                    delay_tone: 1,
+                    testing: false,
+                    testable: true,
                 }]
                 .into(),
+                testable: true,
+                testing: false,
             }]
             .into(),
         );
+        data.set_application_rules_can_test(true);
+        data.set_application_rules_testing(false);
+        data.set_application_rules_default_target_proxy_name("Proxy".into());
+        data.set_application_rules_default_target_delay("28 ms".into());
+        data.set_application_rules_default_target_delay_tone(1);
+        data.set_application_rules_default_target_testing(false);
+        data.set_application_rules_default_target_testable(true);
         data.set_application_rules_default_target_index(0);
         data.set_application_rules_default_target_category(0);
         data.set_application_rules_combined_hint("combined".into());
@@ -624,6 +648,7 @@ mod tests {
             Intent::ApplicationRulesCustomRuleTarget,
             Intent::ApplicationRulesCustomRuleAdd,
             Intent::ApplicationRulesCustomRuleRemove,
+            Intent::ApplicationRulesTestNodes,
             Intent::TrafficDetailRuleRouteMode,
             Intent::TrafficDetailHostRule,
         ] {
@@ -670,6 +695,22 @@ mod tests {
                 .label,
             "超长节点名 HK-IPLC-01"
         );
+        let target_group = decoded.application_rules_target_groups.row_data(0).unwrap();
+        assert!(target_group.testable);
+        assert!(!target_group.testing);
+        let target_item = target_group.items.row_data(0).unwrap();
+        assert_eq!(target_item.proxy_name, "peko-sub-12345678-HK-IPLC-01");
+        assert_eq!(target_item.delay, "58 ms");
+        assert_eq!(target_item.delay_tone, 1);
+        assert!(!target_item.testing);
+        assert!(target_item.testable);
+        assert!(decoded.application_rules_can_test);
+        assert!(!decoded.application_rules_testing);
+        assert_eq!(decoded.application_rules_default_target_proxy_name, "Proxy");
+        assert_eq!(decoded.application_rules_default_target_delay, "28 ms");
+        assert_eq!(decoded.application_rules_default_target_delay_tone, 1);
+        assert!(!decoded.application_rules_default_target_testing);
+        assert!(decoded.application_rules_default_target_testable);
         assert_eq!(
             decoded.application_rules_default_target_label,
             "订阅 · 备用"

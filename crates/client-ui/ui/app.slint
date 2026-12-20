@@ -466,6 +466,14 @@ export component AppWindow inherits Window {
                     if UiData.page == 7: ActionButton { text: UiData.sites-busy ? @tr("取消") : UiData.sites-started ? @tr("重测") : @tr("一键检测"); compact: true; enabled: UiData.running && !UiData.working; clicked => { UiActions.dispatch(UiData.sites-busy ? Intent.site-cancel : Intent.site-all, "", ""); } }
                     if UiData.page == 8: ActionButton { text: @tr("导出报告"); quiet: true; compact: true; enabled: UiData.ready; clicked => { UiActions.dispatch(Intent.claude-export, "", ""); } }
                     if UiData.page == 8: ActionButton { text: @tr("补充采样"); quiet: true; compact: true; clicked => { UiActions.dispatch(Intent.claude-guide, "supplement", ""); } }
+                    if UiData.page == 10: ActionButton {
+                        geometry-key: "app-proxy-header-test-nodes";
+                        text: UiData.application-rules-testing ? @tr("测速中…") : @tr("节点测试");
+                        compact: true; quiet: true;
+                        busy: UiData.application-rules-testing;
+                        enabled: UiData.running && !UiData.working && !UiData.protection-pending && !UiData.exiting && UiData.application-rules-can-test && !UiData.application-rules-testing;
+                        clicked => { UiActions.dispatch(Intent.application-rules-test-nodes, "all", ""); }
+                    }
                     if UiData.page == 11: ActionButton { text: @tr("导出诊断"); quiet: true; compact: true; spinner: UiData.diagnosing; enabled: !UiData.diagnosing; clicked => { UiActions.dispatch(Intent.export-diagnostics, "", ""); } }
                     if UiData.page == 11: ActionButton { geometry-key: "doctor-header-run"; text: @tr("重新体检"); compact: true; primary: true; spinner: UiData.doctor-busy; enabled: UiData.ready && !UiData.doctor-busy && !UiData.doctor-fixing && !UiData.exiting; clicked => { UiActions.dispatch(Intent.doctor-run, "", ""); } }
                     if UiData.page == 13: ActionButton { geometry-key: "plugins-header-open-root"; text: @tr("打开目录"); quiet: true; compact: true; enabled: UiData.ready && !UiData.exiting; clicked => { UiActions.dispatch(Intent.plugin-action, "open-root", ""); } }

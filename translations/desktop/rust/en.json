@@ -449,5 +449,9 @@
   "traffic_detail_mixed_direct": "Direct {bytes}",
   "traffic_detail_mixed_reject": "Blocked {count}",
   "action_routing_pipeline_order_changed": "Routing pipeline order updated and reloaded",
-  "action_log_level_saved": "Log level saved and applied"
+  "action_log_level_saved": "Log level saved and applied",
+  "action_app_rules_delay_summary": "{label}: {good}/{total} nodes reachable",
+  "action_app_rules_delay_none": "No testable nodes available",
+  "action_app_rules_delay_failed": "{label} speed test failed: {error}",
+  "application_rules_delay_scope_all": "Application proxy nodes"
 }

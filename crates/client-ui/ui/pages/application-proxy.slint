@@ -14,6 +14,10 @@ export component ApplicationProxyPage inherits PageSurface {
     property <bool> pipeline-open: false;
     property <string> expanded-path;
     property <bool> compact-layout: root.width < 560px * Theme.text-scale;
+    property <bool> can-test-nodes: UiData.running && !UiData.working && !UiData.protection-pending && !UiData.exiting;
+    delay-measure := Label { visible: false; font-size: 11.5px * Theme.text-scale; text: "9999 ms"; }
+    untested-measure := Label { visible: false; font-size: 11.5px * Theme.text-scale; text: @tr("未测速"); }
+    property <length> delay-width: max(54px * Theme.text-scale, max(delay-measure.preferred-width, untested-measure.preferred-width) + 10px);
     property <[string]> filter-values: ["all", "proxy", "direct", "reject", "missing"];
     property <[string]> filter-labels: [@tr("全部"), @tr("代理与订阅"), @tr("直连"), @tr("拦截"), @tr("失效预警")];
 
@@ -216,6 +220,9 @@ export component ApplicationProxyPage inherits PageSurface {
                                 options: UiData.application-rules-targets;
                                 value: UiData.application-rules-default-target-label;
                                 enabled: UiData.application-rules-writable && (UiData.application-rules-target-groups.length > 0 || UiData.application-rules-targets.length > 0);
+                                can-test: root.can-test-nodes;
+                                test-target(name) => { UiActions.dispatch(Intent.node-delay, name, ""); }
+                                test-category(key) => { UiActions.dispatch(Intent.application-rules-test-nodes, key, ""); }
                                 selected(selected-index, value) => {
                                     UiActions.dispatch(
                                         Intent.application-rules-default-target,
@@ -223,6 +230,21 @@ export component ApplicationProxyPage inherits PageSurface {
                                         ""
                                     );
                                 }
+                            }
+                            if UiData.application-rules-default-target-testable: ActionButton {
+                                geometry-key: "app-proxy-default-delay";
+                                text: UiData.application-rules-default-target-delay;
+                                width: root.delay-width;
+                                dense: true;
+                                compact: true;
+                                quiet: true;
+                                spinner: UiData.application-rules-default-target-testing;
+                                text-color: Theme.tone-color(UiData.application-rules-default-target-delay-tone);
+                                enabled: root.can-test-nodes && !UiData.application-rules-default-target-testing;
+                                accessible-label: UiData.application-rules-default-target-testing
+                                    ? @tr("正在测速 {}", UiData.application-rules-default-target-label)
+                                    : @tr("测速 {}，{}", UiData.application-rules-default-target-label, UiData.application-rules-default-target-delay);
+                                clicked => { UiActions.dispatch(Intent.node-delay, UiData.application-rules-default-target-proxy-name, ""); }
                             }
                         }
 
@@ -237,23 +259,46 @@ export component ApplicationProxyPage inherits PageSurface {
                                     font-size: Theme.detail-size;
                                 }
                             }
-                            TargetSelect {
-                                geometry-key: "app-proxy-default-target";
-                                popup-context: UiData.application-rules-target-context;
-                                align-popup-end: true;
-                                minimum-popup-width: max(300px, root.width - 32px);
-                                selected-index: UiData.application-rules-default-target-index;
-                                selected-category-index: UiData.application-rules-default-target-category;
-                                groups: UiData.application-rules-target-groups;
-                                options: UiData.application-rules-targets;
-                                value: UiData.application-rules-default-target-label;
-                                enabled: UiData.application-rules-writable && (UiData.application-rules-target-groups.length > 0 || UiData.application-rules-targets.length > 0);
-                                selected(selected-index, value) => {
-                                    UiActions.dispatch(
-                                        Intent.application-rules-default-target,
-                                        UiData.application-rules-target-context + ":" + selected-index,
-                                        ""
-                                    );
+                            HorizontalLayout {
+                                spacing: 6px;
+                                cross-axis-alignment: center;
+                                TargetSelect {
+                                    geometry-key: "app-proxy-default-target";
+                                    popup-context: UiData.application-rules-target-context;
+                                    align-popup-end: true;
+                                    horizontal-stretch: 1;
+                                    minimum-popup-width: max(300px, root.width - 32px);
+                                    selected-index: UiData.application-rules-default-target-index;
+                                    selected-category-index: UiData.application-rules-default-target-category;
+                                    groups: UiData.application-rules-target-groups;
+                                    options: UiData.application-rules-targets;
+                                    value: UiData.application-rules-default-target-label;
+                                    enabled: UiData.application-rules-writable && (UiData.application-rules-target-groups.length > 0 || UiData.application-rules-targets.length > 0);
+                                    can-test: root.can-test-nodes;
+                                    test-target(name) => { UiActions.dispatch(Intent.node-delay, name, ""); }
+                                    test-category(key) => { UiActions.dispatch(Intent.application-rules-test-nodes, key, ""); }
+                                    selected(selected-index, value) => {
+                                        UiActions.dispatch(
+                                            Intent.application-rules-default-target,
+                                            UiData.application-rules-target-context + ":" + selected-index,
+                                            ""
+                                        );
+                                    }
+                                }
+                                if UiData.application-rules-default-target-testable: ActionButton {
+                                    geometry-key: "app-proxy-default-delay";
+                                    text: UiData.application-rules-default-target-delay;
+                                    width: root.delay-width;
+                                    dense: true;
+                                    compact: true;
+                                    quiet: true;
+                                    spinner: UiData.application-rules-default-target-testing;
+                                    text-color: Theme.tone-color(UiData.application-rules-default-target-delay-tone);
+                                    enabled: root.can-test-nodes && !UiData.application-rules-default-target-testing;
+                                    accessible-label: UiData.application-rules-default-target-testing
+                                        ? @tr("正在测速 {}", UiData.application-rules-default-target-label)
+                                        : @tr("测速 {}，{}", UiData.application-rules-default-target-label, UiData.application-rules-default-target-delay);
+                                    clicked => { UiActions.dispatch(Intent.node-delay, UiData.application-rules-default-target-proxy-name, ""); }
                                 }
                             }
                         }
@@ -757,6 +802,9 @@ export component ApplicationProxyPage inherits PageSurface {
                                         options: UiData.application-rules-targets;
                                         value: rule.target-label;
                                         enabled: UiData.application-rules-writable && (UiData.application-rules-target-groups.length > 0 || UiData.application-rules-targets.length > 0);
+                                        can-test: root.can-test-nodes;
+                                        test-target(name) => { UiActions.dispatch(Intent.node-delay, name, ""); }
+                                        test-category(key) => { UiActions.dispatch(Intent.application-rules-test-nodes, key, ""); }
                                         selected(selected-index, value) => {
                                             UiActions.dispatch(
                                                 Intent.application-rules-target,
@@ -764,6 +812,21 @@ export component ApplicationProxyPage inherits PageSurface {
                                                 UiData.application-rules-target-context + ":" + selected-index
                                             );
                                         }
+                                    }
+                                    if rule.target-testable: ActionButton {
+                                        geometry-key: "desktop-application-rules-delay:" + index;
+                                        text: rule.target-delay;
+                                        width: root.delay-width;
+                                        dense: true;
+                                        compact: true;
+                                        quiet: true;
+                                        spinner: rule.target-testing;
+                                        text-color: Theme.tone-color(rule.target-delay-tone);
+                                        enabled: root.can-test-nodes && !rule.target-testing;
+                                        accessible-label: rule.target-testing
+                                            ? @tr("正在测速 {}", rule.target-label)
+                                            : @tr("测速 {}，{}", rule.target-label, rule.target-delay);
+                                        clicked => { UiActions.dispatch(Intent.node-delay, rule.target-proxy-name, ""); }
                                     }
                                     ActionButton {
                                         text: is-expanded ? @tr("收起") : @tr("详情");
@@ -817,6 +880,9 @@ export component ApplicationProxyPage inherits PageSurface {
                                         options: UiData.application-rules-targets;
                                         value: rule.target-label;
                                         enabled: UiData.application-rules-writable && (UiData.application-rules-target-groups.length > 0 || UiData.application-rules-targets.length > 0);
+                                        can-test: root.can-test-nodes;
+                                        test-target(name) => { UiActions.dispatch(Intent.node-delay, name, ""); }
+                                        test-category(key) => { UiActions.dispatch(Intent.application-rules-test-nodes, key, ""); }
                                         selected(selected-index, value) => {
                                             UiActions.dispatch(
                                                 Intent.application-rules-target,
@@ -824,6 +890,21 @@ export component ApplicationProxyPage inherits PageSurface {
                                                 UiData.application-rules-target-context + ":" + selected-index
                                             );
                                         }
+                                    }
+                                    if rule.target-testable: ActionButton {
+                                        geometry-key: "desktop-application-rules-delay:" + index;
+                                        text: rule.target-delay;
+                                        width: root.delay-width;
+                                        dense: true;
+                                        compact: true;
+                                        quiet: true;
+                                        spinner: rule.target-testing;
+                                        text-color: Theme.tone-color(rule.target-delay-tone);
+                                        enabled: root.can-test-nodes && !rule.target-testing;
+                                        accessible-label: rule.target-testing
+                                            ? @tr("正在测速 {}", rule.target-label)
+                                            : @tr("测速 {}，{}", rule.target-label, rule.target-delay);
+                                        clicked => { UiActions.dispatch(Intent.node-delay, rule.target-proxy-name, ""); }
                                     }
                                     ActionButton {
                                         text: is-expanded ? @tr("收起") : @tr("详情");
@@ -991,6 +1072,21 @@ export component ApplicationProxyPage inherits PageSurface {
                                                 horizontal-stretch: 0;
                                             }
                                             if cr.target-missing: Badge { text: @tr("目标失效"); tone: 3; compact: true; }
+                                            if cr.target-testable: ActionButton {
+                                                geometry-key: "desktop-application-rules-cr-delay:" + index + ":" + cr.index;
+                                                text: cr.target-delay;
+                                                width: root.delay-width;
+                                                dense: true;
+                                                compact: true;
+                                                quiet: true;
+                                                spinner: cr.target-testing;
+                                                text-color: Theme.tone-color(cr.target-delay-tone);
+                                                enabled: root.can-test-nodes && !cr.target-testing;
+                                                accessible-label: cr.target-testing
+                                                    ? @tr("正在测速 {}", cr.target-label)
+                                                    : @tr("测速 {}，{}", cr.target-label, cr.target-delay);
+                                                clicked => { UiActions.dispatch(Intent.node-delay, cr.target-proxy-name, ""); }
+                                            }
                                             ActionButton {
                                                 geometry-key: "desktop-application-rules-cr-remove:" + index + ":" + cr.index;
                                                 text: @tr("移除");
@@ -1045,6 +1141,9 @@ export component ApplicationProxyPage inherits PageSurface {
                                                 options: UiData.application-rules-targets;
                                                 value: UiData.application-rules-custom-rule-target-label;
                                                 enabled: UiData.application-rules-writable && (UiData.application-rules-target-groups.length > 0 || UiData.application-rules-targets.length > 0);
+                                                can-test: root.can-test-nodes;
+                                                test-target(name) => { UiActions.dispatch(Intent.node-delay, name, ""); }
+                                                test-category(key) => { UiActions.dispatch(Intent.application-rules-test-nodes, key, ""); }
                                                 selected(selected-index, value) => {
                                                     UiActions.dispatch(
                                                         Intent.application-rules-custom-rule-target,
@@ -1110,6 +1209,9 @@ export component ApplicationProxyPage inherits PageSurface {
                                                     options: UiData.application-rules-targets;
                                                     value: UiData.application-rules-custom-rule-target-label;
                                                     enabled: UiData.application-rules-writable && (UiData.application-rules-target-groups.length > 0 || UiData.application-rules-targets.length > 0);
+                                                    can-test: root.can-test-nodes;
+                                                    test-target(name) => { UiActions.dispatch(Intent.node-delay, name, ""); }
+                                                    test-category(key) => { UiActions.dispatch(Intent.application-rules-test-nodes, key, ""); }
                                                     selected(selected-index, value) => {
                                                         UiActions.dispatch(
                                                             Intent.application-rules-custom-rule-target,

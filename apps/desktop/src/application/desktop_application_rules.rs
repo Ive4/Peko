@@ -775,7 +775,10 @@ impl App {
             if matches!(event, Event::Open) {
                 self.page = Page::ApplicationProxy;
                 let profile = self.default_application_rules_profile();
-                return self.open_application_rules(profile);
+                return Task::batch([
+                    self.dispatch(Action::Refresh),
+                    self.open_application_rules(profile),
+                ]);
             }
             if self.page == Page::ApplicationProxy && matches!(event, Event::Refresh) {
                 return self.open_application_rules_page();
@@ -784,7 +787,7 @@ impl App {
         };
         if matches!(event, Event::Open) {
             self.page = Page::ApplicationProxy;
-            return Task::none();
+            return self.dispatch(Action::Refresh);
         }
         let writable = self.application_rules_writable(editor);
         let editor = self.application_rules.editor.as_mut().unwrap();
@@ -1272,6 +1275,7 @@ impl App {
         };
         editor.saving = false;
         let refresh_after_save = std::mem::take(&mut editor.refresh_after_save);
+        let mut saved_ok = false;
         match result {
             Ok((Some(receipt), Some(doc)))
                 if editor.document.as_ref().is_some_and(|base| {
@@ -1293,6 +1297,7 @@ impl App {
                     self.application_rules.request = self.application_rules.request.wrapping_add(1);
                 }
                 editor.replace_document(doc);
+                saved_ok = true;
             }
             Ok((_, observed)) => {
                 if let Some(doc) = &observed {
@@ -1314,8 +1319,15 @@ impl App {
                 return self.refresh_application_rules();
             }
         }
-        if refresh_after_save {
+        if refresh_after_save && saved_ok && self.snapshot.running {
+            Task::batch([
+                self.refresh_application_rules(),
+                self.dispatch(Action::Refresh),
+            ])
+        } else if refresh_after_save {
             self.refresh_application_rules()
+        } else if saved_ok && self.snapshot.running {
+            self.dispatch(Action::Refresh)
         } else {
             Task::none()
         }
@@ -1379,16 +1391,44 @@ impl App {
                 .map(|target| target_label(target, profiles, lang).into())
                 .collect(),
         ));
+        let scope_profile = editor.map_or("", |e| e.profile.as_str());
         let current_scope_id = editor
             .map(|e| e.profile.as_str())
             .filter(|id| *id != GLOBAL_PROFILE_ID)
             .unwrap_or("");
         let target_groups = if editor.is_some() {
-            build_target_categories(targets, profiles, current_scope_id, lang)
+            self.build_target_categories(
+                targets,
+                current_scope_id,
+                scope_profile,
+                Some("app-rules"),
+                lang,
+            )
         } else {
             Vec::new()
         };
         let default_target = editor.map_or_else(Target::default, |e| e.default_target.clone());
+        let default_delay = if editor.is_some() {
+            self.target_delay_state(&default_target, scope_profile, lang)
+        } else {
+            TargetDelayState::default()
+        };
+        data.set_application_rules_can_test(
+            editor.is_some()
+                && self.snapshot.running
+                && !self
+                    .collect_application_rules_delay_targets("all")
+                    .0
+                    .is_empty(),
+        );
+        data.set_application_rules_testing(
+            self.testing_target_batches.contains_key("app-rules:all"),
+        );
+        data.set_application_rules_default_target_proxy_name(default_delay.proxy_name.into());
+        data.set_application_rules_default_target_delay(default_delay.delay.into());
+        data.set_application_rules_default_target_delay_tone(default_delay.delay_tone);
+        data.set_application_rules_default_target_testing(default_delay.testing);
+        data.set_application_rules_default_target_testable(default_delay.testable);
         let (default_target_index, default_target_category, default_label, default_present) =
             resolve_target_selection(&default_target, targets, &target_groups, profiles, lang);
         let default_show_missing = editor.is_some()
@@ -1653,6 +1693,7 @@ impl App {
                                 lang,
                             );
                             let cr_missing = !cr_present && !targets.is_empty();
+                            let cr_delay = self.target_delay_state(&cr.target, scope_profile, lang);
                             AppCustomRuleItem {
                                 index: index as i32,
                                 kind: cr.normalized_kind().into(),
@@ -1664,9 +1705,15 @@ impl App {
                                 }
                                 .into(),
                                 target_missing: cr_missing,
+                                target_proxy_name: cr_delay.proxy_name.into(),
+                                target_delay: cr_delay.delay.into(),
+                                target_delay_tone: cr_delay.delay_tone,
+                                target_testing: cr_delay.testing,
+                                target_testable: cr_delay.testable,
                             }
                         })
                         .collect();
+                    let rule_delay = self.target_delay_state(&rule.target, scope_profile, lang);
                     Some(ApplicationRuleItem {
                         path: rule.image_path.as_str().into(),
                         name: image_name(&rule.image_path).into(),
@@ -1698,6 +1745,11 @@ impl App {
                         show_route_mode,
                         custom_rule_count: custom_rules.len() as i32,
                         custom_rules: custom_rules.into(),
+                        target_proxy_name: rule_delay.proxy_name.into(),
+                        target_delay: rule_delay.delay.into(),
+                        target_delay_tone: rule_delay.delay_tone,
+                        target_testing: rule_delay.testing,
+                        target_testable: rule_delay.testable,
                     })
                 })
                 .collect()
@@ -2019,139 +2071,399 @@ pub(super) fn rule_matches_app(rule: &Rule, app_raw: &str) -> bool {
     matches!((rule_bundle, app_bundle), (Some(rb), Some(ab)) if rb.eq_ignore_ascii_case(ab))
 }
 
-pub(super) fn build_target_categories(
-    targets: &[Target],
-    profiles: &[Profile],
-    active_profile_id: &str,
-    lang: Language,
-) -> Vec<TargetCategoryItem> {
-    let mut builtin_items: Vec<TargetOptionItem> = Vec::new();
-    let mut lb_items: Vec<TargetOptionItem> = Vec::new();
-    let mut current_items: Vec<TargetOptionItem> = Vec::new();
-    let mut sub_order: Vec<String> = Vec::new();
-    let mut sub_items: std::collections::HashMap<String, (String, Vec<TargetOptionItem>)> =
-        std::collections::HashMap::new();
+struct TargetDelayState {
+    proxy_name: String,
+    delay: String,
+    delay_tone: i32,
+    testing: bool,
+    testable: bool,
+}
 
-    for (idx, target) in targets.iter().enumerate() {
-        let full_label = target_label(target, profiles, lang);
+impl Default for TargetDelayState {
+    fn default() -> Self {
+        Self {
+            proxy_name: String::new(),
+            delay: String::new(),
+            delay_tone: 4,
+            testing: false,
+            testable: false,
+        }
+    }
+}
+
+fn is_testable_proxy_kind(kind: &str) -> bool {
+    !matches!(
+        kind.to_ascii_lowercase().as_str(),
+        "direct" | "reject" | "rejectdrop" | "pass" | "compatible" | "dns" | "rematch"
+    )
+}
+
+fn find_synthesized_proxy_name(
+    proxies: &peko::api::Proxies,
+    profile_id: &str,
+    name: &str,
+) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let hash = peko_client_core::file_hash::hex(Sha256::digest(profile_id.as_bytes()));
+    let hash8 = &hash[..8];
+    let suffix = format!("-{name}");
+    for prefix in ["peko-sub-", "cor-sub-"] {
+        let base = format!("{prefix}{hash8}");
+        let exact = format!("{base}-{name}");
+        if let Some(proxy) = proxies.proxies.get(exact.as_str())
+            && is_testable_proxy_kind(proxy.kind.as_str())
+        {
+            return Some(exact);
+        }
+        let prefix_dash = format!("{base}-");
+        if let Some((key, _)) = proxies.proxies.iter().find(|(key, proxy)| {
+            let s = key.as_str();
+            is_testable_proxy_kind(proxy.kind.as_str())
+                && s.strip_prefix(&prefix_dash)
+                    .and_then(|rest| rest.strip_suffix(&suffix))
+                    .is_some_and(|mid| !mid.is_empty() && mid.bytes().all(|b| b.is_ascii_digit()))
+        }) {
+            return Some(key.as_str().to_owned());
+        }
+    }
+    None
+}
+
+impl App {
+    pub(super) fn resolve_runtime_proxy_name(
+        &self,
+        target: &Target,
+        scope_profile: &str,
+    ) -> Option<String> {
+        if !self.snapshot.running {
+            return None;
+        }
+        let proxies = &self.snapshot.proxies;
+        let active_profile = self.settings.active_profile.as_deref();
         match target.kind {
-            TargetKind::Follow | TargetKind::Direct | TargetKind::Reject => {
-                builtin_items.push(TargetOptionItem {
-                    index: idx as i32,
-                    label: full_label.clone().into(),
-                    badge: "".into(),
-                    full_label: full_label.into(),
-                });
+            TargetKind::Follow | TargetKind::Direct | TargetKind::Reject | TargetKind::Profile => {
+                None
             }
             TargetKind::LoadBalanceGroup => {
-                lb_items.push(TargetOptionItem {
-                    index: idx as i32,
-                    label: target.name.as_str().into(),
-                    badge: messages::application_rules_badge_lb(lang).into(),
-                    full_label: full_label.into(),
-                });
+                if scope_profile != GLOBAL_PROFILE_ID && active_profile != Some(scope_profile) {
+                    return None;
+                }
+                proxies
+                    .proxies
+                    .get(target.name.as_str())
+                    .filter(|proxy| is_testable_proxy_kind(proxy.kind.as_str()))
+                    .map(|_| target.name.clone())
             }
-            TargetKind::Profile | TargetKind::Group | TargetKind::Node => {
-                let is_current = target.kind != TargetKind::Profile
-                    && (target.profile_id.is_empty()
-                        || (!active_profile_id.is_empty()
-                            && target.profile_id == active_profile_id));
-                if is_current {
-                    let badge = match target.kind {
-                        TargetKind::Group => messages::application_rules_badge_group(lang),
-                        _ => messages::application_rules_badge_node(lang),
-                    };
-                    current_items.push(TargetOptionItem {
-                        index: idx as i32,
-                        label: target.name.as_str().into(),
-                        badge: badge.into(),
-                        full_label: full_label.into(),
-                    });
+            TargetKind::Group | TargetKind::Node => {
+                let owner_profile = if !target.profile_id.is_empty() {
+                    Some(target.profile_id.as_str())
+                } else if scope_profile == GLOBAL_PROFILE_ID {
+                    active_profile
+                } else if !scope_profile.is_empty() {
+                    Some(scope_profile)
                 } else {
-                    let sub_id = target.profile_id.as_str();
-                    let sub_display = profiles
-                        .iter()
-                        .find(|p| p.id == sub_id)
-                        .map(|p| p.display_name(lang).to_owned())
-                        .unwrap_or_else(|| {
-                            if target.kind == TargetKind::Profile && !target.name.is_empty() {
-                                target.name.clone()
-                            } else {
-                                sub_id.to_owned()
-                            }
-                        });
-                    let (label, badge) = match target.kind {
-                        TargetKind::Profile => (
-                            messages::application_rules_option_full_profile(lang),
-                            messages::application_rules_badge_profile(lang),
-                        ),
-                        TargetKind::Group => (
-                            target.name.as_str(),
-                            messages::application_rules_badge_group(lang),
-                        ),
-                        _ => (
-                            target.name.as_str(),
-                            messages::application_rules_badge_node(lang),
-                        ),
-                    };
-                    let entry = sub_items.entry(sub_id.to_owned()).or_insert_with(|| {
-                        sub_order.push(sub_id.to_owned());
-                        (sub_display, Vec::new())
-                    });
-                    entry.1.push(TargetOptionItem {
-                        index: idx as i32,
-                        label: label.into(),
-                        badge: badge.into(),
-                        full_label: full_label.into(),
-                    });
+                    None
+                };
+                if owner_profile.is_some() && owner_profile == active_profile {
+                    proxies
+                        .proxies
+                        .get(target.name.as_str())
+                        .filter(|proxy| is_testable_proxy_kind(proxy.kind.as_str()))
+                        .map(|_| target.name.clone())
+                } else if let Some(owner) = owner_profile {
+                    find_synthesized_proxy_name(proxies, owner, &target.name)
+                } else {
+                    None
                 }
             }
         }
     }
 
-    let mut categories = Vec::new();
-    if !builtin_items.is_empty() {
-        categories.push(TargetCategoryItem {
-            key: "builtin".into(),
-            label: messages::application_rules_category_builtin(lang).into(),
-            count: builtin_items.len().to_string().into(),
-            items: builtin_items.into(),
-        });
-    }
-    if !lb_items.is_empty() {
-        categories.push(TargetCategoryItem {
-            key: "lb".into(),
-            label: messages::application_rules_category_lb(lang).into(),
-            count: lb_items.len().to_string().into(),
-            items: lb_items.into(),
-        });
-    }
-    if !current_items.is_empty() {
-        let current_label = profiles
-            .iter()
-            .find(|p| p.id == active_profile_id)
-            .map(|p| messages::application_rules_category_current_named(lang, p.display_name(lang)))
-            .unwrap_or_else(|| messages::application_rules_category_current(lang).to_owned());
-        categories.push(TargetCategoryItem {
-            key: "current".into(),
-            label: current_label.into(),
-            count: current_items.len().to_string().into(),
-            items: current_items.into(),
-        });
-    }
-    for sub_id in sub_order {
-        if let Some((sub_label, items)) = sub_items.remove(&sub_id)
-            && !items.is_empty()
-        {
-            categories.push(TargetCategoryItem {
-                key: format!("sub:{sub_id}").into(),
-                label: sub_label.into(),
-                count: items.len().to_string().into(),
-                items: items.into(),
-            });
+    fn target_delay_state(
+        &self,
+        target: &Target,
+        scope_profile: &str,
+        lang: Language,
+    ) -> TargetDelayState {
+        let Some(proxy_name) = self.resolve_runtime_proxy_name(target, scope_profile) else {
+            return TargetDelayState::default();
+        };
+        let testing =
+            self.testing_groups.contains_key(&proxy_name) || self.node_testing(&proxy_name);
+        let delay = self.node_delay(&proxy_name);
+        let delay_label = proxy_order::delay_label_in(delay, testing, lang);
+        let delay_tone = proxy_order::delay_tone(delay, testing) as i32;
+        TargetDelayState {
+            proxy_name,
+            delay: delay_label,
+            delay_tone,
+            testing,
+            testable: true,
         }
     }
-    categories
+
+    pub(super) fn collect_application_rules_delay_targets(
+        &self,
+        scope: &str,
+    ) -> (Vec<String>, String) {
+        let Some(editor) = self.application_rules.editor.as_ref() else {
+            return (Vec::new(), String::new());
+        };
+        let lang = self.presentation_language;
+        let scope_profile = editor.profile.as_str();
+        let current_scope_id = (scope_profile != GLOBAL_PROFILE_ID)
+            .then_some(scope_profile)
+            .unwrap_or("");
+        let targets = editor
+            .document
+            .as_ref()
+            .map_or(&[][..], |doc| doc.targets.as_slice());
+        let mut seen = std::collections::BTreeSet::new();
+        let mut names = Vec::new();
+        let mut push_target = |target: &Target| {
+            if let Some(proxy_name) = self.resolve_runtime_proxy_name(target, scope_profile)
+                && seen.insert(proxy_name.clone())
+            {
+                names.push(proxy_name);
+            }
+        };
+        let is_current_target = |target: &Target| {
+            target.kind != TargetKind::Profile
+                && (target.profile_id.is_empty()
+                    || (!current_scope_id.is_empty() && target.profile_id == current_scope_id))
+        };
+        let label = match scope {
+            "all" => {
+                for target in targets {
+                    push_target(target);
+                }
+                push_target(&editor.default_target);
+                for rule in &editor.draft {
+                    push_target(&rule.target);
+                    for cr in &rule.custom_rules {
+                        push_target(&cr.target);
+                    }
+                }
+                messages::application_rules_delay_scope_all(lang).to_owned()
+            }
+            "lb" => {
+                for target in targets
+                    .iter()
+                    .filter(|t| t.kind == TargetKind::LoadBalanceGroup)
+                {
+                    push_target(target);
+                }
+                messages::application_rules_category_lb(lang).to_owned()
+            }
+            "current" => {
+                for target in targets.iter().filter(|t| {
+                    matches!(t.kind, TargetKind::Group | TargetKind::Node) && is_current_target(t)
+                }) {
+                    push_target(target);
+                }
+                self.profiles
+                    .iter()
+                    .find(|p| p.id == current_scope_id)
+                    .map(|p| {
+                        messages::application_rules_category_current_named(
+                            lang,
+                            p.display_name(lang),
+                        )
+                    })
+                    .unwrap_or_else(|| {
+                        messages::application_rules_category_current(lang).to_owned()
+                    })
+            }
+            other if other.starts_with("sub:") => {
+                let sub_id = &other[4..];
+                for target in targets.iter().filter(|t| {
+                    matches!(t.kind, TargetKind::Group | TargetKind::Node)
+                        && !is_current_target(t)
+                        && t.profile_id == sub_id
+                }) {
+                    push_target(target);
+                }
+                self.profiles
+                    .iter()
+                    .find(|p| p.id == sub_id)
+                    .map(|p| p.display_name(lang).to_owned())
+                    .unwrap_or_else(|| sub_id.to_owned())
+            }
+            _ => return (Vec::new(), String::new()),
+        };
+        (names, label)
+    }
+
+    pub(super) fn build_target_categories(
+        &self,
+        targets: &[Target],
+        active_profile_id: &str,
+        scope_profile: &str,
+        batch_prefix: Option<&str>,
+        lang: Language,
+    ) -> Vec<TargetCategoryItem> {
+        let profiles = &self.profiles;
+        let mut builtin_items: Vec<TargetOptionItem> = Vec::new();
+        let mut lb_items: Vec<TargetOptionItem> = Vec::new();
+        let mut current_items: Vec<TargetOptionItem> = Vec::new();
+        let mut sub_order: Vec<String> = Vec::new();
+        let mut sub_items: std::collections::HashMap<String, (String, Vec<TargetOptionItem>)> =
+            std::collections::HashMap::new();
+
+        let make_item =
+            |index: i32, label: String, badge: &str, full_label: String, target: &Target| {
+                let delay = if batch_prefix.is_some() {
+                    self.target_delay_state(target, scope_profile, lang)
+                } else {
+                    TargetDelayState::default()
+                };
+                TargetOptionItem {
+                    index,
+                    label: label.into(),
+                    badge: badge.into(),
+                    full_label: full_label.into(),
+                    proxy_name: delay.proxy_name.into(),
+                    delay: delay.delay.into(),
+                    delay_tone: delay.delay_tone,
+                    testing: delay.testing,
+                    testable: delay.testable,
+                }
+            };
+        let make_category = |key: String, label: String, items: Vec<TargetOptionItem>| {
+            let testable = batch_prefix.is_some() && items.iter().any(|item| item.testable);
+            let testing = batch_prefix.is_some_and(|prefix| {
+                self.testing_target_batches
+                    .contains_key(&format!("{prefix}:{key}"))
+            }) || (testable
+                && items
+                    .iter()
+                    .filter(|item| item.testable)
+                    .all(|item| item.testing));
+            TargetCategoryItem {
+                key: key.into(),
+                label: label.into(),
+                count: items.len().to_string().into(),
+                items: items.into(),
+                testable,
+                testing,
+            }
+        };
+
+        for (idx, target) in targets.iter().enumerate() {
+            let full_label = target_label(target, profiles, lang);
+            match target.kind {
+                TargetKind::Follow | TargetKind::Direct | TargetKind::Reject => {
+                    builtin_items.push(make_item(
+                        idx as i32,
+                        full_label.clone(),
+                        "",
+                        full_label,
+                        target,
+                    ));
+                }
+                TargetKind::LoadBalanceGroup => {
+                    lb_items.push(make_item(
+                        idx as i32,
+                        target.name.clone(),
+                        messages::application_rules_badge_lb(lang),
+                        full_label,
+                        target,
+                    ));
+                }
+                TargetKind::Profile | TargetKind::Group | TargetKind::Node => {
+                    let is_current = target.kind != TargetKind::Profile
+                        && (target.profile_id.is_empty()
+                            || (!active_profile_id.is_empty()
+                                && target.profile_id == active_profile_id));
+                    if is_current {
+                        let badge = match target.kind {
+                            TargetKind::Group => messages::application_rules_badge_group(lang),
+                            _ => messages::application_rules_badge_node(lang),
+                        };
+                        current_items.push(make_item(
+                            idx as i32,
+                            target.name.clone(),
+                            badge,
+                            full_label,
+                            target,
+                        ));
+                    } else {
+                        let sub_id = target.profile_id.as_str();
+                        let sub_display = profiles
+                            .iter()
+                            .find(|p| p.id == sub_id)
+                            .map(|p| p.display_name(lang).to_owned())
+                            .unwrap_or_else(|| {
+                                if target.kind == TargetKind::Profile && !target.name.is_empty() {
+                                    target.name.clone()
+                                } else {
+                                    sub_id.to_owned()
+                                }
+                            });
+                        let (label, badge) = match target.kind {
+                            TargetKind::Profile => (
+                                messages::application_rules_option_full_profile(lang).to_owned(),
+                                messages::application_rules_badge_profile(lang),
+                            ),
+                            TargetKind::Group => (
+                                target.name.clone(),
+                                messages::application_rules_badge_group(lang),
+                            ),
+                            _ => (
+                                target.name.clone(),
+                                messages::application_rules_badge_node(lang),
+                            ),
+                        };
+                        let entry = sub_items.entry(sub_id.to_owned()).or_insert_with(|| {
+                            sub_order.push(sub_id.to_owned());
+                            (sub_display, Vec::new())
+                        });
+                        entry
+                            .1
+                            .push(make_item(idx as i32, label, badge, full_label, target));
+                    }
+                }
+            }
+        }
+
+        let mut categories = Vec::new();
+        if !builtin_items.is_empty() {
+            categories.push(make_category(
+                "builtin".into(),
+                messages::application_rules_category_builtin(lang).into(),
+                builtin_items,
+            ));
+        }
+        if !lb_items.is_empty() {
+            categories.push(make_category(
+                "lb".into(),
+                messages::application_rules_category_lb(lang).into(),
+                lb_items,
+            ));
+        }
+        if !current_items.is_empty() {
+            let current_label = profiles
+                .iter()
+                .find(|p| p.id == active_profile_id)
+                .map(|p| {
+                    messages::application_rules_category_current_named(lang, p.display_name(lang))
+                })
+                .unwrap_or_else(|| messages::application_rules_category_current(lang).to_owned());
+            categories.push(make_category(
+                "current".into(),
+                current_label,
+                current_items,
+            ));
+        }
+        for sub_id in sub_order {
+            if let Some((sub_label, items)) = sub_items.remove(&sub_id)
+                && !items.is_empty()
+            {
+                categories.push(make_category(format!("sub:{sub_id}"), sub_label, items));
+            }
+        }
+        categories
+    }
 }
 
 pub(super) fn target_category_index(categories: &[TargetCategoryItem], flat_index: i32) -> i32 {

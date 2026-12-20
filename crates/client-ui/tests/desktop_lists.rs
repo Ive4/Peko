@@ -2794,3 +2794,316 @@ fn application_proxy_pipeline_card_renders_ordered_blocks_and_dispatches_selecti
     );
     window.hide().unwrap();
 }
+
+#[test]
+fn application_proxy_delay_buttons_and_target_select_keep_popup_open() {
+    use peko_client_ui as desktop;
+
+    let (adapter, clock) = headless(950, 760);
+    let window = desktop::AppWindow::new().unwrap();
+    let data = window.global::<desktop::UiData>();
+    data.set_page(10);
+    data.set_ready(true);
+    data.set_running(true);
+    data.set_application_rules_profile("global".into());
+    data.set_application_rules_profile_label("全局生效".into());
+    data.set_application_rules_profile_ids(
+        Rc::new(slint::VecModel::from(vec![slint::SharedString::from(
+            "global",
+        )]))
+        .into(),
+    );
+    data.set_application_rules_profile_options(
+        Rc::new(slint::VecModel::from(vec![slint::SharedString::from(
+            "全局生效",
+        )]))
+        .into(),
+    );
+    data.set_application_rules_writable(true);
+    data.set_application_rules_can_test(true);
+    data.set_application_rules_testing(false);
+    data.set_application_rules_target_context("7".into());
+    data.set_application_rules_targets(
+        Rc::new(slint::VecModel::from(vec![
+            slint::SharedString::from("跟随规则"),
+            slint::SharedString::from("DIRECT"),
+            slint::SharedString::from("REJECT"),
+            slint::SharedString::from("策略组：Proxy"),
+            slint::SharedString::from("节点：HK-01"),
+        ]))
+        .into(),
+    );
+    data.set_application_rules_target_groups(
+        Rc::new(slint::VecModel::from(vec![
+            desktop::TargetCategoryItem {
+                key: "builtin".into(),
+                label: "常用策略".into(),
+                count: "3".into(),
+                testable: false,
+                testing: false,
+                items: Rc::new(slint::VecModel::from(vec![
+                    desktop::TargetOptionItem {
+                        index: 0,
+                        label: "跟随规则".into(),
+                        badge: "".into(),
+                        full_label: "跟随规则".into(),
+                        proxy_name: "".into(),
+                        delay: "".into(),
+                        delay_tone: 4,
+                        testing: false,
+                        testable: false,
+                    },
+                    desktop::TargetOptionItem {
+                        index: 1,
+                        label: "DIRECT".into(),
+                        badge: "".into(),
+                        full_label: "DIRECT".into(),
+                        proxy_name: "".into(),
+                        delay: "".into(),
+                        delay_tone: 4,
+                        testing: false,
+                        testable: false,
+                    },
+                    desktop::TargetOptionItem {
+                        index: 2,
+                        label: "REJECT".into(),
+                        badge: "".into(),
+                        full_label: "REJECT".into(),
+                        proxy_name: "".into(),
+                        delay: "".into(),
+                        delay_tone: 4,
+                        testing: false,
+                        testable: false,
+                    },
+                ]))
+                .into(),
+            },
+            desktop::TargetCategoryItem {
+                key: "current".into(),
+                label: "当前订阅".into(),
+                count: "2".into(),
+                testable: true,
+                testing: false,
+                items: Rc::new(slint::VecModel::from(vec![
+                    desktop::TargetOptionItem {
+                        index: 3,
+                        label: "Proxy".into(),
+                        badge: "策略组".into(),
+                        full_label: "策略组：Proxy".into(),
+                        proxy_name: "Proxy".into(),
+                        delay: "42 ms".into(),
+                        delay_tone: 1,
+                        testing: false,
+                        testable: true,
+                    },
+                    desktop::TargetOptionItem {
+                        index: 4,
+                        label: "HK-01".into(),
+                        badge: "节点".into(),
+                        full_label: "节点：HK-01".into(),
+                        proxy_name: "HK-01".into(),
+                        delay: "18 ms".into(),
+                        delay_tone: 1,
+                        testing: false,
+                        testable: true,
+                    },
+                ]))
+                .into(),
+            },
+        ]))
+        .into(),
+    );
+    data.set_application_rules_default_target_index(3);
+    data.set_application_rules_default_target_category(1);
+    data.set_application_rules_default_target_label("策略组：Proxy".into());
+    data.set_application_rules_default_target_proxy_name("Proxy".into());
+    data.set_application_rules_default_target_delay("42 ms".into());
+    data.set_application_rules_default_target_delay_tone(1);
+    data.set_application_rules_default_target_testing(false);
+    data.set_application_rules_default_target_testable(true);
+    data.set_application_rules_rows(
+        Rc::new(slint::VecModel::from(vec![desktop::ApplicationRuleItem {
+            path: r"C:\Fixture\browser.exe".into(),
+            name: "browser.exe".into(),
+            match_scope: r"C:\Fixture\browser.exe".into(),
+            match_mode: 0,
+            match_mode_label: "精确路径".into(),
+            match_directory: "".into(),
+            can_parent_dir: false,
+            can_reset_dir: false,
+            target_label: "策略组：Proxy".into(),
+            reject_missing: true,
+            group_id: "".into(),
+            group_name: "".into(),
+            target_missing: false,
+            passthrough: false,
+            show_missing: true,
+            target_index: 3,
+            target_category: 1,
+            route_mode: 0,
+            route_mode_label: "遵循规则".into(),
+            show_route_mode: true,
+            custom_rule_count: 0,
+            custom_rules: Rc::new(slint::VecModel::<desktop::AppCustomRuleItem>::default()).into(),
+            target_proxy_name: "Proxy".into(),
+            target_delay: "42 ms".into(),
+            target_delay_tone: 1,
+            target_testing: false,
+            target_testable: true,
+        }]))
+        .into(),
+    );
+
+    let targets = Rc::new(RefCell::new(std::collections::BTreeMap::new()));
+    let measured = targets.clone();
+    let geometry = window.global::<desktop::UiGeometry>();
+    geometry.set_enabled(true);
+    geometry.on_measured(move |key, bounds| {
+        let bounds: Vec<f32> = bounds.iter().collect();
+        if let [x, y, width, height] = bounds.as_slice()
+            && *width > 0.0
+            && *height > 0.0
+        {
+            measured
+                .borrow_mut()
+                .insert(key.to_string(), [*x, *y, *width, *height]);
+        }
+    });
+    let events = Rc::new(RefCell::new(Vec::<(desktop::Intent, String, String)>::new()));
+    let sink = events.clone();
+    window
+        .global::<desktop::UiActions>()
+        .on_dispatch(move |intent, a, b| sink.borrow_mut().push((intent, a.into(), b.into())));
+
+    let render_and_measure = |width: u32, height: u32| {
+        adapter.set_size(slint::PhysicalSize::new(width, height));
+        advance(&clock, Duration::from_millis(300));
+        frame(&adapter, width as usize, height as usize);
+        targets.borrow_mut().clear();
+        geometry.set_revision(geometry.get_revision().wrapping_add(1));
+        frame(&adapter, width as usize, height as usize);
+    };
+    let click_pos = |position: LogicalPosition| {
+        for event in [
+            WindowEvent::PointerPressed {
+                position,
+                button: PointerEventButton::Left,
+            },
+            WindowEvent::PointerReleased {
+                position,
+                button: PointerEventButton::Left,
+            },
+        ] {
+            window.window().dispatch_event(event);
+        }
+    };
+
+    window.show().unwrap();
+    render_and_measure(950, 760);
+
+    // Expand "默认与接管" so the default outbound target and delay button are visible.
+    let options_toggle = targets.borrow()["app-proxy-options-toggle"];
+    click_pos(LogicalPosition::new(
+        options_toggle[0] + options_toggle[2] / 2.0,
+        options_toggle[1] + options_toggle[3] / 2.0,
+    ));
+    render_and_measure(950, 760);
+
+    // Header, default outbound, and row delay buttons are visible and non-overlapping.
+    for key in [
+        "app-proxy-header-test-nodes",
+        "app-proxy-default-delay",
+        "desktop-application-rules-delay:0",
+    ] {
+        let rect = targets.borrow()[key];
+        assert!(
+            rect[0] >= 0.0 && rect[0] + rect[2] <= 950.0,
+            "{key}: {rect:?}"
+        );
+        click_pos(LogicalPosition::new(
+            rect[0] + rect[2] / 2.0,
+            rect[1] + rect[3] / 2.0,
+        ));
+    }
+    assert_eq!(
+        events.borrow().as_slice(),
+        &[
+            (
+                desktop::Intent::ApplicationRulesTestNodes,
+                "all".into(),
+                String::new()
+            ),
+            (desktop::Intent::NodeDelay, "Proxy".into(), String::new()),
+            (desktop::Intent::NodeDelay, "Proxy".into(), String::new()),
+        ]
+    );
+    events.borrow_mut().clear();
+
+    // Open rule row TargetSelect popup and test item delay, category delay, and selection.
+    let trigger = targets.borrow()["desktop-application-rules-target:0"];
+    click_pos(LogicalPosition::new(
+        trigger[0] + trigger[2] / 2.0,
+        trigger[1] + trigger[3] / 2.0,
+    ));
+    render_and_measure(950, 760);
+
+    let (popup, cat_btn, opt_row, opt_delay) = {
+        let bounds = targets.borrow();
+        (
+            bounds["popup:desktop-application-rules-target:0"],
+            bounds["category-test:desktop-application-rules-target:0/current"],
+            bounds["option:desktop-application-rules-target:0/4"],
+            bounds["option-delay:desktop-application-rules-target:0/4"],
+        )
+    };
+    let popup_x = popup[0].clamp(0.0, (950.0 - popup[2]).max(0.0));
+    let popup_y = popup[1].clamp(0.0, (760.0 - popup[3]).max(0.0));
+    assert!(opt_delay[0] > opt_row[0] + 20.0);
+
+    // Clicking option delay must dispatch NodeDelay WITHOUT selecting or closing popup.
+    click_pos(LogicalPosition::new(
+        popup_x + opt_delay[0] + opt_delay[2] / 2.0,
+        popup_y + opt_delay[1] + opt_delay[3] / 2.0,
+    ));
+    // Clicking category test immediately after proves popup stayed open.
+    click_pos(LogicalPosition::new(
+        popup_x + cat_btn[0] + cat_btn[2] / 2.0,
+        popup_y + cat_btn[1] + cat_btn[3] / 2.0,
+    ));
+    // Clicking left label side of option selects target and closes popup.
+    click_pos(LogicalPosition::new(
+        popup_x + opt_row[0] + 12.0,
+        popup_y + opt_row[1] + opt_row[3] / 2.0,
+    ));
+    assert_eq!(
+        events.borrow().as_slice(),
+        &[
+            (desktop::Intent::NodeDelay, "HK-01".into(), String::new()),
+            (
+                desktop::Intent::ApplicationRulesTestNodes,
+                "current".into(),
+                String::new()
+            ),
+            (
+                desktop::Intent::ApplicationRulesTarget,
+                r"C:\Fixture\browser.exe".into(),
+                "7:4".into()
+            ),
+        ]
+    );
+
+    // Compact layout (500px wide) keeps delay buttons within bounds and non-overlapping.
+    render_and_measure(500, 760);
+    {
+        let bounds = targets.borrow();
+        let def_select = bounds["app-proxy-default-target"];
+        let def_delay = bounds["app-proxy-default-delay"];
+        assert!(def_delay[0] >= def_select[0] + def_select[2] - 0.5);
+        assert!(def_delay[0] + def_delay[2] <= 500.0);
+        let row_select = bounds["desktop-application-rules-target:0"];
+        let row_delay = bounds["desktop-application-rules-delay:0"];
+        assert!(row_delay[0] >= row_select[0] + row_select[2] - 0.5);
+        assert!(row_delay[0] + row_delay[2] <= 500.0);
+    }
+    window.hide().unwrap();
+}

@@ -299,7 +299,7 @@ impl Page {
     fn scope(self) -> Scope {
         match self {
             Self::Home => Scope::Home,
-            Self::Proxies => Scope::Proxies,
+            Self::Proxies | Self::ApplicationProxy => Scope::Proxies,
             Self::Connections => Scope::Connections,
             Self::Rules => Scope::Rules,
             Self::Logs => Scope::Logs,
@@ -472,6 +472,9 @@ enum Message {
     GroupDelayDone(u64, String, Result<BTreeMap<String, u32>, String>),
     NodeDelay(String),
     NodeDelayDone(u64, String, Result<u32, String>),
+    ApplicationRulesTestNodes(String),
+    ApplicationRulesDelayProgress(u64, String, String, u32),
+    ApplicationRulesDelayDone(u64, String, String, Result<BTreeMap<String, u32>, String>),
     Tray(tray::Command),
     ShowWindow(Option<desktop_runtime::window::Id>),
     SiteAll,
@@ -702,6 +705,7 @@ struct App {
     group_expansion: BTreeMap<String, bool>,
     group_offsets: BTreeMap<String, usize>,
     testing_groups: BTreeMap<String, BTreeSet<String>>,
+    testing_target_batches: BTreeMap<String, BTreeSet<String>>,
     testing_nodes: BTreeSet<String>,
     node_delays: BTreeMap<String, u32>,
     node_sort: NodeSort,
@@ -711,6 +715,7 @@ struct App {
     delay_generation: u64,
     periodic_generation: u64,
     delay_aborters: BTreeMap<String, AbortHandle>,
+    target_batch_aborters: BTreeMap<String, AbortHandle>,
     node_delay_aborters: BTreeMap<String, AbortHandle>,
     periodic_aborter: Option<AbortHandle>,
     recovery_aborter: Option<AbortHandle>,
@@ -1072,6 +1077,7 @@ impl App {
             group_expansion: BTreeMap::new(),
             group_offsets: BTreeMap::new(),
             testing_groups: BTreeMap::new(),
+            testing_target_batches: BTreeMap::new(),
             testing_nodes: BTreeSet::new(),
             node_delays: BTreeMap::new(),
             proxy_order: RefCell::new(BTreeMap::new()),
@@ -1080,6 +1086,7 @@ impl App {
             delay_generation: 0,
             periodic_generation: 0,
             delay_aborters: BTreeMap::new(),
+            target_batch_aborters: BTreeMap::new(),
             node_delay_aborters: BTreeMap::new(),
             periodic_aborter: None,
             recovery_aborter: None,
@@ -2908,21 +2915,175 @@ impl App {
                 }
                 self.testing_nodes.remove(&node);
                 self.proxy_order.get_mut().clear();
+                let display = self
+                    .friendly_proxy_display_name(&node, self.presentation_language)
+                    .into_owned();
                 match result {
                     Ok(delay) => {
-                        self.node_delays.insert(node.clone(), delay);
+                        self.node_delays.insert(node, delay);
                         let message = if delay == 0 {
-                            messages::action_node_delay_failed(self.presentation_language, node)
+                            messages::action_node_delay_failed(self.presentation_language, display)
                         } else {
-                            messages::action_node_delay(self.presentation_language, delay, node)
+                            messages::action_node_delay(self.presentation_language, delay, display)
                         };
                         self.show_notice(message, false);
                     }
                     Err(error) => {
                         let message = match self.presentation_language {
-                            Language::SimplifiedChinese => format!("{node} 测速失败：{error}"),
-                            _ => format!("{node} speed test failed: {error}"),
+                            Language::SimplifiedChinese => format!("{display} 测速失败：{error}"),
+                            _ => format!("{display} speed test failed: {error}"),
                         };
+                        self.show_notice(message, true);
+                    }
+                }
+            }
+            Message::ApplicationRulesTestNodes(scope) => {
+                if !self.snapshot.running
+                    || self.working
+                    || self.exiting
+                    || self.claude.protection_pending.is_some()
+                {
+                    return Task::none();
+                }
+                let batch_key = format!("app-rules:{scope}");
+                if self.testing_target_batches.contains_key(&batch_key) {
+                    return Task::none();
+                }
+                let (names, display_label) = self.collect_application_rules_delay_targets(&scope);
+                if names.is_empty() {
+                    self.show_notice(
+                        messages::action_app_rules_delay_none(self.presentation_language).into(),
+                        false,
+                    );
+                    return Task::none();
+                }
+                let planned = peko::api::delay_targets_planned(&self.snapshot.proxies, &names);
+                if planned.is_empty() {
+                    self.show_notice(
+                        messages::action_app_rules_delay_none(self.presentation_language).into(),
+                        false,
+                    );
+                    return Task::none();
+                }
+                let Some(engine) = self.engine.clone() else {
+                    return Task::none();
+                };
+                if !self.admit_manual_delay(true) {
+                    return Task::none();
+                }
+                for node in &planned {
+                    self.node_delays.remove(node);
+                }
+                self.testing_target_batches
+                    .insert(batch_key.clone(), planned);
+                self.proxy_order.get_mut().clear();
+                let generation = self.delay_generation;
+                let (handle, registration) = AbortHandle::new_pair();
+                self.target_batch_aborters.insert(batch_key.clone(), handle);
+                let task_batch_key = batch_key.clone();
+                return Task::run(
+                    desktop_runtime::stream::channel(32, async move |output| {
+                        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+                        let task = Abortable::new(
+                            async move {
+                                let api = engine.lock().await.api.clone();
+                                peko_client_core::runtime::diagnostics::track(
+                                    "delay",
+                                    false,
+                                    api.delay_targets_with(&names, |name, delay| {
+                                        let _ = tx.send((name.to_owned(), delay));
+                                    }),
+                                )
+                                .await
+                                .map_err(|e| format!("{e:#}"))
+                            },
+                            registration,
+                        );
+                        tokio::pin!(task);
+                        let outcome = loop {
+                            tokio::select! {
+                                biased;
+                                Some((node, delay)) = rx.recv() => {
+                                    let _ = output
+                                        .send(Message::ApplicationRulesDelayProgress(
+                                            generation,
+                                            task_batch_key.clone(),
+                                            node,
+                                            delay,
+                                        ))
+                                        .await;
+                                }
+                                result = &mut task => break result,
+                            }
+                        };
+                        while let Ok((node, delay)) = rx.try_recv() {
+                            let _ = output
+                                .send(Message::ApplicationRulesDelayProgress(
+                                    generation,
+                                    task_batch_key.clone(),
+                                    node,
+                                    delay,
+                                ))
+                                .await;
+                        }
+                        let final_result = outcome
+                            .map_err(|_| "测速已取消".into())
+                            .and_then(|result| result);
+                        let _ = output
+                            .send(Message::ApplicationRulesDelayDone(
+                                generation,
+                                task_batch_key,
+                                display_label,
+                                final_result,
+                            ))
+                            .await;
+                    }),
+                    |message| message,
+                );
+            }
+            Message::ApplicationRulesDelayProgress(generation, batch_key, node, delay) => {
+                if generation != self.delay_generation {
+                    return Task::none();
+                }
+                let Some(pending) = self.testing_target_batches.get_mut(&batch_key) else {
+                    return Task::none();
+                };
+                pending.remove(&node);
+                self.node_delays.insert(node, delay);
+                self.proxy_order.get_mut().clear();
+            }
+            Message::ApplicationRulesDelayDone(generation, batch_key, display_label, result) => {
+                if generation != self.delay_generation
+                    || self.target_batch_aborters.remove(&batch_key).is_none()
+                {
+                    return Task::none();
+                }
+                self.testing_target_batches.remove(&batch_key);
+                self.proxy_order.get_mut().clear();
+                match result {
+                    Ok(delays) => {
+                        let total = delays.len();
+                        let good = delays.values().filter(|d| **d > 0).count();
+                        self.node_delays.extend(delays);
+                        self.proxy_order.get_mut().clear();
+                        let message = if total == 0 {
+                            messages::action_app_rules_delay_none(self.presentation_language).into()
+                        } else {
+                            messages::action_app_rules_delay_summary(
+                                self.presentation_language,
+                                good,
+                                &display_label,
+                                total,
+                            )
+                        };
+                        self.show_notice(message, false);
+                    }
+                    Err(error) => {
+                        let message = messages::action_app_rules_delay_failed(
+                            self.presentation_language,
+                            &error,
+                            &display_label,
+                        );
                         self.show_notice(message, true);
                     }
                 }
@@ -3027,19 +3188,22 @@ impl App {
                 }
                 self.testing_groups.remove(&group);
                 self.proxy_order.get_mut().clear();
+                let display = self
+                    .friendly_proxy_display_name(&group, self.presentation_language)
+                    .into_owned();
                 match result {
                     Ok(delays) => {
                         let good = delays.values().filter(|d| **d > 0).count();
                         let had_delays = !delays.is_empty();
                         if good == 0 && had_delays {
-                            self.show_unreachable_nodes(&group, delays.len());
+                            self.show_unreachable_nodes(&display, delays.len());
                         } else {
                             let message = match self.presentation_language {
                                 Language::SimplifiedChinese => {
-                                    format!("{group}：{good}/{} 个节点可达", delays.len())
+                                    format!("{display}：{good}/{} 个节点可达", delays.len())
                                 }
                                 _ => {
-                                    format!("{group}: {good}/{} nodes reachable", delays.len())
+                                    format!("{display}: {good}/{} nodes reachable", delays.len())
                                 }
                             };
                             self.show_notice(message, false);
@@ -3056,8 +3220,8 @@ impl App {
                     }
                     Err(error) => {
                         let message = match self.presentation_language {
-                            Language::SimplifiedChinese => format!("{group} 测速失败：{error}"),
-                            _ => format!("{group} speed test failed: {error}"),
+                            Language::SimplifiedChinese => format!("{display} 测速失败：{error}"),
+                            _ => format!("{display} speed test failed: {error}"),
                         };
                         self.show_notice(message, true);
                     }
@@ -3196,6 +3360,7 @@ impl App {
                     || self.backend_remote
                     || self.settings.claude_protection.is_some()
                     || !self.testing_groups.is_empty()
+                    || !self.testing_target_batches.is_empty()
                     || !self.testing_nodes.is_empty()
                     || self.exiting
                 {
@@ -3256,7 +3421,7 @@ impl App {
                         return self.recover_unreachable();
                     }
                 }
-                if self.page == Page::Proxies {
+                if matches!(self.page, Page::Proxies | Page::ApplicationProxy) {
                     return self.dispatch(Action::Refresh);
                 }
             }
@@ -4105,7 +4270,7 @@ impl App {
                     // current page's data, including when an older poll finishes.
                     if snapshot.running
                         && self.visible
-                        && self.page == Page::Proxies
+                        && matches!(self.page, Page::Proxies | Page::ApplicationProxy)
                         && reply.scope != Scope::Proxies
                     {
                         snapshot.proxies = std::mem::take(&mut self.snapshot.proxies);
@@ -4694,7 +4859,7 @@ impl App {
     /// queued work; a scheduled background run yields to the user's request.
     fn admit_manual_delay(&mut self, group: bool) -> bool {
         let full = if group {
-            self.testing_groups.len() >= MAX_GROUP_DELAYS
+            self.testing_groups.len() + self.testing_target_batches.len() >= MAX_GROUP_DELAYS
         } else {
             self.testing_nodes.len() >= MAX_NODE_DELAYS
         };
@@ -4723,10 +4888,14 @@ impl App {
         for (_, handle) in std::mem::take(&mut self.delay_aborters) {
             handle.abort();
         }
+        for (_, handle) in std::mem::take(&mut self.target_batch_aborters) {
+            handle.abort();
+        }
         for (_, handle) in std::mem::take(&mut self.node_delay_aborters) {
             handle.abort();
         }
         self.testing_groups.clear();
+        self.testing_target_batches.clear();
         self.testing_nodes.clear();
         self.node_delays.clear();
         self.proxy_order.get_mut().clear();
@@ -4840,6 +5009,10 @@ impl App {
         self.testing_nodes.contains(name)
             || self
                 .testing_groups
+                .values()
+                .any(|nodes| nodes.contains(name))
+            || self
+                .testing_target_batches
                 .values()
                 .any(|nodes| nodes.contains(name))
     }

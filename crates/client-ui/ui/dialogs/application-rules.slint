@@ -5,6 +5,10 @@ import { TargetSelect } from "../components/desktop-target-select.slint";
 
 export component ApplicationRulesEditor inherits VerticalLayout {
     spacing: Theme.page-gap;
+    property <bool> can-test-nodes: UiData.running && !UiData.working && !UiData.protection-pending && !UiData.exiting;
+    delay-measure := Label { visible: false; font-size: 11.5px * Theme.text-scale; text: "9999 ms"; }
+    untested-measure := Label { visible: false; font-size: 11.5px * Theme.text-scale; text: @tr("未测速"); }
+    property <length> delay-width: max(54px * Theme.text-scale, max(delay-measure.preferred-width, untested-measure.preferred-width) + 10px);
     HorizontalLayout {
         cross-axis-alignment: center; spacing: Theme.content-gap;
         Caption { text: @tr("订阅"); }
@@ -54,7 +58,26 @@ export component ApplicationRulesEditor inherits VerticalLayout {
                     groups: UiData.application-rules-target-groups;
                     options: UiData.application-rules-targets;
                     value: UiData.application-rules-default-target-label;
+                    can-test: root.can-test-nodes;
+                    test-target(name) => { UiActions.dispatch(Intent.node-delay, name, ""); }
+                    test-category(key) => { UiActions.dispatch(Intent.application-rules-test-nodes, key, ""); }
                     selected(target, value) => { UiActions.dispatch(Intent.application-rules-default-target, UiData.application-rules-target-context + ":" + target, ""); }
+                }
+                if UiData.application-rules-default-target-testable: ActionButton {
+                    geometry-key: "desktop-application-rules-default-delay";
+                    modal-control: true;
+                    text: UiData.application-rules-default-target-delay;
+                    width: root.delay-width;
+                    dense: true;
+                    compact: true;
+                    quiet: true;
+                    spinner: UiData.application-rules-default-target-testing;
+                    text-color: Theme.tone-color(UiData.application-rules-default-target-delay-tone);
+                    enabled: root.can-test-nodes && !UiData.application-rules-default-target-testing;
+                    accessible-label: UiData.application-rules-default-target-testing
+                        ? @tr("正在测速 {}", UiData.application-rules-default-target-label)
+                        : @tr("测速 {}，{}", UiData.application-rules-default-target-label, UiData.application-rules-default-target-delay);
+                    clicked => { UiActions.dispatch(Intent.node-delay, UiData.application-rules-default-target-proxy-name, ""); }
                 }
             }
             if UiData.application-rules-default-show-missing: HorizontalLayout {
@@ -150,7 +173,26 @@ export component ApplicationRulesEditor inherits VerticalLayout {
                     groups: UiData.application-rules-target-groups;
                     options: UiData.application-rules-targets;
                     value: rule.target-label;
+                    can-test: root.can-test-nodes;
+                    test-target(name) => { UiActions.dispatch(Intent.node-delay, name, ""); }
+                    test-category(key) => { UiActions.dispatch(Intent.application-rules-test-nodes, key, ""); }
                     selected(target, value) => { UiActions.dispatch(Intent.application-rules-target, rule.path, UiData.application-rules-target-context + ":" + target); }
+                }
+                if rule.target-testable: ActionButton {
+                    geometry-key: "desktop-application-rules-delay:" + index;
+                    modal-control: true;
+                    text: rule.target-delay;
+                    width: root.delay-width;
+                    dense: true;
+                    compact: true;
+                    quiet: true;
+                    spinner: rule.target-testing;
+                    text-color: Theme.tone-color(rule.target-delay-tone);
+                    enabled: root.can-test-nodes && !rule.target-testing;
+                    accessible-label: rule.target-testing
+                        ? @tr("正在测速 {}", rule.target-label)
+                        : @tr("测速 {}，{}", rule.target-label, rule.target-delay);
+                    clicked => { UiActions.dispatch(Intent.node-delay, rule.target-proxy-name, ""); }
                 }
                 ActionButton {
                     geometry-key: "desktop-application-rules-remove:" + index;

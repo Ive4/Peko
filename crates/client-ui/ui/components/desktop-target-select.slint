@@ -3,7 +3,7 @@ import { Theme } from "../theme/palette.slint";
 import { ControlAccess } from "control-access.slint";
 import { GeometryTarget, UiGeometry } from "geometry.slint";
 import { TargetCategoryItem, TargetOptionItem } from "../models.slint";
-import { PageScroll, Label, Caption, Badge, Chevron } from "controls.slint";
+import { PageScroll, Label, Caption, Badge, Chevron, ActionButton } from "controls.slint";
 
 export component TargetSelect inherits Rectangle {
     in property <string> geometry-key: "target-select:" + root.value;
@@ -23,12 +23,22 @@ export component TargetSelect inherits Rectangle {
     in property <string> value;
     in property <length> minimum-popup-width: 540px * Theme.text-scale;
     in property <length> popup-max-height: 360px;
+    in property <bool> can-test: false;
     callback selected(int, string);
+    callback test-target(string);
+    callback test-category(string);
+
+    delay-measure := Label { visible: false; font-size: 11.5px * Theme.text-scale; text: "9999 ms"; }
+    untested-measure := Label { visible: false; font-size: 11.5px * Theme.text-scale; text: @tr("未测速"); }
+    property <length> delay-width: max(54px * Theme.text-scale, max(delay-measure.preferred-width, untested-measure.preferred-width) + 10px);
 
     property <string> opened-context;
     property <int> active-category-index: 0;
     property <int> clamped-category: root.groups.length > 0 ? clamp(root.active-category-index, 0, root.groups.length - 1) : 0;
+    property <string> active-category-key: root.groups.length > 0 ? root.groups[root.clamped-category].key : "";
     property <string> active-category-label: root.groups.length > 0 ? root.groups[root.clamped-category].label : "";
+    property <bool> active-category-testable: root.groups.length > 0 ? root.groups[root.clamped-category].testable : false;
+    property <bool> active-category-testing: root.groups.length > 0 ? root.groups[root.clamped-category].testing : false;
     property <[TargetOptionItem]> active-items: root.groups.length > 0 ? root.groups[root.clamped-category].items : [];
     property <bool> has-choices: root.groups.length > 0 || root.options.length > 0;
     property <bool> error-active: ControlAccess.notice-blocked();
@@ -227,12 +237,13 @@ export component TargetSelect inherits Rectangle {
                     spacing: 0px;
 
                     Rectangle {
-                        height: 30px;
+                        height: max(32px, cat-header-row.preferred-height + 4px);
                         vertical-stretch: 0;
                         background: Theme.inset.with-alpha(0.45);
-                        HorizontalLayout {
+                        cat-header-row := HorizontalLayout {
                             padding-left: 12px;
-                            padding-right: 12px;
+                            padding-right: 8px;
+                            spacing: 6px;
                             cross-axis-alignment: center;
                             Caption {
                                 horizontal-stretch: 1;
@@ -242,6 +253,17 @@ export component TargetSelect inherits Rectangle {
                                 color: Theme.secondary;
                                 overflow: elide;
                                 wrap: no-wrap;
+                            }
+                            if root.can-test && root.active-category-testable: ActionButton {
+                                geometry-key: "category-test:" + root.geometry-key + "/" + root.active-category-key;
+                                text: root.active-category-testing ? @tr("测速中…") : @tr("测速");
+                                dense: true;
+                                compact: true;
+                                quiet: true;
+                                modal-control: root.modal-control;
+                                busy: root.active-category-testing;
+                                enabled: root.can-test && !root.active-category-testing;
+                                clicked => { root.test-category(root.active-category-key); }
                             }
                         }
                     }
@@ -277,6 +299,17 @@ export component TargetSelect inherits Rectangle {
                                 border-width: 1px;
                                 border-color: item-card.is-selected ? Theme.accent.with-alpha(0.35) : transparent;
 
+                                opt-area := TouchArea {
+                                    enabled: root.enabled;
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        if root.opened-context == root.popup-context {
+                                            root.selected(item.index, item.full-label);
+                                        }
+                                        popup.close();
+                                    }
+                                }
+
                                 item-row := HorizontalLayout {
                                     padding-left: 10px;
                                     padding-right: 10px;
@@ -300,16 +333,19 @@ export component TargetSelect inherits Rectangle {
                                         compact: true;
                                         width-limit: 96px;
                                     }
-                                }
-
-                                opt-area := TouchArea {
-                                    enabled: root.enabled;
-                                    mouse-cursor: pointer;
-                                    clicked => {
-                                        if root.opened-context == root.popup-context {
-                                            root.selected(item.index, item.full-label);
-                                        }
-                                        popup.close();
+                                    if root.can-test && item.testable: ActionButton {
+                                        geometry-key: "option-delay:" + root.geometry-key + "/" + item.index;
+                                        text: item.delay;
+                                        width: root.delay-width;
+                                        dense: true;
+                                        compact: true;
+                                        quiet: true;
+                                        modal-control: root.modal-control;
+                                        spinner: item.testing;
+                                        text-color: Theme.tone-color(item.delay-tone);
+                                        enabled: root.can-test && !item.testing;
+                                        accessible-label: item.testing ? @tr("正在测速 {}", item.label) : @tr("测速 {}，{}", item.label, item.delay);
+                                        clicked => { root.test-target(item.proxy-name); }
                                     }
                                 }
                             }

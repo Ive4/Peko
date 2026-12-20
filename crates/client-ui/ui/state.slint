@@ -58,6 +58,7 @@ export enum Intent {
     application-rules-group-route-mode, application-rules-custom-rule-kind,
     application-rules-custom-rule-value, application-rules-custom-rule-target,
     application-rules-custom-rule-add, application-rules-custom-rule-remove,
+    application-rules-test-nodes,
     connection-route-app, proxy-sub-filter,
     application-capture-open, application-capture-mode, application-capture-search,
     application-capture-pick, application-capture-remove, application-capture-revert,
@@ -239,6 +240,13 @@ export global UiData {
     in-out property <int> application-rules-default-target-category: -1;
     in-out property <bool> application-rules-default-reject-missing: true;
     in-out property <bool> application-rules-default-show-missing;
+    in-out property <bool> application-rules-can-test;
+    in-out property <bool> application-rules-testing;
+    in-out property <string> application-rules-default-target-proxy-name;
+    in-out property <string> application-rules-default-target-delay;
+    in-out property <int> application-rules-default-target-delay-tone: 4;
+    in-out property <bool> application-rules-default-target-testing;
+    in-out property <bool> application-rules-default-target-testable;
     in-out property <string> application-rules-profile;
     in-out property <string> application-rules-profile-label;
     in-out property <string> application-rules-query;

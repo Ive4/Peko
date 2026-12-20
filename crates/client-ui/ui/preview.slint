@@ -357,16 +357,23 @@ export component Preview inherits AppWindow {
         UiData.application-rules-profile-options = ["全局（所有订阅共用）", "我的订阅", "备用订阅"];
         UiData.application-rules-targets = ["跟随规则与默认出站", "DIRECT（直连）", "REJECT（拦截）", "策略组：Proxy", "策略组：AI 工具"];
         UiData.application-rules-target-groups = [
-            {key: "builtin", label: "常用策略", count: "3", items: [
-                {index: 0, label: "跟随规则与默认出站", badge: "", full-label: "跟随规则与默认出站"},
-                {index: 1, label: "DIRECT（直连）", badge: "", full-label: "DIRECT（直连）"},
-                {index: 2, label: "REJECT（拦截）", badge: "", full-label: "REJECT（拦截）"},
+            {key: "builtin", label: "常用策略", count: "3", testable: false, testing: false, items: [
+                {index: 0, label: "跟随规则与默认出站", badge: "", full-label: "跟随规则与默认出站", proxy-name: "", delay: "", delay-tone: 4, testing: false, testable: false},
+                {index: 1, label: "DIRECT（直连）", badge: "", full-label: "DIRECT（直连）", proxy-name: "", delay: "", delay-tone: 4, testing: false, testable: false},
+                {index: 2, label: "REJECT（拦截）", badge: "", full-label: "REJECT（拦截）", proxy-name: "", delay: "", delay-tone: 4, testing: false, testable: false},
             ]},
-            {key: "current", label: "当前订阅 · 我的订阅", count: "2", items: [
-                {index: 3, label: "Proxy", badge: "策略组", full-label: "策略组：Proxy"},
-                {index: 4, label: "AI 工具", badge: "策略组", full-label: "策略组：AI 工具"},
+            {key: "current", label: "当前订阅 · 我的订阅", count: "2", testable: true, testing: false, items: [
+                {index: 3, label: "Proxy", badge: "策略组", full-label: "策略组：Proxy", proxy-name: "Proxy", delay: "32 ms", delay-tone: 1, testing: false, testable: true},
+                {index: 4, label: "AI 工具", badge: "策略组", full-label: "策略组：AI 工具", proxy-name: "AI 工具", delay: "185 ms", delay-tone: 2, testing: false, testable: true},
             ]},
         ];
+        UiData.application-rules-can-test = true;
+        UiData.application-rules-testing = false;
+        UiData.application-rules-default-target-proxy-name = "";
+        UiData.application-rules-default-target-delay = "";
+        UiData.application-rules-default-target-delay-tone = 4;
+        UiData.application-rules-default-target-testing = false;
+        UiData.application-rules-default-target-testable = false;
         UiData.application-rules-target-context = "preview";
         UiData.application-rules-default-target-label = "跟随规则与默认出站";
         UiData.application-rules-default-target-index = 0;
@@ -396,9 +403,9 @@ export component Preview inherits AppWindow {
             {name: "Obsidian.exe", path: "C:\\Users\\Demo\\AppData\\Local\\Programs\\Obsidian\\Obsidian.exe", suggested-dir: "C:\\Users\\Demo\\AppData\\Local\\Programs\\Obsidian", added: false}
         ];
         UiData.application-rules-rows = [
-            {path: "C:\\Users\\Demo\\AppData\\Local\\Discord\\app-1.0.9163\\Discord.exe", name: "Discord.exe", match-scope: "C:\\Users\\Demo\\AppData\\Local\\Discord\\**\\Discord.exe", match-mode: 1, match-mode-label: "目录内同名", match-directory: "C:\\Users\\Demo\\AppData\\Local\\Discord", can-parent-dir: true, can-reset-dir: false, target-label: "策略组：Proxy", reject-missing: true, group-id: "g1", group-name: "AI 工具", target-missing: false, passthrough: false, show-missing: true, target-index: 3, target-category: 1, route-mode: 1, route-mode-label: "强制出口", show-route-mode: true, custom-rule-count: 1, custom-rules: [{index: 0, kind: "DOMAIN", value: "gateway.discord.gg", target-label: "DIRECT（直连）", target-missing: false}]},
-            {path: "C:\\Program Files\\Microsoft VS Code\\Code.exe", name: "Code.exe", match-scope: "C:\\Program Files\\Microsoft VS Code\\Code.exe", match-mode: 0, match-mode-label: "精确路径", match-directory: "", can-parent-dir: false, can-reset-dir: false, target-label: "策略组：AI 工具", reject-missing: false, group-id: "g1", group-name: "AI 工具", target-missing: false, passthrough: true, show-missing: true, target-index: 4, target-category: 1, route-mode: 0, route-mode-label: "遵循规则（推荐）", show-route-mode: true, custom-rule-count: 0, custom-rules: []},
-            {path: "C:\\Games\\Launcher\\GameClient.exe", name: "GameClient.exe", match-scope: "仅按进程名：GameClient.exe", match-mode: 2, match-mode-label: "仅进程名", match-directory: "", can-parent-dir: false, can-reset-dir: false, target-label: "DIRECT（直连）", reject-missing: true, group-id: "", group-name: "", target-missing: false, passthrough: false, show-missing: false, target-index: 1, target-category: 0, route-mode: 0, route-mode-label: "遵循规则（推荐）", show-route-mode: false, custom-rule-count: 0, custom-rules: []}
+            {path: "C:\\Users\\Demo\\AppData\\Local\\Discord\\app-1.0.9163\\Discord.exe", name: "Discord.exe", match-scope: "C:\\Users\\Demo\\AppData\\Local\\Discord\\**\\Discord.exe", match-mode: 1, match-mode-label: "目录内同名", match-directory: "C:\\Users\\Demo\\AppData\\Local\\Discord", can-parent-dir: true, can-reset-dir: false, target-label: "策略组：Proxy", reject-missing: true, group-id: "g1", group-name: "AI 工具", target-missing: false, passthrough: false, show-missing: true, target-index: 3, target-category: 1, route-mode: 1, route-mode-label: "强制出口", show-route-mode: true, custom-rule-count: 1, custom-rules: [{index: 0, kind: "DOMAIN", value: "gateway.discord.gg", target-label: "DIRECT（直连）", target-missing: false, target-proxy-name: "", target-delay: "", target-delay-tone: 4, target-testing: false, target-testable: false}], target-proxy-name: "Proxy", target-delay: "32 ms", target-delay-tone: 1, target-testing: false, target-testable: true},
+            {path: "C:\\Program Files\\Microsoft VS Code\\Code.exe", name: "Code.exe", match-scope: "C:\\Program Files\\Microsoft VS Code\\Code.exe", match-mode: 0, match-mode-label: "精确路径", match-directory: "", can-parent-dir: false, can-reset-dir: false, target-label: "策略组：AI 工具", reject-missing: false, group-id: "g1", group-name: "AI 工具", target-missing: false, passthrough: true, show-missing: true, target-index: 4, target-category: 1, route-mode: 0, route-mode-label: "遵循规则（推荐）", show-route-mode: true, custom-rule-count: 0, custom-rules: [], target-proxy-name: "AI 工具", target-delay: "未测速", target-delay-tone: 4, target-testing: false, target-testable: true},
+            {path: "C:\\Games\\Launcher\\GameClient.exe", name: "GameClient.exe", match-scope: "仅按进程名：GameClient.exe", match-mode: 2, match-mode-label: "仅进程名", match-directory: "", can-parent-dir: false, can-reset-dir: false, target-label: "DIRECT（直连）", reject-missing: true, group-id: "", group-name: "", target-missing: false, passthrough: false, show-missing: false, target-index: 1, target-category: 0, route-mode: 0, route-mode-label: "遵循规则（推荐）", show-route-mode: false, custom-rule-count: 0, custom-rules: [], target-proxy-name: "", target-delay: "", target-delay-tone: 4, target-testing: false, target-testable: false}
         ];
         UiData.traffic-enabled = true;
         UiData.traffic-record-hosts = true;
@@ -461,14 +468,14 @@ export component Preview inherits AppWindow {
         UiData.traffic-detail-rule-context = "1";
         UiData.traffic-detail-rule-targets = ["跟随订阅规则", "直连 (DIRECT)", "拦截 (REJECT)", "策略组: AI 分组", "策略组: Proxy"];
         UiData.traffic-detail-rule-target-groups = [
-            {key: "builtin", label: "常用策略", count: "3", items: [
-                {index: 0, label: "跟随订阅规则", badge: "", full-label: "跟随订阅规则"},
-                {index: 1, label: "直连 (DIRECT)", badge: "", full-label: "直连 (DIRECT)"},
-                {index: 2, label: "拦截 (REJECT)", badge: "", full-label: "拦截 (REJECT)"},
+            {key: "builtin", label: "常用策略", count: "3", testable: false, testing: false, items: [
+                {index: 0, label: "跟随订阅规则", badge: "", full-label: "跟随订阅规则", proxy-name: "", delay: "", delay-tone: 4, testing: false, testable: false},
+                {index: 1, label: "直连 (DIRECT)", badge: "", full-label: "直连 (DIRECT)", proxy-name: "", delay: "", delay-tone: 4, testing: false, testable: false},
+                {index: 2, label: "拦截 (REJECT)", badge: "", full-label: "拦截 (REJECT)", proxy-name: "", delay: "", delay-tone: 4, testing: false, testable: false},
             ]},
-            {key: "current", label: "当前订阅 · 主力订阅", count: "2", items: [
-                {index: 3, label: "AI 分组", badge: "策略组", full-label: "策略组: AI 分组"},
-                {index: 4, label: "Proxy", badge: "策略组", full-label: "策略组: Proxy"},
+            {key: "current", label: "当前订阅 · 主力订阅", count: "2", testable: false, testing: false, items: [
+                {index: 3, label: "AI 分组", badge: "策略组", full-label: "策略组: AI 分组", proxy-name: "", delay: "", delay-tone: 4, testing: false, testable: false},
+                {index: 4, label: "Proxy", badge: "策略组", full-label: "策略组: Proxy", proxy-name: "", delay: "", delay-tone: 4, testing: false, testable: false},
             ]},
         ];
         UiData.traffic-detail-rule-selected-index = 3;

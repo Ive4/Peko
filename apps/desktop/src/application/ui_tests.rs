@@ -13149,3 +13149,411 @@ fn application_rules_and_traffic_hints_reflect_loopback_ingress_support() {
             .contains("统一纳入应用分流")
     );
 }
+
+#[test]
+fn application_rules_delay_resolution_shared_cache_and_guards() {
+    use peko::control::DesktopApplicationRulesStatus as Status;
+    use peko_client_core::{
+        application_rules::{Target, TargetKind},
+        desktop_application_rules::{AppCustomRule, GLOBAL_PROFILE_ID, Rule},
+    };
+    use sha2::{Digest, Sha256};
+
+    let data = peko_desktop_protocol::UiData::default();
+    let mut models = peko_desktop_protocol::models::ViewModels::default();
+    models.attach(&data);
+
+    let mut app = fixture(Page::ApplicationProxy);
+    let mut main_profile = profile("main");
+    main_profile.name = "Main".into();
+    let mut sec_profile = profile("sec");
+    sec_profile.name = "Secondary".into();
+    app.profiles = vec![main_profile, sec_profile];
+    app.settings.active_profile = Some("main".into());
+    app.snapshot.running = true;
+    app.snapshot.tun = true;
+    app.snapshot.mode = "rule".into();
+
+    let sec_hash = peko_client_core::file_hash::hex(Sha256::digest(b"sec"));
+    let sec_node = format!("peko-sub-{}-SecNode", &sec_hash[..8]);
+    let sec_dup = format!("peko-sub-{}-1-SecDup", &sec_hash[..8]);
+    let sec_rematch = format!("peko-sub-{}-entry", &sec_hash[..8]);
+    app.snapshot.proxies = serde_json::from_value(serde_json::json!({
+        "proxies": {
+            "Proxy": { "type": "Selector", "now": "HK-01", "all": ["HK-01", "DIRECT"] },
+            "HK-01": { "type": "Shadowsocks" },
+            "LB-Pool": { "type": "LoadBalance", "all": ["HK-01"] },
+            sec_node.clone(): { "type": "VMess" },
+            sec_dup.clone(): { "type": "Trojan" },
+            sec_rematch.clone(): { "type": "Rematch" },
+            "DIRECT": { "type": "Direct" },
+            "REJECT": { "type": "Reject" }
+        }
+    }))
+    .unwrap();
+    app.node_delays.insert("Proxy".into(), 42);
+    app.node_delays.insert("HK-01".into(), 18);
+    app.node_delays.insert("LB-Pool".into(), 65);
+    app.node_delays.insert(sec_node.clone(), 120);
+
+    // Page::ApplicationProxy keeps proxies across retain_scope; Settings discards them.
+    assert_eq!(Page::ApplicationProxy.scope(), Scope::Proxies);
+    app.snapshot.retain_scope(Page::ApplicationProxy.scope());
+    assert!(app.snapshot.proxies.proxies.contains_key("HK-01"));
+    let saved_proxies = app.snapshot.proxies.clone();
+    app.snapshot.retain_scope(Page::Settings.scope());
+    assert!(app.snapshot.proxies.proxies.is_empty());
+    app.snapshot.proxies = saved_proxies;
+
+    // Build global scope document covering active, LB, synthesized secondary, missing secondary, and non-testable targets.
+    let target_active_group = Target {
+        kind: TargetKind::Group,
+        profile_id: String::new(),
+        name: "Proxy".into(),
+    };
+    let target_active_node = Target {
+        kind: TargetKind::Node,
+        profile_id: "main".into(),
+        name: "HK-01".into(),
+    };
+    let target_lb = Target {
+        kind: TargetKind::LoadBalanceGroup,
+        profile_id: String::new(),
+        name: "LB-Pool".into(),
+    };
+    let target_sec_node = Target {
+        kind: TargetKind::Node,
+        profile_id: "sec".into(),
+        name: "SecNode".into(),
+    };
+    let target_sec_dup = Target {
+        kind: TargetKind::Node,
+        profile_id: "sec".into(),
+        name: "SecDup".into(),
+    };
+    let target_sec_missing = Target {
+        kind: TargetKind::Node,
+        profile_id: "sec".into(),
+        name: "MissingSec".into(),
+    };
+    let target_sec_profile = Target {
+        kind: TargetKind::Profile,
+        profile_id: "sec".into(),
+        name: "Secondary".into(),
+    };
+    let target_follow = Target {
+        kind: TargetKind::Follow,
+        ..Default::default()
+    };
+    let target_direct = Target {
+        kind: TargetKind::Direct,
+        ..Default::default()
+    };
+    let target_reject = Target {
+        kind: TargetKind::Reject,
+        ..Default::default()
+    };
+
+    let mut rule_active = Rule::exact(r"C:\Fixture\a.exe", target_active_node.clone(), true);
+    rule_active.custom_rules.push(AppCustomRule {
+        kind: "DOMAIN".into(),
+        value: "sec.example".into(),
+        target: target_sec_node.clone(),
+    });
+    let rule_lb = Rule::exact(r"C:\Fixture\b.exe", target_lb.clone(), true);
+    let rule_sec_missing = Rule::exact(r"C:\Fixture\c.exe", target_sec_missing.clone(), true);
+    let rule_sec_dup = Rule::exact(r"C:\Fixture\d.exe", target_sec_dup.clone(), true);
+    let rule_profile = Rule::exact(r"C:\Fixture\e.exe", target_sec_profile.clone(), true);
+    let mut doc = desktop_application_document(Status::Applied);
+    doc.profile = GLOBAL_PROFILE_ID.into();
+    doc.default_target = target_active_group.clone();
+    doc.targets = vec![
+        target_follow.clone(),
+        target_direct.clone(),
+        target_reject.clone(),
+        target_lb.clone(),
+        target_active_group.clone(),
+        target_active_node.clone(),
+        target_sec_profile.clone(),
+        target_sec_node.clone(),
+        target_sec_dup.clone(),
+        target_sec_missing.clone(),
+    ];
+    doc.rules = vec![
+        rule_active,
+        rule_lb,
+        rule_sec_missing,
+        rule_sec_dup,
+        rule_profile,
+    ];
+
+    let _ = app.open_application_rules(GLOBAL_PROFILE_ID.into());
+    let _ = app.update(Message::ApplicationRulesLoaded(1, Ok(Some(doc))));
+    app.present(&data, &mut models);
+
+    assert!(data.get_application_rules_can_test());
+    assert!(!data.get_application_rules_testing());
+    assert!(data.get_application_rules_default_target_testable());
+    assert_eq!(
+        data.get_application_rules_default_target_proxy_name(),
+        "Proxy"
+    );
+    assert_eq!(data.get_application_rules_default_target_delay(), "42 ms");
+    assert_eq!(data.get_application_rules_default_target_delay_tone(), 1);
+
+    let row0 = data.get_application_rules_rows().row_data(0).unwrap();
+    assert!(row0.target_testable);
+    assert_eq!(row0.target_proxy_name, "HK-01");
+    assert_eq!(row0.target_delay, "18 ms");
+    let cr0 = row0.custom_rules.row_data(0).unwrap();
+    assert!(cr0.target_testable);
+    assert_eq!(cr0.target_proxy_name, sec_node);
+    assert_eq!(cr0.target_delay, "120 ms");
+
+    let row1 = data.get_application_rules_rows().row_data(1).unwrap();
+    assert!(row1.target_testable);
+    assert_eq!(row1.target_proxy_name, "LB-Pool");
+    assert_eq!(row1.target_delay, "65 ms");
+
+    let row2 = data.get_application_rules_rows().row_data(2).unwrap();
+    assert!(!row2.target_testable);
+    let row3 = data.get_application_rules_rows().row_data(3).unwrap();
+    assert!(row3.target_testable);
+    assert_eq!(row3.target_proxy_name, sec_dup);
+    let row4 = data.get_application_rules_rows().row_data(4).unwrap();
+    assert!(!row4.target_testable);
+
+    assert_eq!(
+        app.friendly_proxy_display_name(&sec_node, Language::SimplifiedChinese),
+        "[Secondary] SecNode"
+    );
+    assert_eq!(
+        app.friendly_proxy_display_name(&sec_dup, Language::SimplifiedChinese),
+        "[Secondary] SecDup"
+    );
+
+    // Non-testable built-in targets.
+    assert_eq!(
+        app.resolve_runtime_proxy_name(&target_follow, GLOBAL_PROFILE_ID),
+        None
+    );
+    assert_eq!(
+        app.resolve_runtime_proxy_name(&target_direct, GLOBAL_PROFILE_ID),
+        None
+    );
+    assert_eq!(
+        app.resolve_runtime_proxy_name(&target_reject, GLOBAL_PROFILE_ID),
+        None
+    );
+
+    // Inactive subscription scope must NOT collide with active subscription's Proxy or LB-Pool.
+    assert_eq!(
+        app.resolve_runtime_proxy_name(&target_active_group, "sec"),
+        None
+    );
+    assert_eq!(app.resolve_runtime_proxy_name(&target_lb, "sec"), None);
+
+    // Scope collectors deduplicate and match TargetSelect category keys.
+    let (all_names, _) = app.collect_application_rules_delay_targets("all");
+    assert_eq!(
+        all_names,
+        vec![
+            "LB-Pool".to_owned(),
+            "Proxy".to_owned(),
+            "HK-01".to_owned(),
+            sec_node.clone(),
+            sec_dup.clone(),
+        ]
+    );
+    assert_eq!(
+        app.collect_application_rules_delay_targets("lb").0,
+        vec!["LB-Pool".to_owned()]
+    );
+    assert_eq!(
+        app.collect_application_rules_delay_targets("current").0,
+        vec!["Proxy".to_owned(), "HK-01".to_owned()]
+    );
+    assert_eq!(
+        app.collect_application_rules_delay_targets("sub:sec").0,
+        vec![sec_node, sec_dup]
+    );
+    assert!(
+        app.collect_application_rules_delay_targets("unknown")
+            .0
+            .is_empty()
+    );
+
+    // Stopped core must never mark targets testable even if snapshot.proxies is stale.
+    app.snapshot.running = false;
+    assert_eq!(
+        app.resolve_runtime_proxy_name(&target_active_group, GLOBAL_PROFILE_ID),
+        None
+    );
+    assert_eq!(
+        app.resolve_runtime_proxy_name(&target_lb, GLOBAL_PROFILE_ID),
+        None
+    );
+    assert_eq!(
+        app.resolve_runtime_proxy_name(&target_sec_node, GLOBAL_PROFILE_ID),
+        None
+    );
+    app.snapshot.running = true;
+}
+
+#[test]
+fn application_rules_batch_delay_lifecycle_and_protection_guards() {
+    use peko::control::DesktopApplicationRulesStatus as Status;
+    use peko_client_core::{
+        application_rules::{Target, TargetKind},
+        desktop_application_rules::GLOBAL_PROFILE_ID,
+        protection::{Previous, Protection},
+    };
+
+    let data = peko_desktop_protocol::UiData::default();
+    let mut models = peko_desktop_protocol::models::ViewModels::default();
+    models.attach(&data);
+
+    let mut app = fixture(Page::ApplicationProxy);
+    app.settings.active_profile = Some("main".into());
+    app.snapshot.running = true;
+    app.snapshot.proxies = serde_json::from_value(serde_json::json!({
+        "proxies": {
+            "Proxy": { "type": "Selector", "now": "HK-01", "all": ["HK-01"] },
+            "HK-01": { "type": "Shadowsocks" }
+        }
+    }))
+    .unwrap();
+    let mut doc = desktop_application_document(Status::Applied);
+    doc.profile = GLOBAL_PROFILE_ID.into();
+    doc.targets = vec![
+        Target {
+            kind: TargetKind::Follow,
+            ..Default::default()
+        },
+        Target {
+            kind: TargetKind::Group,
+            profile_id: "main".into(),
+            name: "Proxy".into(),
+        },
+        Target {
+            kind: TargetKind::Node,
+            profile_id: "main".into(),
+            name: "HK-01".into(),
+        },
+    ];
+    let _ = app.open_application_rules(GLOBAL_PROFILE_ID.into());
+    let _ = app.update(Message::ApplicationRulesLoaded(1, Ok(Some(doc))));
+
+    // Intent::ApplicationRulesTestNodes stays allowed during Claude protection,
+    // and rejects empty-target notices cleanly without error.
+    app.settings.claude_protection = Some(Arc::new(Protection::new(
+        "fixture".into(),
+        "node".into(),
+        Previous {
+            mode: "rule".into(),
+            proxy_mode: ProxyMode::Off,
+            selectors: vec![],
+        },
+    )));
+    let _ = app.ui_intent(Intent::ApplicationRulesTestNodes, "lb", "");
+    assert_eq!(app.notice, "当前没有可测速的节点");
+    assert!(!app.notice_error);
+
+    // Guards: refused while stopped, working, protection_pending, or exiting.
+    app.notice.clear();
+    app.snapshot.running = false;
+    let _ = app.ui_intent(Intent::ApplicationRulesTestNodes, "lb", "");
+    assert!(app.notice.is_empty());
+    app.snapshot.running = true;
+    app.working = true;
+    let _ = app.ui_intent(Intent::ApplicationRulesTestNodes, "lb", "");
+    assert!(app.notice.is_empty());
+    app.working = false;
+    app.claude.protection_pending = Some(true);
+    let _ = app.ui_intent(Intent::ApplicationRulesTestNodes, "lb", "");
+    assert!(app.notice.is_empty());
+    app.claude.protection_pending = None;
+    app.exiting = true;
+    let _ = app.ui_intent(Intent::ApplicationRulesTestNodes, "lb", "");
+    assert!(app.notice.is_empty());
+    app.exiting = false;
+    app.settings.claude_protection = None;
+
+    // Simulate active batch streaming, stale generation filtering, and zero-reachable completion
+    // (must NOT trigger recover_unreachable).
+    let generation = app.delay_generation;
+    let (handle, _reg) = AbortHandle::new_pair();
+    app.target_batch_aborters
+        .insert("app-rules:all".into(), handle);
+    app.testing_target_batches.insert(
+        "app-rules:all".into(),
+        ["Proxy".to_owned(), "HK-01".to_owned()]
+            .into_iter()
+            .collect(),
+    );
+    assert!(app.is_node_testing_direct("HK-01"));
+    app.present(&data, &mut models);
+    assert!(data.get_application_rules_testing());
+    let current_cat = data
+        .get_application_rules_target_groups()
+        .row_data(1)
+        .unwrap();
+    assert!(current_cat.testable);
+    assert!(current_cat.testing);
+
+    // Stale generation progress is ignored.
+    let _ = app.update(Message::ApplicationRulesDelayProgress(
+        generation.wrapping_add(1),
+        "app-rules:all".into(),
+        "HK-01".into(),
+        12,
+    ));
+    assert!(!app.node_delays.contains_key("HK-01"));
+
+    // Matching generation streams result into shared cache.
+    let _ = app.update(Message::ApplicationRulesDelayProgress(
+        generation,
+        "app-rules:all".into(),
+        "HK-01".into(),
+        0,
+    ));
+    assert_eq!(app.node_delays.get("HK-01"), Some(&0));
+
+    // All-zero completion updates delays, shows non-error summary, does not start recovery.
+    let _ = app.update(Message::ApplicationRulesDelayDone(
+        generation,
+        "app-rules:all".into(),
+        "应用代理节点".into(),
+        Ok(BTreeMap::from([("Proxy".into(), 0), ("HK-01".into(), 0)])),
+    ));
+    assert!(!app.testing_target_batches.contains_key("app-rules:all"));
+    assert!(!app.target_batch_aborters.contains_key("app-rules:all"));
+    assert!(app.recovery_aborter.is_none());
+    assert!(!app.notice_error);
+    assert!(app.notice.contains("0/2"));
+
+    // Error completion sets notice_error = true.
+    let (handle, _reg) = AbortHandle::new_pair();
+    app.target_batch_aborters
+        .insert("app-rules:current".into(), handle);
+    app.testing_target_batches
+        .insert("app-rules:current".into(), BTreeSet::new());
+    let _ = app.update(Message::ApplicationRulesDelayDone(
+        generation,
+        "app-rules:current".into(),
+        "当前订阅".into(),
+        Err("boom".into()),
+    ));
+    assert!(app.notice_error);
+    assert!(app.notice.contains("boom"));
+
+    // Manual delay cancellation clears active batches and aborters.
+    let (handle, _reg) = AbortHandle::new_pair();
+    app.target_batch_aborters
+        .insert("app-rules:all".into(), handle);
+    app.testing_target_batches
+        .insert("app-rules:all".into(), BTreeSet::from(["Proxy".to_owned()]));
+    app.cancel_manual_delay_checks();
+    assert!(app.testing_target_batches.is_empty());
+    assert!(app.target_batch_aborters.is_empty());
+}

@@ -2190,9 +2190,17 @@ impl App {
         };
         let testing =
             self.testing_groups.contains_key(&proxy_name) || self.node_testing(&proxy_name);
-        let delay = self.node_delay(&proxy_name);
-        let delay_label = proxy_order::delay_label_in(delay, testing, lang);
-        let delay_tone = proxy_order::delay_tone(delay, testing) as i32;
+        let delay = if testing {
+            None
+        } else {
+            self.node_delay(&proxy_name)
+        };
+        let delay_label = if testing {
+            String::new()
+        } else {
+            proxy_order::delay_label_in(delay, lang)
+        };
+        let delay_tone = proxy_order::delay_tone(delay);
         TargetDelayState {
             proxy_name,
             delay: delay_label,
@@ -2211,9 +2219,11 @@ impl App {
         };
         let lang = self.presentation_language;
         let scope_profile = editor.profile.as_str();
-        let current_scope_id = (scope_profile != GLOBAL_PROFILE_ID)
-            .then_some(scope_profile)
-            .unwrap_or("");
+        let current_scope_id = if scope_profile != GLOBAL_PROFILE_ID {
+            scope_profile
+        } else {
+            ""
+        };
         let targets = editor
             .document
             .as_ref()

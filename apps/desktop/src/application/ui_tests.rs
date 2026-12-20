@@ -13164,10 +13164,24 @@ fn application_rules_delay_resolution_shared_cache_and_guards() {
     models.attach(&data);
 
     let mut app = fixture(Page::ApplicationProxy);
-    let mut main_profile = profile("main");
-    main_profile.name = "Main".into();
-    let mut sec_profile = profile("sec");
-    sec_profile.name = "Secondary".into();
+    let main_profile = Profile {
+        id: "main".into(),
+        name: "Main".into(),
+        source: "https://example.invalid/main.yaml".into(),
+        updated: 1_700_000_000,
+        usage: None,
+        builtin: false,
+        age_secret_key: None,
+    };
+    let sec_profile = Profile {
+        id: "sec".into(),
+        name: "Secondary".into(),
+        source: "https://example.invalid/sec.yaml".into(),
+        updated: 1_700_000_000,
+        usage: None,
+        builtin: false,
+        age_secret_key: None,
+    };
     app.profiles = vec![main_profile, sec_profile];
     app.settings.active_profile = Some("main".into());
     app.snapshot.running = true;
@@ -13210,36 +13224,43 @@ fn application_rules_delay_resolution_shared_cache_and_guards() {
         kind: TargetKind::Group,
         profile_id: String::new(),
         name: "Proxy".into(),
+        ..Default::default()
     };
     let target_active_node = Target {
         kind: TargetKind::Node,
         profile_id: "main".into(),
         name: "HK-01".into(),
+        ..Default::default()
     };
     let target_lb = Target {
         kind: TargetKind::LoadBalanceGroup,
         profile_id: String::new(),
         name: "LB-Pool".into(),
+        ..Default::default()
     };
     let target_sec_node = Target {
         kind: TargetKind::Node,
         profile_id: "sec".into(),
         name: "SecNode".into(),
+        ..Default::default()
     };
     let target_sec_dup = Target {
         kind: TargetKind::Node,
         profile_id: "sec".into(),
         name: "SecDup".into(),
+        ..Default::default()
     };
     let target_sec_missing = Target {
         kind: TargetKind::Node,
         profile_id: "sec".into(),
         name: "MissingSec".into(),
+        ..Default::default()
     };
     let target_sec_profile = Target {
         kind: TargetKind::Profile,
         profile_id: "sec".into(),
         name: "Secondary".into(),
+        ..Default::default()
     };
     let target_follow = Target {
         kind: TargetKind::Follow,
@@ -13259,6 +13280,7 @@ fn application_rules_delay_resolution_shared_cache_and_guards() {
         kind: "DOMAIN".into(),
         value: "sec.example".into(),
         target: target_sec_node.clone(),
+        reject_missing: false,
     });
     let rule_lb = Rule::exact(r"C:\Fixture\b.exe", target_lb.clone(), true);
     let rule_sec_missing = Rule::exact(r"C:\Fixture\c.exe", target_sec_missing.clone(), true);
@@ -13287,7 +13309,10 @@ fn application_rules_delay_resolution_shared_cache_and_guards() {
         rule_profile,
     ];
 
-    let _ = app.open_application_rules(GLOBAL_PROFILE_ID.into());
+    app.settings
+        .desktop_application_rules
+        .insert(GLOBAL_PROFILE_ID.into(), Vec::new().into());
+    let _ = app.open_application_rules_page();
     let _ = app.update(Message::ApplicationRulesLoaded(1, Ok(Some(doc))));
     app.present(&data, &mut models);
 
@@ -13307,7 +13332,7 @@ fn application_rules_delay_resolution_shared_cache_and_guards() {
     assert_eq!(row0.target_delay, "18 ms");
     let cr0 = row0.custom_rules.row_data(0).unwrap();
     assert!(cr0.target_testable);
-    assert_eq!(cr0.target_proxy_name, sec_node);
+    assert_eq!(cr0.target_proxy_name, sec_node.as_str());
     assert_eq!(cr0.target_delay, "120 ms");
 
     let row1 = data.get_application_rules_rows().row_data(1).unwrap();
@@ -13319,7 +13344,7 @@ fn application_rules_delay_resolution_shared_cache_and_guards() {
     assert!(!row2.target_testable);
     let row3 = data.get_application_rules_rows().row_data(3).unwrap();
     assert!(row3.target_testable);
-    assert_eq!(row3.target_proxy_name, sec_dup);
+    assert_eq!(row3.target_proxy_name, sec_dup.as_str());
     let row4 = data.get_application_rules_rows().row_data(4).unwrap();
     assert!(!row4.target_testable);
 
@@ -13369,9 +13394,15 @@ fn application_rules_delay_resolution_shared_cache_and_guards() {
         app.collect_application_rules_delay_targets("lb").0,
         vec!["LB-Pool".to_owned()]
     );
+    // Under GLOBAL_PROFILE_ID, empty profile_id belongs to "current" while explicit "main"
+    // belongs to "sub:main", matching build_target_categories.
     assert_eq!(
         app.collect_application_rules_delay_targets("current").0,
-        vec!["Proxy".to_owned(), "HK-01".to_owned()]
+        vec!["Proxy".to_owned()]
+    );
+    assert_eq!(
+        app.collect_application_rules_delay_targets("sub:main").0,
+        vec!["HK-01".to_owned()]
     );
     assert_eq!(
         app.collect_application_rules_delay_targets("sub:sec").0,
@@ -13434,14 +13465,19 @@ fn application_rules_batch_delay_lifecycle_and_protection_guards() {
             kind: TargetKind::Group,
             profile_id: "main".into(),
             name: "Proxy".into(),
+            ..Default::default()
         },
         Target {
             kind: TargetKind::Node,
             profile_id: "main".into(),
             name: "HK-01".into(),
+            ..Default::default()
         },
     ];
-    let _ = app.open_application_rules(GLOBAL_PROFILE_ID.into());
+    app.settings
+        .desktop_application_rules
+        .insert(GLOBAL_PROFILE_ID.into(), Vec::new().into());
+    let _ = app.open_application_rules_page();
     let _ = app.update(Message::ApplicationRulesLoaded(1, Ok(Some(doc))));
 
     // Intent::ApplicationRulesTestNodes stays allowed during Claude protection,
@@ -13455,28 +13491,38 @@ fn application_rules_batch_delay_lifecycle_and_protection_guards() {
             selectors: vec![],
         },
     )));
+    // Intent::ApplicationRulesTestNodes stays allowed during Claude protection.
+    // Non-error notices are intentionally silent: present_notice clears `error` when
+    // `!notice_visible` without showing a banner or overwriting `notice`.
+    app.error = true;
+    app.notice_visible = false;
     let _ = app.ui_intent(Intent::ApplicationRulesTestNodes, "lb", "");
-    assert_eq!(app.notice, "当前没有可测速的节点");
-    assert!(!app.notice_error);
+    assert!(!app.error);
+    assert!(!app.notice_visible);
 
-    // Guards: refused while stopped, working, protection_pending, or exiting.
-    app.notice.clear();
+    // Guards: refused while stopped, working, protection_pending, or exiting (error stays set).
     app.snapshot.running = false;
+    app.error = true;
+    app.notice_visible = false;
     let _ = app.ui_intent(Intent::ApplicationRulesTestNodes, "lb", "");
-    assert!(app.notice.is_empty());
+    assert!(app.error && !app.notice_visible);
     app.snapshot.running = true;
     app.working = true;
+    app.error = true;
     let _ = app.ui_intent(Intent::ApplicationRulesTestNodes, "lb", "");
-    assert!(app.notice.is_empty());
+    assert!(app.error && !app.notice_visible);
     app.working = false;
     app.claude.protection_pending = Some(true);
+    app.error = true;
     let _ = app.ui_intent(Intent::ApplicationRulesTestNodes, "lb", "");
-    assert!(app.notice.is_empty());
+    assert!(app.error && !app.notice_visible);
     app.claude.protection_pending = None;
     app.exiting = true;
+    app.error = true;
     let _ = app.ui_intent(Intent::ApplicationRulesTestNodes, "lb", "");
-    assert!(app.notice.is_empty());
+    assert!(app.error && !app.notice_visible);
     app.exiting = false;
+    app.error = false;
     app.settings.claude_protection = None;
 
     // Simulate active batch streaming, stale generation filtering, and zero-reachable completion
@@ -13519,7 +13565,9 @@ fn application_rules_batch_delay_lifecycle_and_protection_guards() {
     ));
     assert_eq!(app.node_delays.get("HK-01"), Some(&0));
 
-    // All-zero completion updates delays, shows non-error summary, does not start recovery.
+    // All-zero completion updates delays, keeps non-error outcome silent, does not start recovery.
+    app.error = true;
+    app.notice_visible = false;
     let _ = app.update(Message::ApplicationRulesDelayDone(
         generation,
         "app-rules:all".into(),
@@ -13528,11 +13576,13 @@ fn application_rules_batch_delay_lifecycle_and_protection_guards() {
     ));
     assert!(!app.testing_target_batches.contains_key("app-rules:all"));
     assert!(!app.target_batch_aborters.contains_key("app-rules:all"));
+    assert_eq!(app.node_delays.get("Proxy"), Some(&0));
+    assert_eq!(app.node_delays.get("HK-01"), Some(&0));
     assert!(app.recovery_aborter.is_none());
-    assert!(!app.notice_error);
-    assert!(app.notice.contains("0/2"));
+    assert!(!app.error);
+    assert!(!app.notice_visible);
 
-    // Error completion sets notice_error = true.
+    // Error completion sets error = true and shows the failure banner.
     let (handle, _reg) = AbortHandle::new_pair();
     app.target_batch_aborters
         .insert("app-rules:current".into(), handle);
@@ -13544,7 +13594,8 @@ fn application_rules_batch_delay_lifecycle_and_protection_guards() {
         "当前订阅".into(),
         Err("boom".into()),
     ));
-    assert!(app.notice_error);
+    assert!(app.error);
+    assert!(app.notice_visible);
     assert!(app.notice.contains("boom"));
 
     // Manual delay cancellation clears active batches and aborters.

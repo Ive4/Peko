@@ -518,7 +518,7 @@ impl Session {
         let manifest = match result {
             Ok(manifest) => manifest,
             Err(error) => {
-                core::geodata::recover(&runtime).context("Geo 更新失败，恢复旧文件也失败")?;
+                core::geodata::recover(&runtime).context(core::geodata::Restore::FilesFailed)?;
                 if source_changed {
                     self.store
                         .save_settings(&old_settings)
@@ -532,9 +532,9 @@ impl Session {
                 if self.running {
                     self.native
                         .request(json!({"op":"reload","config":rollback_raw,"ipv6":effective_ipv6(&self.settings)}))
-                        .context("Geo 文件已恢复，但旧内核配置重载失败")?;
+                        .context(core::geodata::Restore::ReloadFailed)?;
                 }
-                return Err(error.context("Geo 更新失败，已恢复旧数据"));
+                return Err(error.context(core::geodata::Restore::Restored));
             }
         };
         Ok(manifest)
@@ -800,6 +800,11 @@ impl Session {
             tx.stage(&self.store.root.join("merge.yaml"), change.text.as_bytes())?;
             let id = settings.active_profile.as_deref().context("尚未选择订阅")?;
             let builtin = self.profile_builtin(id);
+            if change.enabled && !config.route_exclusions().is_empty() {
+                self.check_vpn_routes(config.route_exclusions(), !builtin)?;
+            } else if !builtin && self.settings.global_override_enabled {
+                self.check_vpn_routes(&[], true)?;
+            }
             if builtin || (!change.enabled && !self.settings.global_override_enabled) {
                 tx.stage(
                     &self.store.root.join("settings.json"),
@@ -1391,6 +1396,7 @@ impl Session {
             tx.stage(&path, raw.as_bytes())?;
         }
         tx.prepare()?;
+        let mut stage = ApplyStage::Reload;
         let result = (|| {
             if self.running
                 && let Some(raw) = &new_runtime
@@ -1399,6 +1405,7 @@ impl Session {
                     json!({"op":"reload","config":raw,"ipv6":effective_ipv6(&settings)}),
                 )?;
             }
+            stage = ApplyStage::Commit;
             tx.commit()
         })();
         if let Err(error) = result {
@@ -1411,9 +1418,9 @@ impl Session {
                     )
                 })
                 .transpose();
-            disk.context("配置写入失败，磁盘恢复也失败")?;
-            runtime.context("配置保存失败，内核恢复也失败")?;
-            return Err(error);
+            return Err(error
+                .context(stage)
+                .context(Recovery::after_attempt(disk.is_ok(), runtime.is_ok())));
         }
         self.profiles = profiles;
         self.settings = settings;
@@ -1449,6 +1456,7 @@ impl Session {
             .download_subscription(&profile.source, profile.age_secret_key.as_ref())
             .await
             .context("订阅更新失败，已保留原配置与运行状态")?;
+        core::runtime::diagnostics::stage("apply");
         self.save_profile_content(
             Some(id),
             &profile.name,
@@ -1931,15 +1939,20 @@ fn compile_mobile_runtime(
         overrides,
         Some(view),
     )?;
+    // Only a local, explicitly enabled override can change VpnService routes.
+    let exclusions = overrides
+        .filter(|_| !builtin && settings.claude_protection.is_none())
+        .map(|config| config.route_exclusions())
+        .unwrap_or_default();
     if catalog.sets.is_empty() {
-        return android_safe_config(&compiled);
+        return core::config::mobile_safe_config_with_exclusions(&compiled, exclusions);
     }
     let raw = if managed {
         format!("{}{compiled}", core::config::rule_sets::MANAGED_HEADER)
     } else {
         compiled
     };
-    let final_yaml = android_safe_config(&raw)?;
+    let final_yaml = core::config::mobile_safe_config_with_exclusions(&raw, exclusions)?;
     let value = core::config::rule_sets::parse_compiled_payload(&final_yaml)?;
     catalog.protect_paths(
         value.as_mapping().context("Invalid runtime mapping")?,
@@ -2177,6 +2190,11 @@ mod tests {
 
         impl NativeHost for Host {
             fn request(&self, request: Value) -> Result<Value> {
+                if request["op"] == "check-vpn-routes"
+                    && request["config"].as_str().unwrap().contains("192.0.2.0/24")
+                {
+                    return Ok(json!({"disconnect":true}));
+                }
                 if request["op"] == "reload"
                     && self
                         .0
@@ -2211,6 +2229,17 @@ mod tests {
             revision: document.revision.clone(),
             expected_enabled: false,
         };
+
+        let route_change = || core::config::overrides::Change {
+            text: "tun: {route-exclude-address: ['192.0.2.0/24']}".into(),
+            ..change()
+        };
+        session.check_global_override(route_change()).unwrap();
+        let error = session.save_global_override(route_change()).unwrap_err();
+        assert!(error.to_string().contains("断开 VPN"));
+        assert_eq!(std::fs::read(&path).unwrap(), old);
+        assert!(!session.store.root.join("merge.yaml").exists());
+        assert!(!core::profile_transaction::pending(root.path()).unwrap());
 
         host.0.store(1, Ordering::Release);
         let error = session.save_global_override(change()).unwrap_err();
@@ -4449,6 +4478,54 @@ mod tests {
         assert_eq!(session.draft, before);
         session.draft.validate().unwrap();
     }
+    #[test]
+    fn only_local_overrides_can_exclude_vpn_routes() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Store {
+            root: root.path().into(),
+        };
+        let id = uuid::Uuid::new_v4().to_string();
+        let mut settings = Settings {
+            active_profile: Some(id.clone()),
+            ..Default::default()
+        };
+        let source = "proxies: [{name: Test, type: socks5, server: 127.0.0.1, port: 1080}]\ntun: {route-exclude-address: ['0.0.0.0/0']}\nrules: ['MATCH,Test']";
+        let overlay = core::config::overrides::GlobalOverride::parse(
+            "tun: {route-exclude-address: ['192.0.2.0/24', '2001:db8::/32']}",
+        )
+        .unwrap();
+        let routes = |settings: &Settings, builtin, enabled: bool| {
+            let raw = mobile_runtime_with_override(
+                &store,
+                source,
+                settings,
+                &id,
+                builtin,
+                enabled.then_some(&overlay),
+            )
+            .unwrap();
+            let config: yaml_serde::Value = yaml_serde::from_str(&raw).unwrap();
+            config["tun"]["route-exclude-address"].clone()
+        };
+        assert!(routes(&settings, false, false).is_null());
+        assert!(routes(&settings, true, true).is_null());
+        assert_eq!(
+            routes(&settings, false, true),
+            yaml_serde::to_value(overlay.route_exclusions()).unwrap()
+        );
+        use crate::core::claude_check::protection::{Previous, Protection};
+        settings.claude_protection = Some(Arc::new(Protection::new(
+            id.clone(),
+            "Test".into(),
+            Previous {
+                mode: settings.run_mode.clone(),
+                proxy_mode: core::model::ProxyMode::Off,
+                selectors: Default::default(),
+            },
+        )));
+        assert!(routes(&settings, false, true).is_null());
+    }
+
     #[test]
     fn mobile_never_inherits_subscription_owned_routes_or_controller() {
         let settings = Settings {

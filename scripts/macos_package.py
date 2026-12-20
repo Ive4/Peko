@@ -13,6 +13,7 @@ from build_support import (ROOT, host_arch, host_system, package_filename, packa
                            run, sha256, validate_binary_arch, write_json)
 
 APP_NAME = 'Peko.app'
+INSTALL_COMMAND = ROOT/'installer/install-and-open.command'
 BUNDLE_ID = 'org.peko.desktop'
 UI_APP = Path('Contents/Helpers/Peko UI.app')
 UI_BUNDLE_ID = BUNDLE_ID+'.renderer'
@@ -111,6 +112,9 @@ def build_dmg(payload, version, arch):
         contents.mkdir()
         build_app(payload, contents/APP_NAME, version, arch)
         (contents/'Applications').symlink_to('/Applications')
+        command = contents/'Install and Open.command'
+        shutil.copyfile(INSTALL_COMMAND, command)
+        command.chmod(0o755)
         candidates = []
         failures = []
         for image_format, options in (

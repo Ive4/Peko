@@ -3488,6 +3488,37 @@ class BuildTests(unittest.TestCase):
         self.assertIn(ui/'components/controls.slint', desktop & mobile)
         self.assertIn(ui/'models.slint', desktop & mobile)
 
+    def test_panels_set_their_own_shadow_and_clip_properties(self):
+        # Panel draws its shadow from a hidden ring. The built-in properties
+        # would apply to its transparent root and clip or drop that shadow.
+        ui = build.ROOT/'crates/client-ui/ui'
+        sources = {path: path.read_text(encoding='utf-8') for path in ui.rglob('*.slint')}
+        panels = {'Panel'}
+        while True:
+            derived = {name for text in sources.values()
+                       for name, base in re.findall(r'component\s+([\w-]+)\s+inherits\s+([\w-]+)', text)
+                       if base in panels} - panels
+            if not derived:
+                break
+            panels |= derived
+        names = '|'.join(sorted(panels, key=len, reverse=True))
+        element = re.compile(rf'(?<![\w-])(?:{names})\s*\{{')
+        builtin = re.compile(r'(?:^|[;{\s])((?:clip|drop-shadow-[\w-]+)\s*:)')
+        found = []
+        for path, text in sources.items():
+            for match in element.finditer(text):
+                depth, own = 1, []
+                for character in text[match.end():]:
+                    depth += (character == '{') - (character == '}')
+                    if depth == 0:
+                        break
+                    if depth == 1 and character not in '{}':
+                        own.append(character)
+                found += [f'{path.relative_to(ui)}: {name}'
+                          for name in builtin.findall(''.join(own))]
+        self.assertGreater(len(panels), 10)
+        self.assertEqual(found, [])
+
     def test_macos_proxy_investigation_runs_the_actual_child_readiness_regressions(self):
         specification = importlib.util.spec_from_file_location('native_macos_ci', build.ROOT/'scripts/run-ci.py')
         native_ci = importlib.util.module_from_spec(specification)
@@ -3983,6 +4014,9 @@ class BuildTests(unittest.TestCase):
                  patch.object(macos, 'gui_smoke') as gui, \
                  patch.object(macos, 'suite', side_effect=lambda name, operation: operation()):
                 root = Path(temporary)
+                command = root/'Install and Open.command'
+                shutil.copyfile(build.ROOT/'installer/install-and-open.command', command)
+                command.chmod(0o755)
                 app = root/APP_NAME
                 for path, metadata in [
                     (app/'Contents/Info.plist', {
@@ -4989,6 +5023,15 @@ Private_Clean: 2 kB
             signed=[command[-1] for command in commands if command[:2]==['/usr/bin/codesign','--force']]
             self.assertLess(signed.index(str(helper/'Contents/MacOS/peko-desktop-ui')),signed.index(str(helper)))
             self.assertLess(signed.index(str(helper)),signed.index(str(app)))
+
+    def test_memory_profiles_waits_for_selected_tab_and_loaded_fixture(self):
+        ready = memory_benchmark.PROFILE_READY
+        row = '› [当前] Memory workload · 本地'
+        self.assertRegex('[3 订阅]  4 连接\na 新增订阅 · e 编辑订阅\n/ 搜索：\n' + row, ready)
+        self.assertRegex('[7 订阅]  8 快捷规则\n订阅 · Enter 选择并确认切换\n' + row, ready)
+        self.assertNotRegex('[1 首页]  3 订阅\n' + row, ready)
+        self.assertNotRegex('[3 订阅]\na 新增订阅\n后台未连接；未读取订阅', ready)
+        self.assertNotRegex('[3 订阅]\n[当前] Other\nMemory workload', ready)
 
     def test_memory_scene_rejects_an_early_exit_missing_core_or_gui_in_headless_sample(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -9131,6 +9174,161 @@ runpy.run_path(str(script), run_name='__main__')
                 with self.assertRaises(AssertionError):
                     assets.verify_icons([second, bad])
 
+    def test_windows_installer_launch_is_optional_and_interactive(self):
+        source = (build.ROOT/'installer/peko.nsi').read_text(encoding='utf-8')
+        self.assertIn('MUI_FINISHPAGE_RUN_FUNCTION LaunchClient', source)
+        self.assertIn('NSD_SetState} $mui.FinishPage.Run ${BST_CHECKED}', source)
+        launch = source.split('Function LaunchClient\n')[1].split('FunctionEnd')[0]
+        for guard in ('IfSilent launch_done', '$UpdateMode == 1', 'HideWindow'):
+            self.assertLess(launch.index(guard), launch.index('ExecWait'))
+        self.assertEqual(source.count('--launch-after-install'), 1)
+        install = source.split('Section "Peko" MainSection')[1].split('SectionEnd')[0]
+        self.assertLess(install.index('Call ShutdownTargetDir'), install.index('Call RemoveExisting'))
+        self.assertLess(install.index('CheckRunning pre_replace_'), install.index('Call RemoveExisting'))
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux package scripts')
+    def test_linux_first_launch_requires_a_local_installing_desktop(self):
+        from linux_native_package import first_launch_script
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            record = root/'record'
+            for tool, body in {
+                'loginctl': 'case "$1:$2" in show-user:1000) echo 4 ;; show-session:self) '
+                            '[ -z "$DETACHED" ] && echo "$SESSION" ;; show-session:4) echo "$SESSION" ;; esac',
+                'systemd-run': 'echo "$@" >> "$RECORD"; exit 1',
+            }.items():
+                path = root/tool
+                path.write_text('#!/bin/sh\n' + body + '\n')
+                path.chmod(0o755)
+            details = 'User=1000\nActive=yes\nRemote=no\nClass=user\nLockedHint=no\nType=wayland'
+            def install(package, *args, **changes):
+                record.unlink(missing_ok=True)
+                script = first_launch_script(package).removeprefix('%post\n')
+                if package == 'arch':
+                    self.assertNotIn('post_upgrade', script)
+                    script += 'post_install 1.0\n'
+                script = script.replace('PATH=/usr/bin:/bin', 'PATH="$TOOLS:/usr/bin:/bin"')
+                script = script.replace('-x /usr/bin/', '-x "$TOOLS"/')
+                env = dict(TOOLS=str(root), RECORD=str(record), SUDO_UID='1000', SESSION=details)
+                subprocess.run(['/bin/sh', '-c', script, 'install', *args], env=env | changes, check=True)
+                return record.read_text().splitlines() if record.exists() else []
+            launch = ['--user --machine=1000@.host --quiet --collect --no-block -- /usr/bin/peko']
+            self.assertEqual(install('deb', 'configure'), launch)
+            self.assertEqual(install('rpm', '1', SESSION=details.replace('wayland', 'x11')), launch)
+            self.assertEqual(install('arch'), launch)
+            self.assertEqual(install('deb', 'configure', DETACHED='yes'), launch)
+            self.assertEqual(install('deb', 'configure', DETACHED='yes', SUDO_UID=''), [])
+            self.assertEqual(install('deb', 'configure', SESSION=details.replace('wayland', 'tty')), [])
+            self.assertEqual(install('rpm', '2'), [])
+            self.assertEqual(install('deb', 'configure', '0.7.5'), [])
+            self.assertEqual(install('deb', 'abort-upgrade'), [])
+            for changes in [dict(SUDO_UID='0'), dict(SUDO_UID='1001'), dict(CI='true'),
+                            dict(SSH_TTY='/dev/pts/1'), dict(DEBIAN_FRONTEND='noninteractive'),
+                            dict(PEKO_SKIP_LAUNCH='1'), dict(COR_SKIP_LAUNCH='1'), dict(DPKG_ROOT='/image')]:
+                self.assertEqual(install('deb', 'configure', **changes), [], changes)
+            for key, value in [('Active=yes','Active=no'), ('Remote=no','Remote=yes'),
+                               ('LockedHint=no','LockedHint=yes'), ('Class=user','Class=greeter'),
+                               ('User=1000','User=0'), ('Type=wayland','Type=tty')]:
+                self.assertEqual(install('deb', 'configure', SUDO_UID='',
+                                         SESSION=details.replace(key, value)), [], key)
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'Linux package scripts')
+    def test_linux_upgrade_requests_exit_from_installed_gui_only(self):
+        from linux_native_package import before_replace_script
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            app = root/'peko'
+            app.touch()
+            proc = root/'proc/123'
+            fd = proc/'fd'
+            fd.mkdir(parents=True)
+            lock = root/'gui-session.lock'
+            lock.touch()
+            (fd/'9').symlink_to(lock)
+            nonce = 'a1234567-1234-1234-1234-123456789abc'
+            record = root/'gui-session.json'
+            request = root/'gui-exit'
+            for package in ('deb', 'arch', 'rpm'):
+                script = before_replace_script(package).removeprefix('%pre\n').replace('%%', '%')
+                if package == 'arch':
+                    script += 'pre_upgrade 2 1\n'
+                script = script.replace('/opt/peko/', '"$FIXTURE"/').replace('/proc/', '"$FIXTURE"/proc/')
+                script = script.replace('timeout 3 setpriv', '"$FIXTURE/drop"')
+                script = script.replace('sleep 1', ':')
+                (root/'drop').write_text('#!/bin/sh\nshift 4\n"$@" || exit 1\n'
+                                         '[ ! -f "$FIXTURE/gui-exit" ] || unlink "$FIXTURE/proc/123/exe"\n')
+                (root/'drop').chmod(0o755)
+                script = script.replace('stat -c %u', 'echo 1000; :').replace('stat -c %g', 'echo 1000; :')
+                def upgrade():
+                    return subprocess.run(['/bin/sh', '-c', script, 'install', 'upgrade'],
+                                          env=dict(FIXTURE=str(root)), capture_output=True, text=True)
+                (proc/'exe').symlink_to(app)
+                record.write_text('{"pid":999,"nonce":"' + nonce + '"}')
+                self.assertNotEqual(upgrade().returncode, 0)
+                self.assertFalse(request.exists())
+                record.write_text('{"pid":123,"nonce":"' + nonce + '"}')
+                result = upgrade()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(request.read_text(), nonce)
+                request.unlink()
+                (proc/'exe').symlink_to(lock)
+                self.assertEqual(upgrade().returncode, 0)
+                self.assertFalse(request.exists())
+                (proc/'exe').unlink()
+
+    @unittest.skipUnless(os.name == 'posix', 'POSIX shell required')
+    def test_macos_first_launch_opens_only_a_verified_new_copy(self):
+        from macos_package import APP_NAME, INSTALL_COMMAND
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            apps = root/'Applications'
+            apps.mkdir()
+            source = root/APP_NAME
+            source.mkdir()
+            (source/'version').write_text('candidate')
+            target = apps/APP_NAME
+            command = root/'Install and Open.command'
+            script = INSTALL_COMMAND.read_text().replace('apps=/Applications', 'apps="$HOME/Applications"')
+            script = script.replace('"/Applications/', '"$HOME/system/Applications/').replace('$(/usr/bin/id -u)', '1000')
+            script = script.replace('/usr/bin/ditto', '"$HOME/copy"').replace('/usr/bin/open', '"$HOME/launch"')
+            for tool in ('/usr/bin/stat', '/usr/bin/plutil', '/usr/sbin/lsof', '/bin/ps'):
+                script = script.replace(tool, '"$HOME/' + Path(tool).name + '"')
+            script = script.replace('sleep 1', ':')
+            command.write_text(script.replace('/usr/bin/codesign', '"$HOME/verify"'))
+            for name, body in {
+                'verify': 'echo check >> "$HOME/log"; [ "$FAIL" != check ]',
+                'copy': 'echo copy >> "$HOME/log"; [ "$FAIL" != copy ] && cp -R "$1" "$2"',
+                'launch': 'echo "$1" >> "$HOME/log"; test -f "$1/version" && [ "$FAIL" != open ]',
+                'stat': 'echo 1:1',
+                'ps': 'exit 0',
+                'lsof': 'if [ "$FAIL" = busy ] || [ ! -e "$HOME/gui-exit" ]; then echo 42; fi',
+                'plutil': 'case "$2" in CFBundleIdentifier) echo org.peko.desktop ;; '
+                          'pid) echo 42 ;; nonce) echo a1234567-1234-1234-1234-123456789abc ;; esac',
+            }.items():
+                path = root/name
+                path.write_text('#!/bin/sh\n' + body + '\n')
+                path.chmod(0o755)
+            for fail, events in [('check', ['check']), ('copy', ['check', 'copy']),
+                                 ('', ['check', 'copy', 'check', str(target)]), ('busy', ['check', 'check', 'copy', 'check']),
+                                 ('open', ['check', 'check', 'copy', 'check', str(target)])]:
+                log = root/'log'
+                log.write_text('')
+                result = subprocess.run(['/bin/sh', command], env=dict(HOME=str(root), FAIL=fail, PEKO_DATA_DIR=str(root)),
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, not fail, result.stderr)
+                self.assertEqual(log.read_text().splitlines(), events)
+                self.assertEqual(list(apps.glob('.peko.*')), [])
+                if fail in ('check', 'copy'):
+                    self.assertFalse(target.exists())
+                elif not fail:
+                    (source/'version').write_text('replacement')
+                    (root/'gui-session.json').touch()
+            self.assertEqual((root/'gui-exit').read_text(), 'a1234567-1234-1234-1234-123456789abc')
+            self.assertEqual((target/'version').read_text(), 'candidate')
+            subprocess.run(['/bin/sh', command], check=True, env=dict(HOME=str(root), FAIL='',
+                           PEKO_DATA_DIR=str(root)))
+            self.assertEqual((target/'version').read_text(), 'replacement')
+
     def test_disk_image_retries_only_busy_errors_and_bounds_attempts(self):
         import macos_package as mac
         busy = subprocess.CompletedProcess([], 1, '', 'hdiutil: create failed - Resource busy\n')
@@ -9166,6 +9364,10 @@ runpy.run_path(str(script), run_name='__main__')
                 def disk_image(arguments, **kwargs):
                     commands.append(arguments)
                     if arguments[0] == 'create':
+                        folder = arguments[arguments.index('-srcfolder')+1]
+                        command = folder/'Install and Open.command'
+                        self.assertEqual(command.read_bytes(), mac.INSTALL_COMMAND.read_bytes())
+                        self.assertTrue(command.stat().st_mode & stat.S_IXUSR)
                         image_format = arguments[arguments.index('-format')+1]
                         if image_format == 'ULMO' and smallest != 'ULMO':
                             raise subprocess.CalledProcessError(1, ['hdiutil', 'create'])
@@ -9254,6 +9456,12 @@ runpy.run_path(str(script), run_name='__main__')
                     self.assertEqual(command[:7], [
                         'dpkg-deb', '--build', '--root-owner-group',
                         '--uniform-compression', '-Zxz', '-z9', '-Sextreme'])
+                    preinst = Path(command[-2])/'DEBIAN/preinst'
+                    self.assertTrue(preinst.stat().st_mode & stat.S_IXUSR)
+                    self.assertIn('gui-session.lock', preinst.read_text(encoding='utf-8'))
+                    postinst = Path(command[-2])/'DEBIAN/postinst'
+                    self.assertTrue(postinst.stat().st_mode & stat.S_IXUSR)
+                    self.assertIn('systemd-run --user', postinst.read_text(encoding='utf-8'))
                     menu = Path(command[-2])/'usr/share/applications/peko.desktop'
                     self.assertEqual(menu.read_bytes(), (root/'resources'/desktop_entry).read_bytes())
                     self.assertIn('Comment[zh_CN]=', menu.read_text(encoding='utf-8'))
@@ -10132,6 +10340,11 @@ success="$1"
             def makepkg(command, *, cwd, check, stdout=None):
                 self.assertNotEqual(cwd, build.ROOT)
                 self.assertTrue(check)
+                self.assertIn('AbortOnFail', (cwd/'PKGBUILD').read_text(encoding='utf-8'))
+                self.assertEqual((cwd/'linux-before-replace.sh').read_bytes(),
+                                 (build.ROOT/'installer/linux-before-replace.sh').read_bytes())
+                self.assertIn('install=peko.install', (cwd/'PKGBUILD').read_text(encoding='utf-8'))
+                self.assertIn('post_install()', (cwd/'peko.install').read_text(encoding='utf-8'))
                 self.assertEqual(build.sha256(cwd/'candidate.deb'), digest)
                 self.assertIn('pkgver=0.7.3pre.dev.1.tui+and+lists', (cwd/'PKGBUILD').read_text())
                 if command == ['makepkg', '--printsrcinfo']:
@@ -10316,13 +10529,10 @@ success="$1"
                 self.assertEqual(compatibility.verified_suite(client, source, suite), receipt)
 
         entries = compatibility.container_targets(suite)['container_targets']
-        fixed, = (entry for entry in entries if 'image_rootfs' in entry)
-        self.assertEqual(fixed['arch'], 'x64')
-        self.assertRegex(fixed['image'], r'@sha256:[a-f0-9]{64}\Z')
-        rootfs = fixed['image_rootfs']
-        self.assertRegex(rootfs['sha256'], r'\A[a-f0-9]{64}\Z')
-        self.assertTrue(rootfs['url'].endswith('/blobs/sha256:' + rootfs['sha256']))
-        stale = [{key: value for key, value in entry.items() if key != 'image_rootfs'} for entry in entries]
+        self.assertTrue(all('image_rootfs' not in entry for entry in entries))
+        self.assertTrue(all(re.search(r'@sha256:[a-f0-9]{64}\Z', entry['image']) for entry in entries))
+        stale = [{**entry, 'image': entry['image'].replace(entry['image'][-8:], '0'*8)}
+                 if index == 0 else entry for index, entry in enumerate(entries)]
         client, source, _ = self.client(suite, receipt_changes={'container_targets': stale})
         with self.assertRaisesRegex(ValueError, 'differs from the selected CI artifacts or checks'):
             compatibility.verified_suite(client, source, suite)
@@ -10359,7 +10569,7 @@ success="$1"
         for suite, filenames, releases in (
                 ('linuxmint', {'release-keyring.deb', 'base-files.deb'}, {'21.3', '22.3'}),
                 ('pop', {'release-keyring.deb'}, {'22.04', '24.04'}),
-                ('zorin', {'patches.asc', 'base-files.deb'}, {'17.3', '18.1'})):
+                ('zorin', {'patches.asc', 'base-files.deb'}, {'17.3', '18.2'})):
             with self.subTest(suite=suite):
                 basic = compatibility.suite_matrix(suite)['include']
                 pairs = {(version, 'x64') for version in releases}

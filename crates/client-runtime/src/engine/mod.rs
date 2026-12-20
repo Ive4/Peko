@@ -66,8 +66,9 @@ use tokio::{
 };
 
 pub use crate::proxy::{ProxyMode, ProxySelection};
+use peko_client_core::runtime::diagnostics::{self, stream};
 use peko_client_core::runtime::logging::{
-    LOG_FRAME_LIMIT, LogFrames, append, read_core_logs, read_core_logs_observing,
+    LOG_FRAME_LIMIT, LogFrames, append, read_core_logs_observing,
 };
 pub use peko_client_core::runtime::logging::{LOG_LIMIT, LogBuffer};
 
@@ -196,6 +197,19 @@ fn startup_config_ready(config: &Value, mixed_port: u16) -> bool {
         && config["tun"]["enable"].as_bool() == Some(false)
         && (config["tun"]["auto-route"].as_bool() == Some(true)
             || config["tun"]["auto-route"].as_str() == Some("global"))
+}
+
+fn startup_hint(line: &str) -> Option<&'static str> {
+    let line = line.to_ascii_lowercase();
+    if line.contains("address already in use")
+        || line.contains("only one usage of each socket address")
+    {
+        Some("监听地址已被占用，请检查端口设置")
+    } else if line.contains("permission denied") || line.contains("access is denied") {
+        Some("内核访问被拒绝，请检查权限")
+    } else {
+        None
+    }
 }
 
 fn is_known_launcher_error(line: &str) -> bool {
@@ -344,6 +358,13 @@ async fn capture_output(mut reader: impl AsyncRead + Unpin) -> std::io::Result<V
 
 pub use peko_client_core::runtime::snapshot::{CoreRecoveryStatus, Scope, Snapshot};
 
+// Share the root's invalidation on configuration changes, recovery and core restart.
+// A short lifetime also bounds staleness after edits outside the application.
+struct HeaderRoot {
+    name: String,
+    manual_path: Option<(Instant, Vec<String>)>,
+}
+
 pub struct Engine {
     pub store: Store,
     pub settings: Settings,
@@ -358,6 +379,7 @@ pub struct Engine {
     subscription_failure_revision: u64,
     resources: PathBuf,
     child: Option<Child>,
+    launched_at: Option<String>,
     core_recovery: Option<core_recovery::Recovery>,
     pac_server: Mutex<pac::Servers>,
     pac_state: pac_subscription::State,
@@ -376,7 +398,7 @@ pub struct Engine {
     log_pump: Option<JoinHandle<()>>,
     last_totals: Option<(Instant, u64, u64)>,
     version: String,
-    node_root: Mutex<Option<String>>,
+    node_root: Mutex<Option<HeaderRoot>>,
     private_rule_sets: Option<rule_sets::PrivateRuleSets>,
     restore: backup::RestoreSession,
     extension_preview: Option<profile_extensions::PreparedProfileExtension>,
@@ -711,6 +733,7 @@ impl Engine {
             subscription_failure: None,
             subscription_failure_revision: 0,
             child: None,
+            launched_at: None,
             core_recovery: None,
             pac_server: Mutex::default(),
             #[cfg(windows)]
@@ -1437,12 +1460,27 @@ impl Engine {
                     append(&logs, line);
                 })));
         }
+        let startup_exit_detail: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
         if let Some(stdout) = child.stdout.take() {
             let logs = self.logs.clone();
-            self.readers
-                .push(tokio::spawn(read_core_logs(stdout, logs)));
+            let slot = Arc::downgrade(&startup_exit_detail);
+            self.readers.push(tokio::spawn(read_core_logs_observing(
+                stdout,
+                logs,
+                move |line| {
+                    let Some(slot) = slot.upgrade() else {
+                        return false;
+                    };
+                    if let Some(hint) = startup_hint(line) {
+                        if let Ok(mut guard) = slot.lock() {
+                            guard.get_or_insert_with(|| hint.to_owned());
+                        }
+                        return false;
+                    }
+                    true
+                },
+            )));
         }
-        let startup_exit_detail: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
         if let Some(stderr) = child.stderr.take() {
             let logs = self.logs.clone();
             let mut capture = Some((startup_exit_detail.clone(), 8usize));
@@ -1461,6 +1499,11 @@ impl Engine {
                         capture = None;
                         return false;
                     }
+                    if let Some(hint) = startup_hint(trimmed)
+                        && let Ok(mut guard) = slot.lock()
+                    {
+                        guard.get_or_insert_with(|| hint.to_owned());
+                    }
                     *remaining = remaining.saturating_sub(1);
                     if *remaining == 0 {
                         capture = None;
@@ -1470,6 +1513,7 @@ impl Engine {
                 },
             )));
         }
+        self.launched_at = Some(peko_client_core::support::timestamp());
         self.child = Some(child);
         self.reset_request_diagnostics();
         self.private_rule_sets = private_rule_sets;
@@ -1478,6 +1522,7 @@ impl Engine {
         const STARTUP_BACKOFF_MS: &[u64] = &[25, 25, 50, 50, 100, 100, 200];
         let deadline = Instant::now() + STARTUP_POLL_TIMEOUT;
         let mut attempt = 0usize;
+        let mut failed_probe;
         loop {
             if let Some(status) = self.child.as_mut().unwrap().try_wait()? {
                 trace.process_exit(status);
@@ -1521,6 +1566,7 @@ impl Engine {
                 .await
                 .map_err(anyhow::Error::from)
                 .and_then(|result| result);
+            failed_probe = probe;
             trace.probe(probe, result.as_ref().err());
             if let Ok(version) = result {
                 self.version = format!("Meow {version}");
@@ -1537,8 +1583,14 @@ impl Engine {
         }
         let cleanup = self.stop().await;
         trace.cleanup(&cleanup);
-        cleanup?;
-        bail!("内核未通过启动健康检查，请查看日志");
+        let reason = match failed_probe {
+            "configs" => "内核启动超时，无法读取运行配置",
+            "runtime_configuration" => "内核启动超时，代理端口或 TUN 配置未就绪",
+            "direct_listener" => "内核启动超时，直连下载端口未就绪",
+            _ => "内核启动超时，控制接口未就绪",
+        };
+        cleanup.context(reason)?;
+        bail!(reason);
     }
 
     /// Restore the saved network mode as part of starting the shared owner.
@@ -1718,7 +1770,12 @@ impl Engine {
                 #[cfg(not(target_os = "macos"))]
                 child.kill().await?;
             }
-            child.wait().await?;
+            let status = child.wait().await?;
+            diagnostics::record_exit(json!({
+                "kind": "requested",
+                "started_at": self.launched_at.take(),
+                "code": status.code(),
+            }));
             self.private_rule_sets = None;
             #[cfg(target_os = "macos")]
             if let Some(session) = &self.mac_tun {
@@ -2834,13 +2891,22 @@ impl Engine {
     }
 
     pub(crate) fn default_route(&self) -> Result<String> {
-        if let Some(root) = self.node_root.lock().expect("header route lock").clone() {
-            return Ok(root);
+        if let Some(root) = self.node_root.lock().expect("header route lock").as_ref() {
+            return Ok(root.name.clone());
         }
         let raw = read_runtime_config(&self.store.runtime().join("config.yaml"))?;
         let root = crate::active_route::root(&raw)?;
-        *self.node_root.lock().expect("header route lock") = Some(root.clone());
+        *self.node_root.lock().expect("header route lock") = Some(HeaderRoot {
+            name: root.clone(),
+            manual_path: None,
+        });
         Ok(root)
+    }
+
+    fn clear_header_path(&self) {
+        if let Some(root) = self.node_root.lock().expect("header route lock").as_mut() {
+            root.manual_path = None;
+        }
     }
 
     /// Retain only one selectable decision group for the native menu. Fetching
@@ -3439,16 +3505,11 @@ impl Engine {
             }
             match (runtime, disk) {
                 (Ok(()), Ok(())) => {
-                    return Err(error.context("配置提交失败，已恢复旧配置与订阅信息"));
+                    return Err(error.context(stage).context(Recovery::Restored));
                 }
                 (runtime, disk) => {
                     let recovery = Recovery::after_attempt(disk.is_ok(), runtime.is_ok());
-                    let detail = format!(
-                        "配置提交失败：{error}；运行配置恢复：{}；文件恢复：{}",
-                        runtime.err().map_or("成功".into(), |e| e.to_string()),
-                        disk.err().map_or("成功".into(), |e| e.to_string())
-                    );
-                    return Err(error.context(recovery).context(detail));
+                    return Err(error.context(stage).context(recovery));
                 }
             }
         }
@@ -4260,10 +4321,13 @@ impl Engine {
         let manifest = match result {
             Ok(manifest) => manifest,
             Err(error) => {
+                use peko_client_core::geodata::Restore;
                 if self.running() {
-                    self.stop_process().await?;
+                    self.stop_process().await.context(Restore::StopFailed)?;
                 }
-                for warning in assets::recover_with_warnings(&runtime)? {
+                for warning in
+                    assets::recover_with_warnings(&runtime).context(Restore::FilesFailed)?
+                {
                     append(&self.logs, format!("[客户端] {warning}"));
                 }
                 if source_changed {
@@ -4274,11 +4338,11 @@ impl Engine {
                     && let Err(restart) = self.resume(state).await
                 {
                     if !self.capture_cleanup_pending() {
-                        self.clear_system_proxy()?;
+                        self.clear_system_proxy().context(Restore::RestartFailed)?;
                     }
-                    bail!("Geo 文件已恢复，但内核重新启动失败：{restart}");
+                    return Err(restart.context(Restore::RestartFailed));
                 }
-                return Err(error.context("Geo 更新失败，已恢复旧数据"));
+                return Err(error.context(Restore::Restored));
             }
         };
         self.geo_manifest = manifest;
@@ -4310,6 +4374,7 @@ impl Engine {
             "Claude 保护已锁定当前节点，请先关闭保护再切换节点"
         );
         self.advance_request_diagnostics_generation();
+        self.clear_header_path();
         self.api.select(group, node).await
     }
 
@@ -5048,6 +5113,7 @@ impl Engine {
         if !enabled {
             if let Some(handle) = self.log_pump.take() {
                 handle.abort();
+                stream(|s| s.stopped());
             }
             return;
         }
@@ -5058,12 +5124,30 @@ impl Engine {
         let logs = self.logs.clone();
         self.log_pump = Some(tokio::spawn(async move {
             loop {
-                if let Ok(response) = api.logs_with_level(log_level).await {
-                    let mut stream = response.bytes_stream();
-                    let mut frames = LogFrames::default();
-                    while let Some(Ok(chunk)) = stream.next().await {
-                        frames.push_core_events(&chunk, &logs);
+                match api.logs_with_level(log_level).await {
+                    Ok(response) => {
+                        stream(|s| s.opened());
+                        let mut chunks = response.bytes_stream();
+                        let mut frames = LogFrames::default();
+                        loop {
+                            match chunks.next().await {
+                                Some(Ok(chunk)) => {
+                                    stream(|s| {
+                                        s.last_received_at =
+                                            Some(peko_client_core::support::timestamp())
+                                    });
+                                    frames.push_core_events(&chunk, &logs);
+                                }
+                                end => {
+                                    stream(|s| {
+                                        s.failed(if end.is_none() { "eof" } else { "read" })
+                                    });
+                                    break;
+                                }
+                            }
+                        }
                     }
+                    Err(_) => stream(|s| s.failed("connect")),
                 }
                 tokio::time::sleep(Duration::from_secs(3)).await;
             }
@@ -5075,9 +5159,10 @@ impl Engine {
             let _: Value = remote.call(ControlCommand::Logs { clear: true })?;
             return Ok(());
         }
-        if let Ok(mut logs) = self.logs.lock() {
-            logs.clear();
-        }
+        self.logs
+            .lock()
+            .map_err(|_| anyhow::anyhow!("日志缓冲区不可用"))?
+            .clear();
         Ok(())
     }
     pub fn record_failure(&self, error: &str) {
@@ -5162,14 +5247,19 @@ impl Engine {
             .map(|ring| ring.iter().cloned().collect())
             .unwrap_or_default()
     }
-    pub(crate) fn record_subscription_format_failure(&mut self, error: &anyhow::Error) {
-        if let Some(message) = peko_client_core::subscription::format_notice(error) {
-            self.subscription_failure_revision = self.subscription_failure_revision.wrapping_add(1);
-            self.subscription_failure = Some(peko_client_core::subscription::UpdateFailure {
-                revision: self.subscription_failure_revision,
-                message: format!("订阅定时更新失败，已保留原配置与运行状态：{message}"),
-            });
-        }
+    pub(crate) fn subscription_error(&mut self, stage: &'static str, error: &anyhow::Error) {
+        let (message, critical) = peko_client_core::subscription::scheduled_failure(stage, error);
+        self.record_failure(&message);
+        self.subscription_failure_revision = self.subscription_failure_revision.wrapping_add(1);
+        self.subscription_failure = Some(peko_client_core::subscription::UpdateFailure {
+            revision: self.subscription_failure_revision,
+            message,
+            critical,
+        });
+    }
+    /// Clone the endpoint so diagnostic I/O does not hold the engine lock.
+    pub fn diagnostic_remote(&self) -> Option<crate::control::Remote> {
+        self.remote.clone()
     }
     pub fn log_snapshot(&self) -> Result<Vec<String>> {
         if let Some(remote) = &self.remote {
@@ -5215,7 +5305,22 @@ impl Engine {
         };
         let mut name = crate::active_route::start(mode, &default).to_owned();
         if !proxies.proxies.is_empty() {
+            self.clear_header_path();
             return Ok(crate::active_route::path_from_snapshot(&name, proxies));
+        }
+        let mut manual = mode == "rule";
+        if manual {
+            let mut cache = self.node_root.lock().expect("header route lock");
+            if let Some(root) = cache.as_mut() {
+                if let Some((at, path)) = &root.manual_path
+                    && at.elapsed() < Duration::from_secs(5)
+                {
+                    return Ok(Some(path.clone()));
+                }
+                root.manual_path = None;
+            }
+        } else {
+            self.clear_header_path();
         }
         if !crate::active_route::terminal(&name)
             && let Some(route) = self.api.proxy_route(&name).await?
@@ -5224,10 +5329,13 @@ impl Engine {
         }
         let mut visited = std::collections::BTreeSet::new();
         let mut path = Vec::new();
-        for _ in 0..crate::active_route::MAX_DEPTH {
+        loop {
+            if path.len() >= crate::active_route::MAX_DEPTH {
+                return Ok(None);
+            }
             if crate::active_route::terminal(&name) {
                 path.push(name);
-                return Ok(Some(path));
+                break;
             }
             if !visited.insert(name.clone()) {
                 return Ok(None);
@@ -5237,11 +5345,20 @@ impl Engine {
                 return Ok((visited.len() > 1).then_some(path));
             };
             if proxy.now.is_empty() {
-                return Ok(Some(path));
+                manual &= !matches!(
+                    proxy.kind.as_str(),
+                    "Selector" | "URLTest" | "Fallback" | "LoadBalance"
+                );
+                break;
             }
+            // URLTest, Fallback and other automatic groups may change without a user action.
+            manual &= proxy.kind == "Selector";
             name = proxy.now;
         }
-        Ok(None)
+        if manual && let Some(root) = self.node_root.lock().expect("header route lock").as_mut() {
+            root.manual_path = Some((Instant::now(), path.clone()));
+        }
+        Ok(Some(path))
     }
 
     pub async fn poll(&mut self, scope: Scope) -> Result<Snapshot> {
@@ -6260,6 +6377,11 @@ mod memory_tests {
 
         let launcher_line = "无法安全打开安装文件 /opt/peko/resources/meow（当前权限 0111，属主 0:0）：Permission denied (os error 13)；请检查文件权限或重新安装 DEB";
         assert!(is_known_launcher_error(launcher_line));
+        assert_eq!(
+            startup_hint("listen tcp 127.0.0.1:8000: bind: address already in use secret"),
+            Some("监听地址已被占用，请检查端口设置")
+        );
+        assert_eq!(startup_hint("provider secret"), None);
         assert!(is_known_launcher_error(
             "无法启动已安装的 Meow 内核: Permission denied (os error 13)"
         ));
@@ -6291,6 +6413,112 @@ mod memory_tests {
         producer.await.unwrap();
         assert_eq!(captured.lock().unwrap().as_deref(), Some(launcher_line));
         assert_eq!(logs.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn header_caches_manual_paths_until_selection_or_reload_but_tracks_automatic_groups() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let temp = tempfile::tempdir().unwrap();
+        let mut engine = test_support::fixture(Store {
+            root: temp.path().into(),
+        });
+        let config = engine.store.runtime().join("config.yaml");
+        atomic_write(&config, b"rules: [\"MATCH,Group\"]").unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        engine.settings.controller_port = listener.local_addr().unwrap().port();
+        engine.api = Api::new(&engine.settings).unwrap();
+        let server = tokio::spawn(async move {
+            for (query, status, body) in [
+                ("GET /proxies/Group/route ", "404 Not Found", "{}"),
+                (
+                    "GET /proxies/Group ",
+                    "200 OK",
+                    r#"{"type":"Selector","now":"A"}"#,
+                ),
+                ("GET /proxies/A ", "200 OK", r#"{"type":"ss"}"#),
+                ("PUT /proxies/Group ", "200 OK", "{}"),
+                ("GET /proxies/Group/route ", "404 Not Found", "{}"),
+                (
+                    "GET /proxies/Group ",
+                    "200 OK",
+                    r#"{"type":"Selector","now":"DIRECT"}"#,
+                ),
+                ("GET /proxies/Auto/route ", "404 Not Found", "{}"),
+                (
+                    "GET /proxies/Auto ",
+                    "200 OK",
+                    r#"{"type":"URLTest","now":"DIRECT"}"#,
+                ),
+                ("GET /proxies/Auto/route ", "404 Not Found", "{}"),
+                (
+                    "GET /proxies/Auto ",
+                    "200 OK",
+                    r#"{"type":"URLTest","now":"REJECT"}"#,
+                ),
+            ] {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut bytes = Vec::new();
+                loop {
+                    let mut chunk = [0; 1024];
+                    let n = socket.read(&mut chunk).await.unwrap();
+                    assert_ne!(n, 0);
+                    bytes.extend_from_slice(&chunk[..n]);
+                    if bytes.windows(4).any(|value| value == b"\r\n\r\n")
+                        && (!query.starts_with("PUT") || bytes.ends_with(b"}"))
+                    {
+                        break;
+                    }
+                }
+                assert!(
+                    bytes.starts_with(query.as_bytes()),
+                    "expected {query}, got {}",
+                    String::from_utf8_lossy(&bytes)
+                );
+                socket
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+            }
+        });
+        let proxies = Proxies::default();
+        for _ in 0..3 {
+            assert_eq!(
+                engine
+                    .current_route("rule", &proxies)
+                    .await
+                    .unwrap()
+                    .unwrap(),
+                ["Group", "A"]
+            );
+        }
+        engine.select_node("Group", "DIRECT").await.unwrap();
+        assert_eq!(
+            engine
+                .current_route("rule", &proxies)
+                .await
+                .unwrap()
+                .unwrap(),
+            ["Group", "DIRECT"]
+        );
+        atomic_write(&config, b"rules: [\"MATCH,Auto\"]").unwrap();
+        engine.node_root.lock().unwrap().take();
+        for leaf in ["DIRECT", "REJECT"] {
+            assert_eq!(
+                engine
+                    .current_route("rule", &proxies)
+                    .await
+                    .unwrap()
+                    .unwrap(),
+                ["Auto", leaf]
+            );
+        }
+        server.await.unwrap();
     }
 }
 

@@ -1193,6 +1193,7 @@ fn pick_file(
         FilePicker::Theme => file_dialog::Kind::Theme,
         FilePicker::OpenBackup => file_dialog::Kind::OpenBackup,
         FilePicker::SaveBackup => file_dialog::Kind::SaveBackup,
+        FilePicker::SaveExport(name) => file_dialog::Kind::SaveExport(name),
         FilePicker::Executable => file_dialog::Kind::Executable,
     };
     match file_dialog::begin(language, kind) {

@@ -1,6 +1,7 @@
 pkgname=peko
 pkgver=@VERSION@
 pkgrel=1
+install=peko.install
 pkgdesc='Native desktop client for Meow-rs'
 arch=('x86_64')
 url='https://github.com/Ive4/Peko'
@@ -20,4 +21,19 @@ package() {
     [[ $archive =~ ^data\.tar(\.(xz|zst|gz))?$ ]] || return 1
     ar p "$srcdir/candidate.deb" "$archive" | bsdtar -xf - -C "$pkgdir"
     printf 'pacman-release\n' > "$pkgdir/opt/peko/package-manager"
+    # pacman logs scriptlet errors. A pre-transaction hook can abort a later upgrade.
+    install -Dm644 "$startdir/linux-before-replace.sh" "$pkgdir/usr/share/peko/before-replace.sh"
+    install -dm755 "$pkgdir/usr/share/libalpm/hooks"
+    cat > "$pkgdir/usr/share/libalpm/hooks/peko.hook" <<'HOOK'
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = peko
+
+[Action]
+Description = Closing the previous Peko desktop client
+When = PreTransaction
+Exec = /bin/sh /usr/share/peko/before-replace.sh
+AbortOnFail
+HOOK
 }

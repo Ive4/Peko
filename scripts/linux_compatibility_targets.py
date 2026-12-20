@@ -21,11 +21,10 @@ BASIC_CONTAINER_IMAGES = {
     ('pop', '22.04'): JAMMY_CONTAINER,
     ('pop', '24.04'): NOBLE_CONTAINER,
     ('zorin', '17.3'): JAMMY_CONTAINER,
-    ('zorin', '18.1'): NOBLE_CONTAINER,
+    ('zorin', '18.2'): NOBLE_CONTAINER,
     ('opensuse', '16.0'): 'registry.opensuse.org/opensuse/leap@sha256:9c88da273b41600dfd12790849dfb198ddefed3a109eaf42ada944afb4282a9d',
     ('opensuse', '16.1'): 'registry.opensuse.org/opensuse/leap@sha256:755746c7eec92fbdd3c4b02be194bfded4a8d4fde0abedf1835f945d403f43c8',
-    ('opensuse', '20261204'): 'registry.opensuse.org/opensuse/tumbleweed@sha256:10063ab13bab17df3df5d6adb155a9669740f8ef89cd61bf466e6d5d662ca014',
-    ('opensuse', '20261125'): 'registry.opensuse.org/opensuse/tumbleweed@sha256:d92149cbc2c1d2f8017b5ee0eeaad73f0ac09166466ee359a2b5dc3c65aca4b6',
+    ('opensuse', '20261216'): 'registry.opensuse.org/opensuse/tumbleweed@sha256:e572e827bb26662f5f459b83d2284758d8bee45b70a0311d847d757dfd4c2f35',
 }
 FEDORA_CONTAINER_ARCHIVES = {
     '44': ('1.7', {
@@ -84,25 +83,18 @@ DEB_CONTAINER_INPUTS = {
             'sha256': '452d8e3135efaa75eea2e7c98aa107dfeccc5d34ce704ef6f1c0ab7b73cb0bc5',
         },
     },
-    ('zorin', '18.1'): {
+    ('zorin', '18.2'): {
         'patches.asc': ZORIN_PATCHES_KEY,
         'base-files.deb': {
-            'url': 'https://launchpad.net/~zorinos/+archive/ubuntu/patches/+build/32745935/+files/'
-                   'base-files_13ubuntu10.4+zorin2_amd64.deb',
-            'sha256': '22cf137b5ac4a9e6a0a08faa928166b67256f99f1213113f111ca19f2ea50114',
+            'url': 'https://ppa.launchpadcontent.net/zorinos/patches/ubuntu/pool/main/b/base-files/'
+                   'base-files_13ubuntu10.5+zorin1_amd64.deb',
+            'sha256': '48f45849454a60c6f1c372cc33184948279abb2565a46dc099b131991f07a0ca',
         },
     },
 }
 TUMBLEWEED_REPOMD = {
-    'x86_64': {'20261204': '4621705e14697466a8ce3c9554680decc3313d708494df1eab30942bf8ac507d'},
-    'aarch64': {'20261125': '0b56fd90b0bff050eafcefbf1c82b35f388e4f01468429b150678609a59e8b45'},
-}
-CONTAINER_ROOTFS = {
-    ('opensuse', '20261204', 'x64'): {
-        'url': 'https://registry.opensuse.org/v2/opensuse/tumbleweed/blobs/'
-               'sha256:ea080b0d43223113863b641bd9bc7c590e75d9e7e1be65b6d79f4bb41fa50001',
-        'sha256': 'ea080b0d43223113863b641bd9bc7c590e75d9e7e1be65b6d79f4bb41fa50001',
-    },
+    'x86_64': {'20261216': '1c5ff7ec2e9edb5052107cb53fa7d60055563f2af533637f72249889361d23b3'},
+    'aarch64': {'20261216': 'cb400cf54e499d6f740d24cec89446cb009f57a8bbecf8588f7719aa9571553c'},
 }
 
 
@@ -163,7 +155,7 @@ class Target:
         return {'url': f'{root}/{filename}', 'sha256': checksums[self.arch]}
 
     def container_rootfs(self):
-        return CONTAINER_ROOTFS.get((self.family, self.release, self.arch))
+        return None
 
     def matrix_entry(self, published_update=False):
         runner_release = self.release if self.hosted else self.vm_runner_release
@@ -285,8 +277,8 @@ TARGETS = {
     'zorin': (
         zorin_target('17.3', 'Zorin-OS-17.3-Core-64-bit-r2.iso',
                      'c1510d1e16ec50c884faeb4e32326ba8d2e38d2cf22698b649168011d00220f6'),
-        zorin_target('18.1', 'Zorin-OS-18.1-Core-64-bit.iso',
-                     '44649b97bd307fc4c8529205d098ebbf98575a1e1ba2ee7d7005b697af1721d5'),
+        zorin_target('18.2', 'Zorin-OS-18.2-Core-64-bit.iso',
+                     'af074bb908490b31a9ccb0ae728b77a0928c8b53b35d0a527e772c94b01bbeac'),
     ),
     'fedora': (
         fedora_target('44-1.7', 'x64', '28680fe5b371a5a82ebf43a31926e086a168e59949d03969c5093e7071f90b7f'),
@@ -298,10 +290,10 @@ TARGETS = {
     'opensuse': (
         leap_target('16.0', '18.97', 'x64', '6f41376091084719bdf0a7854e8498cddc0ec8fbbe45b0f4d6317da9ac368c70'),
         leap_target('16.1', '3.23', 'x64', '563932158571f5e7cd42834aa54f8027be198653844125b7467756a5ec5aa651'),
-        tumbleweed_target('20261204', 'x64', '3dd935536c9c273f076949487aa677e760e0aa38707291a688865e29db51e296'),
+        tumbleweed_target('20261216', 'x64', '010bed7c9db2314e6e32aab74b7ca6790b6eb1dc231910c13066768fd0ce28ef'),
         leap_target('16.0', '18.97', 'arm64', 'b2da386b7af09f5ece0681c6659cf1f7a6f034799f0c04029c7890c75816c18f'),
         leap_target('16.1', '3.23', 'arm64', 'ffb95d3c9bb38c5fccb73324f857c2921c24081c1bfdb910981c655e54ecb3cb'),
-        tumbleweed_target('20261125', 'arm64', 'e08e244c51b9e5eb554b125c158cb406fe0fbf7e5b5d94094e71a5bc18d85dce'),
+        tumbleweed_target('20261216', 'arm64', '715ea7da21ad1532628dfa9c879e1b0a7dad407413d1304c89c5014b9add2bbd'),
     ),
     'arch': (
         Target('arch', '20261115.625457', 'x64',

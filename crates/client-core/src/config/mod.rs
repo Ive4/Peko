@@ -19,13 +19,14 @@ pub mod ingress;
 pub mod load_balance_groups;
 mod locale;
 mod mobile;
-pub use mobile::mobile_safe_config;
+pub use mobile::{mobile_safe_config, mobile_safe_config_with_exclusions};
 pub mod multi_subscription;
 pub mod overrides;
 mod rule_set_catalog;
 pub mod rule_set_presets;
 pub mod rule_sets;
 pub mod source_view;
+pub mod tun;
 
 pub use locale::{Language, LanguagePreference};
 pub mod appearance;

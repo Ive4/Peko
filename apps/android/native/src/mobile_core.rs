@@ -765,6 +765,24 @@ pub extern "system" fn Java_org_peko_android_MobileCore_applicationRoutingDiagno
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_org_peko_android_MobileCore_nativeRoutePlan(
+    mut env: EnvUnowned<'_>,
+    _: JClass<'_>,
+    raw: JString<'_>,
+    ipv6: jboolean,
+) -> jstring {
+    env.with_env(|env| {
+        let raw = raw.try_to_string(env)?;
+        let value = match peko_client_core::config::tun::vpn_route_plan(&raw, ipv6 != JNI_FALSE) {
+            Ok(plan) => json!({"plan": plan}),
+            Err(error) => json!({"error": format!("{error:#}")}),
+        };
+        env.new_string(value.to_string()).map(JString::into_raw)
+    })
+    .resolve::<jni::errors::LogErrorAndDefault>()
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_org_peko_android_MobileCore_notificationStatus(
     mut env: EnvUnowned<'_>,
     _: JClass<'_>,

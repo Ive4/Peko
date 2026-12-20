@@ -1390,6 +1390,7 @@ mod tests {
             profile_updated: false,
             selected_node: None,
             scope: Scope::Other,
+            recovery_failed: false,
             start_requested: false,
             stop_requested: false,
             settings: app.settings.clone(),

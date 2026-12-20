@@ -27,22 +27,22 @@ GUI 夹具收到中断信号后完成清理并保留原始失败。测试账户�
 | 手动入口 | 基础验收环境及架构 | 原生安装路径 |
 | --- | --- | --- |
 | Pop!_OS Compatibility | 22.04（x64）、24.04（x64、ARM64）的精简用户态容器 | 同版 Ubuntu 基础镜像加 System76 官方签名软件源和 `pop-default-settings`，用 APT 安装 DEB |
-| Zorin OS Compatibility | Zorin 17.3、18.1（x64）的精简用户态容器 | 同版 Ubuntu 基础镜像加 Zorin 签名补丁软件源及原生 `base-files`，用 APT 安装 DEB |
+| Zorin OS Compatibility | Zorin 17.3、18.2（x64）的精简用户态容器 | 同版 Ubuntu 基础镜像加 Zorin 签名补丁软件源及原生 `base-files`，用 APT 安装 DEB |
 | Fedora Compatibility | Fedora 44、45 官方容器（x64、ARM64） | DNF 安装同源 RPM |
-| openSUSE Compatibility | Leap 16.0、16.1（x64、ARM64），Tumbleweed 20261204（x64）、20261125（ARM64） | 基础验收使用官方容器，Zypper 安装同源 RPM |
+| openSUSE Compatibility | Leap 16.0、16.1（x64、ARM64），Tumbleweed 20261216（x64、ARM64） | 基础验收使用官方容器，Zypper 安装同源 RPM |
 | Arch Linux Compatibility | 官方 `base-20261108.0.623074` 容器（x64），使用 2026-11-15 签名软件源 | `makepkg` 从同源 DEB 生成原生包，再由 `pacman` 安装 |
 
 Fedora 使用 [44-1.7](https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Container/) 和 [45-1.4](https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Container/) 的官方 Base Generic OCI 发行归档。更新时先用 Fedora 发行公钥验证 `CHECKSUM` 签名，再更新四份归档的固定摘要。验收校验下载的 SHA256，导入对应架构的根文件系统，并从本地镜像运行。兼容回执绑定实际采用的归档地址和摘要。
 
 Pop!_OS 22.04 的 ARM64 介质为 [Raspberry Pi 4 板级镜像](https://iso.pop-os.org/22.04/arm64/raspi/4/pop-os_22.04_arm64_raspi_4.img.xz)，该版本仅在矩阵中覆盖 x64。Pop!_OS 24.04 ARM64 的历史本地完整验收使用 [官方通用镜像](https://system76.com/download-pop/)。
 
-x64 跨版本更新使用 System76 22.04 build 58、24.04 build 20，Zorin 17.3 Core r2、18.1 Core ISO，以及 Fedora Cloud Base 44-1.7、45-1.4。ISO 来宾离线安装后从系统盘启动。
+x64 跨版本更新使用 System76 22.04 build 58、24.04 build 20，Zorin 17.3 Core r2、18.2 Core ISO，以及 Fedora Cloud Base 44-1.7、45-1.4。ISO 来宾离线安装后从系统盘启动。
 
 镜像 URL、完整摘要与架构由 `scripts/linux_compatibility_targets.py` 固定并校验，滚动版使用相应快照仓库。Linux Mint 与 Zorin OS 使用[发行版列名的镜像](https://www.linuxmint.com/edition.php?id=311)、[Zorin 官方镜像](https://zorin.com/os/mirrors/)，下载 ISO 前并行抽样排序；非最后一个地址持续低速或网络失败时尝试下一地址，最后一个地址允许慢速完成。openSUSE 镜像不可用时也会尝试列名镜像。全部来源使用相同的固定摘要，报告记录实际地址；不能取得匹配文件时复核官方索引、摘要及匹配的签名软件源。QEMU 来宾使用同架构的 runner。openSUSE ARM64 三个目标已完成[历史全量验收](#历史兼容证据)，当前矩阵验收原生包安装、基础系统代理和 TUN。
 
 容器作业记录 `linux-container.json`，包含固定基础镜像、发行版、架构、实际 runner 内核和耗时。Pop!_OS、Linux Mint 和 Zorin 的汇总回执还绑定各自的签名软件源密钥或原生基础包摘要。[System76 Release](https://github.com/pop-os/repo-release) · [Linux Mint 镜像](https://linuxmint.com/mirrors.php) · [Zorin OS Patches](https://launchpad.net/~zorinos/+archive/ubuntu/patches)
 
-Zorin 18.1 的基础包取自 [Launchpad 原始构建](https://launchpad.net/~zorinos/+archive/ubuntu/patches/+build/32745935)。PPA 已用 18.2 的基础包替换原下载入口，归档中的 18.1 包仍与固定 SHA256 一致。
+Zorin 18.2 的基础包取自 [Zorin OS Patches PPA](https://ppa.launchpadcontent.net/zorinos/patches/ubuntu/pool/main/b/base-files/)，固定 SHA256 与当前 18.2 发行镜像一致。
 
 Tumbleweed 的基础验收按架构固定官方镜像清单的摘要。x64 注册表的清单摘要地址曾返回 404，容器作业直接下载该已核验清单指定的根文件系统层，校验摘要后导入。回执同时固定基础镜像和实际下载层的摘要。轮换快照前核对清单、配置中的架构、镜像层、`os-release` 和同日期仓库元数据。显式跨版本更新时，openSUSE 使用 Leap 16.0 Build 18.97、16.1 Build 3.23 及矩阵中对应日期的 Tumbleweed 官方云镜像。
 

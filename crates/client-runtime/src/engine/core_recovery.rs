@@ -105,9 +105,48 @@ impl Engine {
         let exit = messages::core_recovery_exit(language, status);
         append(&self.logs, format!("[客户端] {exit}"));
 
+        #[cfg(unix)]
+        let signal = {
+            use std::os::unix::process::ExitStatusExt;
+            status.signal()
+        };
+        #[cfg(not(unix))]
+        let signal: Option<i32> = None;
+        let started_at = self.launched_at.take();
+        let lines = self.log_snapshot().unwrap_or_default();
+        let record_exit = |network_restore: &str, restore_cause: Option<Value>| {
+            let record = diagnostics::record_exit(json!({
+                "kind": "unexpected",
+                "started_at": started_at,
+                "code": status.code(),
+                "signal": signal,
+                "network_restore": network_restore,
+                "restore_cause": restore_cause,
+                "recent_errors": diagnostics::error_tail(lines.iter().map(String::as_str)),
+            }));
+            if atomic_write(
+                &self.store.root.join("core-exit.json"),
+                record.to_string().as_bytes(),
+            )
+            .is_err()
+            {
+                append(&self.logs, "[客户端] 无法保存内核退出记录");
+            }
+        };
+
         if self.control_server.is_none() || !was_ready {
-            return self.restore_crashed_network().await;
+            let restore = self.restore_crashed_network().await;
+            record_exit(
+                if restore.is_ok() {
+                    "restored"
+                } else {
+                    "failed"
+                },
+                restore.as_ref().err().map(diagnostics::cause),
+            );
+            return restore.context("内核意外退出，恢复网络设置失败");
         }
+        record_exit("deferred_for_recovery", None);
 
         let now = Instant::now();
         let recovery = match self.core_recovery.take() {

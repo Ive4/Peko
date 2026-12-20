@@ -379,9 +379,13 @@ impl Engine {
         if !(request.source.starts_with("https://") || request.source.starts_with("http://")) {
             return Self::import_local_cancellable(shared, request, disconnected).await;
         }
-        Self::import_remote_with(shared, request, disconnected, |url, port, key| async move {
-            crate::subscription::download(&url, port, key.as_ref()).await
-        })
+        diagnostics::track(
+            "subscription",
+            false,
+            Self::import_remote_with(shared, request, disconnected, |url, port, key| async move {
+                crate::subscription::download(&url, port, key.as_ref()).await
+            }),
+        )
         .await
     }
 
@@ -615,6 +619,7 @@ impl Engine {
                 "订阅在下载期间已改变，已保留现有配置"
             );
         }
+        diagnostics::stage("apply");
         engine
             .import_content_with_prevalidated(
                 name,
@@ -718,27 +723,31 @@ impl Engine {
         F: FnOnce(PathBuf, Option<crate::network::DownloadPorts>) -> Fut,
         Fut: Future<Output = Result<()>>,
     {
-        let (mut job, staged, port) = {
-            let engine = shared.lock().await;
-            engine.settings.require_mutable()?;
-            let job = engine.geo_updates.begin("Geo 数据正在更新，请稍候")?;
-            let staged = tempfile::Builder::new()
-                .prefix(".geo-download-")
-                .tempdir_in(engine.store.runtime())?;
-            let port = engine.running().then_some(engine.settings.download_ports());
-            append(
-                &engine.logs,
-                "[客户端] 开始下载全部 Geo 数据，下载期间继续使用原数据",
-            );
-            (job, staged, port)
-        };
-        job.download(download(staged.path().to_owned(), port), &mut disconnected)
-            .await?;
-        let mut engine = shared.lock().await;
-        job.ensure_current(&disconnected)?;
-        engine
-            .install_geo_staged_for(staged.path(), Some(source))
-            .await
+        diagnostics::track("geo", false, async {
+            let (mut job, staged, port) = {
+                let engine = shared.lock().await;
+                engine.settings.require_mutable()?;
+                let job = engine.geo_updates.begin("Geo 数据正在更新，请稍候")?;
+                let staged = tempfile::Builder::new()
+                    .prefix(".geo-download-")
+                    .tempdir_in(engine.store.runtime())?;
+                let port = engine.running().then_some(engine.settings.download_ports());
+                append(
+                    &engine.logs,
+                    "[客户端] 开始下载全部 Geo 数据，下载期间继续使用原数据",
+                );
+                (job, staged, port)
+            };
+            job.download(download(staged.path().to_owned(), port), &mut disconnected)
+                .await?;
+            let mut engine = shared.lock().await;
+            job.ensure_current(&disconnected)?;
+            diagnostics::stage("install");
+            engine
+                .install_geo_staged_for(staged.path(), Some(source))
+                .await
+        })
+        .await
     }
 }
 
@@ -776,21 +785,29 @@ mod tests {
         server.await.unwrap();
         let root = tempfile::tempdir().unwrap();
         let mut owner = fixture(Store::at(root.path().into()).unwrap());
-        owner.record_subscription_format_failure(&error);
+        owner.subscription_error("download", &error);
         let first = owner.subscription_failure.clone().unwrap();
         assert!(first.message.contains("Mihomo/Clash Meta YAML"));
         assert!(first.message.contains("保留原配置与运行状态"));
         assert_eq!(owner.view_revision(), 0);
 
         owner.subscription_failure = None;
-        owner.record_subscription_format_failure(&error);
+        owner.subscription_error("download", &error);
         assert_ne!(
             owner.subscription_failure.as_ref().unwrap().revision,
             first.revision
         );
         let failure = owner.subscription_failure.clone();
-        owner.record_subscription_format_failure(&anyhow::anyhow!("连接超时"));
-        assert_eq!(owner.subscription_failure, failure);
+        owner.subscription_error("download", &anyhow::anyhow!("连接超时"));
+        assert_ne!(owner.subscription_failure, failure);
+        assert!(
+            owner
+                .subscription_failure
+                .as_ref()
+                .unwrap()
+                .message
+                .contains("连接超时")
+        );
         assert_eq!(owner.view_revision(), 0);
     }
 

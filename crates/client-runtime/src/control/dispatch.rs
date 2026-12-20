@@ -298,13 +298,14 @@ fn dispatch_unlocked_queries<'a>(
                     start(&mut engine).await?;
                     engine.api.clone()
                 };
-                let measure = async {
-                    match name.as_deref() {
-                        Some(name) if group => api.delay_group(name).await,
-                        Some(name) => api.delay_node(name).await,
-                        None => api.delay_all_nodes().await,
-                    }
-                };
+                let measure =
+                    peko_client_core::runtime::diagnostics::track("delay", false, async {
+                        match name.as_deref() {
+                            Some(name) if group => api.delay_group(name).await,
+                            Some(name) => api.delay_node(name).await,
+                            None => api.delay_all_nodes().await,
+                        }
+                    });
                 let result = match disconnected.clone() {
                     Some(mut rx) => tokio::select! {
                         result = measure => result?,
@@ -975,13 +976,16 @@ async fn dispatch_locked_inner(
                 engine.api.close_connections().await?;
             }
         }
+        Command::RuntimeDiagnostics => {
+            return json_payload(peko_client_core::runtime::diagnostics::snapshot());
+        }
         Command::Logs { clear } => {
             if clear {
                 engine.clear_logs()?;
             }
             engine.retain_external_logs();
-            let snapshot = engine.poll(Scope::Logs).await?;
-            return json_payload(snapshot.logs);
+            engine.set_logs(true);
+            return json_payload(engine.log_snapshot()?);
         }
         Command::ExportLogs => return json_payload(engine.export_logs()?),
         Command::RecordFailure { message } => engine.record_failure(&message),

@@ -3,6 +3,10 @@ use yaml_serde::Value;
 
 /// OS routing belongs to the mobile VPN service. Keep the core DNS on loopback.
 pub fn mobile_safe_config(raw: &str) -> Result<String> {
+    mobile_safe_config_with_exclusions(raw, &[])
+}
+
+pub fn mobile_safe_config_with_exclusions(raw: &str, exclusions: &[String]) -> Result<String> {
     let managed = raw.starts_with(super::rule_sets::MANAGED_HEADER);
     let mut value: Value = if managed {
         super::rule_sets::parse_managed_yaml(raw)?
@@ -12,6 +16,12 @@ pub fn mobile_safe_config(raw: &str) -> Result<String> {
     let tun = value["tun"].as_mapping_mut().context("TUN 配置无效")?;
     tun.clear();
     tun.insert("enable".into(), false.into());
+    if !exclusions.is_empty() {
+        tun.insert(
+            "route-exclude-address".into(),
+            yaml_serde::to_value(exclusions)?,
+        );
+    }
     // The VPN provides a DNS endpoint to the OS. Keep the resolver available
     // while honoring the subscription upstreams when DNS override is off.
     let dns = value["dns"].as_mapping_mut().context("DNS 配置无效")?;

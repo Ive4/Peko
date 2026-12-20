@@ -1,4 +1,5 @@
 use crate::engine::Engine;
+use peko_client_core::runtime::diagnostics::Task;
 use peko_client_core::subscription::schedule::Schedule;
 use std::{
     sync::Weak,
@@ -53,15 +54,18 @@ pub(super) fn start(
                 }
             }
             let pending = {
-                let owner = shared.lock().await;
+                let mut owner = shared.lock().await;
                 let now = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
                     .unwrap_or_default()
                     .as_secs();
                 match owner.prepare_scheduled_subscription(&mut schedule, now) {
                     Ok(pending) => pending,
-                    Err(_) => {
-                        owner.record_failure("订阅定时更新失败，已保留原配置");
+                    Err(error) => {
+                        let mut task = Task::start("subscription", true);
+                        task.stage("prepare");
+                        owner.subscription_error("prepare", &error);
+                        task.result(&Err::<(), _>(error));
                         None
                     }
                 }
@@ -70,8 +74,10 @@ pub(super) fn start(
                 continue;
             };
             let mut disconnected = Some(shutdown.clone());
-            let result = job
-                .download(
+            let mut task = Task::start("subscription", true);
+            task.stage("download");
+            let result = task
+                .run(job.download(
                     async {
                         let url = reqwest::Url::parse(&pending.profile.source)?;
                         crate::subscription::download(
@@ -82,7 +88,7 @@ pub(super) fn start(
                         .await
                     },
                     &mut disconnected,
-                )
+                ))
                 .await;
             if *shutdown.borrow() {
                 break;
@@ -92,12 +98,14 @@ pub(super) fn start(
                     let prepared = {
                         let owner = shared.lock().await;
                         if job.ensure_current(&disconnected).is_err() {
+                            task.finish("superseded");
                             continue;
                         }
                         if !pending
                             .is_current(&owner.settings, &owner.profiles, &owner.store)
                             .unwrap_or(false)
                         {
+                            task.finish("superseded");
                             continue;
                         }
                         owner.prepare_import_validation(Some(&pending.profile.id), &download.raw)
@@ -117,8 +125,10 @@ pub(super) fn start(
                     }
                     let mut owner = shared.lock().await;
                     if job.ensure_current(&disconnected).is_err() {
+                        task.finish("superseded");
                         continue;
                     }
+                    task.stage("apply");
                     let outcome = match prevalidated {
                         Ok(checked) => {
                             owner
@@ -131,25 +141,35 @@ pub(super) fn start(
                         }
                         Err(error) => Err(error),
                     };
-                    if let Err(error) = outcome {
-                        owner.record_subscription_format_failure(&error);
-                        owner.record_failure("订阅定时更新失败，已保留原配置与运行状态");
+                    if let Err(error) = &outcome {
+                        owner.subscription_error("apply", error);
+                    }
+                    if matches!(outcome, Ok(false)) {
+                        task.finish("superseded");
+                    } else {
+                        task.result(&outcome);
                     }
                 }
                 Err(error) => {
                     let mut owner = shared.lock().await;
                     if job.ensure_current(&disconnected).is_err() {
+                        task.finish("superseded");
                         continue;
                     }
-                    if pending
-                        .is_current(&owner.settings, &owner.profiles, &owner.store)
-                        .unwrap_or(false)
-                    {
-                        owner.record_subscription_format_failure(&error);
+                    match pending.is_current(&owner.settings, &owner.profiles, &owner.store) {
+                        Ok(false) => {
+                            task.finish("superseded");
+                        }
+                        Ok(true) => {
+                            owner.subscription_error("download", &error);
+                            task.result(&Err::<(), _>(error));
+                        }
+                        Err(error) => {
+                            task.stage("prepare");
+                            owner.subscription_error("prepare", &error);
+                            task.result(&Err::<(), _>(error));
+                        }
                     }
-                    owner.record_failure(&format!(
-                        "订阅定时下载失败，已保留原配置与运行状态：{error}"
-                    ));
                 }
             }
         }

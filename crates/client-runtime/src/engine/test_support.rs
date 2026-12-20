@@ -22,6 +22,7 @@ pub(crate) fn fixture(store: Store) -> Engine {
         subscription_failure_revision: 0,
         resources: PathBuf::new(),
         child: None,
+        launched_at: None,
         core_recovery: None,
         pac_server: Mutex::default(),
         pac_state: Default::default(),

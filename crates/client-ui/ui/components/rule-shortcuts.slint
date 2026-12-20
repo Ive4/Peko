@@ -54,8 +54,8 @@ export component RuleShortcutsDialog inherits Rectangle {
             width: min(parent.width - 32px, 440px * Theme.text-scale);
             height: min(parent.height - 24px, contents.preferred-height);
             border-radius: 20px;
-            drop-shadow-blur: 36px; drop-shadow-offset-y: 10px;
-            drop-shadow-color: Theme.dark ? #00000090 : #00000022;
+            shadow-blur: 36px; shadow-offset-y: 10px;
+            shadow-color: Theme.dark ? #00000090 : #00000022;
             TouchArea { }
             contents := VerticalLayout {
                 padding: 20px; spacing: 12px;

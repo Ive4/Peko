@@ -99,6 +99,12 @@
 - **根因与修复**：Slint 1.19 的 `TextInput` 拖选期间独占鼠标抓取，滚轮发给它后被忽略并转成普通移动；它每次移动光标还会调用 `try_scroll_rect_into_visible`，把父 `Flickable` 瞬时滚到光标处，组件自己的跟随逻辑又叠加一次。桌面宿主在 winit 层记录主键按住与指针位置，拖选中截住滚轮交给编辑器，滚动后重放指针让选区跟上；编辑器拖选期间只接受计时器的限速边缘滚动和滚轮偏移，撤回 `TextInput` 的瞬时滚动。`process_mouse_input` 会先执行挂起的 `changed` 处理器，所以撤回发生在下一次指针事件之前。
 - **证据与防回归**：[编辑器组件](../../crates/client-ui/ui/components/yaml-document.slint)、[宿主事件](../../apps/desktop-ui/src/process.rs)与[桌面列表回归](../../crates/client-ui/tests/desktop_lists.rs)。回归在按下后先推进 600ms，避开 `Flickable` 的 500ms 平移手势判定；修复前同一指针位置重复移动会从第 15 行跳到第 19 行。软件窗口不覆盖真实 winit 滚轮和各平台触控板。
 
+### 软件渲染滚动开销
+
+- **症状**：Windows 高缩放（约 2 倍）下设置、代理与订阅页滚轮滚动不流畅。Slint 1.19 对每格无阶段滚轮默认播放 180ms 固定动画，软件渲染器在每帧重绘整个视口。
+- **根因与修复**：`Panel` 改由隐藏在不透明表面下的内缩投影环投射阴影，环宽覆盖 3σ 截断的高斯与偏移，`drop-shadow-spread` 补回内缩；模糊和偏移均为 0 时跳过投影。`Panel` 根是透明容器，调用处使用 `shadow-*` 与 `clip-content`（禁止内建 `drop-shadow-*` 与 `clip`）。`PageScroll` 及代理/订阅虚拟列表接入 `DirectWheelScroll` 直接应用滚轮增量，避免 180ms 动画占用软件渲染器，保留拖拽与触控路径。
+- **证据与防回归**：[桌面列表回归](../../crates/client-ui/tests/desktop_lists.rs)在 1 至 2 倍缩放下对比正式 `Panel` 与内建阴影（含 Peko 的 `8px`/`14px`/`18px` 参数），并验证滚轮事件返回后立即更新偏移；[构建工具检查](../../scripts/test-build-tools.py)拒绝 `Panel` 系元素设置内建阴影或裁剪。终端内存基准订阅页就绪正则（`PROFILE_READY`）同时匹配选中标签与夹具行。Windows 200% 实机帧率与 winit/GDI 提交待复测。
+
 ### X11 交互缩放
 
 - **早期滚动与侧栏证据：** `3769c64d` 在虚拟 X11 中用实际鼠标操作收起和展开侧栏，并在 `800×450` 下检查十个页面滚到底及回顶，短内容保持零偏移。浅深色侧栏、A÷检测与设置末尾及 README 字标使用正式组件预览；该轮本地未编译 Rust/Android 或运行 Android 模拟器。

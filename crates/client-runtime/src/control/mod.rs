@@ -202,6 +202,7 @@ pub struct DesktopApplicationRulesDocument {
 #[serde(tag = "command", rename_all = "kebab-case")]
 pub enum Command {
     Meta,
+    RuntimeDiagnostics,
     Snapshot {
         scope: Scope,
         header: bool,
@@ -733,6 +734,7 @@ impl Command {
                 settings.require_settings_change(&next)
             }
             Self::Meta
+            | Self::RuntimeDiagnostics
             | Self::Start
             | Self::Snapshot { .. }
             | Self::PacStatus
@@ -846,6 +848,8 @@ struct Request {
 struct Reply<T = Value> {
     result: T,
     error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    geo_restore: Option<peko_client_core::geodata::Restore>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     yaml_error: Option<YamlError>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1030,6 +1034,7 @@ mod tests {
                 group: false,
             },
             Command::RecoverUnreachable,
+            Command::RuntimeDiagnostics,
             Command::Logs { clear: false },
             Command::Logs { clear: true },
             Command::ExportLogs,
@@ -1235,6 +1240,7 @@ mod tests {
         let bytes = serde_json::to_vec(&Reply {
             result: document,
             error: None,
+            geo_restore: None,
             yaml_error: None,
             yaml_details: None,
         })

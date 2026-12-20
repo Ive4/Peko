@@ -228,3 +228,7 @@ Android 文档选择、导出和导入失败另外在应用日志中记录 `DOCU
 - **人工或跳转排查（`manual` / `destructive_manual`）**：只给出跳转设置/订阅/覆写/网络诊断入口或复制命令，绝不擅自改写用户规则、删除订阅、放宽文件权限或解除 Claude 保护。
 
 `peko-cli diagnose`（位于顶层）及桌面诊断导出（位于 `data.context.doctor_summary`）仅嵌入脱敏摘要 `doctor_summary`（`schema`、`overall`、`counts` 及异常项的 `id` / `category` / `status` / `code`），不含本地路径或凭据。
+
+## 后台任务、跨退出与日志流诊断
+
+共享诊断记录（`crates/client-core/src/runtime/diagnostics.rs`）保存当前进程或后台最近的任务结果（测速、更新检查、订阅、Geo）、意外退出记录（`core-exit.json`，保留最近一次退出摘要与最多 8 条错误尾行）以及日志流计数（`opened`、`last_received_at`、`truncated_count`、`dropped_count`、`evicted_count`、`stopped`）。后台已停止时，`peko-cli diagnose` 仍可通过控制连接只读读取 `Logs` 与 `RuntimeDiagnostics`；桌面报告同时保留 `controller_timeouts`、`measurements` 与 `backend_diagnostics`。Android 另采集 `incident_notifications` 投递统计与最多 12 条 VPN 失败记录（`vpn.failures`）。

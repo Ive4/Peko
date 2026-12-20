@@ -28,6 +28,10 @@ const VIEW_IDLE_DELAY: Duration = Duration::from_secs(3);
 fn decode_reply<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
     let reply: Reply<&RawValue> = serde_json::from_slice(bytes)?;
     if let Some(error) = reply.error {
+        if let Some(stage) = reply.geo_restore {
+            let detail = error.strip_prefix(&format!("{stage}: ")).unwrap_or(&error);
+            return Err(anyhow::Error::msg(detail.to_owned()).context(stage));
+        }
         let error = match reply.yaml_error {
             Some(YamlError::Recovery(recovery)) => recovery.into(),
             Some(YamlError::Syntax(location)) => location.into(),
@@ -130,6 +134,7 @@ impl Remote {
         let fast = matches!(
             operation,
             Command::Meta
+                | Command::RuntimeDiagnostics
                 | Command::Snapshot { .. }
                 | Command::Logs { .. }
                 | Command::ExportLogs
@@ -536,6 +541,7 @@ pub async fn serve(engine: &Arc<Mutex<Engine>>, owner: Owner) -> Result<()> {
                     Ok(result) => Reply {
                         result,
                         error: None,
+                        geo_restore: None,
                         yaml_error: None,
                         yaml_details: None,
                     },
@@ -554,10 +560,14 @@ pub async fn serve(engine: &Arc<Mutex<Engine>>, owner: Owner) -> Result<()> {
                         Reply {
                             result: Value::Null.into(),
                             error: Some(format!("{error:#}").replace(&secret, "[密钥]")),
+                            geo_restore: error
+                                .downcast_ref::<peko_client_core::geodata::Restore>()
+                                .copied(),
                             yaml_error,
-                            yaml_details: yaml_request
-                                .then(|| FailureDetails::from_error(&error))
-                                .flatten(),
+                            yaml_details: (yaml_request
+                                || error.is::<crate::config::documents::Recovery>())
+                            .then(|| FailureDetails::from_error(&error))
+                            .flatten(),
                         }
                     }
                 };
@@ -575,6 +585,7 @@ pub async fn serve(engine: &Arc<Mutex<Engine>>, owner: Owner) -> Result<()> {
                         bytes = serde_json::to_vec(&Reply {
                             result: Value::Null,
                             error: Some("结果超过 32 MiB，请缩小查询范围".into()),
+                            geo_restore: None,
                             yaml_error: None,
                             yaml_details: None,
                         })
@@ -633,6 +644,7 @@ mod tests {
         let bytes = serde_json::to_vec(&Reply {
             result,
             error: None,
+            geo_restore: None,
             yaml_error: None,
             yaml_details: None,
         })
@@ -655,6 +667,30 @@ mod tests {
     }
 
     #[test]
+    fn geo_recovery_retains_severity_and_details_across_control_connection() {
+        use peko_client_core::geodata::Restore;
+        for stage in [
+            Restore::FilesFailed,
+            Restore::RestartFailed,
+            Restore::Restored,
+        ] {
+            let bytes = serde_json::to_vec(&Reply {
+                result: Value::Null,
+                error: Some(format!("{stage}: fixture")),
+                geo_restore: Some(stage),
+                yaml_error: None,
+                yaml_details: None,
+            })
+            .unwrap();
+            let error = decode_reply::<Value>(&bytes).unwrap_err();
+            assert_eq!(
+                Restore::notice(&error),
+                (format!("{stage}: fixture"), stage.critical())
+            );
+        }
+    }
+
+    #[test]
     fn yaml_apply_recovery_severity_survives_the_local_control_connection() {
         use crate::config::documents::{ApplyStage, Failure, Operation, Recovery};
         let io = anyhow::Error::new(std::io::Error::from_raw_os_error(2))
@@ -665,6 +701,7 @@ mod tests {
             let bytes = serde_json::to_vec(&Reply {
                 result: Value::Null,
                 error: Some(recovery.to_string()),
+                geo_restore: None,
                 yaml_error: Some(YamlError::Recovery(recovery)),
                 yaml_details: FailureDetails::from_error(&failure),
             })
@@ -926,6 +963,7 @@ mod tests {
         );
         for fast in [
             Command::Meta,
+            Command::RuntimeDiagnostics,
             Command::Snapshot {
                 scope: crate::engine::Scope::Home,
                 header: true,

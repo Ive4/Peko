@@ -1,5 +1,98 @@
 use super::*;
 use serde_json::json;
+use std::path::PathBuf;
+
+pub(super) fn pick_file(
+    language: Language,
+    kind: peko::file_dialog::Kind,
+) -> Task<Result<Option<PathBuf>, String>> {
+    #[cfg(target_os = "macos")]
+    {
+        runtime::native::call(move |host| host.pick_file(kind)).then(move |session| {
+            Task::perform(
+                async move {
+                    session?
+                        .await
+                        .unwrap_or_else(|_| Err(peko::file_dialog::closed_message(language).into()))
+                },
+                std::convert::identity,
+            )
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    Task::perform(
+        peko::file_dialog::choose(language, kind),
+        std::convert::identity,
+    )
+}
+
+#[derive(Clone)]
+pub(super) enum Export {
+    Diagnostics(Option<String>),
+    Logs,
+    Region,
+}
+
+impl Export {
+    fn name(&self) -> String {
+        let (prefix, extension) = match self {
+            Self::Diagnostics(_) => ("peko-diagnose", "json"),
+            Self::Logs => ("logs-export", "txt"),
+            Self::Region => ("claude-region", "json"),
+        };
+        format!(
+            "{prefix}-{}.{extension}",
+            chrono::Utc::now().format("%Y%m%d-%H%M%S%.3f")
+        )
+    }
+
+    fn completed(self, result: Result<String, String>) -> Message {
+        match self {
+            Self::Diagnostics(url) => Message::DiagnosticsExported(result.map(|path| (path, url))),
+            Self::Logs => Message::LogsExported(result),
+            Self::Region => Message::Claude(claude_view::Event::Completed(
+                result.map(|path| format!("报告已导出：{path}")),
+            )),
+        }
+    }
+}
+
+pub(super) fn save_export(
+    language: Language,
+    export: Export,
+    bytes: Result<Vec<u8>, String>,
+) -> Task<Message> {
+    let bytes = match bytes {
+        Ok(bytes) => Arc::new(bytes),
+        Err(error) => return Task::done(export.completed(Err(error))),
+    };
+    pick_file(language, peko::file_dialog::Kind::SaveExport(export.name()))
+        .then(move |choice| write_export(export.clone(), bytes.clone(), choice))
+}
+
+fn write_export(
+    export: Export,
+    bytes: Arc<Vec<u8>>,
+    choice: Result<Option<PathBuf>, String>,
+) -> Task<Message> {
+    let path = match choice {
+        Ok(Some(path)) => path,
+        Ok(None) => return Task::done(Message::ExportCancelled),
+        Err(error) => return Task::done(export.completed(Err(error))),
+    };
+    Task::perform(
+        async move {
+            tokio::task::spawn_blocking(move || {
+                peko::config::atomic_write(&path, &bytes)
+                    .map(|()| path.display().to_string())
+                    .map_err(|e| format!("{e:#}"))
+            })
+            .await
+            .map_err(|e| e.to_string())?
+        },
+        move |result| export.completed(result),
+    )
+}
 
 impl App {
     fn startup_diagnostics(&self) -> serde_json::Value {
@@ -235,11 +328,56 @@ impl App {
         }
     }
 
+    pub(super) fn prepare_logs(&mut self) -> Task<Message> {
+        if self.picking_file || self.exiting {
+            return Task::none();
+        }
+        self.picking_file = true;
+        let engine = self.engine.clone();
+        let language = self.presentation_language;
+        Task::perform(
+            async move {
+                // The background service only supplies a snapshot. It never receives the destination.
+                let read = async {
+                    let engine = engine.ok_or_else(|| {
+                        language
+                            .text("后台尚未就绪", "Backend is not ready")
+                            .to_string()
+                    })?;
+                    let engine = engine.lock().await;
+                    let logs = if let Some(remote) = engine.diagnostic_remote() {
+                        drop(engine);
+                        remote
+                            .request::<Vec<String>>(peko_client_runtime::control::Command::Logs {
+                                clear: false,
+                            })
+                            .await
+                    } else {
+                        engine.log_snapshot()
+                    };
+                    logs.map(|lines| lines.join("\n").into_bytes())
+                        .map_err(|e| format!("{e:#}"))
+                };
+                tokio::time::timeout(Duration::from_secs(5), read)
+                    .await
+                    .map_err(|_| {
+                        language
+                            .text("读取后台日志超过 5 秒", "Timed out reading backend logs")
+                            .to_string()
+                    })?
+            },
+            std::convert::identity,
+        )
+        .then(move |bytes| save_export(language, Export::Logs, bytes))
+    }
+
     pub(super) fn prepare_diagnostics(&mut self, context: &str, reporting: bool) -> Task<Message> {
-        if self.diagnosing {
+        if self.diagnosing || self.picking_file || self.exiting {
             return Task::none();
         }
         self.diagnosing = true;
+        self.picking_file = true;
+        let language = self.presentation_language;
         let engine = self.engine.clone();
         let context = self.diagnostic_context(context);
         Task::perform(
@@ -248,6 +386,7 @@ impl App {
                     platform::host_network::HolderScope::CurrentUser,
                 )
                 .await;
+                let had_engine = engine.is_some();
                 let engine = if let Some(engine) = engine {
                     tokio::time::timeout(Duration::from_secs(5), engine.lock_owned())
                         .await
@@ -259,31 +398,58 @@ impl App {
                     .as_ref()
                     .filter(|engine| engine.running())
                     .map(|engine| engine.api.clone());
-                let local = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-                    let root = match &engine {
-                        Some(engine) => engine.store.root.clone(),
-                        None => Store::default_root()?,
+                let root = match &engine {
+                    Some(engine) => engine.store.root.clone(),
+                    None => Store::default_root().map_err(|e| format!("{e:#}"))?,
+                };
+                let measurements = engine
+                    .as_ref()
+                    .map(|engine| engine.api.measurement_diagnostics());
+                let controller_timeouts = engine
+                    .as_ref()
+                    .map(|engine| engine.controller_timeout_diagnostics());
+                let remote = engine.as_ref().and_then(|e| e.diagnostic_remote());
+                let local = match &engine {
+                    Some(engine) if remote.is_none() => {
+                        engine.log_snapshot().map_err(|e| format!("{e:#}"))
+                    }
+                    None if had_engine => Err("读取后台日志超过 5 秒".into()),
+                    _ => Err("后台尚未就绪".into()),
+                };
+                drop(engine);
+                let read = async move {
+                    use peko_client_runtime::control::Command;
+                    let Some(remote) = remote else {
+                        return (local, None);
                     };
-                    let logs = match &engine {
-                        Some(engine) => engine.log_snapshot().map_err(|error| format!("{error:#}")),
-                        None => Err("后台未就绪或读取超时".into()),
+                    let deadline = Duration::from_secs(5);
+                    let (logs, details) = tokio::join!(
+                        tokio::time::timeout(
+                            deadline,
+                            remote.request::<Vec<String>>(Command::Logs { clear: false })
+                        ),
+                        tokio::time::timeout(
+                            deadline,
+                            remote.request::<serde_json::Value>(Command::RuntimeDiagnostics)
+                        )
+                    );
+                    let logs = match logs {
+                        Ok(result) => result.map_err(|e| format!("{e:#}")),
+                        Err(_) => Err("读取后台日志超过 5 秒".into()),
                     };
-                    let measurements = engine
-                        .as_ref()
-                        .map(|engine| engine.api.measurement_diagnostics())
-                        .unwrap_or_default();
-                    let controller_timeouts = engine
-                        .as_ref()
-                        .map(|engine| engine.controller_timeout_diagnostics())
-                        .unwrap_or_default();
-                    Ok((root, logs, measurements, controller_timeouts))
-                });
-                let (paths, local) =
-                    tokio::join!(peko_client_core::api::connection_paths(api.as_ref()), local);
-                let (root, logs, measurements, controller_timeouts) = local
-                    .map_err(|error| format!("{error:#}"))?
-                    .map_err(|error| format!("{error:#}"))?;
-                tokio::task::spawn_blocking(move || -> anyhow::Result<(String, Option<String>)> {
+                    (
+                        logs,
+                        Some(
+                            details
+                                .ok()
+                                .and_then(Result::ok)
+                                .unwrap_or_else(|| json!({"state":"unavailable"})),
+                        ),
+                    )
+                };
+                let (paths, (logs, owner)) =
+                    tokio::join!(peko_client_core::api::connection_paths(api.as_ref()), read);
+                tokio::task::spawn_blocking(move || -> anyhow::Result<(Vec<u8>, Option<String>)> {
                     let mut context = context;
                     context["desktop_startup"]["autostart"] = match platform::autostart_enabled() {
                         Ok(enabled) => json!({"state":"collected","enabled":enabled}),
@@ -294,8 +460,15 @@ impl App {
                         context["desktop_startup"]["linux"] =
                             platform::desktop_startup_diagnostics();
                     }
-                    context["measurements"] = json!(measurements);
-                    context["controller_timeouts"] = json!(controller_timeouts);
+                    if let Some(owner) = owner {
+                        context["backend_diagnostics"] = owner;
+                    }
+                    if let Some(measurements) = measurements {
+                        context["measurements"] = json!(measurements);
+                    }
+                    if let Some(controller_timeouts) = controller_timeouts {
+                        context["controller_timeouts"] = json!(controller_timeouts);
+                    }
                     context["connection_paths"] = paths;
                     context["outbound_dial_failures"] =
                         peko_client_core::api::dial_attempts(logs.as_deref().ok());
@@ -310,28 +483,73 @@ impl App {
                         helper_log.as_deref(),
                     );
                     report["data"]["host_routes"] = routes;
-                    let path = root.join("diagnostics").join(format!(
-                        "peko-diagnose-{}.json",
-                        chrono::Utc::now().format("%Y%m%d-%H%M%S%.3f")
-                    ));
                     let bytes = serde_json::to_vec_pretty(&report)?;
-                    peko::config::atomic_write(&path, &bytes)?;
                     let url =
                         reporting.then(|| peko_client_core::support::issue_draft_url(&report));
-                    Ok((path.display().to_string(), url))
+                    Ok((bytes, url))
                 })
                 .await
                 .map_err(|error| format!("{error:#}"))?
                 .map_err(|error| format!("{error:#}"))
             },
-            Message::DiagnosticsExported,
+            std::convert::identity,
         )
+        .then(move |result| match result {
+            Ok((bytes, url)) => save_export(language, Export::Diagnostics(url), Ok(bytes)),
+            Err(error) => Task::done(Message::DiagnosticsExported(Err(error))),
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn exports_only_write_the_selected_path_and_report_success_after_persisting() {
+        use futures_util::StreamExt;
+        let dir = tempfile::tempdir().unwrap();
+        let bytes = Arc::new(b"fixture".to_vec());
+        let issue = Export::Diagnostics(Some("https://example.test".into()));
+        for export in [issue.clone(), Export::Logs, Export::Region] {
+            let mut cancel = write_export(export.clone(), bytes.clone(), Ok(None));
+            assert!(matches!(
+                cancel.0.next().await,
+                Some(Message::ExportCancelled)
+            ));
+            assert!(cancel.0.next().await.is_none());
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+            let path = dir.path().join(format!("用户 自选 {}", export.name()));
+            let mut task = write_export(export, bytes.clone(), Ok(Some(path.clone())));
+            let message = task.0.next().await.unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), *bytes);
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+            let expected = path.display().to_string();
+            match message {
+                Message::DiagnosticsExported(Ok((saved, Some(url)))) => {
+                    assert_eq!(saved, expected);
+                    assert_eq!(url, "https://example.test");
+                }
+                Message::LogsExported(Ok(saved)) => assert_eq!(saved, expected),
+                Message::Claude(claude_view::Event::Completed(Ok(saved))) => {
+                    assert!(saved.ends_with(&expected))
+                }
+                other => panic!("unexpected export result {other:?}"),
+            }
+            std::fs::remove_file(path).unwrap();
+        }
+        for choice in [
+            Err("picker unavailable".into()),
+            Ok(Some(dir.path().to_owned())),
+        ] {
+            let mut failed = write_export(issue.clone(), bytes.clone(), choice);
+            assert!(matches!(
+                failed.0.next().await,
+                Some(Message::DiagnosticsExported(Err(_)))
+            ));
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+        }
+    }
 
     #[test]
     fn dismissing_a_tray_warning_keeps_the_failure_in_diagnostics() {

@@ -90,7 +90,7 @@ impl<T: Clone> List<T> {
 }
 include!(concat!(env!("OUT_DIR"), "/contract.rs"));
 
-pub const PROTOCOL: u32 = 64;
+pub const PROTOCOL: u32 = 65;
 pub const LIMIT: usize = 8 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Size {
@@ -122,12 +122,13 @@ pub struct Metrics {
     pub minimized: bool,
     pub system_dark: bool,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FilePicker {
     Profile,
     Theme,
     OpenBackup,
     SaveBackup,
+    SaveExport(String),
     Executable,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1078,6 +1079,27 @@ mod tests {
         assert_eq!(decoded.plugins_total_count, 1);
         assert_eq!(decoded.plugins_installed_count, 1);
         assert_eq!(decoded.managed_plugins.row_data(0).unwrap(), managed_plugin);
+    }
+    #[test]
+    fn file_picker_round_trip_distinguishes_save_from_import() {
+        for kind in [
+            FilePicker::Profile,
+            FilePicker::Theme,
+            FilePicker::SaveExport("诊断 1.json".into()),
+        ] {
+            let packet = HostPacket::Command(WindowCommand::PickFile {
+                id: 7,
+                kind: kind.clone(),
+            });
+            let HostPacket::Command(WindowCommand::PickFile {
+                id: 7,
+                kind: actual,
+            }) = decode(&encode(&packet).unwrap()).unwrap()
+            else {
+                panic!("wrong picker")
+            };
+            assert_eq!(kind, actual);
+        }
     }
     #[test]
     fn binary_codec_rejects_truncation_trailing_data_and_forged_allocations() {

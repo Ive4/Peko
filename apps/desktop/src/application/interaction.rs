@@ -322,23 +322,10 @@ impl App {
             return Task::none();
         }
         self.picking_file = true;
-        #[cfg(not(target_os = "macos"))]
         let language = self.presentation_language;
         let kind = picker.kind();
-        #[cfg(target_os = "macos")]
-        {
-            runtime::native::call(move |host| match host.pick_file(kind) {
-                Ok(receiver) => Message::FilePickStarted(
-                    picker,
-                    Arc::new(std::sync::Mutex::new(Some(receiver))),
-                ),
-                Err(error) => Message::FilePicked(picker, Err(error)),
-            })
-        }
-        #[cfg(not(target_os = "macos"))]
-        Task::perform(peko::file_dialog::choose(language, kind), move |result| {
-            Message::FilePicked(picker, result)
-        })
+        support::pick_file(language, kind)
+            .map(move |result| Message::FilePicked(picker.clone(), result))
     }
     pub(crate) fn desktop_message(&mut self, message: &Message) -> Option<Task<Message>> {
         let none = Task::none;
@@ -392,9 +379,27 @@ impl App {
                 self.copy_request = Some(CopyRequest::Text(value.clone()));
                 none()
             }
+            Message::ExportLogs => self.prepare_logs(),
+            Message::ExportCancelled => {
+                self.picking_file = false;
+                self.diagnosing = false;
+                none()
+            }
+            Message::LogsExported(result) => {
+                self.picking_file = false;
+                match result {
+                    Ok(path) => self.show_notice_followup(
+                        messages::action_logs_exported(self.presentation_language, path),
+                        false,
+                    ),
+                    Err(error) => self.show_notice_followup(error.clone(), true),
+                }
+                none()
+            }
             Message::ExportDiagnostics(context) => self.export_diagnostics(context),
             Message::ReportIssue(context) => self.prepare_diagnostics(context, true),
             Message::DiagnosticsExported(result) => {
+                self.picking_file = false;
                 self.diagnosing = false;
                 match result {
                     Ok((path, url)) => {
@@ -688,23 +693,6 @@ impl App {
                 })
             }
             Message::PickBackup(_) => none(),
-            #[cfg(target_os = "macos")]
-            Message::FilePickStarted(picker, session) => {
-                let picker = picker.clone();
-                if let Some(receiver) = session.lock().unwrap().take() {
-                    let language = self.presentation_language;
-                    Task::perform(
-                        async move {
-                            receiver.await.unwrap_or_else(|_| {
-                                Err(peko::file_dialog::closed_message(language).into())
-                            })
-                        },
-                        move |result| Message::FilePicked(picker, result),
-                    )
-                } else {
-                    none()
-                }
-            }
             Message::FilePicked(picker, result) => {
                 self.picking_file = false;
                 if let Picker::Application(generation) = picker {

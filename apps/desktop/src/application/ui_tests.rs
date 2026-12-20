@@ -3269,6 +3269,7 @@ fn connection_sort_clicks_redraw_the_header_immediately_and_third_click_restores
                 profile_updated: false,
                 selected_node: None,
                 scope: Scope::Connections,
+                recovery_failed: false,
                 start_requested: false,
                 stop_requested: false,
                 settings: app.settings.clone(),
@@ -3825,6 +3826,7 @@ fn connection_detail_exposes_all_fields_and_copies_the_same_values() {
         profile_updated: false,
         selected_node: None,
         scope: Scope::Connections,
+        recovery_failed: false,
         start_requested: false,
         stop_requested: false,
         settings: app.settings.clone(),
@@ -5129,6 +5131,7 @@ fn appearance_remains_interactive_while_geo_owns_the_engine_and_late_reply_canno
         profile_updated: false,
         selected_node: None,
         scope: Scope::Other,
+        recovery_failed: false,
         start_requested: false,
         stop_requested: false,
         settings: old_settings,
@@ -5393,7 +5396,6 @@ fn setting_and_toolbar_intents_preserve_their_values_in_the_command_queue() {
         (Intent::CloseConnection, "1", "", Action::Close("1".into())),
         (Intent::CloseAll, "", "", Action::CloseAll),
         (Intent::ClearLogs, "", "", Action::ClearLogs),
-        (Intent::ExportLogs, "", "", Action::ExportLogs),
         (
             Intent::ActivateProfile,
             "fixture",
@@ -7629,6 +7631,73 @@ fn renderer_rejects_stale_frames_without_losing_newer_input_or_dropdown_state() 
     assert_eq!(data.get_edit_name(), "newer draft");
 }
 
+#[test]
+fn repeated_poll_failure_preserves_export_receipt_and_respects_dismissal_until_recovery() {
+    let mut app = fixture(Page::Connections);
+    app.updates.started = true;
+    let poll = |app: &mut App, error: Option<&str>, manual: bool| {
+        let mut reply = synchronized_reply(app);
+        if let Some(error) = error {
+            reply.notice = Err(error.into());
+            reply.snapshot = None;
+        }
+        app.busy = true;
+        app.working = manual;
+        let _ = app.update(Message::Finished(Box::new(reply)));
+    };
+    let failure = Some("controller unavailable");
+    poll(&mut app, failure, false);
+    assert!(app.notice_visible && app.error);
+    let now = std::time::Instant::now();
+    let first = app.refresh_failure.as_ref().unwrap();
+    assert!(first.waiting(now));
+    assert!(!first.waiting(now + Duration::from_secs(3)));
+    let _ = app.update(Message::DiagnosticsExported(Ok((
+        "导出 1.json".into(),
+        None,
+    ))));
+    let revision = app.notice_revision;
+    for _ in 0..25 {
+        poll(&mut app, failure, false);
+    }
+    assert_eq!(app.notice_revision, revision);
+    let later = app.refresh_failure.as_ref().unwrap();
+    let now = std::time::Instant::now();
+    assert!(later.waiting(now + Duration::from_secs(10)));
+    assert!(!later.waiting(now + Duration::from_secs(16)));
+    assert!(app.display_notice().contains("导出 1.json"));
+    app.dismiss_notice();
+    poll(&mut app, failure, false);
+    assert!(!app.notice_visible);
+    poll(&mut app, failure, true);
+    assert!(app.notice_visible);
+    app.dismiss_notice();
+    poll(&mut app, None, false);
+    assert!(app.refresh_failure.is_none());
+    poll(&mut app, failure, false);
+    assert!(app.notice_visible);
+    poll(&mut app, Some("different failure"), false);
+    assert_eq!(app.notice, "different failure");
+}
+
+#[test]
+fn log_export_intent_excludes_parallel_pickers_and_cancel_allows_retry() {
+    let mut app = fixture(Page::Logs);
+    app.show_critical("preserve this incident".into());
+    let _ = app.ui_intent(Intent::ExportLogs, "", "");
+    assert!(app.picking_file);
+    let _ = app.update(Message::ReportIssue(String::new()));
+    assert!(!app.diagnosing);
+    let _ = app.update(Message::ExportCancelled);
+    assert!(!app.picking_file && app.notice_critical);
+    assert_eq!(app.raw_notice(), "preserve this incident");
+    let _ = app.update(Message::ReportIssue(String::new()));
+    assert!(app.picking_file && app.diagnosing);
+    let _ = app.update(Message::ExportCancelled);
+    assert!(!app.picking_file && !app.diagnosing);
+    assert_eq!(app.raw_notice(), "preserve this incident");
+}
+
 fn synchronized_reply(app: &App) -> Reply {
     Reply {
         view_revision: app.view_revision.wrapping_add(1),
@@ -7640,6 +7709,7 @@ fn synchronized_reply(app: &App) -> Reply {
         profile_updated: false,
         selected_node: None,
         scope: app.page.scope(),
+        recovery_failed: false,
         start_requested: false,
         stop_requested: false,
         settings: app.settings.clone(),
@@ -7961,6 +8031,7 @@ fn scheduled_subscription_format_failure_notifies_once_without_marking_the_core_
     app.updates.started = true;
     app.node_delays.insert("saved node".into(), 42);
     let failure = UpdateFailure {
+        critical: false,
         revision: 1,
         message: "订阅格式不兼容，请选择 Mihomo/Clash Meta YAML 订阅".into(),
     };
@@ -7985,10 +8056,11 @@ fn scheduled_subscription_format_failure_notifies_once_without_marking_the_core_
     reply.view_revision = app.view_revision;
     reply.snapshot.as_mut().unwrap().subscription_failure = Some(UpdateFailure {
         revision: 2,
+        critical: true,
         ..failure
     });
     let _ = app.update(Message::Finished(Box::new(reply)));
-    assert!(app.notice_visible && app.error);
+    assert!(app.notice_visible && app.error && app.notice_critical);
 }
 
 #[test]
@@ -8001,7 +8073,10 @@ fn geo_download_survives_unrelated_refresh_and_only_success_clears_results() {
     let _ = app.update(Message::Finished(Box::new(refresh)));
     assert!(app.geo_updating);
 
-    let _ = app.update(Message::GeoFinished(Err("下载失败".into())));
+    let _ = app.update(Message::GeoFinished(Err((
+        "Geo 更新失败：下载失败".into(),
+        false,
+    ))));
     assert!(!app.geo_updating);
     assert_eq!(app.node_delays.get("Test"), Some(&42));
     assert!(app.error && app.notice.contains("下载失败"));
@@ -8030,20 +8105,21 @@ fn geo_failure_follows_the_current_language_and_keeps_external_details() {
     models.attach(&data);
     let mut app = fixture(Page::Settings);
     app.presentation_language = Language::English;
-    let _ = app.update(Message::GeoFinished(Err(
+    let _ = app.update(Message::GeoFinished(Err((
         "Geo 更新失败，已恢复旧数据: 東京；provider".into(),
-    )));
+        false,
+    ))));
     app.present_slint(&data, &mut models);
     assert_eq!(
         data.get_notice(),
-        "Geo update failed: Geo update failed; previous data restored: 東京；provider"
+        "Geo update failed; previous data restored: 東京；provider"
     );
     assert!(app.error && app.snapshot.running);
     app.presentation_language = Language::SimplifiedChinese;
     app.present_slint(&data, &mut models);
     assert_eq!(
         data.get_notice(),
-        "Geo 更新失败：Geo 更新失败，已恢复旧数据: 東京；provider"
+        "Geo 更新失败，已恢复旧数据: 東京；provider"
     );
 }
 
@@ -11172,7 +11248,6 @@ fn core_loading_reload_sources_and_non_reloading_actions() {
         Action::Close("conn-1".into()),
         Action::CloseAll,
         Action::ClearLogs,
-        Action::ExportLogs,
         Action::LoadRules("fixture".into()),
         Action::SaveRules("inactive".into(), (*rules).clone(), rules.clone()),
         Action::DeleteProfile("inactive".into()),

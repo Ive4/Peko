@@ -28,6 +28,22 @@ public final class TunnelService extends VpnService {
     private static volatile TunnelService instance;
     private static volatile boolean connected;
     private static volatile String lastError = "";
+    private static final java.util.ArrayDeque<JSONObject> failures = new java.util.ArrayDeque<>();
+    static synchronized org.json.JSONArray failures() {
+        return new org.json.JSONArray(failures);
+    }
+    private static synchronized void recordFailure(String stage, Exception error) {
+        Map<String, Object> event = new HashMap<>();
+        event.put("stage", stage);
+        event.put("time_ms", System.currentTimeMillis());
+        event.put("exception", error.getClass().getSimpleName());
+        if (failures.size() == 12) failures.removeFirst();
+        failures.addLast(new JSONObject(event));
+    }
+    private void cleanupFailed(int resource) {
+        lastError = AppLanguage.current(this).getString(resource);
+        MainActivity.emit("critical", lastError);
+    }
     private static volatile long generation;
     private static String queuedRequest;
     private static String recoveryReservation;
@@ -584,11 +600,16 @@ public final class TunnelService extends VpnService {
             CoreBridge.restore(this);
             if (stopping || !startAllowed(this, request)) return;
             if (VpnService.prepare(this) != null) throw new IllegalStateException(AppLanguage.current(this).getString(R.string.vpn_permission_expired));
-            boolean ipv6 = CoreBridge.ipv6();
-            protectedVpn = CoreBridge.vpnProtectedMode(this);
+            boolean ipv6;
+            String plan;
+            synchronized (CoreBridge.class) {
+                ipv6 = CoreBridge.ipv6();
+                protectedVpn = CoreBridge.vpnProtectedMode(this);
+                plan = CoreBridge.acquireRoutes();
+            }
             Builder builder = new Builder().setSession("Peko").setMtu(1500)
-                .addAddress("198.18.0.1", 30).addRoute("0.0.0.0", 0).addDnsServer("198.18.0.2");
-            if (ipv6) builder.addAddress("fdfe:dcba:9876::1", 126).addRoute("::", 0).addDnsServer("fdfe:dcba:9876::2");
+                .addAddress("198.18.0.1", 30).addDnsServer("198.18.0.2");
+            if (ipv6) builder.addAddress("fdfe:dcba:9876::1", 126).addDnsServer("fdfe:dcba:9876::2");
             // Do not allow IPv6 to escape the VPN when disabled: omitting its family blocks it.
             ApplicationRouting.apply(this, builder, protectedVpn);
             if (Build.VERSION.SDK_INT >= 29) builder.setMetered(false);
@@ -597,7 +618,7 @@ public final class TunnelService extends VpnService {
             // Establish before closing the old interface. Android deactivates
             // the old VPN atomically when the replacement succeeds; closing it
             // first exposes the underlying network during every reconfigure.
-            try (VpnRouting routes=new VpnRouting(this,previous==null ? null : interfaceName,ipv6)) {
+            try (VpnRouting routes=new VpnRouting(this,previous==null ? null : interfaceName,ipv6,builder,plan)) {
                 if (timedRecovery) {
                     if (previous != null && !forwardingHeld) {
                         throw new IOException(AppLanguage.current(this).getString(R.string.protection_unconfirmed));
@@ -675,6 +696,7 @@ public final class TunnelService extends VpnService {
                 cleanup(); return;
             }
             lastError = error.toString();
+            recordFailure("establish", error);
             android.util.Log.e("Peko", "VPN startup failed", error);
             if (established && forwardingHeld && (recovery || protectedVpn)) {
                 try {
@@ -730,6 +752,7 @@ public final class TunnelService extends VpnService {
             IncidentNotifications.publish(this, "critical", true);
             disconnect(request, false, false);
         } finally {
+            if (descriptor == null) CoreBridge.releaseRoutes();
             try {
                 if (recoveryProtectorInstalled && !recoveryEstablishClaimed) MobileCore.setProtector(null);
             } finally {
@@ -752,6 +775,7 @@ public final class TunnelService extends VpnService {
             value.close();
             return true;
         } catch (Exception error) {
+            recordFailure("close_descriptor", error);
             android.util.Log.e("Peko", "Close TUN descriptor", error);
             return false;
         }
@@ -763,13 +787,17 @@ public final class TunnelService extends VpnService {
         boolean cleaned = true;
         try { MobileCore.stopTun(); } catch (Exception error) {
             cleaned = false;
+            recordFailure("stop_tun", error);
+            cleanupFailed(R.string.vpn_stop_failed);
             android.util.Log.e("Peko", "Stop TUN", error);
             if (recovering) return false;
         }
         boolean closed = closeDescriptor(descriptor);
+        if (!closed) cleanupFailed(R.string.vpn_close_failed);
         if (recovering && !closed) return false;
         cleaned &= closed;
         descriptor = null;
+        CoreBridge.releaseRoutes();
         forwardingHeld = false;
         interfaceName = null;
         connected = false;
@@ -779,6 +807,8 @@ public final class TunnelService extends VpnService {
         try { ProtectionRuntime.sync(this); }
         catch (Exception error) {
             cleaned = false;
+            recordFailure("sync_protection", error);
+            cleanupFailed(R.string.vpn_protection_sync_failed);
             android.util.Log.e("Peko", "Stop protection", error);
         }
         MainActivity.emit("vpn", false);
@@ -801,7 +831,7 @@ public final class TunnelService extends VpnService {
                 stopForeground(STOP_FOREGROUND_REMOVE);
                 stopped = stopSelfResult(latestStartId);
                 reportRollback(request, cleaned,
-                    cleaned ? "" : AppLanguage.current(this).getString(R.string.vpn_cancelled));
+                    cleaned ? "" : lastError);
             }
             return cleaned;
         } catch (RuntimeException error) {

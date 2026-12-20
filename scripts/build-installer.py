@@ -78,6 +78,13 @@ def _build_deb(payload, version, arch, work):
     control = root/'DEBIAN'
     control.mkdir()
     control.chmod(0o755)
+    from linux_native_package import before_replace_script, first_launch_script
+    preinst = control/'preinst'
+    preinst.write_text(before_replace_script('deb'), encoding='utf-8')
+    preinst.chmod(0o755)
+    postinst = control/'postinst'
+    postinst.write_text(first_launch_script('deb'), encoding='utf-8')
+    postinst.chmod(0o755)
     binaries = ('peko', 'peko-desktop-ui', 'peko-cli', 'peko-tun-launcher')
     output = subprocess.check_output(['dpkg-shlibdeps', '-O',
                                       *(f'-e{application / name}' for name in binaries)],

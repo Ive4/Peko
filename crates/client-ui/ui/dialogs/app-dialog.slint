@@ -75,7 +75,7 @@ component TrafficBreakdownSection inherits VerticalLayout {
     }
     Panel {
         border-radius: 14px;
-        clip: true;
+        clip-content: true;
         height: list-col.preferred-height;
         list-col := VerticalLayout {
             padding: 1px;
@@ -302,9 +302,8 @@ export component AppDialog inherits Rectangle {
             if root.kind == 15: GeometryTarget { key: "rule-details-panel"; bounds: [dialog.absolute-position.x, dialog.absolute-position.y, dialog.width, dialog.height]; }
             if root.kind == 24: GeometryTarget { key: "traffic-detail-drawer"; bounds: [dialog.absolute-position.x, dialog.absolute-position.y, dialog.width, dialog.height]; }
             border-radius: root.drawer ? 0px : 20px;
-            border-top-left-radius: root.drawer ? 0px : 20px;
-            drop-shadow-blur: 36px; drop-shadow-offset-y: 10px;
-            drop-shadow-color: Theme.dark ? #00000090 : #00000022;
+            shadow-blur: 36px; shadow-offset-y: 10px;
+            shadow-color: Theme.dark ? #00000090 : #00000022;
             x: root.drawer ? parent.width - self.width + (1 - presence.progress) * 32px : (parent.width - self.width) / 2;
             y: root.drawer ? 0px : (parent.height - self.height) / 2 + (1 - presence.progress) * 8px;
             width: min(parent.width - 48px, root.kind == 24 ? max(720px * Theme.text-scale, parent.width * 0.62) : root.drawer ? max(360px * Theme.text-scale, root.action-width * (root.kind == 10 ? 3 : 2) + Theme.dialog-padding * 2 + Theme.content-gap * 2) : root.kind == 11 || root.kind == 13 || root.kind == 17 || root.kind == 18 || root.kind == 19 || root.kind == 20 || root.kind == 21 || root.kind == 22 ? 740px : 600px);
@@ -685,7 +684,7 @@ export component AppDialog inherits Rectangle {
 
                             if UiData.traffic-detail-app != "" || UiData.traffic-detail-group != "" || UiData.traffic-detail-policy != "" || UiData.traffic-detail-source != "" || UiData.traffic-detail-host != "": Panel {
                                 border-radius: 14px;
-                                clip: true;
+                                clip-content: true;
                                 height: dims-col.preferred-height;
                                 dims-col := VerticalLayout {
                                     padding: 1px;

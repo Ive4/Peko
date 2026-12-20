@@ -2,17 +2,28 @@
 use crate::{config::Language, messages};
 use std::path::PathBuf;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Kind {
     #[default]
     Profile,
     Theme,
     OpenBackup,
     SaveBackup,
+    SaveExport(String),
     Executable,
 }
 
 const BACKUP_NAME: &str = "peko-backup.zip";
+
+impl Kind {
+    fn save_name(&self) -> Option<&str> {
+        match self {
+            Self::SaveBackup => Some(BACKUP_NAME),
+            Self::SaveExport(name) => Some(name.as_str()),
+            _ => None,
+        }
+    }
+}
 
 #[cfg(target_os = "macos")]
 pub type Session = tokio::sync::oneshot::Receiver<Result<Option<PathBuf>, String>>;
@@ -28,9 +39,10 @@ pub fn begin(language: Language, kind: Kind) -> Result<Session, String> {
     use objc2_app_kit::{NSApplication, NSModalResponseOK, NSOpenPanel, NSSavePanel};
     use objc2_foundation::{MainThreadMarker, NSString};
     let mtm = MainThreadMarker::new().ok_or(messages::file_dialog_main_thread(language))?;
-    let panel = if kind == Kind::SaveBackup {
+    let panel = if let Some(name) = kind.save_name() {
         let panel = NSSavePanel::savePanel(mtm);
-        panel.setNameFieldStringValue(&NSString::from_str(BACKUP_NAME));
+        panel.setNameFieldStringValue(&NSString::from_str(name));
+        panel.setCanCreateDirectories(true);
         panel.setExtensionHidden(false);
         panel
     } else {
@@ -41,8 +53,8 @@ pub fn begin(language: Language, kind: Kind) -> Result<Session, String> {
         panel.setAllowsMultipleSelection(false);
         panel.into_super()
     };
-    if kind != Kind::Profile {
-        panel.setMessage(Some(&NSString::from_str(title(language, kind))));
+    if !matches!(kind, Kind::Profile) {
+        panel.setMessage(Some(&NSString::from_str(title(language, &kind))));
     }
     let app = NSApplication::sharedApplication(mtm);
     let window = app
@@ -88,8 +100,8 @@ fn windows_choose(language: Language, kind: Kind) -> Result<Option<PathBuf>, Str
             CoTaskMemFree, CoUninitialize,
         },
         UI::Shell::{
-            FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FileOpenDialog,
-            FileSaveDialog, IFileDialog, SIGDN_FILESYSPATH,
+            FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST,
+            FileOpenDialog, FileSaveDialog, IFileDialog, SIGDN_FILESYSPATH,
         },
     };
     // A new worker thread owns a single STA and balances initialization on all
@@ -107,7 +119,8 @@ fn windows_choose(language: Language, kind: Kind) -> Result<Option<PathBuf>, Str
             }
         }
         let _com = Com;
-        let saving = kind == Kind::SaveBackup;
+        let save_name = kind.save_name();
+        let saving = save_name.is_some();
         let class = if saving {
             &FileSaveDialog
         } else {
@@ -120,7 +133,7 @@ fn windows_choose(language: Language, kind: Kind) -> Result<Option<PathBuf>, Str
                 .chain(std::iter::once(0))
                 .collect::<Vec<_>>()
         };
-        let title: Vec<u16> = wide(title(language, kind));
+        let title: Vec<u16> = wide(title(language, &kind));
         dialog
             .SetTitle(windows::core::PCWSTR(title.as_ptr()))
             .map_err(|e| e.to_string())?;
@@ -128,20 +141,23 @@ fn windows_choose(language: Language, kind: Kind) -> Result<Option<PathBuf>, Str
             .SetOptions(
                 FOS_FORCEFILESYSTEM
                     | if saving {
-                        FOS_PATHMUSTEXIST
+                        FOS_PATHMUSTEXIST | FOS_OVERWRITEPROMPT
                     } else {
                         FOS_FILEMUSTEXIST
                     },
             )
             .map_err(|e| e.to_string())?;
-        if saving {
-            let name = wide(BACKUP_NAME);
+        if let Some(name) = save_name {
+            let file_name = wide(name);
             dialog
-                .SetFileName(windows::core::PCWSTR(name.as_ptr()))
+                .SetFileName(windows::core::PCWSTR(file_name.as_ptr()))
                 .map_err(|e| e.to_string())?;
-            dialog
-                .SetDefaultExtension(windows::core::w!("zip"))
-                .map_err(|e| e.to_string())?;
+            if let Some((_, extension)) = name.rsplit_once('.') {
+                let ext = wide(extension);
+                dialog
+                    .SetDefaultExtension(windows::core::PCWSTR(ext.as_ptr()))
+                    .map_err(|e| e.to_string())?;
+            }
         }
         if let Err(error) = dialog.Show(None) {
             if error.code().0 as u32 == 0x800704c7 {
@@ -191,8 +207,8 @@ pub async fn choose(language: Language, kind: Kind) -> Result<Option<PathBuf>, S
         .await?;
         let mut options =
             std::collections::HashMap::from([("handle_token", Variant::from(token.as_str()))]);
-        let method = if kind == Kind::SaveBackup {
-            options.insert("current_name", Variant::from(BACKUP_NAME));
+        let method = if let Some(name) = kind.save_name() {
+            options.insert("current_name", Variant::from(name));
             "SaveFile"
         } else {
             options.insert("multiple", Variant::from(false));
@@ -200,7 +216,7 @@ pub async fn choose(language: Language, kind: Kind) -> Result<Option<PathBuf>, S
             "OpenFile"
         };
         let handle: OwnedObjectPath = chooser
-            .call(method, &("", title(language, kind), options))
+            .call(method, &("", title(language, &kind), options))
             .await?;
         anyhow::ensure!(
             handle.as_str() == path,
@@ -238,12 +254,13 @@ pub async fn choose(language: Language, kind: Kind) -> Result<Option<PathBuf>, S
         .map_err(|error| messages::file_dialog_failed(language, format_args!("{error:#}")))
 }
 
-fn title(language: Language, kind: Kind) -> &'static str {
+fn title(language: Language, kind: &Kind) -> &'static str {
     match kind {
         Kind::Profile => messages::file_dialog_title(language),
         Kind::Theme => language.text("选择主题包", "Select theme package"),
         Kind::OpenBackup => language.text("打开本地备份", "Open local backup"),
         Kind::SaveBackup => language.text("保存本地备份", "Save local backup"),
+        Kind::SaveExport(_) => language.text("另存为", "Save As"),
         Kind::Executable => messages::file_dialog_executable(language),
     }
 }

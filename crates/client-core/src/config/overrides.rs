@@ -88,12 +88,17 @@ fn missing(error: &anyhow::Error) -> bool {
 #[derive(Default, serde::Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct GlobalOverride {
+    tun: super::tun::Override,
     rule_providers: Mapping,
     prepend_rules: Vec<String>,
     append_rules: Vec<String>,
 }
 
 impl GlobalOverride {
+    pub fn route_exclusions(&self) -> &[String] {
+        &self.tun.route_exclude_address
+    }
+
     pub fn prepend_rules(&self) -> &[String] {
         &self.prepend_rules
     }
@@ -124,6 +129,7 @@ impl GlobalOverride {
                 None => anyhow::anyhow!("全局覆写 YAML 格式错误"),
             })?
             .unwrap_or_default();
+        parsed.tun.validate()?;
         for (name, provider) in &parsed.rule_providers {
             ensure!(
                 name.as_str().is_some_and(|name| !name.trim().is_empty()),
@@ -191,6 +197,7 @@ impl GlobalOverride {
     }
 
     pub fn apply_with_counts(&self, map: &mut Mapping) -> Result<usize> {
+        self.tun.merge(map)?;
         if self.rule_providers.is_empty()
             && self.prepend_rules.is_empty()
             && self.append_rules.is_empty()

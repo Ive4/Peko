@@ -2,7 +2,7 @@ import { PageSurface, Motion, Presence } from "../components/motion.slint";
 import { Theme } from "../theme/palette.slint";
 import { UiData, UiActions, Intent, ProfileItem } from "../state.slint";
 import { ControlAccess } from "../components/control-access.slint";
-import { Label, Caption, Paragraph, Panel, ContentPanel, ActionButton, Badge, Field, Divider } from "../components/controls.slint";
+import { Label, Caption, Paragraph, Panel, ContentPanel, ActionButton, Badge, Field, Divider, DirectWheelScroll } from "../components/controls.slint";
 import { ListView } from "../components/page-list.slint";
 import { PageTurn } from "../components/page-turn.slint";
 import { GeometryTarget } from "../components/geometry.slint";
@@ -109,11 +109,11 @@ component ProfileCard inherits ContentPanel {
     gap: 0px;
     border-width: root.profile.active ? 1.5px : 1px;
     border-color: root.profile.active ? Theme.accent : Theme.line;
-    drop-shadow-blur: Theme.dark ? 0px : 6px;
-    drop-shadow-offset-y: Theme.dark ? 0px : 1px;
-    drop-shadow-color: Theme.dark ? transparent : #0000000a;
+    shadow-blur: Theme.dark ? 0px : 6px;
+    shadow-offset-y: Theme.dark ? 0px : 1px;
+    shadow-color: Theme.dark ? transparent : #0000000a;
     background: Theme.panel-fill;
-    clip: true;
+    clip-content: true;
     if root.list-view: HorizontalLayout {
         spacing: 10px; cross-axis-alignment: center;
         Rectangle {
@@ -226,6 +226,15 @@ export component SubscriptionsPage inherits PageSurface {
         root.toolbar-menu-open = false;
         root.card-menu-index = -1;
     }
+    DirectWheelScroll {
+        x: grid.absolute-position.x - root.absolute-position.x;
+        y: grid.absolute-position.y - root.absolute-position.y;
+        width: grid.width; height: grid.height;
+        content-y <=> grid.content-y;
+        bottom: grid.bottom;
+        content-height: grid.content-height;
+        viewport-height: grid.visible-height;
+    }
     VerticalLayout {
         spacing: Theme.page-gap;
         HorizontalLayout { spacing: Theme.content-gap; cross-axis-alignment: center;
@@ -313,9 +322,9 @@ export component SubscriptionsPage inherits PageSurface {
             width: self.menu-width;
             height: toolbar-menu-body.preferred-height;
             border-radius: 12px;
-            drop-shadow-blur: 22px;
-            drop-shadow-offset-y: 6px;
-            drop-shadow-color: Theme.dark ? #00000080 : #00000018;
+            shadow-blur: 22px;
+            shadow-offset-y: 6px;
+            shadow-color: Theme.dark ? #00000080 : #00000018;
             TouchArea { }
             toolbar-menu-body := VerticalLayout {
                 padding: 6px; spacing: 2px;
@@ -361,9 +370,9 @@ export component SubscriptionsPage inherits PageSurface {
             width: self.menu-width;
             height: card-menu-body.preferred-height;
             border-radius: 12px;
-            drop-shadow-blur: 22px;
-            drop-shadow-offset-y: 6px;
-            drop-shadow-color: Theme.dark ? #00000080 : #00000018;
+            shadow-blur: 22px;
+            shadow-offset-y: 6px;
+            shadow-color: Theme.dark ? #00000080 : #00000018;
             TouchArea { }
             card-menu-body := VerticalLayout {
                 padding: 8px; spacing: 4px;

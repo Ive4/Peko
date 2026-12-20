@@ -38,6 +38,31 @@ def arch_filename(version):
     return package_filename(validate_version(version), 'linux-x86_64.pkg.tar.zst')
 
 
+def before_replace_script(package):
+    body = (ROOT/'installer/linux-before-replace.sh').read_text(encoding='utf-8')
+    if package == 'deb':
+        return '#!/bin/sh\ncase "$1" in install|upgrade) ;; *) exit 0 ;; esac\n' + body
+    if package == 'rpm':
+        return '%pre\n' + body.replace('%', '%%')
+    if package == 'arch':
+        return 'pre_upgrade() (\n' + body + ')\n'
+    raise ValueError(package)
+
+
+def first_launch_script(package):
+    """Only first installs may request a window. Never fail a package transaction."""
+    prefix = {
+        'deb': '#!/bin/sh\n[ "$1" = configure ] && [ -z "${2:-}" ] || exit 0\n',
+        'rpm': '%post\n[ "$1" = 1 ] || exit 0\n',
+        'arch': 'post_install() {\n',
+    }[package]
+    body = (ROOT/'installer/linux-first-launch.sh').read_text(encoding='utf-8')
+    if package == 'rpm':
+        body = body.replace('%', '%%')
+    script = prefix + '(\n' + body + ') >/dev/null 2>&1 || :\n'
+    return script + ('}\n' if package == 'arch' else '')
+
+
 def build_rpm(deb, version, output, arch):
     rpm_arch = RPM_ARCHITECTURES[arch]
     with tempfile.TemporaryDirectory(prefix='peko-rpm-') as temporary:
@@ -64,7 +89,8 @@ def build_rpm(deb, version, output, arch):
             + '\n%description\nNative Rust client for Meow-rs.\n'
             '%install\nmkdir -p "%{buildroot}"\n'
             f"cp -a '{payload}/.' \"%{{buildroot}}/\"\n"
-            '\n%files\n%defattr(-,root,root,-)\n'
+            + '\n' + before_replace_script('rpm') + '\n' + first_launch_script('rpm')
+            + '\n%files\n%defattr(-,root,root,-)\n'
             '/opt/peko\n/usr/bin/peko-cli\n/usr/bin/peko\n'
             '/usr/share/applications/peko.desktop\n'
             '/usr/share/polkit-1/actions/org.peko.tun.policy\n'
@@ -87,6 +113,9 @@ def build_arch(deb, version, output, expected_digest):
     with tempfile.TemporaryDirectory(prefix='peko-arch-') as temporary:
         directory = Path(temporary)
         shutil.copyfile(deb, directory/'candidate.deb')
+        shutil.copyfile(ROOT/'installer/linux-before-replace.sh', directory/'linux-before-replace.sh')
+        (directory/'peko.install').write_text(
+            before_replace_script('arch') + first_launch_script('arch'), encoding='utf-8')
         recipe = (ROOT/'installer/arch/PKGBUILD').read_text()
         recipe = recipe.replace('@VERSION@', pkgver)
         recipe = recipe.replace('@SHA256@', expected_digest)

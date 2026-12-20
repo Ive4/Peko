@@ -3,6 +3,29 @@ use crate::claude_check::protection::{Previous, Protection};
 use crate::config::Store;
 
 #[tokio::test]
+async fn stopped_owner_retains_logs_and_diagnostics_without_starting() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = crate::engine::test_support::fixture(Store::at(root.path().into()).unwrap());
+    engine.record_failure("test-exit");
+    let shared = Arc::new(Mutex::new(engine));
+    let Payload::Json(logs) = execute(&shared, Command::Logs { clear: false }, Owner::Daemon, None)
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert!(logs.to_string().contains("test-exit"));
+    let Payload::Json(report) = execute(&shared, Command::RuntimeDiagnostics, Owner::Daemon, None)
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert!(report["log_stream"].is_object());
+    assert!(!shared.lock().await.running());
+}
+
+#[tokio::test]
 async fn profile_extension_wire_never_applies_an_unpreviewed_draft() {
     use crate::config::profile_extensions::ProfileExtension;
     let root = tempfile::tempdir().unwrap();

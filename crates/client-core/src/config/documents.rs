@@ -121,7 +121,7 @@ impl Recovery {
         .context(self)
     }
 
-    fn detail(self, language: Language) -> &'static str {
+    pub(crate) fn detail(self, language: Language) -> &'static str {
         let (chinese, english) = match self {
             Self::Restored => (
                 "配置提交失败，已恢复旧配置与订阅信息",
@@ -160,6 +160,12 @@ pub enum ApplyStage {
     Commit,
 }
 
+impl fmt::Display for ApplyStage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.message())
+    }
+}
+
 impl ApplyStage {
     fn message(self) -> &'static str {
         match self {
@@ -195,12 +201,21 @@ pub struct FailureDetails {
 
 impl FailureDetails {
     pub fn from_error(error: &anyhow::Error) -> Option<Self> {
-        error.downcast_ref::<Self>().cloned().or_else(|| {
-            error.downcast_ref::<io::Error>().map(|error| Self {
-                stage: None,
-                io: Some(error.into()),
+        error
+            .downcast_ref::<Self>()
+            .cloned()
+            .or_else(|| {
+                error.downcast_ref::<ApplyStage>().map(|stage| Self {
+                    stage: Some(*stage),
+                    io: error.downcast_ref::<io::Error>().map(IoFailure::from),
+                })
             })
-        })
+            .or_else(|| {
+                error.downcast_ref::<io::Error>().map(|error| Self {
+                    stage: None,
+                    io: Some(error.into()),
+                })
+            })
     }
 }
 
@@ -243,6 +258,12 @@ pub struct Failure {
 impl Failure {
     pub fn new(operation: Operation, error: &anyhow::Error) -> Self {
         let reason = match error.to_string().as_str() {
+            "请先断开 VPN，更改路由排除后再连接" => {
+                Some("请先断开 VPN，更改路由排除后再连接")
+            }
+            "路由排除不能覆盖 VPN 的 DNS 地址或产生超过 1024 条路由" => {
+                Some("路由排除不能覆盖 VPN 的 DNS 地址或产生超过 1024 条路由")
+            }
             "订阅不存在" => Some("订阅不存在"),
             "无法按已保存设置生成运行 YAML" => Some("无法按已保存设置生成运行 YAML"),
             "无法安全遮盖此 YAML 源码" => Some("无法安全遮盖此 YAML 源码"),

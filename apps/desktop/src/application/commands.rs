@@ -84,7 +84,6 @@ pub(super) enum Action {
         revision: u64,
     },
     ClearLogs,
-    ExportLogs,
     TrafficStatsEnabled(bool),
     TrafficStatsRecordHosts(bool),
     TrafficStatsRecordApps(bool),
@@ -112,7 +111,6 @@ impl Action {
                 | Self::RefreshTray
                 | Self::OpenProfiles
                 | Self::ClearLogs
-                | Self::ExportLogs
                 | Self::ClaudeProtection(false)
         ) || matches!(
             self,
@@ -148,6 +146,7 @@ pub(super) struct Reply {
     pub(super) profile_updated: bool,
     pub(super) selected_node: Option<String>,
     pub(super) scope: Scope,
+    pub(super) recovery_failed: bool,
     pub(super) start_requested: bool,
     pub(super) stop_requested: bool,
     pub(super) settings: Settings,
@@ -833,10 +832,6 @@ pub(super) async fn execute(
                 engine.clear_logs()?;
                 Ok(messages::action_logs_cleared(language).into())
             }
-            Action::ExportLogs => {
-                let path = engine.export_logs()?;
-                Ok(messages::action_logs_exported(language, path.display()))
-            }
             Action::TrafficStatsEnabled(traffic_stats_enabled) => {
                 let settings = Settings {
                     traffic_stats_enabled,
@@ -872,6 +867,10 @@ pub(super) async fn execute(
     let rules_applied = saving_rules && result.is_ok();
     let profile_updated = updating_profile && result.is_ok();
     let protection_changed = protection_requested && result.is_ok();
+    let recovery_failed = result.as_ref().is_err_and(|e| {
+        e.downcast_ref::<peko_client_core::config::documents::Recovery>()
+            .is_some_and(|r| r.critical())
+    });
     let reauth_error = result
         .as_ref()
         .err()
@@ -976,6 +975,7 @@ pub(super) async fn execute(
         selected_node: notice.is_ok().then_some(selected_node).flatten(),
         tray_nodes,
         scope,
+        recovery_failed,
         start_requested,
         stop_requested,
         settings: engine.settings.clone(),
@@ -1015,7 +1015,6 @@ mod synchronization_tests {
             Action::Start,
             Action::LoadRules("fixture".into()),
             Action::OpenProfiles,
-            Action::ExportLogs,
             Action::ClearLogs,
             Action::ClaudeProtection(false),
             Action::Appearance(peko_client_core::config::ThemeMode::Dark),

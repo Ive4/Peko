@@ -412,7 +412,7 @@ component HomeHeroPanel inherits Panel {
     }
     border-radius: 14px;
     border-color: Theme.seasonal ? Theme.trim : UiData.running ? Theme.success.with-alpha(0.32) : Theme.line;
-    clip: true;
+    clip-content: true;
     hero-body := VerticalLayout {
         spacing: 0px;
         Rectangle {
@@ -746,7 +746,7 @@ export component HomePage inherits PageSurface {
                         bounds: [right-panel.absolute-position.x, right-panel.absolute-position.y, right-panel.width, right-panel.height];
                     }
                     border-radius: 14px;
-                    clip: true;
+                    clip-content: true;
                     hero-right := HomeTelemetryGrid { modal-free: root.modal-free; }
                 }
             }
@@ -774,7 +774,7 @@ export component HomePage inherits PageSurface {
                     proxy-bar-width: root.proxy-bar-width;
                 }
                 Panel {
-                    height: stack-stats.preferred-height; border-radius: 14px; clip: true;
+                    height: stack-stats.preferred-height; border-radius: 14px; clip-content: true;
                     stack-stats := HomeTelemetryGrid { modal-free: root.modal-free; }
                 }
             }

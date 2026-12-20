@@ -265,6 +265,12 @@ Function ProbeWritable
 FunctionEnd
 
 Function LaunchClient
+  ; Give the ordinary desktop process the foreground, not the elevated wizard.
+  IfSilent launch_done
+  ${If} $UpdateMode == 1
+    Return
+  ${EndIf}
+  HideWindow
   ClearErrors
   ExecWait '"$INSTDIR\peko.exe" --launch-after-install' $ResultCode
   ${If} ${Errors}
@@ -273,9 +279,11 @@ Function LaunchClient
   ${If} $ResultCode != 0
     MessageBox MB_OK|MB_ICONINFORMATION "$(InstallerLaunchFromStart)"
   ${EndIf}
+  launch_done:
 FunctionEnd
 
 Function ShowCliPathOption
+  ${NSD_SetState} $mui.FinishPage.Run ${BST_CHECKED}
   ${NSD_CreateCheckbox} 120u 130u 195u 14u "$(InstallerAddCliPath)"
   Pop $CliPathCheckbox
   SetCtlColors $CliPathCheckbox "${MUI_TEXTCOLOR}" "${MUI_BGCOLOR}"
@@ -415,14 +423,7 @@ Function .onInit
       SetErrorLevel 2
       Abort
     uninstall_existing:
-      StrCpy $TargetDir $ExistingDir
-      Call ShutdownTargetDir
-      ${If} $LegacyClashDir != ""
-      ${AndIf} $LegacyClashDir != $ExistingDir
-        StrCpy $TargetDir $LegacyClashDir
-        Call ShutdownTargetDir
-      ${EndIf}
-      ; Defer file removal until the user clicks Install in the wizard.
+      ; Close the old version only once the user actually starts installation.
       Goto init_done
   ${EndIf}
   ${If} $LegacyClashDir != ""
@@ -441,8 +442,6 @@ Function .onInit
       SetErrorLevel 2
       Abort
     migrate_legacy:
-      StrCpy $TargetDir $LegacyClashDir
-      Call ShutdownTargetDir
       Goto init_done
   ${EndIf}
   ${If} $UpdateMode == 1
@@ -724,6 +723,16 @@ Function MigrateLegacyUserData
 FunctionEnd
 
 Section "Peko" MainSection
+  ${If} $ExistingDir != ""
+    StrCpy $TargetDir $ExistingDir
+    Call ShutdownTargetDir
+  ${EndIf}
+  ${If} $LegacyClashDir != ""
+  ${AndIf} $LegacyClashDir != $ExistingDir
+    StrCpy $TargetDir $LegacyClashDir
+    Call ShutdownTargetDir
+  ${EndIf}
+  !insertmacro CheckRunning pre_replace_
   ${If} $UpdateMode == 0
     Call RemoveExisting
     Call RemoveLegacyClashOfRust

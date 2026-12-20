@@ -204,6 +204,15 @@ public final class MainActivity extends NativeActivity {
                     CoreBridge.start(this, data.getString("config"), data.getBoolean("ipv6"));
                     if (data.optBoolean("connect_from_tile", true)) runOnUiThread(this::connectFromTile);
                     break;
+                case "check-vpn-routes": {
+                    String plan;
+                    try {
+                        plan = MobileCore.routePlan(data.getString("config"), data.getBoolean("ipv6"));
+                    } catch (Exception error) {
+                        return new JSONObject().put("invalid", true).toString();
+                    }
+                    return new JSONObject().put("disconnect", !CoreBridge.canApplyRoutes(plan)).toString();
+                }
                 case "reload": {
                     if (!data.isNull("backup_generation")) {
                         Long generation = CoreBridge.reloadBackup(this, data.getString("config"),
@@ -366,6 +375,7 @@ public final class MainActivity extends NativeActivity {
                     break;
                 }
                 case "diagnostics": return new JSONObject()
+                    .put("incident_notifications", IncidentNotifications.deliveryStats())
                     .put("sdk", android.os.Build.VERSION.SDK_INT)
                     .put("release", android.os.Build.VERSION.RELEASE)
                     .put("manufacturer", android.os.Build.MANUFACTURER)
@@ -377,7 +387,7 @@ public final class MainActivity extends NativeActivity {
                         MobileCore.socketDiagnostics()))
                     .put("vpn", new JSONObject().put("connected", TunnelService.connected())
                         .put("pending", TunnelService.pending()).put("generation", TunnelService.generation())
-                        .put("error", TunnelService.error())).toString();
+                        .put("failures", TunnelService.failures()).put("error", TunnelService.error())).toString();
                 case "background": runOnUiThread(() -> moveTaskToBack(true)); break;
                 case "vpn-settings": runOnUiThread(() -> startActivity(new Intent(Settings.ACTION_VPN_SETTINGS))); break;
                 case "battery-settings": runOnUiThread(() -> startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))); break;

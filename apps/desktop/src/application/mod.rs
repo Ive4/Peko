@@ -320,8 +320,6 @@ impl std::fmt::Debug for CoreHandle {
 
 // The message can be cloned; only one receiver may consume the owned installer.
 type DownloadResult = Arc<std::sync::Mutex<Option<Result<update::Downloaded, String>>>>;
-#[cfg(target_os = "macos")]
-type FilePickSession = Arc<std::sync::Mutex<Option<peko::file_dialog::Session>>>;
 
 #[derive(Debug, Clone)]
 enum Message {
@@ -345,6 +343,9 @@ enum Message {
     ConnectionDiagnosticLoaded(u64, Option<peko::api::ConnectionDiagnostic>),
     ConnectionRecordsLoaded(u64, Result<request_diagnostics::Contents, String>),
     Copy(String),
+    ExportLogs,
+    ExportCancelled,
+    LogsExported(Result<String, String>),
     ExportDiagnostics(String),
     ReportIssue(String),
     DiagnosticsExported(Result<(String, Option<String>), String>),
@@ -368,8 +369,6 @@ enum Message {
     ),
     BackupDone(backup::Reply),
     ThemeInstalled(Result<String, String>),
-    #[cfg(target_os = "macos")]
-    FilePickStarted(desktop_view::Picker, FilePickSession),
     ApplicationRules(application_rules_view::Event),
     ApplicationRulesLoaded(u64, application_rules_view::ReadResult),
     ApplicationRulesOverridePrependCount(u64, usize),
@@ -447,7 +446,7 @@ enum Message {
     SubscriptionFinished(Box<SubscriptionReply>),
     ResolveSubscriptionConflict(peko_client_core::config::SubscriptionGroupConflictPolicy),
     UpdateGeo,
-    GeoFinished(Result<(), String>),
+    GeoFinished(Result<(), (String, bool)>),
     SetGeoSource(peko_client_core::geodata::GeoSource),
     GeoSourceFinished(Result<(), String>),
     CheckUpdate,
@@ -699,8 +698,7 @@ struct App {
     copy_request: Option<desktop_view::CopyRequest>,
     copy_result: Option<(i32, bool)>,
     hidden_ticks: u8,
-    poll_backoff_ticks: u8,
-    consecutive_poll_failures: u8,
+    refresh_failure: Option<notice::RefreshFailure>,
     group_expansion: BTreeMap<String, bool>,
     group_offsets: BTreeMap<String, usize>,
     testing_groups: BTreeMap<String, BTreeSet<String>>,
@@ -1070,8 +1068,7 @@ impl App {
             copy_request: None,
             copy_result: None,
             hidden_ticks: 0,
-            poll_backoff_ticks: 0,
-            consecutive_poll_failures: 0,
+            refresh_failure: None,
             group_expansion: BTreeMap::new(),
             group_offsets: BTreeMap::new(),
             testing_groups: BTreeMap::new(),
@@ -1216,13 +1213,13 @@ impl App {
         ) && !self.working
             && self.queued_actions.is_empty()
         {
-            self.check_update()
+            self.check_update(true)
         } else {
             Task::none()
         }
     }
 
-    fn check_update(&mut self) -> Task<Message> {
+    fn check_update(&mut self, scheduled: bool) -> Task<Message> {
         if self.exiting
             || self.settings.claude_protection.is_some()
             || self.claude.protection_pending.is_some()
@@ -1239,9 +1236,13 @@ impl App {
         let id = self.updates.check_id;
         Task::perform(
             async move {
-                update::check_with_prereleases(proxy_port, include_prereleases)
-                    .await
-                    .map_err(|error| error.to_string())
+                peko_client_core::runtime::diagnostics::track(
+                    "update_check",
+                    scheduled,
+                    update::check_with_prereleases(proxy_port, include_prereleases),
+                )
+                .await
+                .map_err(|error| error.to_string())
             },
             move |result| Message::UpdateChecked(id, result),
         )
@@ -1822,6 +1823,9 @@ impl App {
             | Message::CloseLogDetail
             | Message::CloseConnectionDetail
             | Message::Copy(_)
+            | Message::ExportLogs
+            | Message::ExportCancelled
+            | Message::LogsExported(_)
             | Message::ExportDiagnostics(_)
             | Message::DiagnosticsExported(_)
             | Message::ReportIssue(_)
@@ -1841,8 +1845,6 @@ impl App {
             | Message::PickBackup(_)
             | Message::FilePicked(..)
             | Message::ThemeInstalled(..) => {}
-            #[cfg(target_os = "macos")]
-            Message::FilePickStarted(..) => {}
             Message::ApplicationRules(event) => return self.application_rules_event(event),
             Message::ApplicationRulesLoaded(request, result) => {
                 self.finish_application_rules_read(request, result)
@@ -2103,7 +2105,7 @@ impl App {
                     }
                 }
             }
-            Message::CheckUpdate => return self.check_update(),
+            Message::CheckUpdate => return self.check_update(false),
             Message::UpdateChecked(id, result) => {
                 if id == self.updates.check_id && self.updates.checking {
                     match &result {
@@ -2743,8 +2745,8 @@ impl App {
                     async move {
                         let result = Engine::update_geo_shared(&engine)
                             .await
-                            .map_err(|error| format!("{error:#}"));
-                        if let Err(error) = &result {
+                            .map_err(|error| peko_client_core::geodata::Restore::notice(&error));
+                        if let Err((error, _)) = &result {
                             engine.lock().await.record_failure(error);
                         }
                         result
@@ -2765,7 +2767,8 @@ impl App {
                             false,
                         );
                     }
-                    Err(error) => self.show_notice(format!("Geo 更新失败：{error}"), true),
+                    Err((error, true)) => self.show_critical(error),
+                    Err((error, false)) => self.show_notice(error, true),
                 }
                 return self.dispatch(Action::Refresh);
             }
@@ -2880,7 +2883,13 @@ impl App {
                         Abortable::new(
                             async move {
                                 let api = engine.lock().await.api.clone();
-                                api.delay(&node).await.map_err(|e| format!("{e:#}"))
+                                peko_client_core::runtime::diagnostics::track(
+                                    "delay",
+                                    false,
+                                    api.delay(&node),
+                                )
+                                .await
+                                .map_err(|e| format!("{e:#}"))
                             },
                             registration,
                         )
@@ -2950,9 +2959,13 @@ impl App {
                         let task = Abortable::new(
                             async move {
                                 let api = engine.lock().await.api.clone();
-                                api.delay_group_with(&group, |name, delay| {
-                                    let _ = tx.send((name.to_owned(), delay));
-                                })
+                                peko_client_core::runtime::diagnostics::track(
+                                    "delay",
+                                    false,
+                                    api.delay_group_with(&group, |name, delay| {
+                                        let _ = tx.send((name.to_owned(), delay));
+                                    }),
+                                )
                                 .await
                                 .map_err(|e| format!("{e:#}"))
                             },
@@ -3201,9 +3214,13 @@ impl App {
                         Abortable::new(
                             async move {
                                 let api = engine.lock().await.api.clone();
-                                api.delay_all_nodes()
-                                    .await
-                                    .map_err(|error| format!("{error:#}"))
+                                peko_client_core::runtime::diagnostics::track(
+                                    "delay",
+                                    true,
+                                    api.delay_all_nodes(),
+                                )
+                                .await
+                                .map_err(|error| format!("{error:#}"))
                             },
                             registration,
                         )
@@ -3521,6 +3538,13 @@ impl App {
                         return Task::none();
                     }
                 }
+                if self
+                    .refresh_failure
+                    .as_ref()
+                    .is_some_and(|failure| failure.waiting(std::time::Instant::now()))
+                {
+                    return Task::none();
+                }
                 // The console can start a stopped core or change preferences.
                 // A stopped owner returns metadata without querying the core.
                 let mut overview = self.overview_tick();
@@ -3532,10 +3556,6 @@ impl App {
                     overview = Task::batch([overview, self.pac_poll()]);
                 }
                 if self.engine.is_some() && !self.busy {
-                    if self.poll_backoff_ticks > 0 {
-                        self.poll_backoff_ticks -= 1;
-                        return overview;
-                    }
                     let scope = if !self.visible {
                         Scope::Other
                     } else {
@@ -3720,14 +3740,12 @@ impl App {
                     self.rule_library.accept(library);
                     critical
                 });
-                let poll_unconfirmed = reply.running && reply.snapshot.is_none();
-                if poll_unconfirmed && !reply.profile_import && !reply.profile_edit {
-                    self.consecutive_poll_failures =
-                        self.consecutive_poll_failures.saturating_add(1).min(3);
-                    self.poll_backoff_ticks = (1u8 << self.consecutive_poll_failures).min(5);
-                } else if reply.snapshot.is_some() || !reply.running {
-                    self.consecutive_poll_failures = 0;
-                    self.poll_backoff_ticks = 0;
+                // Only background refreshes are dispatched without marking the UI as working.
+                let refresh = self.busy && !self.working;
+                let poll_failed = reply.snapshot.is_none();
+                let poll_unconfirmed = reply.running && poll_failed;
+                if !poll_failed {
+                    self.refresh_failure = None;
                 }
                 self.application_rules.poll_unconfirmed = poll_unconfirmed;
                 self.application_capture
@@ -3750,7 +3768,7 @@ impl App {
                     .as_ref()
                     .and_then(|snapshot| snapshot.subscription_failure.as_ref())
                     .filter(|failure| self.snapshot.subscription_failure.as_ref() != Some(failure))
-                    .map(|failure| failure.message.clone());
+                    .cloned();
                 if !self.geo_status.is_empty()
                     && !reply.geo_status.is_empty()
                     && self.geo_status != reply.geo_status
@@ -4140,7 +4158,11 @@ impl App {
                             self.profile_editor = None;
                         }
                         if let Some(error) = subscription_failure {
-                            self.show_notice(error, true);
+                            if error.critical {
+                                self.show_critical(error.message);
+                            } else {
+                                self.show_notice(error.message, true);
+                            }
                         } else if !notice.is_empty() {
                             if self.notice_network_recovery {
                                 self.show_notice_followup(notice, false);
@@ -4151,7 +4173,13 @@ impl App {
                     }
                     Err(error) => {
                         if !core_failed {
-                            self.show_notice(error, true);
+                            if reply.recovery_failed {
+                                self.show_critical(error);
+                            } else if refresh && poll_failed {
+                                self.show_refresh_failure(error);
+                            } else {
+                                self.show_notice(error, true);
+                            }
                             if reply.reauth_profile.is_some() {
                                 self.notice_reauth_profile = reply.reauth_profile;
                             }
@@ -5552,6 +5580,7 @@ mod async_state_tests {
             profile_updated: false,
             selected_node: None,
             scope: Scope::Home,
+            recovery_failed: false,
             start_requested: true,
             stop_requested: false,
             settings: app.settings.clone(),
@@ -5591,6 +5620,7 @@ mod async_state_tests {
             profile_updated: false,
             selected_node: None,
             scope: Scope::Other,
+            recovery_failed: false,
             start_requested: false,
             stop_requested: false,
             settings: app.settings.clone(),
@@ -5622,6 +5652,7 @@ mod async_state_tests {
             profile_updated: false,
             selected_node: None,
             scope: Scope::Home,
+            recovery_failed: false,
             start_requested: true,
             stop_requested: false,
             settings: app.settings.clone(),

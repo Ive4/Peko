@@ -2,7 +2,35 @@ use crate::{config::Language, messages};
 use std::borrow::Cow;
 
 fn legacy_message(message: &str, language: Language) -> Option<&'static str> {
+    use crate::config::documents::Recovery;
+    for recovery in [
+        Recovery::FilesFailed,
+        Recovery::RuntimeFailed,
+        Recovery::FilesAndRuntimeFailed,
+    ] {
+        if message == recovery.detail(Language::SimplifiedChinese) {
+            return Some(recovery.detail(language));
+        }
+    }
     Some(match message {
+        "内核启动超时，控制接口未就绪" => messages::startup_controller(language),
+        "内核启动超时，无法读取运行配置" => messages::startup_configs(language),
+        "内核启动超时，代理端口或 TUN 配置未就绪" => {
+            messages::startup_listener(language)
+        }
+        "内核启动超时，直连下载端口未就绪" => messages::startup_direct(language),
+        "监听地址已被占用，请检查端口设置" => messages::startup_address(language),
+        "内核访问被拒绝，请检查权限" => messages::startup_denied(language),
+        "内核意外退出，恢复网络设置失败" => messages::core_exit_restore(language),
+        "无法保存内核退出记录" => messages::core_exit_record(language),
+        "订阅定时更新失败" => messages::subscription_schedule_error(language),
+        "配置提交失败" => messages::profile_commit_error(language),
+        "文件访问被拒绝，请检查权限" => messages::profile_file_denied(language),
+        "找不到订阅文件" => messages::profile_missing(language),
+        "磁盘空间不足" => messages::profile_no_space(language),
+        "订阅文件读写失败" => messages::profile_file_io(language),
+        "读取订阅文件失败" => messages::profile_read_error(language),
+        "订阅校验失败，请检查配置" => messages::profile_invalid(language),
         "无法确认预览对应当前快照，请重试" => {
             "The preview could not be verified against the current snapshot. Try again."
         }
@@ -141,6 +169,15 @@ fn legacy_message(message: &str, language: Language) -> Option<&'static str> {
         "请输入不超过 512 字节的单行搜索词" => {
             "Enter a single-line search term of at most 512 bytes"
         }
+        "tun.route-exclude-address 必须是列表" => messages::tun_exclusion_list(language),
+        "tun 必须是配置对象" => messages::tun_mapping(language),
+        "请先断开 VPN，更改路由排除后再连接" => {
+            messages::tun_vpn_disconnect(language)
+        }
+        "路由排除不能覆盖 VPN 的 DNS 地址或产生超过 1024 条路由" => {
+            messages::tun_vpn_limit(language)
+        }
+        "后台通知发送失败" => messages::notification_send_failed(language),
         "全局覆写 YAML 格式错误" => "Invalid global override YAML",
         "覆写草稿不是普通文件" => "The override draft is not a regular file",
         "全局覆写不能超过 128 KiB" | "全局覆写不能超过 131072 字节" => {
@@ -573,6 +610,10 @@ fn legacy_message(message: &str, language: Language) -> Option<&'static str> {
         "旧内核权限尚未迁移，请重新授权 TUN" => {
             messages::linux_launcher_legacy_caps_migration(language)
         }
+        "Geo 文件已恢复，但内核重新启动失败" => {
+            messages::geo_restart_failed(language)
+        }
+        "Geo 回滚时停止内核失败" => messages::geo_rollback_stop_failed(language),
         "Geo 更新失败，已恢复旧数据" => "Geo update failed; previous data restored",
         "Geo 更新失败，恢复旧文件也失败" => {
             "Geo update failed; previous files could not be restored"
@@ -710,6 +751,14 @@ pub fn localize(message: &str, language: Language) -> Cow<'_, str> {
     if language == Language::SimplifiedChinese {
         return Cow::Borrowed(message);
     }
+    if let Some((stage, recovery)) = message.split_once(" · ")
+        && let (Some(stage), Some(recovery)) = (
+            legacy_message(stage, language),
+            legacy_message(recovery, language),
+        )
+    {
+        return format!("{stage}. {recovery}").into();
+    }
     if let Some(translated) = legacy_message(message, language) {
         return Cow::Borrowed(translated);
     }
@@ -753,6 +802,12 @@ pub fn localize(message: &str, language: Language) -> Cow<'_, str> {
             status,
         )
         .into();
+    }
+    if let Some(index) = message
+        .strip_prefix("tun.route-exclude-address 第 ")
+        .and_then(|s| s.strip_suffix(" 项需要 IPv4 或 IPv6 CIDR"))
+    {
+        return messages::tun_exclusion_cidr(language, index).into();
     }
     if let Some(location) = message.strip_prefix("全局覆写 YAML 格式错误 · ") {
         return format!("Invalid global override YAML · {location}").into();
@@ -820,6 +875,10 @@ pub fn localize(message: &str, language: Language) -> Cow<'_, str> {
         return format!("The core rejected the application rules ({status}): {detail}").into();
     }
     for (prefix, summary) in [
+        (
+            "订阅服务器返回 HTTP ",
+            messages::subscription_http(language),
+        ),
         ("更新服务器返回 HTTP ", "The update server returned HTTP"),
         ("安装包下载返回 HTTP ", "Package download returned HTTP"),
     ] {

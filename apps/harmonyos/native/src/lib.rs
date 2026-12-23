@@ -1,3 +1,5 @@
+pub mod app_actions;
+pub mod app_settings;
 #[cfg(target_env = "ohos")]
 mod bridge;
 #[cfg(any(target_env = "ohos", test))]
@@ -9,14 +11,14 @@ pub mod import_plugins;
 mod owner_requests;
 pub mod profile;
 mod profile_yaml;
-#[cfg(any(target_env = "ohos", test))]
 mod receipt;
+pub mod runtime_api;
 pub mod scope;
+pub mod subscriptions;
 #[cfg(target_env = "ohos")]
 mod vpn_bridge;
 
 #[cfg(test)]
 mod core_tests;
 
-#[cfg(any(target_env = "ohos", test))]
 mod application_rules;

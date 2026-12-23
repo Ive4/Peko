@@ -1,9 +1,11 @@
 use crate::{
+    app_settings,
     application_rules::{self, OwnerCapability, PreparedRules, SaveRules},
     core::{CoreAbi, NativeCore},
     owner_requests::{OwnerAnswer, OwnerRequest, OwnerRequests},
     profile::{lock_profile, prepare_saved_for_core, prepare_saved_with_owners},
     receipt::{self, Control, Lease, Phase},
+    runtime_api::{self, ControllerInfo},
     scope,
 };
 use anyhow::{Context, Result, anyhow, ensure};
@@ -13,14 +15,16 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::{CStr, CString, c_char, c_int, c_void},
     fs::File,
-    io::ErrorKind,
+    io::{ErrorKind, Read, Write},
+    net::{Ipv4Addr, TcpListener, TcpStream},
     os::fd::FromRawFd,
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex, MutexGuard, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError, Weak,
         atomic::{AtomicBool, Ordering},
     },
-    time::Instant,
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
 
 unsafe extern "C" {
@@ -137,6 +141,7 @@ struct State {
     prepared: Option<Prepared>,
     owners: PreparedRules,
     owner_requests: OwnerRequests,
+    config_bridge: Option<JoinHandle<()>>,
 }
 
 struct Prepared {
@@ -373,10 +378,216 @@ extern "C" fn peko_harmony_vpn_begin(
                 prepared: None,
                 owners: PreparedRules::default(),
                 owner_requests: OwnerRequests::default(),
+                config_bridge: None,
             }),
         }));
         Ok(0)
     })
+}
+
+const MAX_BRIDGE_HTTP_BYTES: usize = 16 * 1024;
+
+fn write_http_response(stream: &mut TcpStream, status: &str, body: &[u8]) {
+    let header = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = stream.write_all(header.as_bytes());
+    if !body.is_empty() {
+        let _ = stream.write_all(body);
+    }
+}
+
+fn handle_config_bridge_conn(mut stream: TcpStream, weak: &Weak<Session>, secret: &str) {
+    let _ = stream.set_nonblocking(false);
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+
+    let mut buffer = Vec::with_capacity(1024);
+    let mut chunk = [0u8; 1024];
+    let mut header_end = None;
+    while buffer.len() < MAX_BRIDGE_HTTP_BYTES {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                let take = n.min(MAX_BRIDGE_HTTP_BYTES - buffer.len());
+                buffer.extend_from_slice(&chunk[..take]);
+                if let Some(pos) = buffer.windows(4).position(|w| w == b"\r\n\r\n") {
+                    header_end = Some(pos + 4);
+                    break;
+                }
+            }
+            Err(_) => return,
+        }
+    }
+    let Some(header_end) = header_end else {
+        write_http_response(&mut stream, "400 Bad Request", b"{\"error\":\"Invalid request\"}");
+        return;
+    };
+    let Ok(header_text) = std::str::from_utf8(&buffer[..header_end]) else {
+        write_http_response(&mut stream, "400 Bad Request", b"{\"error\":\"Invalid header\"}");
+        return;
+    };
+    let mut lines = header_text.lines();
+    let Some(request_line) = lines.next() else {
+        write_http_response(&mut stream, "400 Bad Request", b"{\"error\":\"Missing request line\"}");
+        return;
+    };
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let target = parts.next().unwrap_or("");
+    let path = target.split('?').next().unwrap_or("");
+
+    let mut content_length = 0usize;
+    let mut authorized = false;
+    for line in lines {
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("authorization") {
+                if let Some(token) = value.trim().strip_prefix("Bearer ") {
+                    authorized =
+                        runtime_api::constant_time_eq(token.as_bytes(), secret.as_bytes());
+                }
+            } else if name.eq_ignore_ascii_case("content-length")
+                && let Ok(len) = value.trim().parse::<usize>()
+            {
+                content_length = len;
+            }
+        }
+    }
+    if !authorized {
+        write_http_response(&mut stream, "401 Unauthorized", b"{\"error\":\"Unauthorized\"}");
+        return;
+    }
+    if method != "PATCH" || path != "/configs" {
+        write_http_response(
+            &mut stream,
+            "405 Method Not Allowed",
+            b"{\"error\":\"Method not allowed\"}",
+        );
+        return;
+    }
+    if content_length > MAX_BRIDGE_HTTP_BYTES {
+        write_http_response(&mut stream, "413 Payload Too Large", b"{\"error\":\"Payload too large\"}");
+        return;
+    }
+    let total_needed = header_end.saturating_add(content_length);
+    while buffer.len() < total_needed {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                let take = n.min(total_needed - buffer.len());
+                buffer.extend_from_slice(&chunk[..take]);
+            }
+            Err(_) => return,
+        }
+    }
+    if buffer.len() < total_needed {
+        write_http_response(&mut stream, "400 Bad Request", b"{\"error\":\"Incomplete body\"}");
+        return;
+    }
+    let Ok(raw_patch) = serde_json::from_slice::<serde_json::Value>(&buffer[header_end..total_needed])
+    else {
+        write_http_response(&mut stream, "400 Bad Request", b"{\"error\":\"Invalid JSON\"}");
+        return;
+    };
+    let mut clean_patch = serde_json::Map::new();
+    if let Some(mode) = raw_patch.get("mode").and_then(serde_json::Value::as_str) {
+        match app_settings::normalize_mode(mode) {
+            Ok(normalized) => {
+                clean_patch.insert("mode".into(), serde_json::Value::String(normalized));
+            }
+            Err(_) => {
+                write_http_response(&mut stream, "400 Bad Request", b"{\"error\":\"Invalid mode\"}");
+                return;
+            }
+        }
+    }
+    if let Some(level) = raw_patch
+        .get("log-level")
+        .and_then(serde_json::Value::as_str)
+    {
+        match app_settings::normalize_log_level(level) {
+            Ok(normalized) => {
+                clean_patch.insert("log-level".into(), serde_json::Value::String(normalized));
+            }
+            Err(_) => {
+                write_http_response(
+                    &mut stream,
+                    "400 Bad Request",
+                    b"{\"error\":\"Invalid log-level\"}",
+                );
+                return;
+            }
+        }
+    }
+    if clean_patch.is_empty() {
+        write_http_response(&mut stream, "400 Bad Request", b"{\"error\":\"Empty config patch\"}");
+        return;
+    }
+
+    let Some(session) = weak.upgrade() else {
+        write_http_response(
+            &mut stream,
+            "503 Service Unavailable",
+            b"{\"error\":\"Session ended\"}",
+        );
+        return;
+    };
+    let result = {
+        let Ok(mut state) = lock_state(&session) else {
+            write_http_response(
+                &mut stream,
+                "500 Internal Server Error",
+                b"{\"error\":\"Session state unavailable\"}",
+            );
+            return;
+        };
+        if !state.core.is_running()
+            || !matches!(state.lease.phase(), Phase::Starting | Phase::Ready)
+        {
+            Err(anyhow!("Core is not ready"))
+        } else {
+            state
+                .core
+                .update_config(serde_json::Value::Object(clean_patch))
+        }
+    };
+    match result {
+        Ok(()) => write_http_response(&mut stream, "204 No Content", b""),
+        Err(_) => write_http_response(
+            &mut stream,
+            "500 Internal Server Error",
+            b"{\"error\":\"Core rejected config update\"}",
+        ),
+    }
+}
+
+fn spawn_config_bridge(
+    session: &Arc<Session>,
+    secret: String,
+) -> Result<(String, JoinHandle<()>)> {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let address = listener.local_addr()?.to_string();
+    listener.set_nonblocking(true)?;
+    let weak = Arc::downgrade(session);
+    let cancelled = session.cancelled.clone();
+    let handle = thread::Builder::new()
+        .name("HarmonyConfigBridge".into())
+        .spawn(move || {
+            while !cancelled.load(Ordering::Acquire) && weak.strong_count() > 0 {
+                match listener.accept() {
+                    Ok((stream, peer)) if peer.ip().is_loopback() => {
+                        handle_config_bridge_conn(stream, &weak, &secret);
+                    }
+                    Ok(_) => {}
+                    Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(50));
+                    }
+                    Err(_) => break,
+                }
+            }
+        })?;
+    Ok((address, handle))
 }
 
 fn prepare(
@@ -391,7 +602,8 @@ fn prepare(
         "VPN start cancelled"
     );
     ensure!(Meow::available(), "The H1 Meow C ABI is unavailable");
-    let (mut yaml, fallback, ipv6, mut rules) =
+    let app_prefs = app_settings::load(&state.root).unwrap_or_default();
+    let (mut yaml, mut fallback, _legacy_ipv6, mut rules) =
         if capability.is_some_and(|value| value.authorized(Meow::owners_available())) {
             let (candidate, fallback, ipv6, rules) =
                 prepare_saved_with_owners(&state.root, &state.lease.candidate().scope)?;
@@ -400,6 +612,26 @@ fn prepare(
             let (yaml, ipv6) = prepare_saved_for_core(&state.root)?;
             (yaml, None, ipv6, PreparedRules::default())
         };
+    let effective_ipv6 = app_prefs.ipv6;
+    let reserved_port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let controller_addr = reserved_port.local_addr()?.to_string();
+    let controller_secret = runtime_api::generate_secret();
+
+    yaml = runtime_api::inject_runtime_controls(
+        &yaml,
+        &app_prefs,
+        &controller_addr,
+        &controller_secret,
+    )?;
+    if let Some(fb) = fallback.take() {
+        fallback = Some(runtime_api::inject_runtime_controls(
+            &fb,
+            &app_prefs,
+            &controller_addr,
+            &controller_secret,
+        )?);
+    }
+
     let home = state.root.join("runtime");
     let path = home.join("profile-prepared.yaml");
     atomic_write(&path, yaml.as_bytes())?;
@@ -414,11 +646,38 @@ fn prepare(
         atomic_write(&path, yaml.as_bytes())?;
         state.core.validate_config(&path)?;
     }
+    // Release the reserved loopback port right before Meow binds external-controller.
+    drop(reserved_port);
     // Provider and Geo preparation must finish before the OS installs the VPN routes.
     state.core.apply_config(&yaml)?;
+
+    let (ipc_address, bridge_handle) = match spawn_config_bridge(&session, controller_secret.clone())
+    {
+        Ok((addr, handle)) => (Some(addr), Some(handle)),
+        Err(_) => (None, None),
+    };
+    state.config_bridge = bridge_handle;
+    runtime_api::write_controller_info(
+        &state.root,
+        &ControllerInfo {
+            generation: session.generation.clone(),
+            address: controller_addr.clone(),
+            ipc_address,
+            secret: controller_secret.clone(),
+        },
+    )?;
+    runtime_api::restore_selections_best_effort(
+        &state.root,
+        &controller_addr,
+        &controller_secret,
+    );
+
     let owner_policies = rules.owner_policies.clone();
-    state.prepared = Some(Prepared { ipv6, rules });
-    Ok((ipv6, owner_policies))
+    state.prepared = Some(Prepared {
+        ipv6: effective_ipv6,
+        rules,
+    });
+    Ok((effective_ipv6, owner_policies))
 }
 
 #[unsafe(no_mangle)]
@@ -505,7 +764,9 @@ extern "C" fn peko_harmony_owner_take(
         // remains live until return, and the returned JSON belongs to its allocator.
         let raw = unsafe { peko_harmony_meow_take_owners_h2(generation.as_ptr()) };
         ensure!(!raw.is_null(), "Missing owner requests");
+        // SAFETY: `raw` is a non-null, NUL-terminated JSON string allocated by the pinned H2 ABI.
         let decoded = unsafe { serde_json::from_slice(CStr::from_ptr(raw).to_bytes()) };
+        // SAFETY: `raw` is owned by the caller and freed exactly once via the pinned allocator.
         unsafe { peko_harmony_meow_free(raw) };
         output_json(
             &state.owner_requests.accept(decoded?, Instant::now()),
@@ -615,6 +876,7 @@ extern "C" fn peko_harmony_vpn_stop(generation: *const c_char) -> c_int {
         state.prepared.take();
         state.owners = PreparedRules::default();
         state.owner_requests = OwnerRequests::default();
+        runtime_api::remove_controller_info(&state.root, Some(&session.generation));
         let prepared_path = state.root.join("runtime/profile-prepared.yaml");
         let cleanup = match std::fs::remove_file(&prepared_path) {
             Ok(()) => Ok(()),
@@ -638,7 +900,7 @@ extern "C" fn peko_harmony_vpn_finish(generation: *const c_char, failed: c_int) 
         let generation = input(generation)?;
         let session = session(generation)?;
         let poisoned = session.state.is_poisoned();
-        let result = {
+        let (result, config_bridge) = {
             let mut state = recover_state(&session);
             let result = if state.lease.phase() != Phase::Stopping {
                 state.lease.publish(Phase::Stopping)
@@ -646,13 +908,21 @@ extern "C" fn peko_harmony_vpn_finish(generation: *const c_char, failed: c_int) 
                 Ok(())
             };
             state.core.stop_core();
+            runtime_api::remove_controller_info(&state.root, Some(&session.generation));
+            let config_bridge = state.config_bridge.take();
             let final_phase = if failed == 0 && !poisoned {
                 Phase::Stopped
             } else {
                 Phase::Failed
             };
-            result.and_then(|()| state.lease.publish(final_phase))
+            (
+                result.and_then(|()| state.lease.publish(final_phase)),
+                config_bridge,
+            )
         };
+        if let Some(handle) = config_bridge {
+            let _ = handle.join();
+        }
         let mut active = active_guard();
         if active
             .as_ref()

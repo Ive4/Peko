@@ -13,6 +13,7 @@
 extern "C" int peko_harmony_import_profile(const char *root, int owned_fd);
 extern "C" int peko_harmony_saved_profile(const char *root);
 extern "C" char *peko_harmony_plugin_action(const char *root, const char *request_json);
+extern "C" char *peko_harmony_app_action(const char *root, const char *request_json);
 extern "C" void peko_harmony_string_free(char *ptr);
 void define_vpn_exports(napi_env env, napi_value exports);
 
@@ -117,14 +118,16 @@ napi_value saved_profile(napi_env env, napi_callback_info info) {
     return queue(env, info, false);
 }
 
-struct PluginWork {
+struct JsonActionWork {
     std::string root;
     std::string request;
+    char *(*handler)(const char *, const char *) = nullptr;
+    const char *error_message = "Unable to run action";
     char *response = nullptr;
     napi_deferred deferred = nullptr;
     napi_async_work work = nullptr;
 
-    ~PluginWork() {
+    ~JsonActionWork() {
         if (response != nullptr) {
             peko_harmony_string_free(response);
             response = nullptr;
@@ -132,24 +135,23 @@ struct PluginWork {
     }
 };
 
-void execute_plugin(napi_env, void *data) {
-    auto &work = *static_cast<PluginWork *>(data);
-    work.response = peko_harmony_plugin_action(work.root.c_str(), work.request.c_str());
+void execute_json_action(napi_env, void *data) {
+    auto &work = *static_cast<JsonActionWork *>(data);
+    work.response = work.handler(work.root.c_str(), work.request.c_str());
 }
 
-void complete_plugin(napi_env env, napi_status status, void *data) {
-    std::unique_ptr<PluginWork> work(static_cast<PluginWork *>(data));
+void complete_json_action(napi_env env, napi_status status, void *data) {
+    std::unique_ptr<JsonActionWork> work(static_cast<JsonActionWork *>(data));
     napi_value result = nullptr;
     if (status == napi_ok && work->response != nullptr &&
         napi_create_string_utf8(env, work->response, NAPI_AUTO_LENGTH, &result) == napi_ok &&
         result != nullptr) {
         napi_resolve_deferred(env, work->deferred, result);
     } else {
-        constexpr char message[] = "Unable to run plugin action";
         napi_value reason = nullptr;
         napi_value error = nullptr;
-        if ((napi_create_string_utf8(env, message, NAPI_AUTO_LENGTH, &reason) == napi_ok && reason != nullptr &&
-             napi_create_error(env, nullptr, reason, &error) == napi_ok && error != nullptr) ||
+        if ((napi_create_string_utf8(env, work->error_message, NAPI_AUTO_LENGTH, &reason) == napi_ok &&
+             reason != nullptr && napi_create_error(env, nullptr, reason, &error) == napi_ok && error != nullptr) ||
             (napi_get_undefined(env, &error) == napi_ok && error != nullptr)) {
             napi_reject_deferred(env, work->deferred, error);
         }
@@ -172,35 +174,67 @@ bool read_utf8_arg(napi_env env, napi_value value, std::string *out, size_t max_
     return true;
 }
 
-napi_value plugin_action(napi_env env, napi_callback_info info) {
+napi_value queue_json_action(
+    napi_env env,
+    napi_callback_info info,
+    char *(*handler)(const char *, const char *),
+    size_t max_request_len,
+    const char *work_name,
+    const char *error_message
+) {
     size_t count = 2;
     napi_value args[2];
     if (napi_get_cb_info(env, info, &count, args, nullptr, nullptr) != napi_ok || count != 2) {
-        return fail(env, "Invalid plugin action arguments");
+        return fail(env, "Invalid action arguments");
     }
-    auto work = std::unique_ptr<PluginWork>(new (std::nothrow) PluginWork{});
+    auto work = std::unique_ptr<JsonActionWork>(new (std::nothrow) JsonActionWork{});
     if (!work) {
-        return fail(env, "Unable to allocate plugin action work");
+        return fail(env, "Unable to allocate action work");
     }
+    work->handler = handler;
+    work->error_message = error_message;
     if (!read_utf8_arg(env, args[0], &work->root, PATH_MAX - 1) || work->root.empty()) {
         return fail(env, "Invalid application files directory");
     }
-    if (!read_utf8_arg(env, args[1], &work->request, 256 * 1024) || work->request.empty()) {
-        return fail(env, "Invalid plugin action payload");
+    if (!read_utf8_arg(env, args[1], &work->request, max_request_len) || work->request.empty()) {
+        return fail(env, "Invalid action payload");
     }
     napi_value promise;
     napi_value name;
     if (napi_create_promise(env, &work->deferred, &promise) != napi_ok ||
-        napi_create_string_utf8(env, "PekoPluginAction", NAPI_AUTO_LENGTH, &name) != napi_ok ||
-        napi_create_async_work(env, nullptr, name, execute_plugin, complete_plugin, work.get(), &work->work) != napi_ok) {
-        return fail(env, "Unable to prepare plugin action work");
+        napi_create_string_utf8(env, work_name, NAPI_AUTO_LENGTH, &name) != napi_ok ||
+        napi_create_async_work(env, nullptr, name, execute_json_action, complete_json_action,
+            work.get(), &work->work) != napi_ok) {
+        return fail(env, "Unable to prepare action work");
     }
     if (napi_queue_async_work(env, work->work) != napi_ok) {
         napi_delete_async_work(env, work->work);
-        return fail(env, "Unable to schedule plugin action work");
+        return fail(env, "Unable to schedule action work");
     }
     work.release();
     return promise;
+}
+
+napi_value plugin_action(napi_env env, napi_callback_info info) {
+    return queue_json_action(
+        env,
+        info,
+        peko_harmony_plugin_action,
+        256 * 1024,
+        "PekoPluginAction",
+        "Unable to run plugin action"
+    );
+}
+
+napi_value app_action(napi_env env, napi_callback_info info) {
+    return queue_json_action(
+        env,
+        info,
+        peko_harmony_app_action,
+        12 * 1024 * 1024,
+        "PekoAppAction",
+        "Unable to run app action"
+    );
 }
 
 napi_value init(napi_env env, napi_value exports) {
@@ -208,6 +242,7 @@ napi_value init(napi_env env, napi_value exports) {
         {"importProfile", nullptr, import_profile, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"savedProfile", nullptr, saved_profile, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"pluginAction", nullptr, plugin_action, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"appAction", nullptr, app_action, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
     napi_define_properties(env, exports, sizeof(properties) / sizeof(properties[0]), properties);
     define_vpn_exports(env, exports);

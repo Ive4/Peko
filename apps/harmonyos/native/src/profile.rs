@@ -318,6 +318,7 @@ pub fn import_file(root: &Path, source: File) -> Result<()> {
     prepare_profile_yaml(&raw, &profile_settings(&store)?)?;
     config::atomic_write(&store.root.join(IMPORTED_PROFILE), raw.as_bytes())?;
     let _ = store.remove_profile_plugin_binding("imported");
+    crate::subscriptions::record_local_import_locked(root, &raw, None)?;
     Ok(())
 }
 

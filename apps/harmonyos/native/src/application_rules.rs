@@ -1,3 +1,4 @@
+#![cfg_attr(not(any(target_env = "ohos", test)), allow(dead_code))]
 use anyhow::{Context, Result, ensure};
 use peko_client_core::{
     application_rules::{self, Rule, Target, TargetKind},

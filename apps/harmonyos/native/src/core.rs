@@ -92,6 +92,11 @@ impl<A: CoreAbi, F> NativeCore<A, F> {
         )
     }
 
+    #[cfg_attr(not(target_env = "ohos"), allow(dead_code))]
+    pub(crate) fn update_config(&mut self, patch: Value) -> Result<()> {
+        self.call("updateConfig", patch, json!(""))
+    }
+
     pub(crate) fn start_tun(
         &mut self,
         original: F,

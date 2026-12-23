@@ -1,26 +1,20 @@
 use anyhow::{Result, ensure};
-use peko_client_core::application_scope::Scope;
-#[cfg(any(target_env = "ohos", test))]
-use peko_client_core::application_scope::ScopeMode;
-#[cfg(any(target_env = "ohos", test))]
+use peko_client_core::application_scope::{Scope, ScopeMode};
 use peko_client_core::config::atomic_write;
-#[cfg(any(target_env = "ohos", test))]
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
-#[cfg(any(target_env = "ohos", test))]
 use std::{
+    collections::BTreeSet,
     fs::File,
     io::{self, Read},
     path::Path,
 };
 
 const MAX_APPLICATIONS: usize = 256;
-#[cfg(any(target_env = "ohos", test))]
+#[cfg_attr(not(any(target_env = "ohos", test)), allow(dead_code))]
 const MAX_SCOPE_BYTES: u64 = 36 * 1024;
-#[cfg(any(target_env = "ohos", test))]
+#[cfg_attr(not(any(target_env = "ohos", test)), allow(dead_code))]
 const DRAFT: &str = "application-scope.json";
 
-#[cfg(any(target_env = "ohos", test))]
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ScopeCandidate {
@@ -30,7 +24,7 @@ pub(crate) struct ScopeCandidate {
     pub(crate) confirmed_absent: BTreeSet<String>,
 }
 
-#[cfg(any(target_env = "ohos", test))]
+#[cfg_attr(not(any(target_env = "ohos", test)), allow(dead_code))]
 impl ScopeCandidate {
     pub(crate) fn matches_draft(&self, scope: &Scope) -> bool {
         self.scope.mode == scope.mode
@@ -77,7 +71,7 @@ impl ScopeCandidate {
     }
 }
 
-#[cfg(any(target_env = "ohos", test))]
+#[cfg_attr(not(any(target_env = "ohos", test)), allow(dead_code))]
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ScopeDraft {
@@ -109,7 +103,7 @@ pub fn verified_scope(
     Ok(candidate)
 }
 
-#[cfg(any(target_env = "ohos", test))]
+#[cfg_attr(not(any(target_env = "ohos", test)), allow(dead_code))]
 pub(crate) fn read_draft(root: &Path) -> Result<ScopeDraft> {
     ensure!(root.is_absolute(), "Missing application files directory");
     let file = match File::open(root.join(DRAFT)) {
@@ -143,13 +137,13 @@ pub(crate) fn read_draft(root: &Path) -> Result<ScopeDraft> {
     Ok(draft)
 }
 
-#[cfg(any(target_env = "ohos", test))]
+#[cfg_attr(not(any(target_env = "ohos", test)), allow(dead_code))]
 pub(crate) fn write_draft(root: &Path, draft: &ScopeDraft) -> Result<()> {
     validate_draft(&draft.scope)?;
     atomic_write(&root.join(DRAFT), &serde_json::to_vec(draft)?)
 }
 
-#[cfg(any(target_env = "ohos", test))]
+#[cfg_attr(not(any(target_env = "ohos", test)), allow(dead_code))]
 fn validate_draft(scope: &Scope) -> Result<()> {
     ensure!(
         scope.app_ids.len() <= MAX_APPLICATIONS,
@@ -162,7 +156,6 @@ fn validate_draft(scope: &Scope) -> Result<()> {
     Ok(())
 }
 
-#[cfg(any(target_env = "ohos", test))]
 pub(crate) fn validate_candidate(scope: &Scope) -> Result<()> {
     let normalized = verified_scope(scope, &scope.app_ids, &BTreeSet::new(), 23)?;
     ensure!(scope == &normalized, "Invalid candidate VPN scope");

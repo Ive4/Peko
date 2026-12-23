@@ -1,6 +1,7 @@
 export function importProfile(filesDir: string, fd: number): Promise<boolean>;
 export function savedProfile(filesDir: string): Promise<boolean>;
 export function pluginAction(filesDir: string, requestJson: string): Promise<string>;
+export function appAction(filesDir: string, requestJson: string): Promise<string>;
 export function vpnAvailable(): boolean;
 export function scopeRead(filesDir: string): Promise<string>;
 export function scopeSave(control: object, draft: string): Promise<string>;

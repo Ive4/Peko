@@ -282,6 +282,18 @@ fn execute_request(root: &Path, request_json: &str, language: Language) -> Resul
                 session: apply_session_update(None, session),
             };
             store.save_profile_plugin_binding(HARMONY_PROFILE_ID, &binding)?;
+            let display_name = suggested_name
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(&plugin.manifest.name);
+            let _ = crate::subscriptions::record_plugin_import(
+                root,
+                &plugin.manifest.id,
+                display_name,
+                &yaml,
+                usage.as_deref(),
+                &binding,
+            );
             Ok(json!({
                 "plugin_id": plugin.manifest.id,
                 "plugin_name": plugin.manifest.name,
@@ -338,6 +350,13 @@ fn execute_request(root: &Path, request_json: &str, language: Language) -> Resul
 
             if !refresh && !reauth {
                 store.save_profile_plugin_binding(HARMONY_PROFILE_ID, &next_binding)?;
+                let _ = crate::subscriptions::sync_active_plugin_update(
+                    root,
+                    &plugin.manifest.id,
+                    None,
+                    None,
+                    &next_binding,
+                );
                 return Ok(json!({
                     "refreshed": false,
                     "binding": next_binding.redacted_view(),
@@ -359,6 +378,13 @@ fn execute_request(root: &Path, request_json: &str, language: Language) -> Resul
             ))?;
             write_validated_profile(&store, &yaml)?;
             store.save_profile_plugin_binding(HARMONY_PROFILE_ID, &next_binding)?;
+            let _ = crate::subscriptions::sync_active_plugin_update(
+                root,
+                &plugin.manifest.id,
+                Some(&yaml),
+                usage.as_deref(),
+                &next_binding,
+            );
             Ok(json!({
                 "refreshed": true,
                 "usage": usage,
@@ -391,6 +417,13 @@ fn execute_request(root: &Path, request_json: &str, language: Language) -> Resul
             ))?;
             write_validated_profile(&store, &yaml)?;
             store.save_profile_plugin_binding(HARMONY_PROFILE_ID, &binding)?;
+            let _ = crate::subscriptions::sync_active_plugin_update(
+                root,
+                &plugin.manifest.id,
+                Some(&yaml),
+                usage.as_deref(),
+                &binding,
+            );
             Ok(json!({
                 "ran": true,
                 "usage": usage,

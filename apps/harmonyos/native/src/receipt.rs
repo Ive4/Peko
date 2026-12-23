@@ -1,3 +1,4 @@
+#![cfg_attr(not(any(target_env = "ohos", test)), allow(dead_code))]
 use crate::scope::{ScopeCandidate, ScopeDraft, read_draft, validate_candidate, write_draft};
 use anyhow::{Context, Result, ensure};
 use peko_client_core::application_scope::Scope;
@@ -11,6 +12,7 @@ use std::{
 
 const RECEIPT: &str = "receipt.json";
 const STOP_REQUEST: &str = "stop-request.json";
+const CONTROLLER_FILE: &str = "controller.json";
 const MAX_RECEIPT: u64 = 72 * 1024;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
@@ -250,6 +252,7 @@ fn retire_record(dir: &Path, mut current: Receipt, phase: Phase) -> Result<Recei
     current.phase = phase;
     current.applied_application_rules = None;
     current.candidate = ScopeCandidate::default();
+    let _ = fs::remove_file(dir.join(CONTROLLER_FILE));
     write_record(dir, &current)?;
     Ok(current)
 }

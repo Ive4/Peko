@@ -517,11 +517,15 @@ async fn send_http_connect_probe(
         "unexpected CONNECT response: {head_text}"
     );
     if hold_until_stdin_eof {
-        use std::io::Write;
+        use std::io::{Read, Write};
         println!("CONNECT_READY");
         std::io::stdout().flush().unwrap();
-        let mut sink = Vec::new();
-        tokio::io::stdin().read_to_end(&mut sink).await.unwrap();
+        tokio::task::spawn_blocking(|| {
+            let mut sink = Vec::new();
+            std::io::stdin().read_to_end(&mut sink).unwrap();
+        })
+        .await
+        .unwrap();
     }
     let http_req =
         format!("GET /outbound-probe HTTP/1.1\r\nHost: {destination}\r\nConnection: close\r\n\r\n");

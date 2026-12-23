@@ -116,7 +116,7 @@ pub(crate) async fn prepare_enable(
 }
 
 #[cfg(target_os = "android")]
-type RecordingCore = flclash::engine::Engine;
+type RecordingCore = crate::embedded_engine::Engine;
 #[cfg(not(target_os = "android"))]
 type RecordingCore = ();
 

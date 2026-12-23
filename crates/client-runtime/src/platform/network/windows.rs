@@ -56,8 +56,9 @@ pub(super) fn read() -> Result<Routes> {
             continue;
         }
         // Match the core's physical default-route selection. Its own TUN uses
-        // split routes; a virtual/loopback default must not trigger a reload loop.
-        if interface.OperStatus != 1 || matches!(interface.Type, 24 | 53) {
+        // split routes; a loopback (24), proprietary virtual/Wintun (53), or
+        // tunnel (131, IF_TYPE_TUNNEL) default must not trigger a reload loop.
+        if interface.OperStatus != 1 || matches!(interface.Type, 24 | 53 | 131) {
             continue;
         }
         let mut ip = MIB_IPINTERFACE_ROW {

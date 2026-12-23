@@ -5,25 +5,6 @@ import { ControlAccess } from "control-access.slint";
 import { GeometryTarget, UiGeometry } from "geometry.slint";
 import { ScrollingInput } from "scrolling-input.slint";
 
-// Slint animates every mouse-wheel step for 180ms. That animation keeps the
-// software renderer busy between wheel events, which is especially visible at
-// high Windows scale factors. Apply the wheel delta directly while leaving
-// Flickable's drag and touch handling untouched.
-export component DirectWheelScroll inherits TouchArea {
-    in-out property <length> content-y;
-    in property <length> bottom;
-    in property <length> content-height;
-    in property <length> viewport-height;
-
-    scroll-event(event) => {
-        if event.delta-y != 0 && root.content-height > root.viewport-height {
-            root.content-y = clamp(root.content-y + event.delta-y, root.bottom, 0px);
-            return accept;
-        }
-        reject
-    }
-}
-
 // Reset on navigation, not on each model refresh. Clamp after content shrinks
 // (including a shorter detail) so a previous offset cannot hide the new body.
 export component PageScroll inherits Flickable {
@@ -36,8 +17,18 @@ export component PageScroll inherits Flickable {
     content-height: max(self.height, content.preferred-height);
     interactive: true;
     property <length> bottom: min(0px, self.visible-height - self.content-height);
+    property <float> pixel-scale: max(1.0, UiGeometry.device-scale-factor);
+    out property <length> rendered-y: clamp(
+        round(self.content-y / 1px * self.pixel-scale) * 1px / self.pixel-scale,
+        self.bottom,
+        0px,
+    );
     changed content-key => { self.content-y = 0px; }
-    changed bottom => { self.content-y = clamp(self.content-y, self.bottom, 0px); }
+    changed bottom => {
+        if self.content-y < self.bottom || self.content-y > 0px {
+            self.content-y = clamp(self.content-y, self.bottom, 0px);
+        }
+    }
     changed content-y => {
         if self.content-y < self.bottom || self.content-y > 0px {
             self.content-y = clamp(self.content-y, self.bottom, 0px);
@@ -46,17 +37,15 @@ export component PageScroll inherits Flickable {
     Timer {
         interval: 1ms;
         running: root.visible-height > 0px;
-        triggered => { self.stop(); root.content-y = clamp(root.content-y, root.bottom, 0px); }
-    }
-    DirectWheelScroll {
-        width: root.width; height: root.height;
-        content-y <=> root.content-y;
-        bottom: root.bottom;
-        content-height: root.content-height;
-        viewport-height: root.visible-height;
+        triggered => {
+            self.stop();
+            if root.content-y < root.bottom || root.content-y > 0px {
+                root.content-y = clamp(root.content-y, root.bottom, 0px);
+            }
+        }
     }
     content := VerticalLayout {
-        x: 0px; y: 0px; width: root.width; height: self.preferred-height;
+        x: 0px; y: root.rendered-y - root.content-y; width: root.width; height: self.preferred-height;
         vertical-stretch: 0; alignment: start; spacing: 0px;
         @children
     }
@@ -408,6 +397,14 @@ export component Badge inherits Rectangle {
     }
 }
 
+export component CircleSwatch inherits Path {
+    in property <color> swatch;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    fill: root.swatch;
+    commands: "M 12 0 A 12 12 0 1 0 12 24 A 12 12 0 1 0 12 0 Z";
+}
+
 export component AccentChoice inherits Rectangle {
     GeometryTarget { key: "accent-picker"; bounds: [root.absolute-position.x, root.absolute-position.y, root.width, root.height]; }
     in property <bool> modal-control: false;
@@ -422,7 +419,7 @@ export component AccentChoice inherits Rectangle {
     border-width: 1px;
     border-color: Theme.line;
     background: area.has-hover ? Theme.inset : Theme.surface;
-    Rectangle { x: 12px; y: (parent.height - self.height) / 2; width: 18px; height: 18px; border-radius: 9px; background: root.swatch; }
+    CircleSwatch { x: 12px; y: (parent.height - self.height) / 2; width: 18px; height: 18px; swatch: root.swatch; }
     Label { x: 40px; y: 0px; width: parent.width - 67px; height: parent.height; text: root.text; }
     Chevron { x: parent.width - 24px; y: (parent.height - self.height) / 2; }
     area := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
@@ -579,27 +576,46 @@ export component Toggle inherits Rectangle {
         key: root.geometry-key;
         bounds: [root.absolute-position.x, root.absolute-position.y, root.width, root.height];
     }
+    property <color> track-color: root.checked ? Theme.success-fill : Theme.dark ? #26262b : #d1d1d6;
+    property <color> track-border: root.checked ? Theme.success-edge : Theme.line;
+    animate track-color, track-border, opacity { duration: Motion.control; enabled: Motion.active; }
     width: 42px;
     height: 24px;
     horizontal-stretch: 0;
     vertical-stretch: 0;
-    border-radius: 12px;
-    border-width: 1px;
-    border-color: root.checked ? Theme.success-edge : Theme.line;
-    background: root.checked ? Theme.success-fill : Theme.dark ? #26262b : #d1d1d6;
-    animate background, border-color, opacity { duration: Motion.control; enabled: Motion.active; }
     opacity: root.enabled ? 1 : 0.5;
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 42;
+        viewbox-height: 24;
+        fill: root.track-color;
+        stroke: root.track-border;
+        stroke-width: 1px;
+        commands: "M 12 0.5 H 30 A 11.5 11.5 0 0 1 30 23.5 H 12 A 11.5 11.5 0 0 1 12 0.5 Z";
+    }
     Rectangle {
+        x: root.checked ? 22px : 4px;
+        animate x { duration: Motion.control; easing: ease-out; enabled: Motion.active; }
+        y: 4px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: #ffffff;
+        drop-shadow-blur: 4px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: #00000028;
+    }
+    Path {
         x: root.checked ? 21px : 3px;
         animate x { duration: Motion.control; easing: ease-out; enabled: Motion.active; }
         y: 3px;
         width: 18px;
         height: 18px;
-        border-radius: 9px;
-        background: #ffffff;
-        drop-shadow-blur: 4px;
-        drop-shadow-offset-y: 1px;
-        drop-shadow-color: #00000028;
+        viewbox-width: 18;
+        viewbox-height: 18;
+        fill: #ffffff;
+        commands: "M 9 0 A 9 9 0 1 0 9 18 A 9 9 0 1 0 9 0 Z";
     }
     toggle-focus := FocusScope {
         enabled: root.enabled && (!ControlAccess.modal-blocked() || root.modal-control) && !ControlAccess.notice-blocked();

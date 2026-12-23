@@ -4,7 +4,8 @@ use crate::messages;
 use anyhow::{Context, Result, ensure};
 use peko_client_core::{
     config::{
-        AutoSwitchPolicy, Language, LanguagePreference, LogLevel, SubscriptionGroupConflictPolicy,
+        AutoSwitchPolicy, DnsResolutionMode, Language, LanguagePreference, LogLevel,
+        SubscriptionGroupConflictPolicy,
     },
     proxy_order::NodeSort,
 };
@@ -18,10 +19,15 @@ pub(super) const KEYS: &[&str] = &[
     "claude_protection",
     "tui_node_sort",
     "language",
+    "hardware_acceleration",
     "log_level",
     "mixed_port",
     "dns_override",
+    "dns_mode",
+    "dns_anti_pollution",
     "fake_ip",
+    "fake_ip_exclude_cn",
+    "fake_ip_exclude_private",
     "fake_ip_exclusions",
     "ipv6",
     "udp",
@@ -46,7 +52,11 @@ pub(super) const RULE_KEYS: &[&str] = &[
 const NETWORK_KEYS: &[&str] = &[
     "mixed_port",
     "dns_override",
+    "dns_mode",
+    "dns_anti_pollution",
     "fake_ip",
+    "fake_ip_exclude_cn",
+    "fake_ip_exclude_private",
     "fake_ip_exclusions",
     "fake_ip_disabled_defaults",
     "ipv6",
@@ -56,7 +66,12 @@ const NETWORK_KEYS: &[&str] = &[
 
 pub(super) fn category(key: &str, language: Language) -> &'static str {
     match key {
-        "run_mode" | "proxy_mode" | "claude_protection" | "tui_node_sort" | "language"
+        "run_mode"
+        | "proxy_mode"
+        | "claude_protection"
+        | "tui_node_sort"
+        | "language"
+        | "hardware_acceleration"
         | "log_level" => messages::tui_settings_category_general(language),
         key if NETWORK_KEYS.contains(&key) => messages::tui_settings_category_network(language),
         "update_prereleases" => messages::tui_settings_category_updates(language),
@@ -217,6 +232,7 @@ pub(super) fn value(poll: &Poll, key: &str, language: Language) -> Value {
             "proxy_mode" => json!(poll.snapshot.proxy_mode()),
             "run_mode" if !poll.snapshot.mode.is_empty() => json!(poll.snapshot.mode),
             "fake_ip" => json!(poll.meta.settings.fake_ip_enabled()),
+            "dns_anti_pollution" => json!(poll.meta.settings.dns_anti_pollution_enabled()),
             _ => form::setting_value(&poll.meta.settings, key, language),
         }
     }
@@ -250,7 +266,14 @@ pub(super) fn display(poll: &Poll, key: &str, language: Language) -> String {
         "auto_switch_policy" => poll.meta.settings.auto_switch_policy.label(language).into(),
         "log_level" => poll.meta.settings.log_level.label(language).into(),
         "language" => language_display(poll.meta.settings.language, language).into(),
+        "dns_mode" if !poll.meta.settings.dns_override => {
+            messages::tui_settings_fake_ip_disabled(language).into()
+        }
+        "dns_mode" => poll.meta.settings.dns_mode.label(language).into(),
         "fake_ip" if !poll.meta.settings.dns_override => {
+            messages::tui_settings_fake_ip_disabled(language).into()
+        }
+        "dns_anti_pollution" if !poll.meta.settings.dns_override => {
             messages::tui_settings_fake_ip_disabled(language).into()
         }
         "fake_ip_exclusions" => {
@@ -495,6 +518,11 @@ pub(super) fn open(poll: &Poll, key: &str, language: Language) -> Result<Form> {
                     AutoSwitchPolicy::Classic.label(language),
                 ),
             ],
+        ),
+        "dns_mode" => choices(
+            &mut form,
+            1,
+            &DnsResolutionMode::ALL.map(|mode| (mode.as_str(), mode.label(language))),
         ),
         "log_level" => choices(
             &mut form,

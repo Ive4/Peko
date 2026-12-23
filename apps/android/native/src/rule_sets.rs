@@ -14,6 +14,35 @@ use config::{
     fake_ip_preset_sha256_path,
 };
 
+fn validate_candidate_rule_provider(
+    definition: &meow_config::raw::RawRuleProvider,
+    bytes: &[u8],
+) -> Result<()> {
+    const CANDIDATE_NAME: &str = "candidate";
+    let raw_providers =
+        std::collections::HashMap::from([(CANDIDATE_NAME.to_owned(), definition.clone())]);
+    let mut prefetched = meow_config::rule_provider::PrefetchedPayloads::new();
+    prefetched.insert(CANDIDATE_NAME.to_owned(), bytes.to_vec());
+    let mut dropped = meow_config::DroppedProviders::default();
+    let cache_dir = std::path::Path::new("/peko-rule-provider-validation");
+    let loaded = meow_config::rule_provider::load_providers_prefetched(
+        &raw_providers,
+        Some(cache_dir),
+        &meow_rules::ParserContext::empty(),
+        None,
+        &|_| None,
+        &prefetched,
+        None,
+        true,
+        &mut dropped,
+    )?;
+    ensure!(
+        loaded.contains_key(CANDIDATE_NAME) && dropped.is_empty(),
+        "Rule provider payload failed validation"
+    );
+    Ok(())
+}
+
 pub(super) fn validate_snapshot(set: &RuleSet, bytes: &[u8]) -> Result<()> {
     let definition = meow_config::raw::RawRuleProvider {
         provider_type: "file".into(),
@@ -27,11 +56,7 @@ pub(super) fn validate_snapshot(set: &RuleSet, bytes: &[u8]) -> Result<()> {
         payload: None,
         extra: Default::default(),
     };
-    meow_config::validate_candidate_rule_provider(
-        &definition,
-        bytes,
-        &meow_rules::ParserContext::empty(),
-    )
+    validate_candidate_rule_provider(&definition, bytes)
 }
 
 #[cfg(test)]
@@ -173,11 +198,7 @@ pub(super) async fn fetch_fake_ip_preset_if_changed(
         payload: None,
         extra: Default::default(),
     };
-    meow_config::validate_candidate_rule_provider(
-        &definition,
-        &bytes,
-        &meow_rules::ParserContext::empty(),
-    )?;
+    validate_candidate_rule_provider(&definition, &bytes)?;
     Ok(Some((bytes, remote_digest)))
 }
 

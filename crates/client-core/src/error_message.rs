@@ -171,6 +171,43 @@ fn legacy_message(message: &str, language: Language) -> Option<&'static str> {
         }
         "tun.route-exclude-address 必须是列表" => messages::tun_exclusion_list(language),
         "tun 必须是配置对象" => messages::tun_mapping(language),
+        "tun.mtu 需要在 1280 到 65535 之间" => "tun.mtu must be between 1280 and 65535",
+        "tun.stack 仅支持 lwip、system、gvisor 或 mixed" => {
+            "tun.stack only supports lwip, system, gvisor, or mixed"
+        }
+        "tun.auto-route 仅支持 global 或 fake-ip" => {
+            "tun.auto-route only supports global or fake-ip"
+        }
+        "tun.outbound-interface 接口名称无效" => {
+            "tun.outbound-interface interface name is invalid"
+        }
+        "订阅包含同名的 Tailscale DNS 接口" => {
+            "Subscription contains a conflicting Tailscale DNS interface name"
+        }
+        "hosts 必须是配置对象" => "hosts must be a mapping",
+        "hosts 不支持 YAML 合并键" => "hosts does not support YAML merge keys",
+        "hosts 域名键必须是非空字符串" => "hosts keys must be non-empty strings",
+        "hosts 值必须是合法 IP 或非空 IP 列表" => {
+            "hosts values must be a valid IP address or a non-empty list of IP addresses"
+        }
+        "dns.nameserver-policy 不支持 YAML 合并键" => {
+            "dns.nameserver-policy does not support YAML merge keys"
+        }
+        "dns.nameserver-policy 必须是配置对象" => "dns.nameserver-policy must be a mapping",
+        "dns.nameserver-policy 键必须是非空字符串" => {
+            "dns.nameserver-policy keys must be non-empty strings"
+        }
+        "dns.nameserver-policy 上游地址不能为空" => {
+            "dns.nameserver-policy upstream addresses cannot be empty"
+        }
+        "dns.nameserver-policy 值必须是字符串或非空字符串列表" => {
+            "dns.nameserver-policy values must be a string or a non-empty list of strings"
+        }
+        "proxy-providers 必须是配置对象" => "proxy-providers must be a mapping",
+        "订阅 proxies 必须是节点列表" => "Subscription proxies must be a list",
+        "订阅 proxy-groups 必须是策略组列表" => {
+            "Subscription proxy-groups must be a list"
+        }
         "请先断开 VPN，更改路由排除后再连接" => {
             messages::tun_vpn_disconnect(language)
         }
@@ -1073,6 +1110,8 @@ mod tests {
 
     #[test]
     fn malformed_subscription_dns_errors_keep_provider_details() {
+        let mut settings = crate::config::Settings::default();
+        settings.set_dns_mode(crate::config::DnsResolutionMode::GlobalFakeIp);
         for (raw, expected) in [
             (
                 "proxies: []\ndns: invalid\n",
@@ -1091,7 +1130,7 @@ mod tests {
                 "Unsupported fake-ip-filter-mode: provider-value",
             ),
         ] {
-            let error = crate::config::runtime_config(raw, &crate::config::Settings::default())
+            let error = crate::config::runtime_config(raw, &settings)
                 .unwrap_err()
                 .to_string();
             assert_eq!(localize(&error, Language::English), expected);

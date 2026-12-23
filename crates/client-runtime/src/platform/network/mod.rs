@@ -24,6 +24,10 @@ pub(crate) struct Snapshot {
     pub ipv6: Option<crate::platform::host_network::ipv6::Observation>,
     #[cfg(windows)]
     pub host: Option<HostInfo>,
+    /// Outer `Option` distinguishes a readable probe (`Some`) from a failed one (`None`);
+    /// inner `Option` distinguishes active Tailscale (`Some`) from absent (`None`).
+    #[cfg(any(windows, test))]
+    pub tailscale: Option<Option<peko_client_core::config::TailscaleCoexistence>>,
 }
 
 impl Snapshot {
@@ -39,6 +43,10 @@ pub(crate) fn recovery_snapshot() -> Result<Snapshot> {
         ipv6: crate::platform::host_network::ipv6::Observation::read().ok(),
         #[cfg(windows)]
         host: host::observe(&routes).ok(),
+        #[cfg(windows)]
+        tailscale: crate::platform::windows_tailscale_snapshot().ok(),
+        #[cfg(all(test, not(windows)))]
+        tailscale: None,
         routes,
     })
 }

@@ -316,8 +316,8 @@ def write_core_notice(destination, core, system):
     if system == 'windows':
         text += '\nWintun by WireGuard: https://www.wintun.net/\nThe signed driver license is installed as resources/Wintun-LICENSE.txt.\n'
     elif system == 'android':
-        text += ('\nThe Android core includes the FlClash integration from the same Meow revision.\n'
-                 'It is distributed under GPL-3.0-only. License: licenses/meow/FlClash-LICENSE.txt.\n'
+        text += ('\nThe Android core embeds Meow-rs crates directly from the same Meow revision '
+                 'under the MIT license.\n'
                  'Meow-rs MIT license: licenses/meow/Meow-LICENSE.txt.\n')
     Path(destination).write_text(text, encoding='utf-8')
 

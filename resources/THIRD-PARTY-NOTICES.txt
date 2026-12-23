@@ -1,6 +1,6 @@
 Peko includes the following third-party software and data:
 
-Meow-rs source: https://github.com/Ive4/meow-rs/tree/d99da7a84e3ad91196c09a53c44b4aaf531ff2fa
+Meow-rs source: https://github.com/Ive4/meow-rs/tree/f3abb7a3a3fb030fca86111325c476ea063825b2
 Meow-rs version: 0.32.0-f0
 Meow-rs is distributed under the MIT license. The desktop package includes
 resources/Meow-LICENSE.txt and identifies the applied desktop source patch
@@ -17,7 +17,7 @@ rquickjs 0.15.0: https://docs.rs/crate/rquickjs/0.15.0
 QuickJS-NG 0.18.0: https://docs.rs/crate/rquickjs-sys/0.15.0/source/quickjs/
 Both are distributed under the MIT license.
 
-age 0.11.5 for desktop snippet backup encryption:
+age 0.11.5 for desktop snippet backup encryption and subscription decryption:
 https://github.com/str4d/rage/tree/7f29934dc58e058e7a588ac3a9a7e946198a73a7
 Distributed under the MIT option of the upstream MIT OR Apache-2.0 license.
 

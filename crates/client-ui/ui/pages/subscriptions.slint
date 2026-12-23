@@ -2,7 +2,7 @@ import { PageSurface, Motion, Presence } from "../components/motion.slint";
 import { Theme } from "../theme/palette.slint";
 import { UiData, UiActions, Intent, ProfileItem } from "../state.slint";
 import { ControlAccess } from "../components/control-access.slint";
-import { Label, Caption, Paragraph, Panel, ContentPanel, ActionButton, Badge, Field, Divider, DirectWheelScroll } from "../components/controls.slint";
+import { Label, Caption, Paragraph, Panel, ContentPanel, ActionButton, Badge, Field, Divider } from "../components/controls.slint";
 import { ListView } from "../components/page-list.slint";
 import { PageTurn } from "../components/page-turn.slint";
 import { GeometryTarget } from "../components/geometry.slint";
@@ -226,15 +226,6 @@ export component SubscriptionsPage inherits PageSurface {
         root.toolbar-menu-open = false;
         root.card-menu-index = -1;
     }
-    DirectWheelScroll {
-        x: grid.absolute-position.x - root.absolute-position.x;
-        y: grid.absolute-position.y - root.absolute-position.y;
-        width: grid.width; height: grid.height;
-        content-y <=> grid.content-y;
-        bottom: grid.bottom;
-        content-height: grid.content-height;
-        viewport-height: grid.visible-height;
-    }
     VerticalLayout {
         spacing: Theme.page-gap;
         HorizontalLayout { spacing: Theme.content-gap; cross-axis-alignment: center;
@@ -275,24 +266,29 @@ export component SubscriptionsPage inherits PageSurface {
             content-key: UiData.page-offset + "/" + UiData.query + "/" + (UiData.profiles-paginated ? "paged" : "all");
             content-y <=> UiData.scroll-profiles;
             property <int> columns: PageViews.profiles-list ? 1 : max(1, floor((self.visible-width + Theme.page-gap) / (288px * Theme.text-scale + Theme.page-gap)));
-            for row in ceil(UiData.profiles.length / grid.columns): HorizontalLayout {
-                spacing: Theme.page-gap; cross-axis-alignment: start;
-                padding-bottom: Theme.page-gap;
-                for column in grid.columns: VerticalLayout {
-                    min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; alignment: start;
-                    if row * grid.columns + column < UiData.profiles.length: ProfileCard {
-                        list-view: PageViews.profiles-list;
-                        profile: UiData.profiles[row * grid.columns + column];
-                        menu-open: root.card-menu-index == row * grid.columns + column;
-                        open-more(ax, ay, aw) => {
-                            root.toolbar-menu-open = false;
-                            if root.card-menu-index == row * grid.columns + column {
-                                root.card-menu-index = -1;
-                            } else {
-                                root.anchor-x = ax;
-                                root.anchor-y = ay;
-                                root.anchor-w = aw;
-                                root.card-menu-index = row * grid.columns + column;
+            for row in ceil(UiData.profiles.length / grid.columns): Rectangle {
+                height: profile-row.preferred-height;
+                preferred-height: profile-row.preferred-height;
+                profile-row := HorizontalLayout {
+                    x: 0px; y: grid.snap-offset; width: parent.width; height: self.preferred-height;
+                    spacing: Theme.page-gap; cross-axis-alignment: start;
+                    padding-bottom: Theme.page-gap;
+                    for column in grid.columns: VerticalLayout {
+                        min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; alignment: start;
+                        if row * grid.columns + column < UiData.profiles.length: ProfileCard {
+                            list-view: PageViews.profiles-list;
+                            profile: UiData.profiles[row * grid.columns + column];
+                            menu-open: root.card-menu-index == row * grid.columns + column;
+                            open-more(ax, ay, aw) => {
+                                root.toolbar-menu-open = false;
+                                if root.card-menu-index == row * grid.columns + column {
+                                    root.card-menu-index = -1;
+                                } else {
+                                    root.anchor-x = ax;
+                                    root.anchor-y = ay;
+                                    root.anchor-w = aw;
+                                    root.card-menu-index = row * grid.columns + column;
+                                }
                             }
                         }
                     }

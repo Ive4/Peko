@@ -133,7 +133,15 @@ pub struct PortableSettings {
     pub ipv6: bool,
     pub udp: bool,
     pub dns_override: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dns_mode: Option<crate::config::DnsResolutionMode>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dns_anti_pollution: bool,
     pub fake_ip: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fake_ip_exclude_cn: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fake_ip_exclude_private: bool,
     #[serde(deserialize_with = "deserialize_bounded_vec::<_, _, FAKE_IP_EXCLUSION_LIMIT>")]
     pub fake_ip_exclusions: Vec<String>,
     #[serde(
@@ -274,7 +282,11 @@ impl From<&Settings> for PortableSettings {
             ipv6: settings.ipv6,
             udp: settings.udp,
             dns_override: settings.dns_override,
+            dns_mode: Some(settings.effective_dns_mode()),
+            dns_anti_pollution: settings.dns_anti_pollution,
             fake_ip: settings.fake_ip,
+            fake_ip_exclude_cn: settings.fake_ip_exclude_cn,
+            fake_ip_exclude_private: settings.fake_ip_exclude_private,
             fake_ip_exclusions: settings.fake_ip_exclusions.clone(),
             fake_ip_disabled_defaults: settings.fake_ip_disabled_defaults.clone(),
             geo_source: settings.geo_source,
@@ -313,7 +325,13 @@ impl PortableSettings {
         settings.ipv6 = self.ipv6;
         settings.udp = self.udp;
         settings.dns_override = self.dns_override;
+        settings.dns_anti_pollution = self.dns_anti_pollution;
         settings.fake_ip = self.fake_ip;
+        settings.fake_ip_exclude_cn = self.fake_ip_exclude_cn;
+        settings.fake_ip_exclude_private = self.fake_ip_exclude_private;
+        settings.dns_mode = self
+            .dns_mode
+            .unwrap_or_else(|| settings.effective_dns_mode());
         settings
             .fake_ip_exclusions
             .clone_from(&self.fake_ip_exclusions);
@@ -1749,5 +1767,79 @@ mod tests {
                 .contains("64 MiB")
         );
         assert!(file.metadata().unwrap().len() <= 64 * 1024 * 1024);
+    }
+
+    #[test]
+    fn backup_round_trips_dns_quick_toggles_and_defaults_legacy_archives() {
+        let mut settings = Settings::default();
+        settings.set_dns_mode(crate::config::DnsResolutionMode::HybridFakeIp);
+        let portable = PortableSettings::from(&settings);
+        let encoded = serde_json::to_value(&portable).unwrap();
+        assert_eq!(encoded["dns_mode"], "hybrid-fake-ip");
+        assert_eq!(encoded["dns_anti_pollution"], serde_json::Value::Null);
+        assert_eq!(encoded["fake_ip"], true);
+        assert_eq!(encoded["fake_ip_exclude_cn"], true);
+        assert_eq!(encoded["fake_ip_exclude_private"], true);
+        let decoded: PortableSettings = serde_json::from_value(encoded.clone()).unwrap();
+        let mut target = Settings::default();
+        decoded.apply_to(&mut target);
+        assert_eq!(
+            target.dns_mode,
+            crate::config::DnsResolutionMode::HybridFakeIp
+        );
+        assert!(!target.dns_anti_pollution);
+        assert!(target.fake_ip);
+        assert!(target.fake_ip_exclude_cn);
+        assert!(target.fake_ip_exclude_private);
+
+        for mode in crate::config::DnsResolutionMode::ALL {
+            let mut mode_settings = Settings::default();
+            mode_settings.set_dns_mode(mode);
+            let mode_portable = PortableSettings::from(&mode_settings);
+            assert_eq!(mode_portable.dns_mode, Some(mode));
+            let mode_json = serde_json::to_value(&mode_portable).unwrap();
+            assert_eq!(mode_json["dns_mode"], mode.as_str());
+            let mode_decoded: PortableSettings = serde_json::from_value(mode_json).unwrap();
+            let mut applied = Settings::default();
+            mode_decoded.apply_to(&mut applied);
+            assert_eq!(applied.dns_mode, mode);
+            assert_eq!(applied.fake_ip, mode_settings.fake_ip);
+            assert_eq!(applied.dns_anti_pollution, mode_settings.dns_anti_pollution);
+            assert_eq!(applied.fake_ip_exclude_cn, mode_settings.fake_ip_exclude_cn);
+            assert_eq!(
+                applied.fake_ip_exclude_private,
+                mode_settings.fake_ip_exclude_private
+            );
+        }
+
+        let mut legacy = encoded;
+        let obj = legacy.as_object_mut().unwrap();
+        obj.remove("dns_mode");
+        obj.remove("dns_anti_pollution");
+        obj.remove("fake_ip_exclude_cn");
+        obj.remove("fake_ip_exclude_private");
+        let legacy_decoded: PortableSettings = serde_json::from_value(legacy).unwrap();
+        assert_eq!(legacy_decoded.dns_mode, None);
+        assert!(!legacy_decoded.dns_anti_pollution);
+        assert!(!legacy_decoded.fake_ip_exclude_cn);
+        assert!(!legacy_decoded.fake_ip_exclude_private);
+        let mut legacy_target = Settings::default();
+        legacy_decoded.apply_to(&mut legacy_target);
+        assert_eq!(
+            legacy_target.dns_mode,
+            crate::config::DnsResolutionMode::GlobalFakeIp
+        );
+
+        let mut legacy_hybrid = serde_json::to_value(PortableSettings::from(&settings)).unwrap();
+        legacy_hybrid.as_object_mut().unwrap().remove("dns_mode");
+        let legacy_hybrid_decoded: PortableSettings =
+            serde_json::from_value(legacy_hybrid).unwrap();
+        assert_eq!(legacy_hybrid_decoded.dns_mode, None);
+        let mut legacy_hybrid_target = Settings::default();
+        legacy_hybrid_decoded.apply_to(&mut legacy_hybrid_target);
+        assert_eq!(
+            legacy_hybrid_target.dns_mode,
+            crate::config::DnsResolutionMode::HybridFakeIp
+        );
     }
 }

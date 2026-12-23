@@ -3,6 +3,9 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use zeroize::Zeroize;
 
+#[path = "age_identity.rs"]
+mod age_identity;
+
 pub const AGE_KEY_LIMIT: usize = 4096;
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,7 +22,7 @@ impl AgeSecretKey {
 
     fn validate(&self) -> Result<()> {
         ensure!(
-            self.0.len() <= AGE_KEY_LIMIT && flclash_profile_codec::valid_age_identity(&self.0),
+            self.0.len() <= AGE_KEY_LIMIT && age_identity::valid_age_identity(&self.0),
             "age 私钥无效，请检查密钥格式"
         );
         Ok(())
@@ -96,13 +99,13 @@ pub(super) fn decrypt_download(bytes: Vec<u8>, key: Option<&AgeSecretKey>) -> Re
         .strip_prefix(b"\xef\xbb\xbf")
         .unwrap_or(&bytes)
         .trim_ascii_start();
-    if !flclash_profile_codec::is_age_payload(body) {
+    if !age_identity::is_age_payload(body) {
         return Ok(bytes);
     }
     let key = key.ok_or(Failure::MissingKey)?;
     key.validate().map_err(|_| Failure::Decryption)?;
     let raw =
-        flclash_profile_codec::decrypt_bytes(body, &key.0).map_err(|_| Failure::Decryption)?;
+        age_identity::decrypt_bytes(body, &key.0, super::LIMIT).map_err(|_| Failure::Decryption)?;
     ensure!(raw.len() <= super::LIMIT, "订阅超过 10 MiB 限制");
     Ok(raw)
 }

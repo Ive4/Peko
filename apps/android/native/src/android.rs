@@ -1550,7 +1550,9 @@ async fn run_loop(
                     | MobileIntent::RestartCore | MobileIntent::Mode | MobileIntent::SelectNode
                     | MobileIntent::ActivateProfile | MobileIntent::UpdateProfile | MobileIntent::SaveProfile
                     | MobileIntent::SavePorts | MobileIntent::ClaudeProtection | MobileIntent::DnsOverride
-                    | MobileIntent::FakeIp | MobileIntent::FakeIpAdd | MobileIntent::FakeIpRemove
+                    | MobileIntent::DnsMode | MobileIntent::DnsAntiPollution | MobileIntent::FakeIp
+                    | MobileIntent::FakeIpExcludeCn | MobileIntent::FakeIpExcludePrivate
+                    | MobileIntent::FakeIpAdd | MobileIntent::FakeIpRemove
                     | MobileIntent::FakeIpRestoreDefaults | MobileIntent::Ipv6 | MobileIntent::Udp
                     | MobileIntent::RuleApply)
                     || plugin_reauth_mutates
@@ -1566,7 +1568,8 @@ async fn run_loop(
                 if matches!(intent, MobileIntent::Connect | MobileIntent::Disconnect
                     | MobileIntent::RestartCore | MobileIntent::Mode | MobileIntent::SelectNode
                     | MobileIntent::ActivateProfile | MobileIntent::UpdateProfile | MobileIntent::SaveProfile
-                    | MobileIntent::ClaudeProtection | MobileIntent::DnsOverride | MobileIntent::FakeIp
+                    | MobileIntent::ClaudeProtection | MobileIntent::DnsOverride | MobileIntent::DnsMode | MobileIntent::DnsAntiPollution
+                    | MobileIntent::FakeIp | MobileIntent::FakeIpExcludeCn | MobileIntent::FakeIpExcludePrivate
                     | MobileIntent::FakeIpAdd | MobileIntent::FakeIpRemove | MobileIntent::FakeIpRestoreDefaults
                     | MobileIntent::Ipv6 | MobileIntent::Udp
                     | MobileIntent::SavePorts | MobileIntent::RuleApply)
@@ -2045,7 +2048,7 @@ async fn run_loop(
                             }
                             if matches!(intent,MobileIntent::SelectNode|MobileIntent::ActivateProfile|MobileIntent::UpdateProfile
                                 |MobileIntent::SaveProfile|MobileIntent::DeleteProfile|MobileIntent::RestartCore|MobileIntent::Mode
-                                |MobileIntent::DnsOverride|MobileIntent::FakeIp|MobileIntent::FakeIpAdd|MobileIntent::FakeIpRemove|MobileIntent::FakeIpRestoreDefaults|MobileIntent::Ipv6|MobileIntent::Udp|MobileIntent::SavePorts
+                                |MobileIntent::DnsOverride|MobileIntent::DnsMode|MobileIntent::DnsAntiPollution|MobileIntent::FakeIp|MobileIntent::FakeIpExcludeCn|MobileIntent::FakeIpExcludePrivate|MobileIntent::FakeIpAdd|MobileIntent::FakeIpRemove|MobileIntent::FakeIpRestoreDefaults|MobileIntent::Ipv6|MobileIntent::Udp|MobileIntent::SavePorts
                                 |MobileIntent::RuleApply|MobileIntent::ClaudeProtection)
                                 || plugin_reauth_refreshes
                                 || plugin_edit_refreshes
@@ -4341,7 +4344,11 @@ async fn handle(state: &mut State, request: Request, updates: &mpsc::Sender<Upda
                     | MobileIntent::RuleApply
                     | MobileIntent::Ipv6
                     | MobileIntent::DnsOverride
+                    | MobileIntent::DnsMode
+                    | MobileIntent::DnsAntiPollution
                     | MobileIntent::FakeIp
+                    | MobileIntent::FakeIpExcludeCn
+                    | MobileIntent::FakeIpExcludePrivate
                     | MobileIntent::Udp
                     | MobileIntent::ClaudeProtection
             ),
@@ -5189,7 +5196,35 @@ async fn handle(state: &mut State, request: Request, updates: &mpsc::Sender<Upda
                 state.rule_page = 0;
             }
         }
+        MobileIntent::DnsMode => {
+            let Some(mode) = config::DnsResolutionMode::parse(&a).or_else(|| {
+                config::DnsResolutionMode::ALL
+                    .into_iter()
+                    .find(|candidate| {
+                        candidate.label(language) == a
+                            || candidate.label(config::Language::SimplifiedChinese) == a
+                    })
+            }) else {
+                bail!(
+                    "{}",
+                    language.text("无效的 DNS 解析模式", "Invalid DNS resolution mode")
+                );
+            };
+            session.set_dns_mode(mode)?;
+            state.notice = match language {
+                config::Language::SimplifiedChinese => {
+                    format!("DNS 解析模式已设为{}并应用", mode.label(language))
+                }
+                _ => format!(
+                    "DNS resolution mode set to {} and applied",
+                    mode.label(language)
+                ),
+            };
+        }
         MobileIntent::FakeIp => session.set_fake_ip(a == "true")?,
+        MobileIntent::DnsAntiPollution => session.set_dns_anti_pollution(a == "true")?,
+        MobileIntent::FakeIpExcludeCn => session.set_fake_ip_exclude_cn(a == "true")?,
+        MobileIntent::FakeIpExcludePrivate => session.set_fake_ip_exclude_private(a == "true")?,
         MobileIntent::FakeIpAdd
         | MobileIntent::FakeIpRemove
         | MobileIntent::FakeIpRestoreDefaults => {
@@ -5230,7 +5265,15 @@ async fn handle(state: &mut State, request: Request, updates: &mpsc::Sender<Upda
         MobileIntent::DnsOverride | MobileIntent::Udp => {
             let mut next = session.settings.clone();
             match intent {
-                MobileIntent::DnsOverride => next.dns_override = a == "true",
+                MobileIntent::DnsOverride => {
+                    let enabled = a == "true";
+                    let turning_on = enabled && !next.dns_override;
+                    next.dns_override = enabled;
+                    if turning_on {
+                        next.dns_anti_pollution =
+                            matches!(next.dns_mode, config::DnsResolutionMode::SmartRealIp);
+                    }
+                }
                 _ => next.udp = a == "true",
             }
             session.commit_settings(next)?;
@@ -6679,6 +6722,8 @@ fn apply(
         ),
     ));
     data.set_fake_ip_removed_defaults(p.settings.fake_ip_disabled_defaults.len() as i32);
+    data.set_fake_ip_exclude_cn(p.settings.fake_ip_exclude_cn);
+    data.set_fake_ip_exclude_private(p.settings.fake_ip_exclude_private);
     data.set_fake_ip_exclusions(stable(
         data.get_fake_ip_exclusions(),
         rows(
@@ -7103,7 +7148,24 @@ fn apply(
     data.set_connection_count(p.total.to_string().into());
     data.set_upload_total(p.upload.into());
     data.set_download_total(p.download.into());
+    let dns_mode = p.settings.effective_dns_mode();
     data.set_dns_override(p.settings.dns_override);
+    data.set_dns_mode(dns_mode.as_str().into());
+    data.set_dns_mode_label(dns_mode.label(language).into());
+    data.set_dns_mode_hint(dns_mode.description(language).into());
+    data.set_dns_mode_options(stable(
+        data.get_dns_mode_options(),
+        rows(
+            config::DnsResolutionMode::ALL
+                .iter()
+                .map(|mode| SelectOption {
+                    id: mode.as_str().into(),
+                    label: mode.label(language).into(),
+                })
+                .collect(),
+        ),
+    ));
+    data.set_dns_anti_pollution(p.settings.dns_anti_pollution_enabled());
     data.set_fake_ip(p.settings.fake_ip_enabled());
     data.set_ipv6(p.settings.ipv6);
     data.set_udp(p.settings.udp);

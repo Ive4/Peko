@@ -371,6 +371,9 @@ impl App {
             }
             Message::Appearance(mode) => self.dispatch(Action::Appearance(*mode)),
             Message::TextScale(scale) => self.dispatch(Action::TextScale(*scale)),
+            Message::HardwareAcceleration(enabled) => {
+                self.dispatch(Action::HardwareAcceleration(*enabled))
+            }
             Message::TraySpeed(enabled) => self.dispatch(Action::TraySpeed(*enabled)),
             Message::TraySpeedHideIcon(enabled) => {
                 self.dispatch(Action::TraySpeedHideIcon(*enabled))

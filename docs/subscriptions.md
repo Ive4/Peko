@@ -18,7 +18,7 @@ Meow f3 的运行配置默认沿用旧订阅的规则校验方式。未设置 `s
 
 迁移旧 Fake-IP 规则时，运行配置用 Meow 的有序 DNS 响应规则保留匹配顺序和真实 IP 例外。超出转换范围的规则条件会在配置生成时报告错误。已保存的策略组选择可随首次启动导入。
 
-DNS 覆盖开启时，订阅的 `dns.enable: true` 会保留其主解析器、节点与直连解析器和各自策略。订阅缺少 DNS 块或未启用 DNS 时，客户端补入默认主上游。客户端不注入独立的直连解析器，未单独配置时由内核使用主解析器。Fake-IP、排除项和 IPv6 仍按客户端设置生成。补齐条件参考 [FlClash v0.9.5 的配置合成](https://github.com/concord-net/FlClash/blob/v0.9.5/lib/common/task.dart#L344-L358)。
+DNS 覆盖开启时，订阅的 `dns.enable: true` 会保留其主解析器、节点与直连解析器和各自策略；订阅缺少 DNS 块或未启用 DNS 时，客户端补入默认主上游，不注入独立的直连解析器，未单独配置时由内核使用主解析器。客户端现通过 `dns_mode` 将 `fake_ip`、`dns_anti_pollution`、`fake_ip_exclude_cn` 与 `fake_ip_exclude_private` 统一为三档解析模式：新装与空配置 `{}` 默认 `smart-real-ip`（`dns_override: true`、`fake_ip: false`、`dns_anti_pollution: true`），因此在非内置订阅且存在可用代理出站时会默认应用防污染分流 DNS 并使用 `redir-host` 返回真实公网 IP；切换为 `hybrid-fake-ip`（`fake_ip: true` 且排除 `geosite:cn` / `geosite:private`）或 `global-fake-ip`（`fake_ip: true` 且不自动排除国内与私有域名）会关闭 `dns_anti_pollution` 以保留订阅 DNS；关闭 `dns_override` 或显式关闭 `dns_anti_pollution` 同理。升级旧版 `settings.json` 时，若缺少 `dns_mode` 与 `dns_anti_pollution` 且显式为 `"fake_ip": true`，会强制 `dns_anti_pollution = false` 以避免意外覆盖现有 Fake-IP 用户的订阅 DNS。Fake-IP、排除项、防污染分流与 IPv6 仍按客户端设置生成，细则见[DNS 解析模式](network-paths.md#多源-geo-数据与-fake-ip-过滤预设)。补齐条件参考 [FlClash v0.9.5 的配置合成](https://github.com/concord-net/FlClash/blob/v0.9.5/lib/common/task.dart#L344-L358)。
 
 Meow 的 TUN 使用 `any:53` 等通配项同时接管 TCP 和 UDP 53，空列表关闭接管。仅指定单个目标 IP 或仅指定 TCP 的旧条目保留在订阅中，内核会记录兼容性提示。macOS 普通 TUN 拦截经虚拟网卡的 DNS，Claude 保护另有可恢复的系统 DNS 租约。
 
@@ -64,7 +64,7 @@ Android 的「设置 → 备份与恢复」通过系统文件选择器导出和�
 
 导入时选择「仅订阅」或「订阅与可移植设置」，再打开备份。预览展示新增、更新和同名冲突。已有相同 ID 的订阅更新到备份中的内容，不同 ID 的同名订阅会加上数字后另存。确认后才应用，预览过期时需重新打开备份。
 
-可移植设置包括语言、外观、DNS 及 Fake-IP 覆盖、IPv6、UDP 和订阅刷新间隔。已有全局覆写开关由接收端设置决定。当前活动订阅、代理状态、系统权限、控制器凭据及本机路径由接收设备管理。本地提供者文件和订阅扩展独立保管。归档上限为 64 MiB，解压后合计不超过 128 MiB，最多 2,048 个条目。终端可使用[备份命令](cli/maintenance.md#本地备份)。
+可移植设置包括语言、外观、DNS 覆盖与解析模式（`dns_mode`，可选字段；旧版归档缺失时按恢复的 Fake-IP 与排除开关推导有效模式）、Fake-IP 排除项与防污染分流、IPv6、UDP 和订阅刷新间隔。已有全局覆写开关由接收端设置决定。当前活动订阅、代理状态、系统权限、控制器凭据及本机路径由接收设备管理。本地提供者文件和订阅扩展独立保管。归档上限为 64 MiB，解压后合计不超过 128 MiB，最多 2,048 个条目。终端可使用[备份命令](cli/maintenance.md#本地备份)。
 
 ## 远端备份
 
@@ -80,7 +80,18 @@ GitHub Gist 和 Gitee 使用服务令牌创建和读取备份片段，上传前�
 
 桌面和 Android 的订阅页提供「全局覆写」，编辑数据目录内的 `merge.yaml`。覆写默认停用，停用后保留文件。应用时校验 YAML 和活动订阅引用，再沿用配置事务一并保存开关、覆写及所需的运行配置。运行中重载失败会恢复旧文件和运行配置，编辑器继续保留草稿。后续订阅切换和更新按相同生成链校验。内置默认直连始终使用自身规则，Claude 保护及切换期间覆写只读。
 
-覆写支持 `tun.route-exclude-address`、`rule-providers`、`prepend-rules` 和 `append-rules`。先应用单订阅规则，再将前置规则放在最前，将追加规则放在第一条无条件 `MATCH` 之前。无 `MATCH` 时放在末尾。新增规则集名称须与订阅中的名称不同，显式路径须位于运行目录内的子目录。规则页保留单订阅草稿和排序。全局覆写启用后，规则页可从页头进入覆写编辑器，合并结果可在订阅的运行 YAML 中查看。
+覆写通过 `deny_unknown_fields` 白名单支持以下字段：
+
+- `hosts`：自定义静态域名解析（键为合法域名/通配/`geosite:`/`rule-set:`，值为单个合法 IP 或非空 IP 列表），与订阅原有 `hosts` 按键合并（覆写优先）并开启 `use-hosts: true`。
+- `dns`（安全子项）：支持 `nameserver-policy`（合并并覆盖同名键）、`fake-ip-filter`（追加去重，兼容 `blacklist` / `whitelist` / `rule` 模式并与设置页排除项共存），以及非空覆盖的 `nameserver`、`default-nameserver`、`direct-nameserver`；拒绝 `dns.listen`、`dns.enable`、`dns.ipv6`、`dns.enhanced-mode` 等客户端托管字段。
+- `proxy-providers`、`prepend-proxies`、`append-proxies`、`prepend-proxy-groups`、`append-proxy-groups`：支持补充自建节点、代理集合与策略组。校验类型合法、无 YAML 合并键 `<<`、不与订阅或保留策略同名，且策略组引用的节点/组/代理集合存在；代理集合显式 `path` 须位于运行目录子目录。运行 YAML 源码遮盖与故障诊断导出会自动脱敏 `merge.yaml` 中的节点凭据、URL 及请求头。
+- `sniffer`（安全子项）：支持 `skip-domain`、`force-domain`（合并去重，不破坏 Claude 保护嗅探）。
+- `tun`（排障子项）：支持 `route-exclude-address`（按网络前缀去重追加）、`mtu`（`1280..=65535`，符合 Meow-rs 用户态栈下限）、`stack`（仅 `lwip` / `system` / `gvisor` / `mixed`）、`auto-route`（仅 `global` / `fake-ip`）、`outbound-interface`（非空且不超过 128 个字符，不含控制字符、`\0`、`#` 或 `&`）和 `endpoint-independent-nat`（布尔值）。
+- `rule-providers`、`prepend-rules`、`append-rules`：先应用单订阅规则，再将前置规则放在最前，将追加规则放在第一条无条件 `MATCH` 之前（无 `MATCH` 时放在末尾）。新增规则集名称须与订阅中的名称不同，显式路径须位于运行目录内的子目录，规则可引用同份覆写新增的自建节点与策略组。最终 `rules` 中若包含 `PROCESS-NAME`、`PROCESS-NAME-REGEX`、`PROCESS-NAME-WILDCARD`、`PROCESS-PATH`、`PROCESS-PATH-REGEX` 或 `PROCESS-PATH-WILDCARD`（不区分大小写，含嵌套在 `AND`/`OR`/`NOT` 逻辑规则内的条件），运行配置会自动开启 `find-process-mode: strict`；否则沿用应用流量统计设置或保持 `off`。
+
+安全底线：全局覆写拒绝开放 `listeners`、`tunnels`、`external-controller*`、`secret`、`mixed-port`、`allow-lan`、`iptables`、`ntp.write-to-system`、任意绝对路径 `file` provider 及脚本钩子。内置默认直连始终跳过覆写；Claude 保护及切换期间覆写只读，且运行生成阶段保护会覆盖 `hosts`（关闭 `use-hosts`）、`dns`、`sniffer` 与 `tun.route-exclude-address`。
+
+规则页保留单订阅草稿和排序。全局覆写启用后，规则页可从页头进入覆写编辑器，合并结果可在订阅的运行 YAML 中查看。桌面与 Android 内置编辑器工具栏提供「模板」入口，可一键插入排除网段、规则集、Hosts、DNS 分流、自建节点与 TUN / 嗅探示例片段。
 
 需要让指定目标网段绕过 TUN 时，在「全局覆写」里填写实际使用的 IPv4 或 IPv6 CIDR，启用并应用。例如只排除一个 IPv4 地址和一个 IPv6 网段，可用以下格式，示例使用文档保留地址。
 
@@ -91,7 +102,7 @@ tun:
     - 2001:db8:1::/64
 ```
 
-默认不增加任何排除项。`tun` 下仅开放这一项。Windows、macOS、Linux 保留订阅原有排除项，按网络前缀去重后追加覆写（Windows/macOS 桌面全局 TUN 启用排除项需先在 `meow-rs` `crates/meow-listener/src/tun/mod.rs:624-631` 补上 `self.route_plan.is_none()` 判断并固定新提交）。停用覆写或清空列表会恢复订阅原值。Android 只采用本机覆写的排除项，改变接管范围前先断开 VPN，保存后重连。内置默认直连和 Claude 保护不应用这些排除项。排除后由系统选择出口，详见[路由排除与直连](network-paths.md#路由排除与直连)。
+默认不增加任何排除项。Windows、macOS、Linux 保留订阅原有排除项，按网络前缀去重后追加覆写（Peko 已固定至 `Ive4/meow-rs` `f3abb7a3a3fb030fca86111325c476ea063825b2`，包含 `tun-global-route-exclude`、Windows 接口筛选/智能绑定与 metric 1 双栈 TUN DNS；`tun-endpoint-independent-nat` 仍受能力门禁控制，待包含 Round 2 改动的 `meow-rs` 提交推送后再固定；未指定 `tun.stack` 时沿用默认 `lwip` 栈，未指定 `tun.auto-route` 时沿用 `true`）。停用覆写或清空列表会恢复订阅原值。Android 只采用本机覆写的排除项，改变接管范围前先断开 VPN，保存后重连。内置默认直连和 Claude 保护不应用这些排除项。排除后由系统选择出口，详见[路由排除与直连](network-paths.md#路由排除与直连)。
 
 也可以只在全局覆写中定义规则集，再到规则页新建 `RULE-SET,规则集名称,策略`，放在兜底规则之前。点击「应用修改」后，该自定义规则按订阅保存，订阅更新后重新合并。HTTP 规则集的下载也会受分流影响。若兜底规则会拦截下载地址，可给该规则集指定 `proxy: DIRECT` 或可用策略。此选项控制下载路径，匹配流量仍按引用规则的策略分流。
 

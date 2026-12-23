@@ -11,8 +11,10 @@ use yaml_serde::{Mapping, Value};
 pub mod backup;
 mod dns;
 pub use dns::{
-    DEFAULT_DNS_NAMESERVERS, DEFAULT_FAKE_IP_EXCLUSIONS, DNS_UPSTREAM_FIELDS, FakeIpFilterPreset,
-    fake_ip_preset_dir, fake_ip_preset_path, fake_ip_preset_sha256_path,
+    DEFAULT_DNS_NAMESERVERS, DEFAULT_FAKE_IP_EXCLUSIONS, DNS_UPSTREAM_FIELDS, DnsResolutionMode,
+    FakeIpFilterPreset, TailscaleApplyOptions, TailscaleCoexistence, apply_tailscale_coexistence,
+    apply_tailscale_coexistence_with_options, fake_ip_preset_dir, fake_ip_preset_path,
+    fake_ip_preset_sha256_path, valid_coexistence_interface,
 };
 pub mod documents;
 pub mod ingress;
@@ -116,13 +118,18 @@ pub const READABLE_SETTINGS: &[&str] = &[
     "language",
     "accent_color",
     "text_scale",
+    "hardware_acceleration",
     "tray_speed",
     "tray_speed_hide_icon",
     "log_level",
     "update_prereleases",
     "update_check_interval_minutes",
     "dns_override",
+    "dns_mode",
+    "dns_anti_pollution",
     "fake_ip",
+    "fake_ip_exclude_cn",
+    "fake_ip_exclude_private",
     "fake_ip_exclusions",
     "fake_ip_disabled_defaults",
     "geo_source",
@@ -162,13 +169,18 @@ pub const MUTABLE_SETTINGS: &[&str] = &[
     "language",
     "accent_color",
     "text_scale",
+    "hardware_acceleration",
     "tray_speed",
     "tray_speed_hide_icon",
     "log_level",
     "update_prereleases",
     "update_check_interval_minutes",
     "dns_override",
+    "dns_mode",
+    "dns_anti_pollution",
     "fake_ip",
+    "fake_ip_exclude_cn",
+    "fake_ip_exclude_private",
     "fake_ip_exclusions",
     "fake_ip_disabled_defaults",
     "geo_source",
@@ -524,6 +536,8 @@ pub struct Settings {
     pub language: LanguagePreference,
     pub accent_color: AccentColor,
     pub text_scale: u16,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hardware_acceleration: bool,
     pub tray_speed: bool,
     #[serde(default)]
     pub tray_speed_hide_icon: bool,
@@ -532,7 +546,11 @@ pub struct Settings {
     pub update_prereleases: bool,
     pub update_check_interval_minutes: u32,
     pub dns_override: bool,
+    pub dns_mode: DnsResolutionMode,
+    pub dns_anti_pollution: bool,
     pub fake_ip: bool,
+    pub fake_ip_exclude_cn: bool,
+    pub fake_ip_exclude_private: bool,
     pub fake_ip_exclusions: Vec<String>,
     pub fake_ip_disabled_defaults: Vec<String>,
     #[serde(default)]
@@ -629,13 +647,18 @@ impl Default for Settings {
             language: LanguagePreference::default(),
             accent_color: AccentColor::default(),
             text_scale: 100,
+            hardware_acceleration: false,
             tray_speed: false,
             tray_speed_hide_icon: false,
             log_level: LogLevel::default(),
             update_prereleases: false,
             update_check_interval_minutes: 360,
             dns_override: true,
-            fake_ip: true,
+            dns_mode: DnsResolutionMode::SmartRealIp,
+            dns_anti_pollution: true,
+            fake_ip: false,
+            fake_ip_exclude_cn: false,
+            fake_ip_exclude_private: false,
             fake_ip_exclusions: Vec::new(),
             fake_ip_disabled_defaults: Vec::new(),
             geo_source: crate::geodata::GeoSource::default(),
@@ -688,6 +711,7 @@ impl Settings {
         proposed.language = self.language;
         proposed.accent_color = self.accent_color;
         proposed.text_scale = self.text_scale;
+        proposed.hardware_acceleration = self.hardware_acceleration;
         proposed.tray_speed = self.tray_speed;
         proposed.tray_speed_hide_icon = self.tray_speed_hide_icon;
         proposed.node_sort = self.node_sort;
@@ -763,10 +787,48 @@ impl Settings {
         }
     }
 
+    pub fn set_dns_mode(&mut self, mode: DnsResolutionMode) {
+        match mode {
+            DnsResolutionMode::SmartRealIp => {
+                self.dns_mode = DnsResolutionMode::SmartRealIp;
+                self.fake_ip = false;
+                self.dns_anti_pollution = true;
+            }
+            DnsResolutionMode::HybridFakeIp => {
+                self.dns_mode = DnsResolutionMode::HybridFakeIp;
+                self.fake_ip = true;
+                self.fake_ip_exclude_cn = true;
+                self.fake_ip_exclude_private = true;
+                self.dns_anti_pollution = false;
+            }
+            DnsResolutionMode::GlobalFakeIp => {
+                self.dns_mode = DnsResolutionMode::GlobalFakeIp;
+                self.fake_ip = true;
+                self.fake_ip_exclude_cn = false;
+                self.fake_ip_exclude_private = false;
+                self.dns_anti_pollution = false;
+            }
+        }
+    }
+
+    pub fn effective_dns_mode(&self) -> DnsResolutionMode {
+        if !self.fake_ip {
+            DnsResolutionMode::SmartRealIp
+        } else if self.fake_ip_exclude_cn && self.fake_ip_exclude_private {
+            DnsResolutionMode::HybridFakeIp
+        } else {
+            DnsResolutionMode::GlobalFakeIp
+        }
+    }
+
     /// DNS overrides own the Fake-IP switch. Turning the override off also
     /// turns Fake-IP off so a later override cannot silently restore it.
     pub fn fake_ip_enabled(&self) -> bool {
         self.dns_override && self.fake_ip
+    }
+
+    pub fn dns_anti_pollution_enabled(&self) -> bool {
+        self.dns_override && self.dns_anti_pollution
     }
 
     /// The UI and runtime use the same effective app-owned list. Subscription
@@ -860,13 +922,26 @@ impl Settings {
         Ok(())
     }
 
+    /// Serialize every readable setting including fields omitted from disk when default.
+    pub fn to_readable_value(&self) -> serde_json::Result<serde_json::Value> {
+        let mut value = serde_json::to_value(self)?;
+        let object = value.as_object_mut().expect("settings object");
+        object.remove("controller_port");
+        object
+            .entry("hardware_acceleration")
+            .or_insert(serde_json::Value::Bool(self.hardware_acceleration));
+        Ok(value)
+    }
+
     /// Normalize dependent preferences loaded from older settings files.
     pub fn normalize(&mut self) {
         let selection = self.proxy_selection();
         self.set_proxy_selection(selection);
         if !self.dns_override {
             self.fake_ip = false;
+            self.dns_anti_pollution = false;
         }
+        self.dns_mode = self.effective_dns_mode();
         for values in [
             &mut self.fake_ip_exclusions,
             &mut self.fake_ip_disabled_defaults,
@@ -1089,8 +1164,18 @@ impl Store {
         let path = self.root.join("settings.json");
         let bytes = std::fs::read(&path)
             .with_context(|| format!("无法读取设置文件：{}", path.display()))?;
-        let mut settings: Settings = serde_json::from_slice(&bytes)
+        let raw: serde_json::Value = serde_json::from_slice(&bytes)
             .with_context(|| format!("设置文件格式错误：{}", path.display()))?;
+        let legacy_fake_ip_without_anti_pollution = raw.as_object().is_some_and(|obj| {
+            !obj.contains_key("dns_mode")
+                && obj.get("fake_ip").and_then(serde_json::Value::as_bool) == Some(true)
+                && !obj.contains_key("dns_anti_pollution")
+        });
+        let mut settings: Settings = serde_json::from_value(raw)
+            .with_context(|| format!("设置文件格式错误：{}", path.display()))?;
+        if legacy_fake_ip_without_anti_pollution {
+            settings.dns_anti_pollution = false;
+        }
         settings.normalize();
         settings.validate()?;
         Ok(settings)
@@ -1574,7 +1659,7 @@ pub fn runtime_config_with_secondary_segments(
         apply_rules_for(&mut map, &settings.rule_overrides, settings.geo_source)?;
     }
     let override_prepend_len = if !builtin && let Some(global_override) = global_override {
-        global_override.apply_with_counts(&mut map)?
+        global_override.apply_base_with_counts(&mut map)?
     } else {
         0
     };
@@ -1679,7 +1764,9 @@ pub fn runtime_config_with_secondary_segments(
         Value::from("log-level"),
         Value::from(settings.log_level.as_str()),
     );
-    let process_mode = if settings.traffic_stats_enabled && settings.traffic_stats_record_apps {
+    let process_mode = if (settings.traffic_stats_enabled && settings.traffic_stats_record_apps)
+        || rules_require_process_lookup(&map)
+    {
         "strict"
     } else {
         "off"
@@ -1734,8 +1821,12 @@ pub fn runtime_config_with_secondary_segments(
     }
     let tun = tun.as_mapping_mut().expect("TUN mapping was initialized");
     tun.insert(Value::from("enable"), Value::from(false));
-    tun.insert(Value::from("stack"), Value::from("lwip"));
-    tun.insert(Value::from("auto-route"), Value::from(true));
+    if builtin || !global_override.is_some_and(overrides::GlobalOverride::has_tun_stack) {
+        tun.insert(Value::from("stack"), Value::from("lwip"));
+    }
+    if builtin || !global_override.is_some_and(overrides::GlobalOverride::has_tun_auto_route) {
+        tun.insert(Value::from("auto-route"), Value::from(true));
+    }
     tun.remove("auto-detect-interface");
     let dns_hijack = tun
         .entry(Value::from("dns-hijack"))
@@ -1752,7 +1843,16 @@ pub fn runtime_config_with_secondary_segments(
         }
     }
     apply_sniffer(&mut map)?;
+    if !builtin && let Some(global_override) = global_override {
+        global_override.apply_sniffer(&mut map)?;
+    }
     let managed_dns = dns::apply(&mut map, settings)?;
+    if !builtin && settings.dns_anti_pollution_enabled() && settings.claude_protection.is_none() {
+        dns::apply_anti_pollution(&mut map)?;
+    }
+    if !builtin && let Some(global_override) = global_override {
+        global_override.apply_dns(&mut map)?;
+    }
     crate::claude_check::protection::apply(&mut map, settings)?;
     if !builtin {
         apply_auto_switch_policy(&mut map, settings);
@@ -1766,6 +1866,14 @@ pub fn runtime_config_with_secondary_segments(
             .filter(|entry| settings.dns_override || entry.dns_override)
             .map(|entry| entry.domain)
             .collect();
+        if settings.dns_override && settings.claude_protection.is_none() {
+            if settings.fake_ip_exclude_cn {
+                exclusions.push("geosite:cn");
+            }
+            if settings.fake_ip_exclude_private {
+                exclusions.push("geosite:private");
+            }
+        }
         if cfg!(target_os = "macos")
             && settings
                 .claude_protection
@@ -1800,6 +1908,93 @@ pub fn runtime_config_with_secondary_segments(
         pinned_len,
         global_site_len,
     })
+}
+
+fn is_process_rule_kind(kind: &str) -> bool {
+    matches!(
+        kind.trim().to_ascii_uppercase().as_str(),
+        "PROCESS-NAME"
+            | "PROCESS-NAME-REGEX"
+            | "PROCESS-NAME-WILDCARD"
+            | "PROCESS-PATH"
+            | "PROCESS-PATH-REGEX"
+            | "PROCESS-PATH-WILDCARD"
+    )
+}
+
+fn matching_paren_end(text: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut escaped = false;
+    for (idx, ch) in text.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if ch == '\\' {
+            escaped = true;
+            continue;
+        }
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(idx);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn rule_expr_uses_process(expr: &str) -> bool {
+    let trimmed = expr.trim();
+    let Some((kind, rest)) = trimmed.split_once(',') else {
+        return false;
+    };
+    if is_process_rule_kind(kind) {
+        return true;
+    }
+    let kind_upper = kind.trim().to_ascii_uppercase();
+    if !matches!(kind_upper.as_str(), "AND" | "OR" | "NOT") {
+        return false;
+    }
+    let rest = rest.trim_start();
+    if !rest.starts_with('(') {
+        return false;
+    }
+    let Some(group_end) = matching_paren_end(rest) else {
+        return false;
+    };
+    let inner = rest[1..group_end].trim();
+    if inner.starts_with('(') {
+        let mut cursor = inner;
+        while let Some(start) = cursor.find('(') {
+            let slice = &cursor[start..];
+            let Some(end) = matching_paren_end(slice) else {
+                break;
+            };
+            if rule_expr_uses_process(&slice[1..end]) {
+                return true;
+            }
+            cursor = &slice[end + 1..];
+        }
+        false
+    } else {
+        rule_expr_uses_process(inner)
+    }
+}
+
+fn rules_require_process_lookup(map: &Mapping) -> bool {
+    map.get(Value::from("rules"))
+        .and_then(Value::as_sequence)
+        .is_some_and(|rules| {
+            rules
+                .iter()
+                .filter_map(Value::as_str)
+                .any(rule_expr_uses_process)
+        })
 }
 
 /// Learn unknown HTTP/SNI/QUIC hostnames without rewriting established destinations.
@@ -2166,7 +2361,11 @@ mod tests {
             ("log_level", json!("debug")),
             ("update_check_interval_minutes", json!(0)),
             ("dns_override", json!(false)),
-            ("fake_ip", json!(false)),
+            ("dns_mode", json!("global-fake-ip")),
+            ("dns_anti_pollution", json!(false)),
+            ("fake_ip", json!(true)),
+            ("fake_ip_exclude_cn", json!(true)),
+            ("fake_ip_exclude_private", json!(true)),
             ("fake_ip_exclusions", json!(["example.test"])),
             ("fake_ip_disabled_defaults", json!(["example.test"])),
             ("ipv6", json!(false)),
@@ -2252,7 +2451,11 @@ mod tests {
     }
     #[test]
     fn completion_and_mutation_keys_cover_the_settings_schema() {
-        let settings = serde_json::to_value(Settings::default()).unwrap();
+        let populated = Settings {
+            hardware_acceleration: true,
+            ..Settings::default()
+        };
+        let settings = serde_json::to_value(&populated).unwrap();
         let actual = settings
             .as_object()
             .unwrap()
@@ -2265,6 +2468,21 @@ mod tests {
             .chain(["controller_port"])
             .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(actual, readable);
+        let default_readable = Settings::default().to_readable_value().unwrap();
+        let default_keys = default_readable
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(
+            default_keys,
+            READABLE_SETTINGS
+                .iter()
+                .copied()
+                .collect::<std::collections::BTreeSet<_>>()
+        );
+        assert_eq!(default_readable["hardware_acceleration"], false);
         let mutable = MUTABLE_SETTINGS
             .iter()
             .copied()
@@ -2722,6 +2940,61 @@ mod tests {
     }
 
     #[test]
+    fn runtime_auto_enables_process_lookup_for_process_rules_and_keeps_off_otherwise() {
+        for rule in [
+            "PROCESS-NAME,curl,DIRECT",
+            "process-name-regex,^curl$,DIRECT",
+            "PROCESS-NAME-WILDCARD,*tailscale*,DIRECT",
+            "PROCESS-PATH,/usr/bin/curl,DIRECT",
+            "PROCESS-PATH-REGEX,(?i)\\\\foo\\.exe$,DIRECT",
+            "process-path-wildcard,*\\foo.exe,DIRECT",
+            "AND,((DOMAIN,a.example),(PROCESS-NAME,curl)),DIRECT",
+            r"OR,((DOMAIN-REGEX,foo\)),(NOT,((process-path-wildcard,*foo*)))),DIRECT",
+            r"AND,((IN-TYPE,TUN),(PROCESS-PATH-REGEX,(?-i:\AC:\\Program Files \(x86\)\\Foo\\bar\.exe\z))),DIRECT",
+        ] {
+            let raw = format!("proxies: []\nrules:\n  - '{rule}'\n  - MATCH,DIRECT\n");
+            let config: Value =
+                yaml_serde::from_str(&runtime_config(&raw, &Settings::default()).unwrap()).unwrap();
+            assert_eq!(
+                config["find-process-mode"].as_str(),
+                Some("strict"),
+                "rule: {rule}"
+            );
+        }
+
+        let overlay =
+            overrides::GlobalOverride::parse("prepend-rules:\n  - 'PROCESS-NAME,app.exe,DIRECT'\n")
+                .unwrap();
+        let overridden: Value = yaml_serde::from_str(
+            &runtime_config_with_override(
+                "proxies: []\nrules:\n  - MATCH,DIRECT\n",
+                &Settings::default(),
+                None,
+                false,
+                Some(&overlay),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(overridden["find-process-mode"].as_str(), Some("strict"));
+
+        for rule in [
+            "DOMAIN,PROCESS-NAME.example,DIRECT",
+            "DOMAIN-SUFFIX,process-path.test,DIRECT",
+            "AND,((DOMAIN,a.example),(DOMAIN,b.example)),DIRECT",
+        ] {
+            let raw = format!("proxies: []\nrules:\n  - '{rule}'\n  - MATCH,DIRECT\n");
+            let config: Value =
+                yaml_serde::from_str(&runtime_config(&raw, &Settings::default()).unwrap()).unwrap();
+            assert_eq!(
+                config["find-process-mode"].as_str(),
+                Some("off"),
+                "rule: {rule}"
+            );
+        }
+    }
+
+    #[test]
     fn runtime_tun_dns_hijack_adds_port_only_to_bare_ips() {
         let subscription = r#"
 proxies: []
@@ -2789,7 +3062,9 @@ dns:
         assert_eq!(settings.run_mode, "rule");
         assert_eq!(settings.proxy_mode, crate::model::ProxyMode::Off);
         assert!(settings.dns_override);
-        assert!(settings.fake_ip);
+        assert_eq!(settings.dns_mode, DnsResolutionMode::SmartRealIp);
+        assert!(!settings.fake_ip);
+        assert!(settings.dns_anti_pollution);
         assert!(settings.fake_ip_exclusions.is_empty());
         assert!(settings.fake_ip_disabled_defaults.is_empty());
         assert!(settings.ipv6);
@@ -2965,43 +3240,61 @@ dns:
         let original = Value::Mapping(parse_profile(raw).unwrap());
         for dns_override in [false, true] {
             for ipv6 in [false, true] {
-                let settings = Settings {
-                    dns_override,
-                    ipv6,
-                    ..Settings::default()
-                };
-                let result: Value =
-                    yaml_serde::from_str(&runtime_config(raw, &settings).unwrap()).unwrap();
-                assert_eq!(result["ipv6"].as_bool(), Some(ipv6));
-                let mut expected = original["dns"].clone();
-                expected
-                    .as_mapping_mut()
-                    .unwrap()
-                    .remove(Value::from("listen"));
-                assert!(result["dns"]["listen"].is_null());
-                expected["ipv6"] = Value::from(ipv6);
-                expected["ipv6-timeout"] = Value::from(dns::DEFAULT_IPV6_TIMEOUT_MS);
-                if dns_override {
-                    expected["enhanced-mode"] = Value::from("fake-ip");
-                    let filters = expected["fake-ip-filter"].as_sequence_mut().unwrap();
-                    for domain in DEFAULT_FAKE_IP_EXCLUSIONS {
-                        if !filters.contains(&Value::from(*domain)) {
-                            filters.push(Value::from(*domain));
+                for mode in DnsResolutionMode::ALL {
+                    let mut settings = Settings {
+                        dns_override,
+                        ipv6,
+                        ..Settings::default()
+                    };
+                    settings.set_dns_mode(mode);
+                    settings.normalize();
+                    let result: Value =
+                        yaml_serde::from_str(&runtime_config(raw, &settings).unwrap()).unwrap();
+                    assert_eq!(result["ipv6"].as_bool(), Some(ipv6));
+                    let mut expected = original["dns"].clone();
+                    expected
+                        .as_mapping_mut()
+                        .unwrap()
+                        .remove(Value::from("listen"));
+                    assert!(result["dns"]["listen"].is_null());
+                    expected["ipv6"] = Value::from(ipv6);
+                    expected["ipv6-timeout"] = Value::from(dns::DEFAULT_IPV6_TIMEOUT_MS);
+                    if dns_override && settings.fake_ip {
+                        expected["enhanced-mode"] = Value::from("fake-ip");
+                        let filters = expected["fake-ip-filter"].as_sequence_mut().unwrap();
+                        for domain in DEFAULT_FAKE_IP_EXCLUSIONS {
+                            if !filters.contains(&Value::from(*domain)) {
+                                filters.push(Value::from(*domain));
+                            }
+                        }
+                        if mode == DnsResolutionMode::HybridFakeIp {
+                            for domain in ["geosite:cn", "geosite:private"] {
+                                if !filters.contains(&Value::from(domain)) {
+                                    filters.push(Value::from(domain));
+                                }
+                            }
                         }
                     }
+                    let mut expected_config = Mapping::new();
+                    expected_config.insert(Value::from("dns"), expected);
+                    dns::compile_meow_fake_ip_filters(&mut expected_config).unwrap();
+                    let expected_config = Value::Mapping(expected_config);
+                    assert_eq!(
+                        result["dns"], expected_config["dns"],
+                        "{dns_override} {ipv6} {mode:?}"
+                    );
+                    assert_eq!(
+                        result["rule-providers"], expected_config["rule-providers"],
+                        "{dns_override} {ipv6} {mode:?}"
+                    );
+                    // Applying the same settings again must not grow or erase DNS fields.
+                    let reapplied: Value = yaml_serde::from_str(
+                        &runtime_config(&yaml_serde::to_string(&result).unwrap(), &settings)
+                            .unwrap(),
+                    )
+                    .unwrap();
+                    assert_eq!(reapplied, result);
                 }
-                let mut expected_config = Mapping::new();
-                expected_config.insert(Value::from("dns"), expected);
-                dns::compile_meow_fake_ip_filters(&mut expected_config).unwrap();
-                let expected_config = Value::Mapping(expected_config);
-                assert_eq!(result["dns"], expected_config["dns"]);
-                assert_eq!(result["rule-providers"], expected_config["rule-providers"]);
-                // Applying the same settings again must not grow or erase DNS fields.
-                let reapplied: Value = yaml_serde::from_str(
-                    &runtime_config(&yaml_serde::to_string(&result).unwrap(), &settings).unwrap(),
-                )
-                .unwrap();
-                assert_eq!(reapplied, result);
             }
         }
     }
@@ -3011,17 +3304,30 @@ dns:
         for dns in ["", "\ndns: null", "\ndns: {}", "\ndns: {enable: false}"] {
             let raw = format!("proxies: []{dns}");
             let settings = Settings::default();
+            assert_eq!(settings.dns_mode, DnsResolutionMode::SmartRealIp);
+            assert!(!settings.fake_ip);
+            assert!(settings.dns_anti_pollution);
             let result: Value =
                 yaml_serde::from_str(&runtime_config(&raw, &settings).unwrap()).unwrap();
             assert_eq!(result["dns"]["enable"], true);
-            assert_eq!(result["dns"]["enhanced-mode"], "fake-ip");
+            assert_eq!(result["dns"]["enhanced-mode"], "redir-host");
             assert_eq!(
                 result["dns"]["nameserver"],
                 yaml_serde::to_value(dns::DEFAULT_DNS_NAMESERVERS).unwrap()
             );
-            let dns = result["dns"].as_mapping().unwrap();
-            assert!(!dns.contains_key(Value::from("direct-nameserver")));
-            assert!(!dns.contains_key(Value::from("direct-nameserver-follow-policy")));
+            let dns_map = result["dns"].as_mapping().unwrap();
+            assert!(!dns_map.contains_key(Value::from("direct-nameserver")));
+            assert!(!dns_map.contains_key(Value::from("direct-nameserver-follow-policy")));
+
+            let mut fake_ip_settings = Settings::default();
+            fake_ip_settings.set_dns_mode(DnsResolutionMode::GlobalFakeIp);
+            let fake_ip_result: Value =
+                yaml_serde::from_str(&runtime_config(&raw, &fake_ip_settings).unwrap()).unwrap();
+            assert_eq!(fake_ip_result["dns"]["enhanced-mode"], "fake-ip");
+            assert_eq!(
+                fake_ip_result["dns"]["nameserver"],
+                yaml_serde::to_value(dns::DEFAULT_DNS_NAMESERVERS).unwrap()
+            );
         }
     }
 
@@ -3089,10 +3395,11 @@ dns:
             .join(",");
         assert!(parse_fake_ip_exclusions(&too_many).is_err());
 
-        let settings = Settings {
+        let mut settings = Settings {
             fake_ip_exclusions: parsed,
             ..Settings::default()
         };
+        settings.set_dns_mode(DnsResolutionMode::GlobalFakeIp);
         let runtime: Value = yaml_serde::from_str(
             &runtime_config(
                 "proxies: []\ndns: {enable: true, enhanced-mode: fake-ip, nameserver: [9.9.9.9]}",
@@ -3101,6 +3408,7 @@ dns:
             .unwrap(),
         )
         .unwrap();
+        assert_eq!(runtime["dns"]["enhanced-mode"], "fake-ip");
         let filters = runtime["rule-providers"]["PEKO-FakeIP-Domains"]["payload"]
             .as_sequence()
             .unwrap();
@@ -3168,7 +3476,117 @@ dns:
         let loaded = store.load_settings().unwrap();
         assert!(!loaded.dns_override);
         assert!(!loaded.fake_ip);
+        assert!(!loaded.dns_anti_pollution);
+        assert_eq!(loaded.dns_mode, DnsResolutionMode::SmartRealIp);
         assert!(!loaded.fake_ip_enabled());
+    }
+
+    #[test]
+    fn dns_resolution_mode_parse_sync_and_legacy_settings_upgrades() {
+        assert_eq!(DnsResolutionMode::default(), DnsResolutionMode::SmartRealIp);
+        assert_eq!(DnsResolutionMode::ALL.len(), 3);
+        for (raw, expected) in [
+            ("smart-real-ip", DnsResolutionMode::SmartRealIp),
+            ("SMART_REAL_IP", DnsResolutionMode::SmartRealIp),
+            (" real-ip ", DnsResolutionMode::SmartRealIp),
+            ("redir-host", DnsResolutionMode::SmartRealIp),
+            ("hybrid-fake-ip", DnsResolutionMode::HybridFakeIp),
+            ("hybrid_fake_ip", DnsResolutionMode::HybridFakeIp),
+            ("hybrid", DnsResolutionMode::HybridFakeIp),
+            ("global-fake-ip", DnsResolutionMode::GlobalFakeIp),
+            ("global_fake_ip", DnsResolutionMode::GlobalFakeIp),
+            ("fake-ip", DnsResolutionMode::GlobalFakeIp),
+        ] {
+            assert_eq!(DnsResolutionMode::parse(raw), Some(expected), "{raw}");
+        }
+        assert_eq!(DnsResolutionMode::parse("invalid"), None);
+        for mode in DnsResolutionMode::ALL {
+            assert_eq!(DnsResolutionMode::parse(mode.as_str()), Some(mode));
+            assert_eq!(mode.is_default(), mode == DnsResolutionMode::SmartRealIp);
+            assert!(!mode.label(Language::SimplifiedChinese).is_empty());
+            assert!(!mode.label(Language::English).is_empty());
+            assert!(!mode.description(Language::SimplifiedChinese).is_empty());
+            assert!(!mode.description(Language::English).is_empty());
+        }
+
+        let mut settings = Settings {
+            fake_ip_exclusions: vec!["+.custom.example".into()],
+            fake_ip_disabled_defaults: vec!["+.tailscale.com".into()],
+            fake_ip_filter_preset: FakeIpFilterPreset::DustinWinLite,
+            ..Settings::default()
+        };
+        assert_eq!(settings.dns_mode, DnsResolutionMode::SmartRealIp);
+        assert!(!settings.fake_ip);
+        assert!(settings.dns_anti_pollution);
+
+        settings.set_dns_mode(DnsResolutionMode::HybridFakeIp);
+        assert_eq!(settings.dns_mode, DnsResolutionMode::HybridFakeIp);
+        assert!(settings.fake_ip);
+        assert!(settings.fake_ip_exclude_cn);
+        assert!(settings.fake_ip_exclude_private);
+        assert!(!settings.dns_anti_pollution);
+        assert_eq!(
+            settings.effective_dns_mode(),
+            DnsResolutionMode::HybridFakeIp
+        );
+
+        settings.set_dns_mode(DnsResolutionMode::GlobalFakeIp);
+        assert_eq!(settings.dns_mode, DnsResolutionMode::GlobalFakeIp);
+        assert!(settings.fake_ip);
+        assert!(!settings.fake_ip_exclude_cn);
+        assert!(!settings.fake_ip_exclude_private);
+        assert!(!settings.dns_anti_pollution);
+        assert_eq!(
+            settings.effective_dns_mode(),
+            DnsResolutionMode::GlobalFakeIp
+        );
+
+        settings.set_dns_mode(DnsResolutionMode::SmartRealIp);
+        assert_eq!(settings.dns_mode, DnsResolutionMode::SmartRealIp);
+        assert!(!settings.fake_ip);
+        assert!(settings.dns_anti_pollution);
+        assert_eq!(
+            settings.effective_dns_mode(),
+            DnsResolutionMode::SmartRealIp
+        );
+        assert_eq!(settings.fake_ip_exclusions, ["+.custom.example"]);
+        assert_eq!(settings.fake_ip_disabled_defaults, ["+.tailscale.com"]);
+        assert_eq!(
+            settings.fake_ip_filter_preset,
+            FakeIpFilterPreset::DustinWinLite
+        );
+
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().to_owned()).unwrap();
+
+        std::fs::write(
+            directory.path().join("settings.json"),
+            r#"{"dns_override":true,"fake_ip":true}"#,
+        )
+        .unwrap();
+        let legacy_global = store.load_settings().unwrap();
+        assert!(legacy_global.dns_override);
+        assert!(legacy_global.fake_ip);
+        assert!(!legacy_global.dns_anti_pollution);
+        assert_eq!(legacy_global.dns_mode, DnsResolutionMode::GlobalFakeIp);
+
+        std::fs::write(
+            directory.path().join("settings.json"),
+            r#"{"dns_override":true,"fake_ip":true,"fake_ip_exclude_cn":true,"fake_ip_exclude_private":true}"#,
+        )
+        .unwrap();
+        let legacy_hybrid = store.load_settings().unwrap();
+        assert!(legacy_hybrid.dns_override);
+        assert!(legacy_hybrid.fake_ip);
+        assert!(!legacy_hybrid.dns_anti_pollution);
+        assert_eq!(legacy_hybrid.dns_mode, DnsResolutionMode::HybridFakeIp);
+
+        std::fs::write(directory.path().join("settings.json"), r#"{}"#).unwrap();
+        let fresh = store.load_settings().unwrap();
+        assert!(fresh.dns_override);
+        assert!(!fresh.fake_ip);
+        assert!(fresh.dns_anti_pollution);
+        assert_eq!(fresh.dns_mode, DnsResolutionMode::SmartRealIp);
     }
 
     #[test]
@@ -3220,6 +3638,7 @@ dns:
                 fake_ip_exclusions: vec!["+.user.example".into(), "+.TAILSCALE.COM".into()],
                 ..Settings::default()
             };
+            settings.set_dns_mode(DnsResolutionMode::GlobalFakeIp);
             settings
                 .remove_fake_ip_exclusion("+.TAILSCALE.COM")
                 .unwrap();
@@ -3276,6 +3695,7 @@ dns:
     fn removing_a_default_does_not_remove_the_subscriptions_own_copy() {
         let raw = "proxies: []\ndns: {fake-ip-filter: ['+.tailscale.com']}\n";
         let mut settings = Settings::default();
+        settings.set_dns_mode(DnsResolutionMode::GlobalFakeIp);
         settings
             .remove_fake_ip_exclusion("+.tailscale.com")
             .unwrap();
@@ -4203,5 +4623,136 @@ mod bounded_profile_tests {
                 "MATCH,Proxy",
             ]
         );
+    }
+
+    #[test]
+    fn dns_override_off_clears_anti_pollution_but_preserves_geosite_fake_ip_flags() {
+        let mut settings = Settings {
+            dns_override: false,
+            dns_anti_pollution: true,
+            fake_ip: true,
+            fake_ip_exclude_cn: true,
+            fake_ip_exclude_private: true,
+            ..Settings::default()
+        };
+        settings.normalize();
+        assert!(!settings.fake_ip);
+        assert!(!settings.dns_anti_pollution);
+        assert!(!settings.dns_anti_pollution_enabled());
+        assert_eq!(settings.dns_mode, DnsResolutionMode::SmartRealIp);
+        assert!(settings.fake_ip_exclude_cn);
+        assert!(settings.fake_ip_exclude_private);
+    }
+
+    #[test]
+    fn runtime_config_applies_anti_pollution_with_redir_host_and_respects_overrides_and_protection()
+    {
+        let raw = "proxies:\n  - {name: NodeA, type: socks5, server: 127.0.0.1, port: 1080}\nproxy-groups:\n  - {name: Main, type: select, proxies: [NodeA]}\ndns:\n  enable: true\n  enhanced-mode: fake-ip\n  nameserver: ['https://doh.pub/dns-query']\nrules:\n  - 'MATCH,Main'\n";
+        let settings = Settings {
+            dns_override: true,
+            fake_ip: false,
+            dns_anti_pollution: true,
+            ..Settings::default()
+        };
+        let rendered: Value =
+            yaml_serde::from_str(&runtime_config(raw, &settings).unwrap()).unwrap();
+        assert_eq!(rendered["dns"]["enhanced-mode"], "redir-host");
+        assert_eq!(
+            rendered["dns"]["nameserver"][0],
+            "https://1.1.1.1/dns-query?proxy=Main"
+        );
+        assert_eq!(
+            rendered["dns"]["nameserver-policy"]["geosite:cn"][0],
+            "https://doh.pub/dns-query?proxy=DIRECT"
+        );
+        assert_eq!(
+            rendered["dns"]["nameserver-policy"]["geosite:private"],
+            "system"
+        );
+
+        let merge = overrides::GlobalOverride::parse(
+            "dns:\n  nameserver: ['https://custom.example/dns-query']\n  nameserver-policy:\n    'geosite:cn': ['114.114.114.114']\n",
+        )
+        .unwrap();
+        let overridden: Value = yaml_serde::from_str(
+            &runtime_config_with_override(raw, &settings, None, false, Some(&merge)).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            overridden["dns"]["nameserver"][0],
+            "https://custom.example/dns-query"
+        );
+        assert_eq!(
+            overridden["dns"]["nameserver-policy"]["geosite:cn"][0],
+            "114.114.114.114"
+        );
+
+        let protected_id = uuid::Uuid::new_v4().to_string();
+        let protected = Settings {
+            active_profile: Some(protected_id.clone()),
+            claude_protection: Some(std::sync::Arc::new(crate::protection::Protection::new(
+                protected_id,
+                "Main".into(),
+                crate::protection::Previous {
+                    mode: "rule".into(),
+                    proxy_mode: crate::model::ProxyMode::Tun,
+                    selectors: Default::default(),
+                },
+            ))),
+            fake_ip_exclude_cn: true,
+            fake_ip_exclude_private: true,
+            ..settings
+        };
+        let protected_rendered: Value = yaml_serde::from_str(
+            &runtime_config_with_override(raw, &protected, None, false, None).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(protected_rendered["dns"]["enhanced-mode"], "fake-ip");
+        assert!(
+            protected_rendered["dns"]["nameserver-policy"]
+                .get("geosite:cn")
+                .is_none()
+        );
+        assert!(
+            protected_rendered["dns"]["nameserver-policy"]
+                .get("geosite:private")
+                .is_none()
+        );
+        assert!(
+            protected_rendered["dns"]["fake-ip-filter"]
+                .as_sequence()
+                .is_some_and(|list| !list
+                    .iter()
+                    .any(|v| v == "geosite:cn" || v == "geosite:private"))
+        );
+    }
+
+    #[test]
+    fn runtime_config_injects_geosite_fake_ip_exclusions_before_catch_all() {
+        let raw = "proxies: []\ndns:\n  enable: true\n  enhanced-mode: fake-ip\nrules:\n  - 'MATCH,DIRECT'\n";
+        let settings = Settings {
+            dns_override: true,
+            fake_ip: true,
+            fake_ip_exclude_cn: true,
+            fake_ip_exclude_private: true,
+            ..Settings::default()
+        };
+        let rendered: Value =
+            yaml_serde::from_str(&runtime_config(raw, &settings).unwrap()).unwrap();
+        let rules = rendered["dns"]["response-rules"].as_sequence().unwrap();
+        let cn = rules
+            .iter()
+            .position(|r| r["match"] == "geosite:cn" && r["action"] == "forward")
+            .unwrap();
+        let private = rules
+            .iter()
+            .position(|r| r["match"] == "geosite:private" && r["action"] == "forward")
+            .unwrap();
+        let catch_all = rules
+            .iter()
+            .position(|r| r["match"] == "*" && r["action"] == "fake-ip")
+            .unwrap();
+        assert!(cn < catch_all);
+        assert!(private < catch_all);
     }
 }

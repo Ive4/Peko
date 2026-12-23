@@ -21,6 +21,22 @@ export component MobileFakeIp inherits VerticalLayout {
             enabled: root.editable && !MobileData.fake-ip-filter-preset-updating;
             selected(index, value) => { MobileActions.request(MobileIntent.fake-ip-filter-preset, value, ""); }
         }
+        MDivider { }
+        MSwitch {
+            title: @tr("排除国内域名");
+            subtitle: @tr("通过 geosite:cn 让国内站点与镜像 CDN 返回真实 IP");
+            checked: MobileData.fake-ip-exclude-cn;
+            enabled: root.editable;
+            toggled(value) => { MobileActions.request(MobileIntent.fake-ip-exclude-cn, value ? "true" : "false", ""); }
+        }
+        MDivider { }
+        MSwitch {
+            title: @tr("排除私有域名");
+            subtitle: @tr("通过 geosite:private 让常见内网与路由器域名返回真实 IP");
+            checked: MobileData.fake-ip-exclude-private;
+            enabled: root.editable;
+            toggled(value) => { MobileActions.request(MobileIntent.fake-ip-exclude-private, value ? "true" : "false", ""); }
+        }
     }
     HorizontalLayout { spacing: MobileTypography.small-gap;
         MField { text <=> MobileView.fake-ip-input; placeholder: @tr("example.com 或 +.example.com"); }

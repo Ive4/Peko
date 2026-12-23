@@ -1,13 +1,12 @@
 use crate::{
     application_route_policy::{ApplicationDecision, ApplicationRoute, TargetStatus},
+    embedded_engine::{self, Engine},
+    mobile_dns,
+    mobile_tun::{self, Owner, OwnerResolver, TunOptions},
     request_diagnostics::CoreContext,
     startup_protection::RecordingSuspension,
 };
 use anyhow::{Context, Result, bail, ensure};
-use flclash::{
-    engine::Engine,
-    mobile_tun::{self, Owner, OwnerResolver, TunOptions},
-};
 use jni::{
     Env, EnvUnowned, JValue, jni_sig, jni_str,
     objects::{JClass, JObject, JString},
@@ -67,7 +66,7 @@ static LOGS: LazyLock<broadcast::Sender<LogMessage>> = LazyLock::new(|| {
     let _ = tracing_subscriber::registry()
         .with(LogBroadcastLayer { tx: tx.clone() })
         .try_init();
-    flclash::mobile::prepare();
+    embedded_engine::prepare();
     meow_common::set_socket_protector(Arc::new(VpnProtector));
     tx
 });
@@ -428,7 +427,7 @@ async fn apply(home: PathBuf, raw: &str) -> Result<()> {
 
     let mut core = CORE.lock().await;
     let dns = document["dns"].clone();
-    flclash::mobile::patch_system_dns(&mut document);
+    mobile_dns::patch_system_dns(&mut document);
     let system_dns_template = (document["dns"] != dns).then_some(dns);
     ensure!(
         core.as_ref().is_none_or(|current| current.home == home),
@@ -499,7 +498,7 @@ async fn refresh_system_dns() -> Result<()> {
     };
     let mut document = current.document.clone();
     document["dns"] = dns.clone();
-    flclash::mobile::patch_system_dns(&mut document);
+    mobile_dns::patch_system_dns(&mut document);
     if document["dns"] != current.document["dns"] {
         let _context_change = CoreContext::begin_change(&DIAGNOSTICS_CONTEXT);
         current.engine.reload(&document).await?;
@@ -607,7 +606,7 @@ fn run_on_core<T: Send + 'static>(
 ) -> Result<T> {
     // Java can call back into JNI from AndroidHost's Tokio thread.
     let (send, receive) = mpsc::sync_channel(1);
-    flclash::runtime().spawn(async move {
+    embedded_engine::runtime().spawn(async move {
         let _ = send.send(operation.await);
     });
     receive.recv().context("Android core task stopped")?
@@ -642,7 +641,7 @@ pub extern "system" fn Java_org_peko_android_MobileCore_nativeApply(
         let home = PathBuf::from(home.try_to_string(env)?);
         let raw = raw.try_to_string(env)?;
         let system_dns = system_dns.try_to_string(env)?;
-        flclash::mobile::set_system_dns(&system_dns);
+        mobile_dns::set_system_dns(&system_dns);
         let result = run_on_core(async move { apply(home, &raw).await });
         env.new_string(result_message(result))
             .map(JString::into_raw)
@@ -657,8 +656,8 @@ pub extern "system" fn Java_org_peko_android_MobileCore_updateSystemDns(
     dns: JString<'_>,
 ) {
     env.with_env(|env| -> jni::errors::Result<()> {
-        flclash::mobile::set_system_dns(&dns.try_to_string(env)?);
-        flclash::runtime().spawn(async {
+        mobile_dns::set_system_dns(&dns.try_to_string(env)?);
+        embedded_engine::runtime().spawn(async {
             if let Err(error) = refresh_system_dns().await {
                 tracing::warn!("Could not refresh Android system DNS: {error:#}");
             }

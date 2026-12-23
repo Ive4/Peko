@@ -69,6 +69,16 @@ Linux 手动更新 Geo 时，后台等待托管内核退出后再替换或恢复
 
 开启「DNS 覆盖」后，可在桌面「Fake-IP 排除项」、Android DNS/Fake-IP 编辑器或 `peko-cli fake-ip preset` 中选用 `DustinWin/ruleset_geodata` 提供的可选 Fake-IP 过滤预设（`none`、`dustinwin`、`dustinwin-lite`）。启用预设时客户端从官方 GitHub Release 下载经 SHA256 校验与 Meow 校验的 `.mrs` 快照保存至运行目录 `fakeip-presets/` 及配套 `.sha256` 校验文件，生成运行配置时通过 `rule-providers` 与 `dns.response-rules`（`!rule-set` 映射 `real-ip`）注入，并与客户端内置 `DEFAULT_FAKE_IP_EXCLUSIONS` 及用户自定义 `fake_ip_exclusions` 叠加生效。预设选项保存在设置及可移植备份的只读配置项中，通过专用预设入口切换并在保存前校验与按事务回滚。
 
+开启「DNS 覆盖」后，设置与 TUI 通过 `dns_mode`（DNS 解析模式）将 `fake_ip`、`dns_anti_pollution`、`fake_ip_exclude_cn` 与 `fake_ip_exclude_private` 统一为三档（切换时保留自定义排除项、禁用内置项及过滤预设）：
+
+- `smart-real-ip`（**新装与 `{}` 配置默认**）：`dns_override: true`、`fake_ip: false`、`dns_anti_pollution: true`。所有域名返回真实公网 IP，国内直连国内 DoH、海外经代理走加密 DoH，避免 `198.18.x.x` SSRF 拒连与 DNS 污染。
+- `hybrid-fake-ip`：`fake_ip: true`、`fake_ip_exclude_cn: true`、`fake_ip_exclude_private: true`、`dns_anti_pollution: false`。`geosite:cn` 与 `geosite:private` 返回真实 IP，仅海外域名使用 Fake-IP。
+- `global-fake-ip`：`fake_ip: true`、`fake_ip_exclude_cn: false`、`fake_ip_exclude_private: false`、`dns_anti_pollution: false`。除内置、预设与自定义排除项外全部使用 Fake-IP，海外首包更快但可能触发部分客户端公网 IP 校验。
+
+升级旧版 `settings.json` 时，若缺少 `dns_mode` 与 `dns_anti_pollution` 且显式设置 `"fake_ip": true`，客户端会强制 `dns_anti_pollution = false`，避免原有 Fake-IP 用户的订阅 DNS 被意外覆盖；若同时缺少 `dns_mode` 与 `fake_ip`（如 `{}`），则默认使用 `smart-real-ip`。CLI 仍保留底层开关的 `config set` 入口，归一化时会根据 `fake_ip`、`fake_ip_exclude_cn` 与 `fake_ip_exclude_private` 推导有效 `dns_mode`。
+
+`fake_ip_exclude_cn`（`geosite:cn`）与 `fake_ip_exclude_private`（`geosite:private`）在 `blacklist`、`whitelist` 与 `rule` 模式下均会在 Fake-IP 兜底前编译为 `forward`（真实 IP）响应规则，解决国内站点与镜像 CDN（如 ModelScope）因 Fake-IP `198.18.0.0/15` 触发客户端公网 IP 校验失败的问题。「防污染分流 DNS」（`dns_anti_pollution`）在非内置订阅且存在可用代理出站时，将默认 `nameserver` 设为经主代理组（优先取 `MATCH` 目标，其次首个有效 `select` 组、其他有效策略组或首个非直连节点）转发的海外 DoH（`https://1.1.1.1/dns-query`、`https://8.8.8.8/dns-query`），将 `geosite:cn` 指向直连国内 DoH（`doh.pub` / `dns.alidns.com`），保留或补齐 `geosite:private: system` 与直连 `proxy-server-nameserver` / `direct-nameserver`，清除 `fallback` / `fallback-filter` 并设置 `respect-rules: false`；搭配 `fake_ip: false`（即 `smart-real-ip`）可同时覆盖国内外 CDN（如 Hugging Face、Cloudflare R2）且避免 DNS 污染。全局 YAML 覆写在内置防污染分流之后合并，Claude 保护开启时仍由保护策略接管；`dns_mode` 作为可选字段与上述开关一并随可移植备份导出和恢复（旧版归档缺失 `dns_mode` 时按恢复后的开关推导有效模式，缺失的快捷开关默认关闭）。
+
 ## 测速与下载为何不能直接比较
 
 单节点测速通常访问 `https://www.gstatic.com/generate_204`，自动策略组可能采用订阅自定义目标；测速请求的控制客户端超时 10 秒、传给内核的探测超时 5 秒，各类测速共用 10 个并发名额。内核经节点向测速目标探测，测速结果包含本机、节点出口到测速目标往返耗时。客户端默认每项探测向内核发 1 次请求，遇到偶发内核超时（HTTP 504）时静默重试 1 次（批量测速延后到本轮末尾，不占用正常节点的主队列），全部节点失联的双目标复测不再额外重试超时。这个值不是本机到节点的网络延迟：服务器探针测的是监控点到节点的 ping 或 TCP 时延，不含节点到测速目标一段；中转节点的出口在落地机，落地机到测速目标更近时可能比单测入口节点更低。`unified-delay` 的复用连接测量与新连接、安装包下载速率也是不同指标。控制请求不读取系统代理，测试由内核指定的节点执行，不能拿下载器的 DIRECT 回退解释一次节点延迟。
@@ -89,9 +99,15 @@ TLS 握手提前关闭的 `UnexpectedEof` 也属于上述有界重连。[当前 
 
 ## 路由排除与直连
 
-[全局覆写](subscriptions.md#全局-yaml-覆写)的 `tun.route-exclude-address` 按目标 IP 排除 TUN 自动路由。Windows、macOS 和 Linux 交给 Meow，Android 由 VpnService 根据纯 Rust `peko-client-core::config::tun::vpn_route_plan` 计算的剩余网段安装路由。客户端不会默认排除任何 Tailscale 地址或 UDP 端口。
+[全局覆写](subscriptions.md#全局-yaml-覆写)的 `tun.route-exclude-address` 按目标 IP 排除 TUN 自动路由。Windows、macOS 和 Linux 交给 Meow，Android 由 VpnService 根据纯 Rust `peko-client-core::config::tun::vpn_route_plan` 计算的剩余网段安装路由。客户端默认不会在非 Windows 平台排除 Tailscale 地址或 UDP 端口。
 
-> 注意：当前本地 `meow-rs` 的 `crates/meow-listener/src/tun/mod.rs:624-631` 尚未在拒绝条件中判断 `self.route_plan.is_none()`；由于桌面端固定开启 `tun.auto-route = true`（`Global`），Windows/macOS 启用 `route-exclude-address` 的桌面全局 TUN 需等该保护条件在 `meow-rs` 中修复并固定新提交后才能正常启动。
+Windows 端在具备 `tun-global-route-exclude` 能力的 `Ive4/meow-rs` 内核下支持全局 `tun.route-exclude-address`。Peko 现已迁移离去 `flclash-profile-codec` / `flclash-core` 并固定至已推送提交 `f3abb7a3a3fb030fca86111325c476ea063825b2`（`v0.32.0-f0`，树对象 `dea0edc5a4d6837425c06694b0e770cc30f263dc`），已包含 `tun-global-route-exclude`、Windows 默认网卡筛选与智能 `IP_UNICAST_IF` 绑定以及 metric 1 双栈 TUN DNS；运行期会自动检测活动的 Tailscale 网卡并应用共存配置：
+
+- 仅当内核声明 `tun-global-route-exclude` 时自动合并 `100.64.0.0/10`、`fd7a:115c:a1e0::/48` 与 Tailscale 子网路由网段至 `tun.route-exclude-address`（自动跳过 `0.0.0.0/0`、`::/0`、非法 CIDR、回环/链路本地/组播/广播及与当前 Fake-IP 地址池或 TUN 网段重叠的前缀）；缺少该能力的旧内核不会在 Windows 全局 TUN 中自动注入 `route-exclude-address`。
+- 自动合并 MagicDNS 与 Tailscale NRPT 分域解析至 `dns.nameserver-policy`，通过隐藏的 `direct` 适配器（`PEKO-Tailscale-DNS-N`）绑定到实际 Tailscale 接口别名（支持含空格的 Windows 别名，不削弱 macOS `valid_dns_interface`），同时保留用户显式 `nameserver-policy` 条目，并在 Claude 保护期间跳过 `protected_dns_split` 域名。未处于保护冲突的非保护分域域名会加入 Fake-IP 例外以取得真实地址。
+- 全局 YAML 覆写提供 `tun.auto-route: fake-ip` 与 `tun.outbound-interface` 作为排障回退入口，以及可选的 `tun.endpoint-independent-nat` 布尔开关。
+- 当内核声明 `tun-endpoint-independent-nat` 能力且配置未显式指定布尔值 `tun.endpoint-independent-nat` 时，Windows Tailscale 共存会自动设为 `true`（仅作用于普通 `DIRECT` UDP 的 Endpoint-Independent Mapping / Full-Cone NAT）；当前固定提交 `f3abb7a3` 尚未包含该能力（待 Round 2 `meow-rs` 变更推送并更新锁定），缺少该能力时不会自动注入该字段。
+- 以上逻辑已在 macOS ARM64 完成单元测试验证；真实 Windows + Tailscale / Wintun 的端到端运行验收（含双栈 metric 1 DNS 恢复、Exit Node、全局 NRPT 告警及新旧内核能力握手）仍待在 Windows 实机执行。
 
 规则页的 `GEOIP,Private,DIRECT,no-resolve` 只对已进入内核并命中地址库的流量选择直连。排查 Tailscale 时先看连接的实际目标和最终代理链。访问虚拟地址时，目标可能落在 [Private 地址表](https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geoip/private.list)包含的 `100.64.0.0/10` 内。建立隧道的外层 UDP 可能发往公网对端或 STUN 服务器，排除虚拟网段不会匹配这些目标。
 

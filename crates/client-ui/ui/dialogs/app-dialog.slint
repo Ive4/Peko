@@ -5,7 +5,7 @@ import { GeometryTarget } from "../components/geometry.slint";
 import { UiData, UiActions, Intent, TrafficDetailItem } from "../state.slint";
 import { ApplicationRulesEditor } from "application-rules.slint";
 import { ApplicationCaptureEditor } from "application-capture.slint";
-import { PageScroll, Label, Caption, Paragraph, Heading, Panel, ContentPanel, ActionButton, Badge, Field, Select, SettingRow, Divider } from "../components/controls.slint";
+import { PageScroll, Label, Caption, Paragraph, Heading, Panel, ContentPanel, ActionButton, Badge, Field, Select, SettingRow, Divider, CircleSwatch } from "../components/controls.slint";
 import { CopyButton } from "../components/desktop-copy.slint";
 import { TargetSelect } from "../components/desktop-target-select.slint";
 import { YamlDocument } from "../components/yaml-document.slint";
@@ -560,7 +560,7 @@ export component AppDialog inherits Rectangle {
                                     border-radius: 8px; border-width: 1px;
                                     border-color: root.selected-accent == row * 3 + column ? Theme.accent : Theme.line;
                                     background: root.selected-accent == row * 3 + column ? Theme.accent-wash : Theme.surface;
-                                    Rectangle { x: 12px; y: (parent.height - self.height) / 2; width: 24px; height: 24px; border-radius: 12px; background: AccentPalette.accent-colors[row * 3 + column]; }
+                                    CircleSwatch { x: 12px; y: (parent.height - self.height) / 2; width: 24px; height: 24px; swatch: AccentPalette.accent-colors[row * 3 + column]; }
                                     Label { x: 44px; height: parent.height; width: parent.width - 48px; text: AccentPalette.accent-names[row * 3 + column]; }
                                     TouchArea { mouse-cursor: pointer; clicked => { root.selected-accent = row * 3 + column; } }
                                 }

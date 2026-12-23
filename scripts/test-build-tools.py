@@ -3913,6 +3913,19 @@ class BuildTests(unittest.TestCase):
                 with self.subTest(action=path.parent.name, property=entry[1]):
                     self.assertIn(entry[1], supported)
 
+    def test_artifact_uploads_use_retry_wrapper_with_wait_and_outputs(self):
+        action = (build.ROOT/'.github/actions/upload-artifact-retry/action.yml').read_text()
+        self.assertIn("default: '60'", action)
+        self.assertEqual(action.count('uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'), 3)
+        self.assertEqual(action.count('sleep "$RETRY_DELAY"'), 2)
+        self.assertEqual(action.count('overwrite: true'), 2)
+        for output in ('artifact-id', 'artifact-url', 'artifact-digest'):
+            self.assertIn(f'  {output}:\n', action)
+        for workflow in sorted((build.ROOT/'.github/workflows').glob('*.yml')):
+            text = workflow.read_text()
+            with self.subTest(workflow=workflow.name):
+                self.assertNotIn('uses: actions/upload-artifact@', text)
+
     def test_windows_crash_readiness_allows_native_suite_startup_budget(self):
         ready = MagicMock()
         ready.is_file.side_effect = [False, False, True]
@@ -5953,7 +5966,7 @@ Private_Clean: 2 kB
             files = {name: b'approved source' for name in build_inputs.FILES}
             meow = build_inputs.approved()['upstream']['meow']
             source = f"git+{meow['repository']}?rev={meow['revision']}#{meow['revision']}"
-            files['Cargo.lock'] = ('[[package]]\nname="flclash-core"\nversion="0.1.0"\n'
+            files['Cargo.lock'] = ('[[package]]\nname="meow-common"\nversion="0.32.0"\n'
                                    f'source="{source}"\n').encode()
             for name, content in files.items():
                 path = root / name
@@ -7283,7 +7296,7 @@ runpy.run_path(str(script), run_name='__main__')
             with zipfile.ZipFile(apk, 'w') as archive:
                 for name in ('libclash_mobile.so', 'libc++_shared.so'):
                     archive.writestr('lib/x86_64/'+name, image)
-                for name in ('Meow-LICENSE.txt', 'FlClash-LICENSE.txt'):
+                for name in ('Meow-LICENSE.txt',):
                     archive.writestr('assets/licenses/meow/'+name, 'fixture license')
             metadata = ("package: name='org.peko.android' versionCode='123' versionName='1.2.3'\n"
                         "sdkVersion:'26'\ntargetSdkVersion:'36'\n")
@@ -9178,6 +9191,22 @@ runpy.run_path(str(script), run_name='__main__')
         source = (build.ROOT/'installer/peko.nsi').read_text(encoding='utf-8')
         self.assertIn('MUI_FINISHPAGE_RUN_FUNCTION LaunchClient', source)
         self.assertIn('NSD_SetState} $mui.FinishPage.Run ${BST_CHECKED}', source)
+        finish_show = source.split('Function ShowCliPathOption\n')[1].split('FunctionEnd')[0]
+        self.assertIn('${NSD_CreateCheckbox} 120u 130u 195u 10u "$(InstallerAddCliPath)"', finish_show)
+        self.assertNotIn('SetWindowPos', finish_show)
+        self.assertNotIn('nsExec::ExecToLog', source)
+        self.assertIn('!define MUI_LANGDLL_ALLLANGUAGES', source)
+        self.assertIn('!insertmacro MUI_RESERVEFILE_LANGDLL', source)
+        on_init = source.split('Function .onInit\n')[1].split('FunctionEnd')[0]
+        self.assertNotIn('StrCpy $LANGUAGE ${LANG_SIMPCHINESE}', on_init)
+        self.assertIn('!insertmacro MUI_LANGDLL_DISPLAY', on_init)
+        self.assertLess(on_init.index('Call WaitForHandoff'), on_init.index('!insertmacro MUI_LANGDLL_DISPLAY'))
+        self.assertLess(on_init.index('!insertmacro MUI_LANGDLL_DISPLAY'), on_init.index('$(InstallerConfirmReplace)'))
+        self.assertLess(on_init.index('!insertmacro MUI_LANGDLL_DISPLAY'), on_init.index('CheckRunning init_'))
+        self.assertIn('WriteRegStr ${PRODUCT_HIVE} "${PRODUCT_KEY}" "InstallerLanguage" "$LANGUAGE"', source)
+        un_init = source.split('Function un.onInit\n')[1].split('FunctionEnd')[0]
+        self.assertNotIn('StrCpy $LANGUAGE ${LANG_SIMPCHINESE}', un_init)
+        self.assertIn('ReadRegStr $0 ${PRODUCT_HIVE} "${PRODUCT_KEY}" "InstallerLanguage"', un_init)
         launch = source.split('Function LaunchClient\n')[1].split('FunctionEnd')[0]
         for guard in ('IfSilent launch_done', '$UpdateMode == 1', 'HideWindow'):
             self.assertLess(launch.index(guard), launch.index('ExecWait'))
@@ -9192,6 +9221,8 @@ runpy.run_path(str(script), run_name='__main__')
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             record = root/'record'
+            state_dir = root/'run'
+            state_file = state_dir/'relaunch-uid'
             for tool, body in {
                 'loginctl': 'case "$1:$2" in show-user:1000) echo 4 ;; show-session:self) '
                             '[ -z "$DETACHED" ] && echo "$SESSION" ;; show-session:4) echo "$SESSION" ;; esac',
@@ -9201,27 +9232,71 @@ runpy.run_path(str(script), run_name='__main__')
                 path.write_text('#!/bin/sh\n' + body + '\n')
                 path.chmod(0o755)
             details = 'User=1000\nActive=yes\nRemote=no\nClass=user\nLockedHint=no\nType=wayland'
-            def install(package, *args, **changes):
+            def install(package, *args, relaunch_uid=None, arch_hook='post_install', fake_proc=None, **changes):
                 record.unlink(missing_ok=True)
+                state_dir.mkdir(exist_ok=True)
+                state_file.unlink(missing_ok=True)
+                if relaunch_uid is not None:
+                    state_file.write_text(f'{relaunch_uid}\n')
                 script = first_launch_script(package).removeprefix('%post\n')
                 if package == 'arch':
-                    self.assertNotIn('post_upgrade', script)
-                    script += 'post_install 1.0\n'
+                    self.assertIn('post_upgrade()', script)
+                    script += f'{arch_hook} 1.0 0.9\n'
                 script = script.replace('PATH=/usr/bin:/bin', 'PATH="$TOOLS:/usr/bin:/bin"')
                 script = script.replace('-x /usr/bin/', '-x "$TOOLS"/')
+                script = script.replace('/run/peko', str(state_dir))
                 env = dict(TOOLS=str(root), RECORD=str(record), SUDO_UID='1000', SESSION=details)
+                if fake_proc is not None:
+                    script = script.replace('/proc/', '"$FAKE_PROC"/').replace('pid=$$', 'pid="$FAKE_PID"')
+                    env['FAKE_PROC'], env['FAKE_PID'] = fake_proc
                 subprocess.run(['/bin/sh', '-c', script, 'install', *args], env=env | changes, check=True)
+                self.assertFalse(state_file.exists(), 'relaunch marker must be consumed once')
                 return record.read_text().splitlines() if record.exists() else []
-            launch = ['--user --machine=1000@.host --quiet --collect --no-block -- /usr/bin/peko']
+            launch = ['--user --machine=1000@.host --quiet --collect --no-block -p KillMode=process -- /usr/bin/peko']
             self.assertEqual(install('deb', 'configure'), launch)
             self.assertEqual(install('rpm', '1', SESSION=details.replace('wayland', 'x11')), launch)
             self.assertEqual(install('arch'), launch)
             self.assertEqual(install('deb', 'configure', DETACHED='yes'), launch)
             self.assertEqual(install('deb', 'configure', DETACHED='yes', SUDO_UID=''), [])
             self.assertEqual(install('deb', 'configure', SESSION=details.replace('wayland', 'tty')), [])
+            # Upgrades without a stopped GUI stay quiet.
             self.assertEqual(install('rpm', '2'), [])
             self.assertEqual(install('deb', 'configure', '0.7.5'), [])
-            self.assertEqual(install('deb', 'abort-upgrade'), [])
+            self.assertEqual(install('arch', arch_hook='post_upgrade'), [])
+            self.assertEqual(install('deb', 'abort-upgrade', relaunch_uid='1000'), [])
+            # Upgrades that stopped a running GUI relaunch it for the same local user,
+            # including graphical package managers without SUDO_UID/PKEXEC_UID.
+            self.assertEqual(install('deb', 'configure', '0.7.5', relaunch_uid='1000'), launch)
+            self.assertEqual(install('deb', 'configure', '0.7.5', relaunch_uid='1000', DETACHED='yes', SUDO_UID=''), launch)
+            self.assertEqual(install('rpm', '2', relaunch_uid='1000'), launch)
+            self.assertEqual(install('arch', arch_hook='post_upgrade', relaunch_uid='1000'), launch)
+            self.assertEqual(install('deb', 'configure', '0.7.5', relaunch_uid='1000', SUDO_UID='1001'), [])
+            self.assertEqual(install('deb', 'configure', '0.7.5', relaunch_uid='0'), [])
+            self.assertEqual(install('deb', 'configure', '0.7.5', relaunch_uid='1000', PEKO_SKIP_LAUNCH='1'), [])
+            self.assertEqual(install('deb', 'configure', '0.7.5', relaunch_uid='1000', COR_SKIP_LAUNCH='1'), [])
+            # In-app update helpers own restarting the updated client; postinst must not race them.
+            for mode in ('--install-update', '--install-update-terminal'):
+                fake_proc = root/f'proc-{mode.lstrip("-")}'
+                for pid, comm, ppid, cmdline in [
+                    (400, 'sh', 300, b'/bin/sh\0postinst\0configure\0'),
+                    (300, 'dpkg (1)', 200, b'/usr/bin/dpkg\0-i\0pkg.deb\0'),
+                    (200, 'pkexec', 150, b'/usr/bin/pkexec\0/usr/bin/dpkg\0'),
+                    (150, 'update-helper', 1, f'/tmp/peko-update-demo/update-helper\0{mode}\0/tmp/peko-update-demo\0'.encode()),
+                ]:
+                    entry = fake_proc/str(pid)
+                    entry.mkdir(parents=True, exist_ok=True)
+                    (entry/'stat').write_text(f'{pid} ({comm}) S {ppid} 1 1 0 -1\n')
+                    (entry/'cmdline').write_bytes(cmdline)
+                self.assertEqual(
+                    install('deb', 'configure', '0.7.6', relaunch_uid='1000', fake_proc=(str(fake_proc), '400')),
+                    [],
+                    mode,
+                )
+                self.assertEqual(
+                    install('deb', 'configure', fake_proc=(str(fake_proc), '400')),
+                    [],
+                    f'first-install guard {mode}',
+                )
             for changes in [dict(SUDO_UID='0'), dict(SUDO_UID='1001'), dict(CI='true'),
                             dict(SSH_TTY='/dev/pts/1'), dict(DEBIAN_FRONTEND='noninteractive'),
                             dict(PEKO_SKIP_LAUNCH='1'), dict(COR_SKIP_LAUNCH='1'), dict(DPKG_ROOT='/image')]:
@@ -9248,32 +9323,57 @@ runpy.run_path(str(script), run_name='__main__')
             nonce = 'a1234567-1234-1234-1234-123456789abc'
             record = root/'gui-session.json'
             request = root/'gui-exit'
+            relaunch_file = root/'run/relaunch-uid'
             for package in ('deb', 'arch', 'rpm'):
                 script = before_replace_script(package).removeprefix('%pre\n').replace('%%', '%')
                 if package == 'arch':
                     script += 'pre_upgrade 2 1\n'
                 script = script.replace('/opt/peko/', '"$FIXTURE"/').replace('/proc/', '"$FIXTURE"/proc/')
+                script = script.replace('/run/peko', '"$FIXTURE"/run')
                 script = script.replace('timeout 3 setpriv', '"$FIXTURE/drop"')
                 script = script.replace('sleep 1', ':')
                 (root/'drop').write_text('#!/bin/sh\nshift 4\n"$@" || exit 1\n'
                                          '[ ! -f "$FIXTURE/gui-exit" ] || unlink "$FIXTURE/proc/123/exe"\n')
                 (root/'drop').chmod(0o755)
                 script = script.replace('stat -c %u', 'echo 1000; :').replace('stat -c %g', 'echo 1000; :')
-                def upgrade():
-                    return subprocess.run(['/bin/sh', '-c', script, 'install', 'upgrade'],
-                                          env=dict(FIXTURE=str(root)), capture_output=True, text=True)
+                script_with_pid = script.replace('pid=$$', 'pid="$FAKE_PID"')
+                def upgrade(fake_pid='1'):
+                    return subprocess.run(['/bin/sh', '-c', script_with_pid, 'install', 'upgrade'],
+                                          env=dict(FIXTURE=str(root), FAKE_PID=fake_pid), capture_output=True, text=True)
                 (proc/'exe').symlink_to(app)
                 record.write_text('{"pid":999,"nonce":"' + nonce + '"}')
                 self.assertNotEqual(upgrade().returncode, 0)
                 self.assertFalse(request.exists())
+                self.assertFalse(relaunch_file.exists())
                 record.write_text('{"pid":123,"nonce":"' + nonce + '"}')
                 result = upgrade()
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(request.read_text(), nonce)
+                self.assertEqual(relaunch_file.read_text().strip(), '1000')
+                request.unlink()
+                relaunch_file.unlink()
+                # When triggered by an in-app update helper (including older versions),
+                # preinst still requests a clean exit but must not write relaunch-uid.
+                for pid, comm, ppid, cmdline in [
+                    (400, 'sh', 300, b'/bin/sh\0preinst\0upgrade\0'),
+                    (300, 'dpkg (1)', 200, b'/usr/bin/dpkg\0-i\0pkg.deb\0'),
+                    (200, 'pkexec', 150, b'/usr/bin/pkexec\0/usr/bin/dpkg\0'),
+                    (150, 'update-helper', 1, b'/tmp/peko-update-demo/update-helper\0--install-update\0/tmp/peko-update-demo\0'),
+                ]:
+                    entry = root/'proc'/str(pid)
+                    entry.mkdir(parents=True, exist_ok=True)
+                    (entry/'stat').write_text(f'{pid} ({comm}) S {ppid} 1 1 0 -1\n')
+                    (entry/'cmdline').write_bytes(cmdline)
+                (proc/'exe').symlink_to(app)
+                result = upgrade('400')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(request.read_text(), nonce)
+                self.assertFalse(relaunch_file.exists(), 'in-app updates must not trigger postinst relaunch')
                 request.unlink()
                 (proc/'exe').symlink_to(lock)
                 self.assertEqual(upgrade().returncode, 0)
                 self.assertFalse(request.exists())
+                self.assertFalse(relaunch_file.exists(), 'stale relaunch marker must be cleared when no GUI runs')
                 (proc/'exe').unlink()
 
     @unittest.skipUnless(os.name == 'posix', 'POSIX shell required')
@@ -9869,7 +9969,7 @@ runpy.run_path(str(script), run_name='__main__')
                 self.assertEqual((resources/name).read_bytes(), expected, name)
             self.assertFalse((resources/'.meow-update').exists())
 
-    def test_android_notice_uses_the_pinned_meow_and_flclash_source(self):
+    def test_android_notice_uses_the_pinned_meow_source(self):
         from meow_build import meow_identity
 
         pin = meow_identity({})
@@ -9878,7 +9978,8 @@ runpy.run_path(str(script), run_name='__main__')
             build.write_core_notice(notice, pin, 'android')
             content = notice.read_text(encoding='utf-8')
             self.assertIn('/meow-rs/tree/'+pin['revision'], content)
-            self.assertIn('licenses/meow/FlClash-LICENSE.txt', content)
+            self.assertIn('licenses/meow/Meow-LICENSE.txt', content)
+            self.assertNotIn('FlClash-LICENSE.txt', content)
             with self.assertRaisesRegex(ValueError, 'Invalid Meow source'):
                 build.write_core_notice(notice, {**pin, 'revision': '../invalid'}, 'android')
 

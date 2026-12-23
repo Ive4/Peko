@@ -7,7 +7,7 @@ use std::{
 use tokio::sync::{Mutex, mpsc as async_channel, watch};
 use tray_icon::{
     Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent,
-    menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, Submenu},
+    menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu},
 };
 #[cfg(target_os = "macos")]
 mod mac_render;
@@ -460,7 +460,6 @@ struct Checks {
     vpn_toggle: MenuItem,
     routing_mode: Submenu,
     modes: [(CheckMenuItem, &'static str); 3],
-    proxy_mode: Submenu,
     system_proxy: CheckMenuItem,
     tun: CheckMenuItem,
     pac: CheckMenuItem,
@@ -495,8 +494,6 @@ impl Checks {
             ]) {
                 item.set_text(text);
             }
-            self.proxy_mode
-                .set_text(messages::tray_proxy_mode(language));
             self.system_proxy
                 .set_text(messages::tray_system_proxy(language));
             self.tun.set_text(messages::tray_tun(language));
@@ -791,14 +788,14 @@ fn create_native(
         commands.push((item.id().clone(), command));
     }
     menu.append(&modes)?;
-    let proxy_modes = Submenu::new(messages::tray_proxy_mode(language), true);
+    menu.append(&PredefinedMenuItem::separator())?;
     let system_proxy =
         CheckMenuItem::new(messages::tray_system_proxy(language), false, false, None);
     let tun = CheckMenuItem::new(messages::tray_tun(language), false, false, None);
     let pac = CheckMenuItem::new(messages::tray_pac(language), false, false, None);
     let off = CheckMenuItem::new(messages::tray_off(language), true, true, None);
-    proxy_modes.append_items(&[&system_proxy, &tun, &pac, &off])?;
-    menu.append(&proxy_modes)?;
+    menu.append_items(&[&system_proxy, &tun, &pac, &off])?;
+    menu.append(&PredefinedMenuItem::separator())?;
     let nodes = Submenu::new(messages::tray_nodes(language), true);
     let refresh = MenuItem::new(messages::tray_load_nodes(language), true, None);
     nodes.append(&refresh)?;
@@ -839,7 +836,6 @@ fn create_native(
         vpn_toggle,
         routing_mode: modes,
         modes: [(rule, "rule"), (global, "global"), (direct, "direct")],
-        proxy_mode: proxy_modes,
         system_proxy,
         tun,
         pac,

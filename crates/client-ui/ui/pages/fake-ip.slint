@@ -1,10 +1,11 @@
 import { Theme } from "../theme/palette.slint";
 import { DiagnosticActions } from "../components/notice.slint";
 import { UiData, UiActions, Intent } from "../state.slint";
-import { PageScroll, Label, Caption, Heading, ActionButton, Field, ContentPanel, Badge, Divider, ListPanel, FormRow, Select } from "../components/controls.slint";
+import { PageScroll, Label, Caption, Heading, ActionButton, Field, ContentPanel, Badge, Divider, ListPanel, FormRow, Select, Toggle } from "../components/controls.slint";
 
 export component FakeIpPage inherits Rectangle {
     property <bool> compact-rows: root.width < 560px * Theme.text-scale;
+    property <bool> editable: UiData.dns-override && !UiData.working && !UiData.protected && !UiData.protection-pending;
     VerticalLayout {
         width: parent.width;
         height: parent.height;
@@ -29,8 +30,30 @@ export component FakeIpPage inherits Rectangle {
                     horizontal-stretch: 0;
                     options: UiData.fake-ip-filter-preset-options;
                     value: UiData.fake-ip-filter-preset;
-                    enabled: UiData.dns-override && !UiData.working && !UiData.protected && !UiData.protection-pending;
+                    enabled: root.editable;
                     selected(index, value) => { UiActions.dispatch(Intent.fake-ip-filter-preset, value, ""); }
+                }
+            }
+            Divider { }
+            FormRow {
+                title: @tr("排除国内域名");
+                hint: @tr("通过 geosite:cn 让国内站点与镜像 CDN 返回真实 IP，仍按路由规则分流");
+                Toggle {
+                    geometry-key: "fake-ip-exclude-cn";
+                    checked: UiData.fake-ip-exclude-cn;
+                    enabled: root.editable;
+                    toggled(value) => { UiActions.dispatch(Intent.fake-ip-exclude-cn, value ? "true" : "false", ""); }
+                }
+            }
+            Divider { }
+            FormRow {
+                title: @tr("排除私有域名");
+                hint: @tr("通过 geosite:private 让常见内网与路由器域名返回真实 IP");
+                Toggle {
+                    geometry-key: "fake-ip-exclude-private";
+                    checked: UiData.fake-ip-exclude-private;
+                    enabled: root.editable;
+                    toggled(value) => { UiActions.dispatch(Intent.fake-ip-exclude-private, value ? "true" : "false", ""); }
                 }
             }
         }
@@ -40,7 +63,7 @@ export component FakeIpPage inherits Rectangle {
             Caption { text: @tr("已移除 {} 项 DNS 覆盖排除项", UiData.fake-ip-removed-defaults); wrap: word-wrap; }
             ActionButton {
                 text: @tr("一键还原 DNS 覆盖项");
-                enabled: UiData.dns-override && !UiData.working;
+                enabled: root.editable;
                 clicked => { UiActions.dispatch(Intent.fake-ip-restore-defaults, "", ""); }
             }
         }
@@ -50,14 +73,14 @@ export component FakeIpPage inherits Rectangle {
             Field {
                 text <=> UiData.fake-ip-input;
                 placeholder: @tr("example.com 或 +.example.com");
-                enabled: UiData.dns-override && !UiData.working;
-                accepted => { if UiData.dns-override && !UiData.working { UiActions.dispatch(Intent.fake-ip-add, "", ""); } }
+                enabled: root.editable;
+                accepted => { if root.editable { UiActions.dispatch(Intent.fake-ip-add, "", ""); } }
             }
             ActionButton {
                 text: @tr("添加");
                 primary: true;
                 busy: UiData.working-action == "fake-ip";
-                enabled: UiData.dns-override && !UiData.working;
+                enabled: root.editable;
                 clicked => { UiActions.dispatch(Intent.fake-ip-add, "", ""); }
             }
         }
@@ -89,7 +112,7 @@ export component FakeIpPage inherits Rectangle {
                             ActionButton {
                                 text: @tr("删除"); quiet: true; compact: true;
                                 danger: true;
-                                enabled: UiData.dns-override && !UiData.working;
+                                enabled: root.editable;
                                 clicked => { UiActions.dispatch(Intent.fake-ip-remove, entry.domain, ""); }
                             }
                         }

@@ -17,6 +17,9 @@ pub use proxy_state::{ProxyState, ProxyValue};
 #[cfg(all(test, not(target_os = "macos")))]
 #[path = "macos/proxy_preferences.rs"]
 mod macos_proxy_preferences;
+#[cfg(all(test, not(windows)))]
+#[path = "windows/tailscale.rs"]
+mod windows_tailscale;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Journal {
@@ -94,6 +97,11 @@ use windows as native;
 
 #[cfg(windows)]
 pub use windows::{open_browser_host_exit_event, wait_browser_host_exit_event};
+#[cfg(windows)]
+pub(crate) fn windows_tailscale_snapshot()
+-> Result<Option<peko_client_core::config::TailscaleCoexistence>> {
+    windows::tailscale::snapshot()
+}
 
 pub fn signal_browser_host_exit() {
     #[cfg(windows)]

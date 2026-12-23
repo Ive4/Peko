@@ -216,6 +216,55 @@ pub async fn observe_all_users() -> Value {
     observe_scope(HolderScope::AllUsers).await
 }
 
+#[cfg(any(windows, test))]
+fn windows_tailscale_report(
+    snapshot: Result<Option<peko_client_core::config::TailscaleCoexistence>, String>,
+) -> Value {
+    match snapshot {
+        Ok(Some(tailscale)) => {
+            let mut conflicts = Vec::new();
+            if tailscale.global_nrpt_override {
+                conflicts.push("tailscale_global_nrpt_override");
+            }
+            if tailscale.exit_node_active {
+                conflicts.push("tailscale_exit_node_active");
+            }
+            let split_dns_domains: Vec<&str> = tailscale
+                .split_dns
+                .iter()
+                .map(|entry| entry.domain.as_str())
+                .collect();
+            json!({
+                "scope": "windows_tailscale",
+                "state": "ok",
+                "active": true,
+                "interface_alias": tailscale.interface_alias,
+                "route_exclusions": tailscale.route_exclusions,
+                "split_dns_domains": split_dns_domains,
+                "global_nrpt_override": tailscale.global_nrpt_override,
+                "exit_node_active": tailscale.exit_node_active,
+                "conflicts": conflicts,
+            })
+        }
+        Ok(None) => json!({
+            "scope": "windows_tailscale",
+            "state": "ok",
+            "active": false,
+            "interface_alias": Value::Null,
+            "route_exclusions": [],
+            "split_dns_domains": [],
+            "global_nrpt_override": false,
+            "exit_node_active": false,
+            "conflicts": [],
+        }),
+        Err(_) => json!({
+            "scope": "windows_tailscale",
+            "state": "unavailable",
+            "reason": "tailscale_query_failed",
+        }),
+    }
+}
+
 async fn observe_scope(holder_scope: HolderScope) -> Value {
     #[cfg(target_os = "linux")]
     {
@@ -249,7 +298,16 @@ async fn observe_scope(holder_scope: HolderScope) -> Value {
             routes
         })
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        let _ = holder_scope;
+        let snapshot = tokio::task::spawn_blocking(crate::platform::windows_tailscale_snapshot)
+            .await
+            .map_err(|error| error.to_string())
+            .and_then(|result| result.map_err(|error| format!("{error:#}")));
+        windows_tailscale_report(snapshot)
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = holder_scope;
         json!({"scope":"unsupported"})
@@ -1187,5 +1245,79 @@ mod context_tests {
             "{all_users}"
         );
         assert!(!all_users.contains("sudo peko-cli status"), "{all_users}");
+    }
+}
+
+#[cfg(test)]
+mod windows_tailscale_tests {
+    use super::*;
+    use peko_client_core::config::TailscaleCoexistence;
+    use peko_client_core::protection::SplitDns;
+
+    #[test]
+    fn reports_active_tailscale_with_conflicts() {
+        let report = windows_tailscale_report(Ok(Some(TailscaleCoexistence {
+            interface_alias: Some("Tailscale 2".into()),
+            route_exclusions: vec!["100.64.0.0/10".into(), "fd7a:115c:a1e0::/48".into()],
+            split_dns: vec![
+                SplitDns {
+                    domain: "ts.net".into(),
+                    servers: vec!["100.100.100.100".parse().unwrap()],
+                    interface: Some("Tailscale 2".into()),
+                },
+                SplitDns {
+                    domain: "tail1234.ts.net".into(),
+                    servers: vec!["100.100.100.100".parse().unwrap()],
+                    interface: Some("Tailscale 2".into()),
+                },
+            ],
+            global_nrpt_override: true,
+            exit_node_active: true,
+        })));
+        assert_eq!(report["scope"], "windows_tailscale");
+        assert_eq!(report["state"], "ok");
+        assert_eq!(report["active"], true);
+        assert_eq!(report["interface_alias"], "Tailscale 2");
+        assert_eq!(
+            report["route_exclusions"],
+            json!(["100.64.0.0/10", "fd7a:115c:a1e0::/48"])
+        );
+        assert_eq!(
+            report["split_dns_domains"],
+            json!(["ts.net", "tail1234.ts.net"])
+        );
+        assert_eq!(report["global_nrpt_override"], true);
+        assert_eq!(report["exit_node_active"], true);
+        assert_eq!(
+            report["conflicts"],
+            json!([
+                "tailscale_global_nrpt_override",
+                "tailscale_exit_node_active"
+            ])
+        );
+    }
+
+    #[test]
+    fn reports_inactive_and_unavailable_tailscale_cleanly() {
+        let inactive = windows_tailscale_report(Ok(None));
+        assert_eq!(inactive["scope"], "windows_tailscale");
+        assert_eq!(inactive["state"], "ok");
+        assert_eq!(inactive["active"], false);
+        assert!(inactive["interface_alias"].is_null());
+        assert_eq!(inactive["route_exclusions"], json!([]));
+        assert_eq!(inactive["split_dns_domains"], json!([]));
+        assert_eq!(inactive["global_nrpt_override"], false);
+        assert_eq!(inactive["exit_node_active"], false);
+        assert_eq!(inactive["conflicts"], json!([]));
+
+        let unavailable = windows_tailscale_report(Err("access denied".into()));
+        assert_eq!(
+            unavailable,
+            json!({
+                "scope": "windows_tailscale",
+                "state": "unavailable",
+                "reason": "tailscale_query_failed",
+            })
+        );
     }
 }

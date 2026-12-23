@@ -7,6 +7,24 @@ msgstr ""
 msgid "全局覆写"
 msgstr "Global override"
 
+msgid "模板"
+msgstr "Templates"
+
+msgid "排除网段"
+msgstr "Exclude CIDRs"
+
+msgid "规则集"
+msgstr "Rule set"
+
+msgid "DNS 分流"
+msgstr "DNS split"
+
+msgid "自建节点"
+msgstr "Custom node"
+
+msgid "TUN / 嗅探"
+msgstr "TUN / Sniffer"
+
 msgid "覆写"
 msgstr "Override"
 
@@ -348,6 +366,9 @@ msgstr "Text size"
 
 msgid "DNS 覆盖"
 msgstr "DNS override"
+
+msgid "DNS 解析模式"
+msgstr "DNS resolution mode"
 
 msgid "Fake-IP 排除项"
 msgstr "Fake-IP exclusions"
@@ -1759,6 +1780,24 @@ msgstr "Fake-IP filter preset"
 
 msgid "与内置默认项及下方自定义排除项叠加生效"
 msgstr "Stacked with built-in defaults and custom exclusions below"
+
+msgid "防污染分流 DNS"
+msgstr "Anti-pollution split DNS"
+
+msgid "国内走国内 DoH，海外经代理走加密 DoH，关闭 Fake-IP 时也可防污染"
+msgstr "Route CN domains to direct domestic DoH and overseas domains via proxy DoH, preventing pollution with Fake-IP off"
+
+msgid "排除国内域名"
+msgstr "Exclude CN domains"
+
+msgid "通过 geosite:cn 让国内站点与镜像 CDN 返回真实 IP"
+msgstr "Use geosite:cn to return real IPs for domestic sites and mirror CDNs"
+
+msgid "排除私有域名"
+msgstr "Exclude private domains"
+
+msgid "通过 geosite:private 让常见内网与路由器域名返回真实 IP"
+msgstr "Use geosite:private to return real IPs for common LAN and router domains"
 
 msgid "订阅策略组冲突"
 msgstr "Subscription group conflict"

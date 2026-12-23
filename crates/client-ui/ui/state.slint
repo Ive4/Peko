@@ -32,8 +32,8 @@ export enum Intent {
     claude-start, claude-cancel, claude-close-session, claude-protection, claude-confirm-protection,
     claude-filter, claude-page, claude-guide, claude-browser, claude-copy-script,
     claude-import, claude-export,
-    appearance, theme-choice, text-scale, accent-picker, accent-color, tray-speed, tray-speed-hide-icon, core-log-level, language, dns-override, fake-ip,
-    fake-ip-editor, fake-ip-input, fake-ip-add, fake-ip-remove, fake-ip-restore-defaults, fake-ip-filter-preset, ipv6, udp,
+    appearance, theme-choice, text-scale, hardware-acceleration, accent-picker, accent-color, tray-speed, tray-speed-hide-icon, core-log-level, language, dns-override, dns-mode, dns-anti-pollution, fake-ip,
+    fake-ip-editor, fake-ip-input, fake-ip-add, fake-ip-remove, fake-ip-restore-defaults, fake-ip-filter-preset, fake-ip-exclude-cn, fake-ip-exclude-private, ipv6, udp,
     auto-switch-policy, group-auto-switch-policy,
     autostart, mixed-port, save-ports, window-width, window-height,
     reset-window, interval-input, save-interval, subscription-interval-input, save-subscription-interval, subscription-group-conflict, subscription-conflict-resolve, update-geo, geo-source,
@@ -430,6 +430,7 @@ export global UiData {
     in-out property <bool> hide-seasonal-greeting;
     in-out property <string> language: "system";
     in-out property <int> text-scale: 100;
+    in-out property <bool> hardware-acceleration;
     in-out property <bool> dark;
     in-out property <bool> autostart;
     in-out property <bool> tray-speed;
@@ -441,6 +442,10 @@ export global UiData {
     in-out property <string> core-log-level-hint;
     in-out property <bool> update-prereleases;
     in-out property <bool> dns-override;
+    in-out property <string> dns-mode;
+    in-out property <[string]> dns-mode-options;
+    in-out property <string> dns-mode-hint;
+    in-out property <bool> dns-anti-pollution;
     in-out property <bool> fake-ip;
     in-out property <bool> fake-ip-editor;
     in-out property <string> fake-ip-input;
@@ -449,6 +454,8 @@ export global UiData {
     in-out property <int> fake-ip-removed-defaults;
     in-out property <[string]> fake-ip-filter-preset-options;
     in-out property <string> fake-ip-filter-preset;
+    in-out property <bool> fake-ip-exclude-cn;
+    in-out property <bool> fake-ip-exclude-private;
     in-out property <bool> ipv6;
     in-out property <bool> udp;
     in-out property <[string]> auto-switch-policy-options;

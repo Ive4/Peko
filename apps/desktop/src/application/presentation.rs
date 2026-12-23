@@ -909,6 +909,11 @@ impl App {
             set_text_scale,
             i32::from(self.settings.text_scale)
         );
+        set!(
+            get_hardware_acceleration,
+            set_hardware_acceleration,
+            self.settings.hardware_acceleration
+        );
         set!(get_autostart, set_autostart, self.autostart);
         set!(get_tray_speed, set_tray_speed, self.settings.tray_speed);
         set!(get_tray_speed_supported, set_tray_speed_supported, true);
@@ -953,6 +958,29 @@ impl App {
             get_dns_override,
             set_dns_override,
             self.settings.dns_override
+        );
+        let dns_mode = self.settings.effective_dns_mode();
+        set!(
+            get_dns_mode_options,
+            set_dns_mode_options,
+            strings(
+                data.get_dns_mode_options(),
+                peko_client_core::config::DnsResolutionMode::ALL
+                    .iter()
+                    .map(|mode| mode.label(language).to_owned())
+                    .collect::<Vec<_>>()
+            )
+        );
+        text!(get_dns_mode, set_dns_mode, dns_mode.label(language));
+        text!(
+            get_dns_mode_hint,
+            set_dns_mode_hint,
+            dns_mode.description(language)
+        );
+        set!(
+            get_dns_anti_pollution,
+            set_dns_anti_pollution,
+            self.settings.dns_anti_pollution_enabled()
         );
         set!(get_fake_ip, set_fake_ip, self.settings.fake_ip_enabled());
         set!(get_fake_ip_editor, set_fake_ip_editor, self.fake_ip_editor);
@@ -1000,6 +1028,16 @@ impl App {
             get_fake_ip_filter_preset,
             set_fake_ip_filter_preset,
             self.settings.fake_ip_filter_preset.label(language)
+        );
+        set!(
+            get_fake_ip_exclude_cn,
+            set_fake_ip_exclude_cn,
+            self.settings.fake_ip_exclude_cn
+        );
+        set!(
+            get_fake_ip_exclude_private,
+            set_fake_ip_exclude_private,
+            self.settings.fake_ip_exclude_private
         );
         set!(get_ipv6, set_ipv6, self.settings.ipv6);
         set!(get_udp, set_udp, self.settings.udp);

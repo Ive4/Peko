@@ -690,7 +690,12 @@ impl Session {
         }
         if self.running {
             self.native
-                .request(json!({"op":"reload","config":raw,"ipv6":effective_ipv6(&self.settings)}))
+                .request(json!({
+                    "op": "reload",
+                    "config": raw,
+                    "ipv6": effective_ipv6(&self.settings),
+                    "allow_route_change": true
+                }))
                 .context("reload")?;
         }
         self.route = route;
@@ -844,6 +849,7 @@ impl Session {
             .running
             .then(|| core::config::read_runtime_config(&path))
             .transpose()?;
+        let protection_changed = self.settings.claude_protection != settings.claude_protection;
         let restore_runtime = |raw: &str, generation| {
             let profile = self
                 .settings
@@ -858,9 +864,12 @@ impl Session {
             if preview.is_some() {
                 self.reload_backup(raw, &self.settings, generation)?;
             } else {
-                self.native.request(
-                    json!({"op":"reload","config":raw,"ipv6":effective_ipv6(&self.settings)}),
-                )?;
+                self.native.request(json!({
+                    "op": "reload",
+                    "config": raw,
+                    "ipv6": effective_ipv6(&self.settings),
+                    "allow_route_change": protection_changed
+                }))?;
             }
             Ok::<_, anyhow::Error>(())
         };
@@ -870,7 +879,6 @@ impl Session {
         )?;
         tx.stage(&path, raw.as_bytes())?;
         tx.prepare()?;
-        let protection_changed = self.settings.claude_protection != settings.claude_protection;
         if protection_changed
             && self.settings.claude_protection.is_some()
             && let Err(error) = self.native.request(json!({"op":"protection-pause"}))
@@ -884,7 +892,12 @@ impl Session {
                 self.reload_backup(&raw, &settings, generation)
             } else {
                 self.native
-                    .request(json!({"op":"reload","config":raw,"ipv6":effective_ipv6(&settings)}))
+                    .request(json!({
+                        "op": "reload",
+                        "config": raw,
+                        "ipv6": effective_ipv6(&settings),
+                        "allow_route_change": protection_changed
+                    }))
                     .map(|_| None)
             };
             match reload {
@@ -943,6 +956,19 @@ impl Session {
         }
         Ok(())
     }
+    pub fn set_dns_mode(&mut self, mode: core::config::DnsResolutionMode) -> Result<()> {
+        ensure!(
+            self.settings.claude_protection.is_none(),
+            "请先关闭 Claude 保护，再修改 DNS 解析模式"
+        );
+        ensure!(
+            self.settings.dns_override,
+            "请先开启 DNS 覆盖，再切换 DNS 解析模式"
+        );
+        let mut next = self.settings.clone();
+        next.set_dns_mode(mode);
+        self.commit_settings(next)
+    }
     pub fn set_fake_ip(&mut self, enabled: bool) -> Result<()> {
         ensure!(
             self.settings.claude_protection.is_none(),
@@ -951,6 +977,36 @@ impl Session {
         ensure!(!enabled || self.settings.dns_override, "请先开启 DNS 覆盖");
         let mut next = self.settings.clone();
         next.fake_ip = enabled;
+        self.commit_settings(next)
+    }
+    pub fn set_dns_anti_pollution(&mut self, enabled: bool) -> Result<()> {
+        ensure!(
+            self.settings.claude_protection.is_none(),
+            "请先关闭 Claude 保护，再修改防污染分流 DNS"
+        );
+        ensure!(!enabled || self.settings.dns_override, "请先开启 DNS 覆盖");
+        let mut next = self.settings.clone();
+        next.dns_anti_pollution = enabled;
+        self.commit_settings(next)
+    }
+    pub fn set_fake_ip_exclude_cn(&mut self, enabled: bool) -> Result<()> {
+        ensure!(
+            self.settings.claude_protection.is_none(),
+            "请先关闭 Claude 保护，再编辑排除项"
+        );
+        ensure!(!enabled || self.settings.dns_override, "请先开启 DNS 覆盖");
+        let mut next = self.settings.clone();
+        next.fake_ip_exclude_cn = enabled;
+        self.commit_settings(next)
+    }
+    pub fn set_fake_ip_exclude_private(&mut self, enabled: bool) -> Result<()> {
+        ensure!(
+            self.settings.claude_protection.is_none(),
+            "请先关闭 Claude 保护，再编辑排除项"
+        );
+        ensure!(!enabled || self.settings.dns_override, "请先开启 DNS 覆盖");
+        let mut next = self.settings.clone();
+        next.fake_ip_exclude_private = enabled;
         self.commit_settings(next)
     }
     pub fn edit_fake_ip_exclusions(&mut self, input: &str, action: &str) -> Result<()> {
@@ -4027,7 +4083,21 @@ mod tests {
             value["dns"]["enhanced-mode"].as_str().unwrap().to_owned()
         };
         session.initialize().unwrap();
+        assert_eq!(mode(&session), "redir-host");
+        assert_eq!(
+            session.settings.effective_dns_mode(),
+            core::config::DnsResolutionMode::SmartRealIp
+        );
+        session
+            .set_dns_mode(core::config::DnsResolutionMode::HybridFakeIp)
+            .unwrap();
         assert_eq!(mode(&session), "fake-ip");
+        assert!(session.settings.fake_ip_exclude_cn && session.settings.fake_ip_exclude_private);
+        session
+            .set_dns_mode(core::config::DnsResolutionMode::GlobalFakeIp)
+            .unwrap();
+        assert_eq!(mode(&session), "fake-ip");
+        assert!(!session.settings.fake_ip_exclude_cn && !session.settings.fake_ip_exclude_private);
         let mut next = session.settings.clone();
         next.dns_override = false;
         session.commit_settings(next).unwrap();
@@ -4047,6 +4117,89 @@ mod tests {
         reopened.set_fake_ip(false).unwrap();
         assert_eq!(mode(&reopened), "redir-host");
         assert!(!reopened.store.load_settings().unwrap().fake_ip);
+    }
+    #[test]
+    fn mobile_dns_mode_defaults_to_smart_real_ip_and_switches_modes() {
+        use self::core::config::DnsResolutionMode;
+        let root = tempfile::tempdir().unwrap();
+        let mut session = Session::open(root.path().into(), Arc::new(Fake)).unwrap();
+        let enhanced_mode = |session: &Session| {
+            let value: yaml_serde::Value =
+                yaml_serde::from_str(&session.runtime(&session.settings).unwrap()).unwrap();
+            value["dns"]["enhanced-mode"].as_str().unwrap().to_owned()
+        };
+        session.initialize().unwrap();
+        assert!(session.settings.dns_override);
+        assert_eq!(session.settings.dns_mode, DnsResolutionMode::SmartRealIp);
+        assert_eq!(
+            session.settings.effective_dns_mode(),
+            DnsResolutionMode::SmartRealIp
+        );
+        assert!(!session.settings.fake_ip);
+        assert!(session.settings.dns_anti_pollution);
+        assert_eq!(enhanced_mode(&session), "redir-host");
+
+        session
+            .set_dns_mode(DnsResolutionMode::HybridFakeIp)
+            .unwrap();
+        assert_eq!(session.settings.dns_mode, DnsResolutionMode::HybridFakeIp);
+        assert!(session.settings.fake_ip);
+        assert!(session.settings.fake_ip_exclude_cn);
+        assert!(session.settings.fake_ip_exclude_private);
+        assert!(!session.settings.dns_anti_pollution);
+        let runtime_yaml = session.runtime(&session.settings).unwrap();
+        assert_eq!(enhanced_mode(&session), "fake-ip");
+        assert!(runtime_yaml.contains("geosite:cn"));
+        assert!(runtime_yaml.contains("geosite:private"));
+
+        drop(session);
+        let mut reopened = Session::open(root.path().into(), Arc::new(Fake)).unwrap();
+        assert_eq!(reopened.settings.dns_mode, DnsResolutionMode::HybridFakeIp);
+        assert!(reopened.settings.fake_ip_exclude_cn && reopened.settings.fake_ip_exclude_private);
+
+        reopened
+            .set_dns_mode(DnsResolutionMode::GlobalFakeIp)
+            .unwrap();
+        assert_eq!(reopened.settings.dns_mode, DnsResolutionMode::GlobalFakeIp);
+        assert!(reopened.settings.fake_ip);
+        assert!(
+            !reopened.settings.fake_ip_exclude_cn && !reopened.settings.fake_ip_exclude_private
+        );
+        assert!(!reopened.settings.dns_anti_pollution);
+        assert_eq!(enhanced_mode(&reopened), "fake-ip");
+
+        reopened
+            .set_dns_mode(DnsResolutionMode::SmartRealIp)
+            .unwrap();
+        assert_eq!(reopened.settings.dns_mode, DnsResolutionMode::SmartRealIp);
+        assert!(!reopened.settings.fake_ip);
+        assert!(reopened.settings.dns_anti_pollution);
+        assert_eq!(enhanced_mode(&reopened), "redir-host");
+
+        let mut next = reopened.settings.clone();
+        next.dns_override = false;
+        reopened.commit_settings(next).unwrap();
+        let error = reopened
+            .set_dns_mode(DnsResolutionMode::GlobalFakeIp)
+            .unwrap_err();
+        assert!(error.to_string().contains("请先开启 DNS 覆盖"));
+
+        let mut next = reopened.settings.clone();
+        next.dns_override = true;
+        next.claude_protection = Some(Arc::new(core::claude_check::protection::Protection::new(
+            reopened.profile().id.clone(),
+            "node".into(),
+            core::claude_check::protection::Previous {
+                mode: "rule".into(),
+                proxy_mode: core::model::ProxyMode::Tun,
+                selectors: Default::default(),
+            },
+        )));
+        reopened.settings = next;
+        let error = reopened
+            .set_dns_mode(DnsResolutionMode::GlobalFakeIp)
+            .unwrap_err();
+        assert!(error.to_string().contains("请先关闭 Claude 保护"));
     }
     #[test]
     fn mobile_fake_ip_sources_and_restoration_survive_reopen() {
@@ -4096,6 +4249,49 @@ mod tests {
                 .fake_ip_disabled_defaults
                 .is_empty()
         );
+    }
+    #[test]
+    fn mobile_dns_quick_toggles_respect_guards_and_survive_reopen() {
+        let root = tempfile::tempdir().unwrap();
+        let mut session = Session::open(root.path().into(), Arc::new(Fake)).unwrap();
+        session.initialize().unwrap();
+        session.set_fake_ip(true).unwrap();
+        session.set_fake_ip_exclude_cn(true).unwrap();
+        session.set_fake_ip_exclude_private(true).unwrap();
+        session.set_dns_anti_pollution(true).unwrap();
+        let runtime_yaml = session.runtime(&session.settings).unwrap();
+        assert!(runtime_yaml.contains("geosite:cn"));
+        assert!(runtime_yaml.contains("geosite:private"));
+
+        drop(session);
+        let mut reopened = Session::open(root.path().into(), Arc::new(Fake)).unwrap();
+        assert!(reopened.settings.dns_anti_pollution_enabled());
+        assert!(reopened.settings.fake_ip_exclude_cn);
+        assert!(reopened.settings.fake_ip_exclude_private);
+
+        let mut next = reopened.settings.clone();
+        next.dns_override = false;
+        reopened.commit_settings(next).unwrap();
+        assert!(!reopened.settings.dns_anti_pollution);
+        assert!(reopened.set_dns_anti_pollution(true).is_err());
+        assert!(reopened.set_fake_ip_exclude_cn(true).is_err());
+        assert!(reopened.set_fake_ip_exclude_private(true).is_err());
+
+        let mut next = reopened.settings.clone();
+        next.dns_override = true;
+        next.claude_protection = Some(Arc::new(core::claude_check::protection::Protection::new(
+            reopened.profile().id.clone(),
+            "node".into(),
+            core::claude_check::protection::Previous {
+                mode: "rule".into(),
+                proxy_mode: core::model::ProxyMode::Tun,
+                selectors: Default::default(),
+            },
+        )));
+        reopened.settings = next;
+        assert!(reopened.set_dns_anti_pollution(false).is_err());
+        assert!(reopened.set_fake_ip_exclude_cn(false).is_err());
+        assert!(reopened.set_fake_ip_exclude_private(false).is_err());
     }
     #[tokio::test]
     async fn builtin_rule_identity_uses_the_index_and_still_allows_custom_rules() {
@@ -4740,6 +4936,7 @@ mod tests {
         bad.fake_ip_filter_preset = core::config::FakeIpFilterPreset::DustinWin;
         assert!(session.commit_settings(bad).is_err());
 
+        session.set_fake_ip(true).unwrap();
         session
             .set_fake_ip_filter_preset(core::config::FakeIpFilterPreset::DustinWinLite)
             .unwrap();

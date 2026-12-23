@@ -10,6 +10,9 @@ const KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settin
 pub fn launch_after_install() -> Result<()> {
     let executable = std::env::current_exe()?;
     anyhow::ensure!(installed_executable(&executable)?, "请从已安装的客户端启动");
+    if is_elevated() && super::windows_process::spawn_via_desktop_shell(&executable).is_ok() {
+        return Ok(());
+    }
     super::windows_process::spawn_desktop(&executable, &[], None)?;
     Ok(())
 }
@@ -599,6 +602,7 @@ pub fn description() -> &'static str {
 }
 
 mod proxy_pac;
+pub(crate) mod tailscale;
 pub(super) use proxy_pac::{desired_pac, disable_pac_patch, has_enabled_pac_url, read_pac};
 
 pub fn read() -> Result<ProxyState> {

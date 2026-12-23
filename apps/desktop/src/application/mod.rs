@@ -327,6 +327,7 @@ enum Message {
     SystemTheme(desktop_runtime::theme::Mode),
     Appearance(ThemeMode),
     TextScale(u16),
+    HardwareAcceleration(bool),
     TraySpeed(bool),
     TraySpeedHideIcon(bool),
     Confirm,
@@ -1183,7 +1184,11 @@ impl App {
             | Action::RestoreBackup { .. } => true,
             Action::SaveRules(id, _, _) | Action::DeleteProfile(id) => active == Some(id.as_str()),
             Action::DnsOverride(_)
+            | Action::DnsMode(_)
+            | Action::DnsAntiPollution(_)
             | Action::FakeIp(_)
+            | Action::FakeIpExcludeCn(_)
+            | Action::FakeIpExcludePrivate(_)
             | Action::FakeIpAdd(_)
             | Action::FakeIpRemove(_)
             | Action::FakeIpRestoreDefaults
@@ -1427,6 +1432,12 @@ impl App {
         )
     }
 
+    pub(super) fn hardware_acceleration_pending(&self) -> bool {
+        self.queued_actions
+            .iter()
+            .any(|action| matches!(action, Action::HardwareAcceleration(_)))
+    }
+
     fn dispatch(&mut self, mut action: Action) -> Task<Message> {
         if matches!(action, Action::Refresh)
             && self.visible
@@ -1478,7 +1489,10 @@ impl App {
             self.updates.pause_for_protection();
         }
         if (self.updates.install_pending || self.updates.installing.is_some())
-            && !matches!(action, Action::Refresh)
+            && !matches!(
+                action,
+                Action::Refresh | Action::DisableHardwareAccelerationFallback
+            )
         {
             return Task::none();
         }
@@ -1491,10 +1505,17 @@ impl App {
                         | (Action::ThemeChoice(_), Action::ThemeChoice(_))
                         | (Action::Accent(_), Action::Accent(_))
                         | (Action::TextScale(_), Action::TextScale(_))
+                        | (
+                            Action::HardwareAcceleration(_)
+                                | Action::DisableHardwareAccelerationFallback,
+                            Action::HardwareAcceleration(_)
+                                | Action::DisableHardwareAccelerationFallback
+                        )
                 )
             });
+            let force_queue = matches!(action, Action::DisableHardwareAccelerationFallback);
             if (self.engine.is_some() || self.busy)
-                && self.queued_actions.len() < 16
+                && (self.queued_actions.len() < 16 || force_queue)
                 && action.preview_appearance(&mut self.settings)
             {
                 for queued in &self.queued_actions {
@@ -1509,8 +1530,15 @@ impl App {
         if self.busy || self.exiting {
             if matches!(action, Action::Refresh) {
                 self.pending_refresh = true;
-            } else if !self.exiting && self.queued_actions.len() < 16 {
-                self.queued_actions.push_back(action);
+            } else if !self.exiting {
+                if matches!(action, Action::DisableHardwareAccelerationFallback)
+                    && self.queued_actions.len() >= 16
+                {
+                    let _ = self.queued_actions.pop_back();
+                }
+                if self.queued_actions.len() < 16 {
+                    self.queued_actions.push_back(action);
+                }
             }
             return Task::none();
         }
@@ -1523,7 +1551,11 @@ impl App {
                 | Action::Stop
                 | Action::SavePorts(..)
                 | Action::DnsOverride(_)
+                | Action::DnsMode(_)
+                | Action::DnsAntiPollution(_)
                 | Action::FakeIp(_)
+                | Action::FakeIpExcludeCn(_)
+                | Action::FakeIpExcludePrivate(_)
                 | Action::FakeIpAdd(_)
                 | Action::FakeIpRemove(_)
                 | Action::FakeIpRestoreDefaults
@@ -1568,7 +1600,9 @@ impl App {
             Action::FakeIpAdd(_)
             | Action::FakeIpRemove(_)
             | Action::FakeIpRestoreDefaults
-            | Action::FakeIpFilterPreset(_) => "fake-ip".into(),
+            | Action::FakeIpFilterPreset(_)
+            | Action::FakeIpExcludeCn(_)
+            | Action::FakeIpExcludePrivate(_) => "fake-ip".into(),
             Action::RuleLibrary(command) => match command.as_ref() {
                 peko::control::Command::RuleSetList => "rule-set-list".into(),
                 peko::control::Command::RuleSetRefreshAll => "rule-set-refresh-all".into(),
@@ -1818,6 +1852,7 @@ impl App {
             | Message::SystemTheme(_)
             | Message::Appearance(_)
             | Message::TextScale(_)
+            | Message::HardwareAcceleration(_)
             | Message::TraySpeed(_)
             | Message::TraySpeedHideIcon(_)
             | Message::Confirm
@@ -2055,6 +2090,9 @@ impl App {
                                 self.updates.reset_channel();
                             }
                             self.settings = engine.settings.clone();
+                            for queued in &self.queued_actions {
+                                queued.preview_appearance(&mut self.settings);
+                            }
                             self.application_rules.loopback_ingress_supported =
                                 engine.loopback_ingress_supported();
                             self.application_rules.override_prepend_rules_count =

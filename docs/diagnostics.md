@@ -89,7 +89,9 @@ macOS 的 `data.local_evidence.network_helper_log` 读取 `/Library/PrivilegedHe
 
 ## 桌面 TUN 启动与覆盖
 
-桌面导出和 `peko-cli diagnose`／`--offline` 共用 `data.tun_configuration`，只提取生成运行配置的地址族及路由/DNS 覆盖字段，最多读取 4 MiB，不读取链接或特殊文件，不输出订阅节点、密码、控制密钥或上游 DNS 正文。`source=generated_runtime_config` 明确它是文件快照；`ipv6_enabled` 不证明实际存在 IPv6 TUN。启动校验结合控制接口实际配置、上联 IPv6 地址条件和路由，`tun.inet6-address` 为空不能独自证明本机没有 IPv6。缺少、不可读、过大与无效文件分开记录。
+桌面导出和 `peko-cli diagnose`／`--offline` 共用 `data.tun_configuration`，只提取生成运行配置的地址族及路由/DNS 覆盖字段，最多读取 4 MiB，不读取链接或特殊文件，不输出订阅节点、密码、控制密钥或上游 DNS 正文。`source=generated_runtime_config` 明确它是文件快照；`ipv6_enabled` 不证明实际存在 IPv6 TUN。其中 `outbound_interface` 与 `endpoint_independent_nat` 分别映射生成配置中的 `tun.outbound-interface` 与 `tun.endpoint-independent-nat`。启动校验结合控制接口实际配置、上联 IPv6 地址条件和路由，`tun.inet6-address` 为空不能独自证明本机没有 IPv6。缺少、不可读、过大与无效文件分开记录。
+
+在 Windows 上，`host_routes` 的 `observe_scope()` 会附加 `windows_tailscale` 共存观察结果。读取成功（含未启用）时返回 `{"scope": "windows_tailscale", "state": "ok", "active": bool, "interface_alias": string|null, "route_exclusions": [...], "split_dns_domains": [...], "global_nrpt_override": bool, "exit_node_active": bool, "conflicts": [...]}`；未启用时 `active` 为 `false`、`interface_alias` 为 `null`、数组为空、布尔值为 `false`。存在全局 NRPT `.` 规则或 Exit Node 时，`conflicts` 依次包含 `"tailscale_global_nrpt_override"` 与 `"tailscale_exit_node_active"`。读取失败时返回 `{"scope": "windows_tailscale", "state": "unavailable", "reason": "tailscale_query_failed"}`。以上 JSON 结构已在 macOS ARM64 完成单元测试，Windows 实机采集仍待验收。
 
 | 内部标记 | 保存位置 | 含义与处理 |
 | --- | --- | --- |
@@ -231,4 +233,4 @@ Android 文档选择、导出和导入失败另外在应用日志中记录 `DOCU
 
 ## 后台任务、跨退出与日志流诊断
 
-共享诊断记录（`crates/client-core/src/runtime/diagnostics.rs`）保存当前进程或后台最近的任务结果（测速、更新检查、订阅、Geo）、意外退出记录（`core-exit.json`，保留最近一次退出摘要与最多 8 条错误尾行）以及日志流计数（`opened`、`last_received_at`、`truncated_count`、`dropped_count`、`evicted_count`、`stopped`）。后台已停止时，`peko-cli diagnose` 仍可通过控制连接只读读取 `Logs` 与 `RuntimeDiagnostics`；桌面报告同时保留 `controller_timeouts`、`measurements` 与 `backend_diagnostics`。Android 另采集 `incident_notifications` 投递统计与最多 12 条 VPN 失败记录（`vpn.failures`）。
+共享诊断记录（`crates/client-core/src/runtime/diagnostics.rs`）保存当前进程或后台最近的任务结果（测速、更新检查、订阅、Geo）、采样时活动任务明细（`active_tasks`，含编号、触发方式、开始时间和当前阶段）、内核 PID 与最近 48 条有界生命周期事件（`core_pid` / `core_lifecycle`，含启动、停止请求、配置重载请求及结果、触发来源与数字状态）、意外退出记录（`core-exit.json`，保留最近一次退出摘要、退出前日志固定分类 `recent_log_events` 如 `core_shutdown` / `mihomo_shutdown` / `panic` / `segfault` / `out_of_memory` / `fatal` / `error`，以及最多 8 条错误类别尾行）以及日志流计数（`opened`、`last_received_at`、`truncated_count`、`dropped_count`、`evicted_count`、`stopped`）。后台已停止时，`peko-cli diagnose` 仍可通过控制连接只读读取 `Logs` 与 `RuntimeDiagnostics`；桌面报告同时保留 `controller_timeouts`、`measurements` 与 `backend_diagnostics`。Android 另采集 `incident_notifications` 投递统计与最多 12 条 VPN 失败记录（`vpn.failures`）。

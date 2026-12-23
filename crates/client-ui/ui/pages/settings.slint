@@ -481,8 +481,30 @@ export component SettingsPage inherits PageSurface {
                                     Toggle { checked: UiData.dns-override; enabled: root.dns-locked; toggled(value) => { UiActions.dispatch(Intent.dns-override, value ? "true" : "false", ""); } }
                                 }
                                 Divider { }
-                                FormRow { title: "Fake-IP";
-                                    Toggle { checked: UiData.fake-ip; enabled: UiData.dns-override && root.dns-locked; toggled(value) => { UiActions.dispatch(Intent.fake-ip, value ? "true" : "false", ""); } }
+                                FormRow {
+                                    title: @tr("DNS 解析模式");
+                                    hint: UiData.dns-mode-hint;
+                                    stack: root.compact-rows;
+                                    Select {
+                                        geometry-key: "settings-dns-mode";
+                                        width: min(240px * Theme.text-scale, root.max-select-width);
+                                        horizontal-stretch: 0;
+                                        options: UiData.dns-mode-options;
+                                        value: UiData.dns-mode;
+                                        enabled: UiData.dns-override && root.dns-locked;
+                                        selected(index, value) => { UiActions.dispatch(Intent.dns-mode, value, ""); }
+                                    }
+                                }
+                                Divider { }
+                                FormRow {
+                                    title: @tr("防污染分流 DNS");
+                                    hint: @tr("国内域名直连国内 DoH，海外域名经代理走加密 DoH，关闭 Fake-IP 时也可防 DNS 污染");
+                                    Toggle {
+                                        geometry-key: "settings-dns-anti-pollution";
+                                        checked: UiData.dns-anti-pollution;
+                                        enabled: UiData.dns-override && root.dns-locked;
+                                        toggled(value) => { UiActions.dispatch(Intent.dns-anti-pollution, value ? "true" : "false", ""); }
+                                    }
                                 }
                                 Divider { }
                                 FormRow { title: @tr("Fake-IP 排除项");
@@ -677,6 +699,16 @@ export component SettingsPage inherits PageSurface {
                             Divider { }
                             FormRow { title: @tr("字号");
                                 Select { geometry-key: "text-scale"; width: 100px * Theme.text-scale; horizontal-stretch: 0; value: "" + UiData.text-scale + "%"; options: ["80%", "90%", "100%", "110%", "125%", "150%"]; enabled: !UiData.exiting; selected(index, value) => { UiActions.dispatch(Intent.text-scale, value, ""); } }
+                            }
+                            Divider { }
+                            FormRow {
+                                title: @tr("硬件加速");
+                                hint: @tr("使用 GPU 渲染以提升高刷屏滚动流畅度，驱动不兼容时自动回退软件渲染");
+                                Toggle {
+                                    checked: UiData.hardware-acceleration;
+                                    enabled: !UiData.exiting;
+                                    toggled(value) => { UiActions.dispatch(Intent.hardware-acceleration, value ? "true" : "false", ""); }
+                                }
                             }
                             Divider { }
                             FormRow { title: @tr("窗口大小");

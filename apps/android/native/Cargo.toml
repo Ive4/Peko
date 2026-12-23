@@ -42,12 +42,23 @@ jni = "0.22"
 log = "0.4"
 android_logger = "0.15"
 rustix = { version = "1.1", features = ["time"] }
-flclash-core = { git = "https://github.com/Ive4/meow-rs.git", rev = "d99da7a84e3ad91196c09a53c44b4aaf531ff2fa" }
-meow-api = { git = "https://github.com/Ive4/meow-rs.git", rev = "d99da7a84e3ad91196c09a53c44b4aaf531ff2fa" }
-meow-common = { git = "https://github.com/Ive4/meow-rs.git", rev = "d99da7a84e3ad91196c09a53c44b4aaf531ff2fa" }
-meow-config = { git = "https://github.com/Ive4/meow-rs.git", rev = "d99da7a84e3ad91196c09a53c44b4aaf531ff2fa", default-features = false }
-meow-proxy = { git = "https://github.com/Ive4/meow-rs.git", rev = "d99da7a84e3ad91196c09a53c44b4aaf531ff2fa" }
-meow-rules = { git = "https://github.com/Ive4/meow-rs.git", rev = "d99da7a84e3ad91196c09a53c44b4aaf531ff2fa", default-features = false }
+axum = "0.8"
+dashmap = "6"
+libc = "0.2"
+meow-api = { git = "https://github.com/Ive4/meow-rs.git", rev = "f3abb7a3a3fb030fca86111325c476ea063825b2" }
+meow-common = { git = "https://github.com/Ive4/meow-rs.git", rev = "f3abb7a3a3fb030fca86111325c476ea063825b2" }
+meow-config = { git = "https://github.com/Ive4/meow-rs.git", rev = "f3abb7a3a3fb030fca86111325c476ea063825b2", features = ["anytls", "trusttunnel", "wireguard"] }
+meow-dns = { git = "https://github.com/Ive4/meow-rs.git", rev = "f3abb7a3a3fb030fca86111325c476ea063825b2", features = ["encrypted"] }
+meow-listener = { git = "https://github.com/Ive4/meow-rs.git", rev = "f3abb7a3a3fb030fca86111325c476ea063825b2", features = ["listener-tproxy", "listener-shadowsocks"] }
+meow-lwip = { git = "https://github.com/Ive4/meow-rs.git", rev = "f3abb7a3a3fb030fca86111325c476ea063825b2" }
+meow-proxy = { git = "https://github.com/Ive4/meow-rs.git", rev = "f3abb7a3a3fb030fca86111325c476ea063825b2" }
+meow-rules = { git = "https://github.com/Ive4/meow-rs.git", rev = "f3abb7a3a3fb030fca86111325c476ea063825b2" }
+meow-tunnel = { git = "https://github.com/Ive4/meow-rs.git", rev = "f3abb7a3a3fb030fca86111325c476ea063825b2" }
+parking_lot = "0.12"
+serde-saphyr = "=2.0.0"
+subtle = "2"
+tokio-util = { version = "0.7", features = ["rt"] }
+tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
 tracing-subscriber = "0.3"
 

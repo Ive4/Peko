@@ -64,6 +64,7 @@ impl Renderer {
                 height: 700.,
             },
             visible: true,
+            hardware_acceleration: false,
             view: Some(view),
             frame: wire::Frame::default(),
             view_ready,
@@ -211,6 +212,7 @@ fn renderer_rejects_the_old_protocol_before_initializing_a_window() {
             height: 700.,
         },
         visible: false,
+        hardware_acceleration: false,
         view: None,
         frame: wire::Frame::default(),
         view_ready: false,
@@ -468,6 +470,7 @@ fn frameless_window_suppresses_native_caption_paint_across_transitions() {
             height: 700.,
         },
         visible: true,
+        hardware_acceleration: false,
         view: Some(ViewState {
             position: Some((60, 60)),
             ..Default::default()

@@ -1,5 +1,6 @@
 import { MobileTypography } from "typography.slint";
 import { Theme, AccentPalette } from "../../theme/palette.slint";
+import { CircleSwatch } from "../../components/controls.slint";
 import { ThemeChoices } from "../../components/theme-manager.slint";
 import { MobileData, MobileView, MobileActions, MobileIntent } from "state.slint";
 import { MText, MSmall, MParagraph, MHeading, MCard, MButton, MRow, MDivider, MSwitch, MField, MSelect } from "controls.slint";
@@ -26,8 +27,8 @@ component AppearanceAccentButton inherits MButton {
     text: ""; quiet: true; selected: Theme.accent-index == root.index;
     geometry-key: "appearance-accent:" + root.index;
     accessible-role: button; accessible-label: AccentPalette.accent-names[root.index];
-    Rectangle { x: (parent.width - 20px) / 2; y: (parent.height - 20px) / 2; width: 20px; height: 20px; border-radius: 10px;
-        background: Theme.dark ? AccentPalette.dark-colors[root.index] : AccentPalette.accent-colors[root.index];
+    CircleSwatch { x: (parent.width - 20px) / 2; y: (parent.height - 20px) / 2; width: 20px; height: 20px;
+        swatch: Theme.dark ? AccentPalette.dark-colors[root.index] : AccentPalette.accent-colors[root.index];
     }
     clicked => { Theme.accent-index = root.index; MobileActions.request(MobileIntent.accent, "" + root.index, ""); }
 }
@@ -92,8 +93,23 @@ export component NetworkToggles inherits VerticalLayout {
         toggled(value) => { MobileActions.request(MobileIntent.dns-override, value ? "true" : "false", ""); }
     }
     MDivider { }
-    MSwitch { title: "Fake-IP"; checked: MobileData.fake-ip || MobileData.protected; enabled: MobileData.dns-override && !MobileData.protected && !MobileData.protection-pending;
-        toggled(value) => { MobileActions.request(MobileIntent.fake-ip, value ? "true" : "false", ""); }
+    MText { text: @tr("DNS 解析模式"); }
+    MSmall { text: MobileData.dns-mode-hint; wrap: word-wrap; }
+    MSelect {
+        geometry-key: "dns-mode";
+        keyed-options: MobileData.dns-mode-options;
+        value: MobileData.dns-mode;
+        value-label: MobileData.dns-mode-label;
+        enabled: MobileData.dns-override && !MobileData.protected && !MobileData.protection-pending;
+        selected(index, value) => { MobileActions.request(MobileIntent.dns-mode, value, ""); }
+    }
+    MDivider { }
+    MSwitch {
+        title: @tr("防污染分流 DNS");
+        subtitle: @tr("国内走国内 DoH，海外经代理走加密 DoH，关闭 Fake-IP 时也可防污染");
+        checked: MobileData.dns-anti-pollution;
+        enabled: MobileData.dns-override && !MobileData.protected && !MobileData.protection-pending;
+        toggled(value) => { MobileActions.request(MobileIntent.dns-anti-pollution, value ? "true" : "false", ""); }
     }
     if root.show-fake-ip-exclusions: MDivider { }
     if root.show-fake-ip-exclusions: MRow { title: @tr("Fake-IP 排除项"); value: @tr("{} 项", MobileData.fake-ip-exclusions.length); clicked => { MobileView.detail = 14; } }

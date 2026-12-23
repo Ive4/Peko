@@ -365,6 +365,49 @@ struct HeaderRoot {
     manual_path: Option<(Instant, Vec<String>)>,
 }
 
+#[cfg(windows)]
+const CAPABILITY_TUN_GLOBAL_ROUTE_EXCLUDE: &str = "tun-global-route-exclude";
+#[cfg(windows)]
+const CAPABILITY_TUN_ENDPOINT_INDEPENDENT_NAT: &str = "tun-endpoint-independent-nat";
+
+#[cfg(windows)]
+#[derive(Default, PartialEq, Eq)]
+struct WindowsTailscaleNotices {
+    global_nrpt_override: bool,
+    exit_node_active: bool,
+    missing_route_exclude_cap: bool,
+}
+
+#[cfg(windows)]
+#[derive(Default)]
+struct WindowsTailscaleState {
+    snapshot: Option<peko_client_core::config::TailscaleCoexistence>,
+    tun_global_route_exclude_supported: bool,
+    tun_endpoint_independent_nat_supported: bool,
+    last_notices: WindowsTailscaleNotices,
+}
+
+#[cfg(any(windows, test))]
+fn check_windows_protection_tailscale_conflict(
+    snapshot: Option<&peko_client_core::config::TailscaleCoexistence>,
+) -> Result<()> {
+    let Some(tailscale) = snapshot else {
+        return Ok(());
+    };
+    ensure!(
+        !tailscale.global_nrpt_override,
+        "Tailscale 启用了全局 NRPT DNS 覆盖（Override local DNS / \".\"），无法可靠阻止 DNS 回退，未启用保护"
+    );
+    ensure!(
+        tailscale
+            .split_dns
+            .iter()
+            .all(|entry| !peko_client_core::protection::protected_dns_split(&entry.domain)),
+        "Tailscale 分域 DNS 与保护范围重叠，无法可靠阻止 DNS 回退，未启用保护"
+    );
+    Ok(())
+}
+
 pub struct Engine {
     pub store: Store,
     pub settings: Settings,
@@ -385,6 +428,8 @@ pub struct Engine {
     pac_state: pac_subscription::State,
     #[cfg(windows)]
     windows_tun: bool,
+    #[cfg(windows)]
+    windows_tailscale_state: Mutex<WindowsTailscaleState>,
     #[cfg(windows)]
     windows_capture_launch: Option<platform::windows_service::capture_launch::CaptureLaunch>,
     #[cfg(target_os = "macos")]
@@ -690,6 +735,19 @@ impl Engine {
                 store.save_settings(&settings)?;
             }
         }
+        #[cfg(windows)]
+        let windows_tailscale_init = match platform::windows_tailscale_snapshot() {
+            Ok(snapshot) => snapshot,
+            Err(error) => {
+                append(
+                    &logs,
+                    format!(
+                        "[客户端] 初始化读取 Windows Tailscale 共存状态失败，已忽略并继续运行：{error:#}"
+                    ),
+                );
+                None
+            }
+        };
         if profiles.is_empty() {
             let raw = read_profile(&resources.join("default.yaml"))
                 .context("默认配置缺失，请重新安装")?;
@@ -738,6 +796,11 @@ impl Engine {
             pac_server: Mutex::default(),
             #[cfg(windows)]
             windows_tun: false,
+            #[cfg(windows)]
+            windows_tailscale_state: Mutex::new(WindowsTailscaleState {
+                snapshot: windows_tailscale_init,
+                ..Default::default()
+            }),
             #[cfg(windows)]
             windows_capture_launch: None,
             #[cfg(target_os = "macos")]
@@ -1217,10 +1280,134 @@ impl Engine {
     async fn healthy(&self) -> Result<String> {
         let caps = self.api.version_capabilities().await?;
         self.update_loopback_ingress_from_capabilities(&caps);
+        #[cfg(windows)]
+        self.update_windows_tailscale_capabilities(&caps);
         if caps.version.is_empty() {
             Ok("未知".to_owned())
         } else {
             Ok(caps.version)
+        }
+    }
+
+    #[cfg(windows)]
+    fn update_windows_tailscale_capabilities(
+        &self,
+        caps: &peko_client_core::api::VersionCapabilities,
+    ) {
+        let supports_route_exclude = caps
+            .capabilities
+            .iter()
+            .any(|cap| cap == CAPABILITY_TUN_GLOBAL_ROUTE_EXCLUDE);
+        let supports_eim_nat = caps
+            .capabilities
+            .iter()
+            .any(|cap| cap == CAPABILITY_TUN_ENDPOINT_INDEPENDENT_NAT);
+        let mut state = self
+            .windows_tailscale_state
+            .lock()
+            .expect("windows tailscale state");
+        state.tun_global_route_exclude_supported = supports_route_exclude;
+        state.tun_endpoint_independent_nat_supported = supports_eim_nat;
+    }
+
+    #[cfg(windows)]
+    fn windows_tailscale_snapshot_and_cap(
+        &self,
+    ) -> (
+        Option<peko_client_core::config::TailscaleCoexistence>,
+        peko_client_core::config::TailscaleApplyOptions,
+    ) {
+        let state = self
+            .windows_tailscale_state
+            .lock()
+            .expect("windows tailscale state");
+        (
+            state.snapshot.clone(),
+            peko_client_core::config::TailscaleApplyOptions {
+                apply_route_exclusions: state.tun_global_route_exclude_supported,
+                apply_endpoint_independent_nat: state.tun_endpoint_independent_nat_supported,
+                protected: false,
+            },
+        )
+    }
+
+    #[cfg(windows)]
+    pub(crate) async fn refresh_windows_tailscale(&self) -> bool {
+        let next = match tokio::task::spawn_blocking(platform::windows_tailscale_snapshot).await {
+            Ok(Ok(snapshot)) => snapshot,
+            Ok(Err(error)) => {
+                append(
+                    &self.logs,
+                    format!(
+                        "[客户端] 读取 Windows Tailscale 共存状态失败，已忽略并继续运行：{error:#}"
+                    ),
+                );
+                None
+            }
+            Err(error) => {
+                append(
+                    &self.logs,
+                    format!(
+                        "[客户端] 读取 Windows Tailscale 共存状态任务异常，已忽略并继续运行：{error}"
+                    ),
+                );
+                None
+            }
+        };
+        let mut state = self
+            .windows_tailscale_state
+            .lock()
+            .expect("windows tailscale state");
+        let changed = state.snapshot != next;
+        state.snapshot = next;
+        changed
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn log_windows_tailscale_notices(&self, force: bool) {
+        let (snapshot, options) = self.windows_tailscale_snapshot_and_cap();
+        let supports_route_exclude = options.apply_route_exclusions;
+        let Some(tailscale) = snapshot else {
+            self.windows_tailscale_state
+                .lock()
+                .expect("windows tailscale state")
+                .last_notices = WindowsTailscaleNotices::default();
+            return;
+        };
+        let notices = WindowsTailscaleNotices {
+            global_nrpt_override: tailscale.global_nrpt_override,
+            exit_node_active: tailscale.exit_node_active,
+            missing_route_exclude_cap: !supports_route_exclude,
+        };
+        let should_log = {
+            let mut state = self
+                .windows_tailscale_state
+                .lock()
+                .expect("windows tailscale state");
+            let emit = force || state.last_notices != notices;
+            state.last_notices = notices;
+            emit
+        };
+        if !should_log {
+            return;
+        }
+        if tailscale.global_nrpt_override {
+            append(
+                &self.logs,
+                "[客户端] 检测到 Tailscale 启用了全局 NRPT DNS 覆盖（Override local DNS / \".\"），可能会覆盖 TUN Fake-IP DNS；建议关闭 Override local DNS，或在全局覆写中切换为 tun.auto-route: fake-ip",
+            );
+        }
+        if tailscale.exit_node_active {
+            append(
+                &self.logs,
+                "[客户端] 检测到 Tailscale Exit Node（默认路由 0.0.0.0/0 或 ::/0）处于开启状态，可能与全局 TUN 路由冲突；建议关闭 Exit Node，或在全局覆写中切换为 tun.auto-route: fake-ip",
+            );
+        }
+        if !supports_route_exclude {
+            append(
+                &self.logs,
+                "[客户端] 当前 Meow 内核未声明 tun-global-route-exclude 能力，已跳过自动注入 Tailscale tun.route-exclude-address；请升级内核以启用自动路由排除",
+            );
         }
     }
     pub async fn start(&mut self) -> Result<()> {
@@ -1364,6 +1551,8 @@ impl Engine {
         };
         if !self.has_test_desktop() {
             self.refresh_loopback_ingress_from_binary().await;
+            #[cfg(windows)]
+            self.refresh_windows_tailscale().await;
         }
         let payload = self.profile_payload(&raw, &self.settings, &id)?;
         let rules_receipt = payload.receipt(&self.settings.run_mode, false);
@@ -1417,6 +1606,7 @@ impl Engine {
         trace: &mut startup::Trace,
     ) -> Result<()> {
         trace.stage("launch_core");
+        diagnostics::core_event("start_requested", "engine.start", json!({}));
         #[cfg(windows)]
         let private = self.windows_tun;
         #[cfg(target_os = "macos")]
@@ -1444,6 +1634,9 @@ impl Engine {
             .stderr(std::process::Stdio::piped())
             .spawn()
             .with_context(|| format!("无法启动内核程序：{}", self.resources.display()))?;
+        if let Some(pid) = child.id() {
+            diagnostics::core_started(pid, "engine.start");
+        }
         #[cfg(windows)]
         if let Some(launch) = launch {
             let input = child
@@ -1731,6 +1924,8 @@ impl Engine {
         }
         #[cfg(target_os = "linux")]
         let stopped = if let Some(child) = &mut self.child {
+            let pid = child.id();
+            diagnostics::core_event("stop_requested", "engine.stop", json!({"pid": pid}));
             // Meow can report TUN off before restoring policy rules and DNS.
             // Keep the child available for another stop if graceful exit stalls.
             let status = stop_linux_core_gracefully(child).await.with_context(|| {
@@ -1739,6 +1934,16 @@ impl Engine {
                     |error| format!("停止内核前关闭 TUN 失败：{error:#}；内核正常退出未确认"),
                 )
             })?;
+            diagnostics::core_event(
+                "stopped",
+                "engine.stop",
+                json!({"pid": pid, "code": status.code()}),
+            );
+            diagnostics::record_exit(json!({
+                "kind": "requested",
+                "started_at": self.launched_at.take(),
+                "code": status.code(),
+            }));
             self.child = None;
             self.reset_request_diagnostics();
             self.private_rule_sets = None;
@@ -1752,6 +1957,8 @@ impl Engine {
         self.set_logs(false);
         #[cfg(not(target_os = "linux"))]
         if let Some(mut child) = self.child.take() {
+            let pid = child.id();
+            diagnostics::core_event("stop_requested", "engine.stop", json!({"pid": pid}));
             self.reset_request_diagnostics();
             if child.try_wait()?.is_none() {
                 #[cfg(target_os = "macos")]
@@ -1771,6 +1978,11 @@ impl Engine {
                 child.kill().await?;
             }
             let status = child.wait().await?;
+            diagnostics::core_event(
+                "stopped",
+                "engine.stop",
+                json!({"pid": pid, "code": status.code()}),
+            );
             diagnostics::record_exit(json!({
                 "kind": "requested",
                 "started_at": self.launched_at.take(),
@@ -1872,6 +2084,13 @@ impl Engine {
             settings.global_override_enabled,
             builtin,
         )?;
+        #[cfg(windows)]
+        let (tailscale, tailscale_options) = self.windows_tailscale_snapshot_and_cap();
+        #[cfg(not(windows))]
+        let (tailscale, tailscale_options): (
+            Option<peko_client_core::config::TailscaleCoexistence>,
+            peko_client_core::config::TailscaleApplyOptions,
+        ) = (None, Default::default());
         Self::profile_payload_with_override_and_sandbox(
             &self.store,
             raw,
@@ -1882,6 +2101,8 @@ impl Engine {
             ingress,
             self.in_private_sandbox(),
             Some(self.profiles.as_slice()),
+            tailscale.as_ref(),
+            tailscale_options,
         )
     }
 
@@ -1895,7 +2116,17 @@ impl Engine {
         ingress: RuleIngress,
     ) -> Result<ProfilePayload> {
         Self::profile_payload_with_override_and_sandbox(
-            store, raw, settings, id, builtin, overrides, ingress, false, None,
+            store,
+            raw,
+            settings,
+            id,
+            builtin,
+            overrides,
+            ingress,
+            false,
+            None,
+            None,
+            Default::default(),
         )
     }
 
@@ -1910,6 +2141,8 @@ impl Engine {
         ingress: RuleIngress,
         inline_lb_providers: bool,
         profiles: Option<&[Profile]>,
+        tailscale: Option<&peko_client_core::config::TailscaleCoexistence>,
+        tailscale_options: peko_client_core::config::TailscaleApplyOptions,
     ) -> Result<ProfilePayload> {
         let catalog = crate::config::rule_sets::Catalog::load(&store.root)?;
         for binding in catalog.view(id).bindings {
@@ -1928,6 +2161,8 @@ impl Engine {
             &catalog,
             inline_lb_providers,
             profiles,
+            tailscale,
+            tailscale_options,
         )?;
         ProfilePayload::compile_with_segments(
             store,
@@ -1967,7 +2202,17 @@ impl Engine {
         profiles: Option<&[Profile]>,
     ) -> Result<(String, usize, usize)> {
         Self::compiled_profile_payload_with_lb_mode(
-            store, raw, settings, id, builtin, overrides, catalog, false, profiles,
+            store,
+            raw,
+            settings,
+            id,
+            builtin,
+            overrides,
+            catalog,
+            false,
+            profiles,
+            None,
+            Default::default(),
         )
     }
 
@@ -1997,6 +2242,8 @@ impl Engine {
         catalog: &crate::config::rule_sets::Catalog,
         inline_lb_providers: bool,
         profiles: Option<&[Profile]>,
+        tailscale: Option<&peko_client_core::config::TailscaleCoexistence>,
+        tailscale_options: peko_client_core::config::TailscaleApplyOptions,
     ) -> Result<(String, usize, usize)> {
         let view = catalog.view(id);
         let managed = !view.bindings.is_empty();
@@ -2066,6 +2313,18 @@ impl Engine {
             && !platform::host_network::ipv6::Observation::read()
                 .is_ok_and(|observation| observation.state == "unavailable");
         configure_tun_ipv6(&mut config, ipv6, settings.claude_protection.is_some());
+        if let Some(coexistence) = tailscale {
+            peko_client_core::config::apply_tailscale_coexistence_with_options(
+                config
+                    .as_mapping_mut()
+                    .context("运行配置必须是 YAML 对象")?,
+                coexistence,
+                peko_client_core::config::TailscaleApplyOptions {
+                    protected: settings.claude_protection.is_some(),
+                    ..tailscale_options
+                },
+            )?;
+        }
         if !catalog.sets.is_empty() {
             // Meow ignores path on inline providers. Remove it before applying privilege-path checks.
             for section in ["proxy-providers", "rule-providers"] {
@@ -2288,7 +2547,14 @@ impl Engine {
             .context("尚未选择订阅")?;
         let (builtin, raw) = self.rule_source(active)?;
         if !builtin {
-            let payload = Self::profile_payload_with_override(
+            #[cfg(windows)]
+            let (tailscale, tailscale_options) = self.windows_tailscale_snapshot_and_cap();
+            #[cfg(not(windows))]
+            let (tailscale, tailscale_options): (
+                Option<peko_client_core::config::TailscaleCoexistence>,
+                peko_client_core::config::TailscaleApplyOptions,
+            ) = (None, Default::default());
+            let payload = Self::profile_payload_with_override_and_sandbox(
                 &self.store,
                 &raw,
                 &self.settings,
@@ -2296,6 +2562,10 @@ impl Engine {
                 builtin,
                 Some(&overrides),
                 self.desktop_rule_ingress(),
+                self.in_private_sandbox(),
+                Some(self.profiles.as_slice()),
+                tailscale.as_ref(),
+                tailscale_options,
             )?;
             self.validate_candidate(payload.preview(&self.settings), &self.store.runtime(), true)
                 .await?;
@@ -2318,7 +2588,14 @@ impl Engine {
         };
         let active = settings.active_profile.as_deref().context("尚未选择订阅")?;
         let (builtin, raw) = self.rule_source(active)?;
-        let payload = Self::profile_payload_with_override(
+        #[cfg(windows)]
+        let (tailscale, tailscale_options) = self.windows_tailscale_snapshot_and_cap();
+        #[cfg(not(windows))]
+        let (tailscale, tailscale_options): (
+            Option<peko_client_core::config::TailscaleCoexistence>,
+            peko_client_core::config::TailscaleApplyOptions,
+        ) = (None, Default::default());
+        let payload = Self::profile_payload_with_override_and_sandbox(
             &self.store,
             &raw,
             &settings,
@@ -2326,6 +2603,10 @@ impl Engine {
             builtin,
             change.enabled.then_some(&overrides),
             self.desktop_rule_ingress(),
+            self.in_private_sandbox(),
+            Some(self.profiles.as_slice()),
+            tailscale.as_ref(),
+            tailscale_options,
         )?;
         drop(raw);
         let mut transaction = crate::profile_transaction::Transaction::new(&self.store.root)?;
@@ -2618,7 +2899,11 @@ impl Engine {
             let old_log_level = self.settings.log_level;
             let old_pipeline_order = self.settings.routing_pipeline_order;
             let runtime_config_changed = settings.dns_override != self.settings.dns_override
+                || settings.dns_mode != self.settings.dns_mode
+                || settings.dns_anti_pollution != self.settings.dns_anti_pollution
                 || settings.fake_ip != self.settings.fake_ip
+                || settings.fake_ip_exclude_cn != self.settings.fake_ip_exclude_cn
+                || settings.fake_ip_exclude_private != self.settings.fake_ip_exclude_private
                 || settings.fake_ip_exclusions != self.settings.fake_ip_exclusions
                 || settings.fake_ip_disabled_defaults != self.settings.fake_ip_disabled_defaults
                 || settings.ipv6 != self.settings.ipv6
@@ -3417,6 +3702,7 @@ impl Engine {
         let changed = async {
             if let Some((_, next, current)) = &live {
                 self.advance_request_diagnostics_generation();
+                diagnostics::core_event("reload_requested", "profile_update", json!({}));
                 self.api
                     .reload(next)
                     .await
@@ -3439,6 +3725,11 @@ impl Engine {
         }
         .await;
         if let Err((stage, error)) = changed {
+            diagnostics::core_event(
+                "reload_failed",
+                "profile_update",
+                json!({"active": live.is_some(), "stage": format!("{stage:?}")}),
+            );
             // Always attempt both recoveries, even if the controller is unreachable.
             let runtime = if let Some((previous, _, current)) = &live {
                 async {
@@ -3514,6 +3805,7 @@ impl Engine {
             }
         }
         if let Some((_, next, current)) = live {
+            diagnostics::core_event("reload_succeeded", "profile_update", json!({}));
             self.set_runtime_receipt(Some(RuntimeReceipt::new(
                 &next,
                 payload.receipt(&current.mode, current.tun.enable),
@@ -3555,6 +3847,8 @@ impl Engine {
         };
         if !self.has_test_desktop() {
             self.refresh_loopback_ingress_from_binary().await;
+            #[cfg(windows)]
+            self.refresh_windows_tailscale().await;
         }
         let payload = self.profile_payload(&raw, &self.settings, &id)?;
         let settings = Settings {
@@ -3769,6 +4063,16 @@ impl Engine {
             protection.split_dns = tailscale.split_dns;
             protection.tailscale_dns_interface = tailscale.interface;
             protection.mac_dns_port = Some(platform::macos::dns::available_port()?);
+        }
+        #[cfg(windows)]
+        {
+            // Keep Windows Tailscale aliases (which may contain spaces/hyphens)
+            // out of Protection::split_dns so protection::valid_dns_interface
+            // stays strict; apply_tailscale_coexistence_with_options handles
+            // them safely and skips protected_dns_split domains when protected.
+            self.refresh_windows_tailscale().await;
+            let snapshot = self.windows_tailscale_snapshot_and_cap().0;
+            check_windows_protection_tailscale_conflict(snapshot.as_ref())?;
         }
         protection.validate()?;
         self.apply_claude_protection(Some(Arc::new(protection)), None)
@@ -4090,8 +4394,18 @@ impl Engine {
                 self.set_tun_state(false).await?;
             }
             crate::proxy::Backend::set_system_mode(self, ProxyMode::Off).await?;
+            diagnostics::core_event(
+                "reload_requested",
+                "protection",
+                json!({"protected": protected}),
+            );
             self.api.reload(payload).await?;
             self.healthy().await?;
+            diagnostics::core_event(
+                "reload_succeeded",
+                "protection",
+                json!({"protected": protected}),
+            );
             // A successful PUT can keep the previous TUN state. Check this payload's
             // intended mode before applying selectors or persisting protection.
             self.check_application_ingress(&state.mode, state.proxy.tun)
@@ -5041,6 +5355,13 @@ impl Engine {
         let previous = before["tun"]["enable"]
             .as_bool()
             .context("未取得实际 TUN 状态")?;
+        #[cfg(windows)]
+        let mode_before = before["mode"].as_str().map(str::to_owned);
+        #[cfg(windows)]
+        if enabled {
+            self.refresh_windows_tailscale().await;
+            self.log_windows_tailscale_notices(true);
+        }
         let reloaded =
             if enabled && !previous && prepare_application_rules && self.desktop_qualified() {
                 let current: ConfigStatus = serde_json::from_value(before)?;
@@ -5049,6 +5370,12 @@ impl Engine {
             } else {
                 false
             };
+        #[cfg(windows)]
+        if enabled && !reloaded {
+            let mode = mode_before.as_deref().unwrap_or(&self.settings.run_mode);
+            self.sync_windows_tailscale_before_tun(mode, previous)
+                .await?;
+        }
         if previous != enabled
             && !reloaded
             && let Err(error) = self.api.patch_tun(enabled).await
@@ -5079,6 +5406,58 @@ impl Engine {
             }
             self.check_tun_routes(&config, false).await?;
         }
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    async fn sync_windows_tailscale_before_tun(&self, mode: &str, tun: bool) -> Result<()> {
+        if self.has_test_desktop() {
+            return Ok(());
+        }
+        let Some(id) = self.settings.active_profile.as_deref() else {
+            return Ok(());
+        };
+        if !self.profiles.iter().any(|profile| profile.id == id) {
+            return Ok(());
+        }
+        let path = self.store.runtime().join("config.yaml");
+        let saved = read_runtime_config(&path)?;
+        if self.windows_tailscale_snapshot_and_cap().0.is_none()
+            && !saved.contains("PEKO-Tailscale-DNS-")
+            && !saved.contains("route-exclude-address")
+            && !saved.contains("endpoint-independent-nat")
+        {
+            return Ok(());
+        }
+        let raw = read_profile(&self.store.profile_path(id)?)?;
+        let payload = self.profile_payload(&raw, &self.settings, id)?;
+        let selected = payload.selected(mode, tun);
+        let saved_managed = saved.starts_with(peko_client_core::config::rule_sets::MANAGED_HEADER);
+        let selected_managed =
+            selected.starts_with(peko_client_core::config::rule_sets::MANAGED_HEADER);
+        let saved_doc = rule_sets::parse_payload(&saved, saved_managed)?;
+        let selected_doc = rule_sets::parse_payload(selected, selected_managed)?;
+        let changed = saved_doc["tun"]["route-exclude-address"]
+            != selected_doc["tun"]["route-exclude-address"]
+            || saved_doc["tun"]["endpoint-independent-nat"]
+                != selected_doc["tun"]["endpoint-independent-nat"]
+            || saved_doc["dns"]["nameserver-policy"] != selected_doc["dns"]["nameserver-policy"]
+            || saved_doc["dns"]["fake-ip-filter"] != selected_doc["dns"]["fake-ip-filter"]
+            || saved_doc["dns"]["response-rules"] != selected_doc["dns"]["response-rules"]
+            || saved_doc["proxies"] != selected_doc["proxies"]
+            || saved_doc["proxy-groups"] != selected_doc["proxy-groups"];
+        if !changed {
+            return Ok(());
+        }
+        let next = live_yaml(selected, mode, tun)?;
+        self.validate(&next).await?;
+        let selectors = self.api.selector_choices().await?;
+        self.api.reload(&next).await?;
+        for (group, node) in &selectors {
+            self.api.select(group, node).await?;
+        }
+        atomic_write(&path, next.as_bytes())?;
+        self.set_runtime_receipt(Some(RuntimeReceipt::new(&next, payload.receipt(mode, tun))));
         Ok(())
     }
 
@@ -6813,6 +7192,45 @@ mod validation_tests {
             "{args:?}"
         );
         assert!(args.contains(&"--managed-desktop".to_owned()), "{args:?}");
+    }
+
+    #[test]
+    fn windows_protection_tailscale_conflict_rejects_global_nrpt_and_protected_splits() {
+        use peko_client_core::config::TailscaleCoexistence;
+        use peko_client_core::protection::SplitDns;
+
+        assert!(check_windows_protection_tailscale_conflict(None).is_ok());
+        let clean = TailscaleCoexistence {
+            interface_alias: Some("Tailscale".into()),
+            split_dns: vec![SplitDns {
+                domain: "corp.ts.net".into(),
+                servers: vec!["100.100.100.100".parse().unwrap()],
+                interface: Some("Tailscale".into()),
+            }],
+            ..Default::default()
+        };
+        assert!(check_windows_protection_tailscale_conflict(Some(&clean)).is_ok());
+
+        let global_nrpt = TailscaleCoexistence {
+            global_nrpt_override: true,
+            ..clean.clone()
+        };
+        assert!(check_windows_protection_tailscale_conflict(Some(&global_nrpt)).is_err());
+
+        for domain in ["claude.ai", "anthropic.com", "api.claude.ai"] {
+            let overlapping = TailscaleCoexistence {
+                split_dns: vec![SplitDns {
+                    domain: domain.into(),
+                    servers: vec!["100.100.100.100".parse().unwrap()],
+                    interface: Some("Tailscale".into()),
+                }],
+                ..Default::default()
+            };
+            assert!(
+                check_windows_protection_tailscale_conflict(Some(&overlapping)).is_err(),
+                "expected conflict for {domain}"
+            );
+        }
     }
 }
 

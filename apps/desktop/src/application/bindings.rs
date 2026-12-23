@@ -323,6 +323,8 @@ struct Renderer {
     commands: OutboundSender,
     frames: tokio::sync::watch::Sender<Option<Arc<[u8]>>>,
     metrics: wire::Metrics,
+    hardware_acceleration: bool,
+    opened: bool,
     closing: Option<Instant>,
     retiring: bool,
     revision: u64,
@@ -465,6 +467,7 @@ struct DesktopHost {
     position_save_at: Option<Instant>,
     quit: bool,
     started: bool,
+    hardware_acceleration_fallback: bool,
     tick_pending: Arc<AtomicBool>,
     #[cfg(target_os = "macos")]
     tray_anim_pending: Arc<AtomicBool>,
@@ -520,6 +523,7 @@ pub(super) fn run(
         position_save_at: None,
         quit: false,
         started: false,
+        hardware_acceleration_fallback: false,
         tick_pending: Arc::clone(&tick_pending),
         #[cfg(target_os = "macos")]
         tray_anim_pending: Arc::clone(&tray_anim_pending),
@@ -842,6 +846,44 @@ impl DesktopHost {
             .filter(|w| w.closing.is_none())
             .map(|w| w.id)
     }
+    fn effective_hardware_acceleration(&self) -> bool {
+        self.app.settings.hardware_acceleration && !self.hardware_acceleration_fallback
+    }
+    fn restart_renderer(&mut self) {
+        if let Some(mut window) = self.window.take() {
+            window.cancel_yaml();
+            window.yaml_external = None;
+            self.app.yaml_reloading = false;
+            if window.closing.is_none() {
+                window.send(HostPacket::Command(wire::WindowCommand::Destroy));
+                window.closing = Some(Instant::now());
+            }
+            let _ = window.frames.send(None);
+            self.retired.push(window);
+        }
+        self.models = ViewModels::default();
+        self.data = UiData::default();
+        self.last_frame = None;
+        self.app.window_opening = false;
+        self.app.size_pending = false;
+        if self.app.visible && !self.app.exiting {
+            self.message(Message::ShowWindow(None));
+        }
+    }
+    fn fallback_to_software_renderer(&mut self) {
+        self.hardware_acceleration_fallback = true;
+        self.app.settings.hardware_acceleration = false;
+        let language = self.app.presentation_language;
+        self.app.show_notice(
+            messages::action_hardware_acceleration_fallback(language).into(),
+            true,
+        );
+        let task = self
+            .app
+            .dispatch(Action::DisableHardwareAccelerationFallback);
+        self.spawn(task);
+        self.restart_renderer();
+    }
     fn message(&mut self, mut message: Message) {
         if let Message::Window((id, _)) = &message
             && self.current_window_id() != Some(*id)
@@ -859,6 +901,9 @@ impl DesktopHost {
             if let Some(window) = self.window.as_mut() {
                 window.retiring = false;
             }
+        }
+        if matches!(message, Message::HardwareAcceleration(_)) {
+            self.hardware_acceleration_fallback = false;
         }
         let tick = matches!(message, Message::Tick);
         if tick {
@@ -880,6 +925,19 @@ impl DesktopHost {
         }
         self.spawn(task);
         self.finish_retirement();
+        if self.app.visible
+            && !self.app.exiting
+            && !self.app.window_opening
+            && !self.app.hardware_acceleration_pending()
+            && self.window.as_ref().is_some_and(|w| {
+                w.closing.is_none()
+                    && w.opened
+                    && w.hardware_acceleration != self.effective_hardware_acceleration()
+            })
+        {
+            self.restart_renderer();
+            return;
+        }
         if finished_memory_work && !self.app.visible && self.window.is_none() {
             platform::memory::release_unused_heap();
         }
@@ -1050,9 +1108,16 @@ impl DesktopHost {
             if let Ok(Some(status)) = window.child.try_wait() {
                 reaped = true;
                 let expected = window.closing.is_some();
+                let should_fallback = !expected
+                    && !self.app.exiting
+                    && !window.opened
+                    && window.hardware_acceleration
+                    && !self.hardware_acceleration_fallback;
                 self.window = None;
                 self.app.yaml_reloading = false;
-                if !expected && !self.app.exiting {
+                if should_fallback {
+                    self.fallback_to_software_renderer();
+                } else if !expected && !self.app.exiting {
                     #[cfg(target_os = "macos")]
                     for (_, sender) in std::mem::take(&mut self.pickers) {
                         let _ = sender.send(Err("界面进程已退出".into()));
@@ -1110,7 +1175,9 @@ impl DesktopHost {
                     self.finish_retirement();
                     return;
                 }
-                self.window.as_mut().unwrap().metrics = metrics;
+                let window = self.window.as_mut().unwrap();
+                window.metrics = metrics;
+                window.opened = true;
                 self.message(Message::Window((
                     id,
                     window::Event::Opened {
@@ -1125,6 +1192,9 @@ impl DesktopHost {
                 b,
                 view,
             } => {
+                if intent == wire::Intent::HardwareAcceleration {
+                    self.hardware_acceleration_fallback = false;
+                }
                 self.remember_view(view);
                 self.window.as_mut().unwrap().revision = revision;
                 let task = self.app.intent(intent, &a, &b);
@@ -1188,6 +1258,16 @@ impl DesktopHost {
                 let task = self.app.request_remote_backup(request);
                 self.spawn(task);
                 self.sync();
+            }
+            UiEvent::RendererUnavailable(reason) => {
+                if self.window.as_ref().is_some_and(|w| {
+                    w.hardware_acceleration && !self.hardware_acceleration_fallback
+                }) {
+                    self.fallback_to_software_renderer();
+                } else {
+                    self.app.show_notice(format!("界面错误：{reason}"), true);
+                    self.sync();
+                }
             }
             UiEvent::Error(error) => {
                 self.app.show_notice(format!("界面错误：{error}"), true);
@@ -1511,6 +1591,7 @@ impl native::Host for DesktopHost {
         self.app.presentation_language = self.app.settings.language.resolve_desktop();
         self.app.refresh_network_result();
         self.app.present(&self.data, &mut self.models);
+        let hardware_acceleration = self.effective_hardware_acceleration();
         let result = (|| -> anyhow::Result<Renderer> {
             let owner = std::env::current_exe()?;
             #[cfg(target_os = "macos")]
@@ -1551,6 +1632,7 @@ impl native::Host for DesktopHost {
                 id: id.0,
                 size: wire_size(settings.size),
                 visible: settings.visible,
+                hardware_acceleration,
                 view: self.saved_view.clone(),
                 frame: self.data.snapshot(),
                 view_ready: !self.app.window_opening
@@ -1614,6 +1696,8 @@ impl native::Host for DesktopHost {
                     size: wire_size(settings.size),
                     ..Default::default()
                 },
+                hardware_acceleration,
+                opened: false,
                 closing: None,
                 retiring: false,
                 revision: 0,

@@ -2265,6 +2265,8 @@ fn home_overview_reports_host_exit_dns_and_each_service_without_overclaiming() {
     ui_testing::initialize(950, 700);
     let ip = |text: &str| text.parse::<std::net::IpAddr>().unwrap();
     let mut app = fixture(Page::Home);
+    app.settings
+        .set_dns_mode(peko_client_core::config::DnsResolutionMode::GlobalFakeIp);
     app.visible = true;
     let _ = app.overview_tick();
     assert!(app.overview.busy());
@@ -5353,6 +5355,41 @@ fn rule_editor_popups_deliver_type_and_policy_inside_a_modal() {
 }
 
 #[test]
+fn hardware_acceleration_and_fake_ip_close_work_during_protection_and_coalesce_while_busy() {
+    let mut app = fixture(Page::Settings);
+    app.busy = true;
+    app.claude.protection_pending = Some(true);
+    let _ = app.ui_intent(Intent::HardwareAcceleration, "true", "");
+    assert!(app.settings.hardware_acceleration);
+    assert!(app.hardware_acceleration_pending());
+    assert_eq!(app.queued_actions.len(), 1);
+    let _ = app.ui_intent(Intent::HardwareAcceleration, "false", "");
+    assert!(!app.settings.hardware_acceleration);
+    assert_eq!(app.queued_actions.len(), 1);
+    assert!(matches!(
+        app.queued_actions.back(),
+        Some(Action::HardwareAcceleration(false))
+    ));
+    let _ = app.dispatch(Action::HardwareAcceleration(true));
+    assert!(app.settings.hardware_acceleration);
+    let _ = app.dispatch(Action::DisableHardwareAccelerationFallback);
+    assert!(!app.settings.hardware_acceleration);
+    assert!(!app.hardware_acceleration_pending());
+    assert_eq!(app.queued_actions.len(), 1);
+    assert!(matches!(
+        app.queued_actions.back(),
+        Some(Action::DisableHardwareAccelerationFallback)
+    ));
+
+    app.fake_ip_editor = true;
+    app.fake_ip_input = "example.com".into();
+    let _ = app.ui_intent(Intent::FakeIpAdd, "", "");
+    assert_eq!(app.queued_actions.len(), 1);
+    let _ = app.ui_intent(Intent::FakeIpEditor, "false", "");
+    assert!(!app.fake_ip_editor);
+}
+
+#[test]
 fn setting_and_toolbar_intents_preserve_their_values_in_the_command_queue() {
     let cases = [
         (
@@ -5362,6 +5399,12 @@ fn setting_and_toolbar_intents_preserve_their_values_in_the_command_queue() {
             Action::Appearance(ThemeMode::Light),
         ),
         (Intent::TextScale, "125%", "", Action::TextScale(125)),
+        (
+            Intent::HardwareAcceleration,
+            "true",
+            "",
+            Action::HardwareAcceleration(true),
+        ),
         (Intent::TraySpeed, "true", "", Action::TraySpeed(true)),
         (
             Intent::TraySpeedHideIcon,
@@ -9619,6 +9662,159 @@ fn geo_source_and_fake_ip_filter_preset_intents_respect_state_and_protection() {
 }
 
 #[test]
+fn dns_quick_toggle_intents_project_dispatch_and_respect_protection() {
+    use peko_desktop_protocol::Intent;
+
+    ui_testing::initialize(950, 700);
+    let window = AppWindow::new().unwrap();
+    let data = window.global::<UiData>();
+    let mut models = ViewModels::default();
+    models.attach(&data);
+    let mut app = fixture(Page::Settings);
+    app.settings.dns_override = true;
+    app.settings.dns_anti_pollution = true;
+    app.settings.fake_ip_exclude_cn = true;
+    app.settings.fake_ip_exclude_private = true;
+    app.present_slint(&data, &mut models);
+    assert!(data.get_dns_anti_pollution());
+    assert!(data.get_fake_ip_exclude_cn());
+    assert!(data.get_fake_ip_exclude_private());
+
+    app.settings.dns_override = false;
+    app.present_slint(&data, &mut models);
+    assert!(!data.get_dns_anti_pollution());
+    assert!(data.get_fake_ip_exclude_cn());
+    assert!(data.get_fake_ip_exclude_private());
+
+    app.settings.dns_override = true;
+    app.busy = true;
+    let _ = app.intent(Intent::DnsAntiPollution, "false", "");
+    let _ = app.intent(Intent::FakeIpExcludeCn, "false", "");
+    let _ = app.intent(Intent::FakeIpExcludePrivate, "false", "");
+    assert!(matches!(
+        app.queued_actions.pop_front(),
+        Some(Action::DnsAntiPollution(false))
+    ));
+    assert!(matches!(
+        app.queued_actions.pop_front(),
+        Some(Action::FakeIpExcludeCn(false))
+    ));
+    assert!(matches!(
+        app.queued_actions.pop_front(),
+        Some(Action::FakeIpExcludePrivate(false))
+    ));
+
+    app.settings.claude_protection =
+        Some(Arc::new(peko::claude_check::protection::Protection::new(
+            app.settings.active_profile.clone().unwrap(),
+            "node".into(),
+            peko::claude_check::protection::Previous {
+                mode: "rule".into(),
+                proxy_mode: ProxyMode::Off,
+                selectors: Default::default(),
+            },
+        )));
+    let _ = app.intent(Intent::DnsAntiPollution, "true", "");
+    let _ = app.intent(Intent::FakeIpExcludeCn, "true", "");
+    let _ = app.intent(Intent::FakeIpExcludePrivate, "true", "");
+    assert!(app.queued_actions.is_empty());
+}
+
+#[test]
+fn dns_mode_intent_projects_default_smart_real_ip_switches_and_respects_protection() {
+    use peko_client_core::config::DnsResolutionMode;
+    use peko_desktop_protocol::Intent;
+
+    ui_testing::initialize(950, 700);
+    let window = AppWindow::new().unwrap();
+    let data = window.global::<UiData>();
+    let mut models = ViewModels::default();
+    models.attach(&data);
+    let mut app = fixture(Page::Settings);
+    assert_eq!(app.settings.dns_mode, DnsResolutionMode::SmartRealIp);
+    assert!(!app.settings.fake_ip);
+    assert!(app.settings.dns_anti_pollution);
+    app.present_slint(&data, &mut models);
+    assert_eq!(data.get_dns_mode_options().row_count(), 3);
+    assert_eq!(
+        data.get_dns_mode(),
+        DnsResolutionMode::SmartRealIp.label(Language::SimplifiedChinese)
+    );
+    assert_eq!(
+        data.get_dns_mode_hint(),
+        DnsResolutionMode::SmartRealIp.description(Language::SimplifiedChinese)
+    );
+
+    app.settings.language = LanguagePreference::English;
+    app.presentation_language = Language::English;
+    app.present_slint(&data, &mut models);
+    assert_eq!(
+        data.get_dns_mode(),
+        DnsResolutionMode::SmartRealIp.label(Language::English)
+    );
+
+    // Selecting the current mode is a no-op.
+    app.busy = true;
+    let _ = app.intent(
+        Intent::DnsMode,
+        DnsResolutionMode::SmartRealIp.label(Language::English),
+        "",
+    );
+    assert!(app.queued_actions.is_empty());
+
+    // Accepts canonical slug, alias, localized label, and Chinese label.
+    let _ = app.intent(
+        Intent::DnsMode,
+        DnsResolutionMode::HybridFakeIp.label(Language::English),
+        "",
+    );
+    assert!(matches!(
+        app.queued_actions.pop_front(),
+        Some(Action::DnsMode(DnsResolutionMode::HybridFakeIp))
+    ));
+    let _ = app.intent(Intent::DnsMode, "global-fake-ip", "");
+    assert!(matches!(
+        app.queued_actions.pop_front(),
+        Some(Action::DnsMode(DnsResolutionMode::GlobalFakeIp))
+    ));
+    let _ = app.intent(
+        Intent::DnsMode,
+        DnsResolutionMode::HybridFakeIp.label(Language::SimplifiedChinese),
+        "",
+    );
+    assert!(matches!(
+        app.queued_actions.pop_front(),
+        Some(Action::DnsMode(DnsResolutionMode::HybridFakeIp))
+    ));
+
+    // Selecting HybridFakeIp updates projection and hint.
+    app.settings.set_dns_mode(DnsResolutionMode::HybridFakeIp);
+    app.present_slint(&data, &mut models);
+    assert_eq!(
+        data.get_dns_mode(),
+        DnsResolutionMode::HybridFakeIp.label(Language::English)
+    );
+    assert_eq!(
+        data.get_dns_mode_hint(),
+        DnsResolutionMode::HybridFakeIp.description(Language::English)
+    );
+
+    // Blocked while Claude protection is active.
+    app.settings.claude_protection =
+        Some(Arc::new(peko::claude_check::protection::Protection::new(
+            app.settings.active_profile.clone().unwrap(),
+            "node".into(),
+            peko::claude_check::protection::Previous {
+                mode: "rule".into(),
+                proxy_mode: ProxyMode::Off,
+                selectors: Default::default(),
+            },
+        )));
+    let _ = app.intent(Intent::DnsMode, "global-fake-ip", "");
+    assert!(app.queued_actions.is_empty());
+}
+
+#[test]
 fn auto_switch_policy_intent_projects_options_and_respects_protection() {
     use peko_client_core::config::AutoSwitchPolicy;
     use peko_desktop_protocol::Intent;
@@ -11187,6 +11383,7 @@ fn core_loading_reload_sources_and_non_reloading_actions() {
         Action::SaveRules("fixture".into(), (*rules).clone(), rules.clone()),
         Action::DeleteProfile("fixture".into()),
         Action::DnsOverride(true),
+        Action::DnsMode(peko_client_core::config::DnsResolutionMode::HybridFakeIp),
         Action::FakeIp(true),
         Action::FakeIpAdd(vec!["example.test".into()]),
         Action::FakeIpRemove("example.test".into()),

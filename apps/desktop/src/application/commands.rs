@@ -29,12 +29,18 @@ pub(super) enum Action {
     HideSeasonalGreeting,
     Accent(AccentColor),
     TextScale(u16),
+    HardwareAcceleration(bool),
+    DisableHardwareAccelerationFallback,
     TraySpeed(bool),
     TraySpeedHideIcon(bool),
     SetLanguage(LanguagePreference),
     UpdatePrereleases(bool),
     DnsOverride(bool),
+    DnsMode(peko_client_core::config::DnsResolutionMode),
+    DnsAntiPollution(bool),
     FakeIp(bool),
+    FakeIpExcludeCn(bool),
+    FakeIpExcludePrivate(bool),
     FakeIpAdd(Vec<String>),
     FakeIpRemove(String),
     FakeIpRestoreDefaults,
@@ -101,6 +107,8 @@ impl Action {
                 | Self::HideSeasonalGreeting
                 | Self::Accent(_)
                 | Self::TextScale(_)
+                | Self::HardwareAcceleration(_)
+                | Self::DisableHardwareAccelerationFallback
                 | Self::TraySpeed(_)
                 | Self::TraySpeedHideIcon(_)
                 | Self::SetLanguage(_)
@@ -129,6 +137,8 @@ impl Action {
             Self::ThemeChoice(choice) => choice.apply(settings),
             Self::Accent(color) => settings.accent_color = *color,
             Self::TextScale(scale) => settings.text_scale = *scale,
+            Self::HardwareAcceleration(enabled) => settings.hardware_acceleration = *enabled,
+            Self::DisableHardwareAccelerationFallback => settings.hardware_acceleration = false,
             _ => return false,
         }
         true
@@ -353,7 +363,11 @@ pub(super) async fn execute(
             | Action::Stop
             | Action::SavePorts(_)
             | Action::DnsOverride(_)
+            | Action::DnsMode(_)
+            | Action::DnsAntiPollution(_)
             | Action::FakeIp(_)
+            | Action::FakeIpExcludeCn(_)
+            | Action::FakeIpExcludePrivate(_)
             | Action::FakeIpAdd(_)
             | Action::FakeIpRemove(_)
             | Action::FakeIpRestoreDefaults
@@ -498,6 +512,27 @@ pub(super) async fn execute(
                 engine.save_settings(settings).await?;
                 Ok(messages::action_text_size_saved(language).into())
             }
+            Action::HardwareAcceleration(hardware_acceleration) => {
+                let settings = Settings {
+                    hardware_acceleration,
+                    ..engine.settings.clone()
+                };
+                engine.save_settings(settings).await?;
+                Ok(if hardware_acceleration {
+                    messages::action_hardware_acceleration_enabled(language)
+                } else {
+                    messages::action_hardware_acceleration_disabled(language)
+                }
+                .into())
+            }
+            Action::DisableHardwareAccelerationFallback => {
+                let settings = Settings {
+                    hardware_acceleration: false,
+                    ..engine.settings.clone()
+                };
+                engine.save_settings(settings).await?;
+                Ok(String::new())
+            }
             Action::TraySpeed(tray_speed) => {
                 let settings = Settings {
                     tray_speed,
@@ -541,20 +576,59 @@ pub(super) async fn execute(
                 Ok(messages::action_update_channel_saved(language).into())
             }
             Action::DnsOverride(dns_override) => {
-                // DNS override owns Fake-IP: turning it off also turns off the
-                // dependent preference instead of leaving a stale on state.
+                // DNS override owns Fake-IP and anti-pollution split DNS:
+                // turning it off also turns off dependent preferences instead
+                // of leaving a stale on state. Turning it back on restores
+                // anti-pollution DNS for Smart Real-IP mode.
                 let fake_ip =
                     dns_override && engine.settings.dns_override && engine.settings.fake_ip;
-                let settings = Settings {
+                let dns_anti_pollution = if !dns_override {
+                    false
+                } else if !engine.settings.dns_override {
+                    matches!(
+                        engine.settings.dns_mode,
+                        peko_client_core::config::DnsResolutionMode::SmartRealIp
+                    )
+                } else {
+                    engine.settings.dns_anti_pollution
+                };
+                let mut settings = Settings {
                     dns_override,
+                    dns_anti_pollution,
                     fake_ip,
                     ..engine.settings.clone()
                 };
+                settings.dns_mode = settings.effective_dns_mode();
                 engine.save_settings(settings).await?;
                 Ok(match (dns_override, fake_ip) {
                     (true, true) => messages::action_dns_override_fake_ip_on(language),
                     (true, false) => messages::action_dns_override_fake_ip_off(language),
                     (false, _) => messages::action_dns_override_disabled(language),
+                }
+                .into())
+            }
+            Action::DnsMode(mode) => {
+                if !engine.settings.dns_override {
+                    anyhow::bail!("请先开启 DNS 覆盖，再切换 DNS 解析模式");
+                }
+                let mut settings = engine.settings.clone();
+                settings.set_dns_mode(mode);
+                engine.save_settings(settings).await?;
+                Ok(messages::action_dns_mode_saved(language).into())
+            }
+            Action::DnsAntiPollution(dns_anti_pollution) => {
+                if dns_anti_pollution && !engine.settings.dns_override {
+                    anyhow::bail!("请先开启 DNS 覆盖，再启用防污染分流 DNS");
+                }
+                let settings = Settings {
+                    dns_anti_pollution,
+                    ..engine.settings.clone()
+                };
+                engine.save_settings(settings).await?;
+                Ok(if dns_anti_pollution {
+                    messages::action_dns_anti_pollution_enabled(language)
+                } else {
+                    messages::action_dns_anti_pollution_disabled(language)
                 }
                 .into())
             }
@@ -571,6 +645,38 @@ pub(super) async fn execute(
                     messages::action_fake_ip_enabled(language)
                 } else {
                     messages::action_fake_ip_disabled(language)
+                }
+                .into())
+            }
+            Action::FakeIpExcludeCn(fake_ip_exclude_cn) => {
+                if fake_ip_exclude_cn && !engine.settings.dns_override {
+                    anyhow::bail!("请先开启 DNS 覆盖");
+                }
+                let settings = Settings {
+                    fake_ip_exclude_cn,
+                    ..engine.settings.clone()
+                };
+                engine.save_settings(settings).await?;
+                Ok(if fake_ip_exclude_cn {
+                    messages::action_fake_ip_exclude_cn_enabled(language)
+                } else {
+                    messages::action_fake_ip_exclude_cn_disabled(language)
+                }
+                .into())
+            }
+            Action::FakeIpExcludePrivate(fake_ip_exclude_private) => {
+                if fake_ip_exclude_private && !engine.settings.dns_override {
+                    anyhow::bail!("请先开启 DNS 覆盖");
+                }
+                let settings = Settings {
+                    fake_ip_exclude_private,
+                    ..engine.settings.clone()
+                };
+                engine.save_settings(settings).await?;
+                Ok(if fake_ip_exclude_private {
+                    messages::action_fake_ip_exclude_private_enabled(language)
+                } else {
+                    messages::action_fake_ip_exclude_private_disabled(language)
                 }
                 .into())
             }
@@ -1020,6 +1126,7 @@ mod synchronization_tests {
             Action::Appearance(peko_client_core::config::ThemeMode::Dark),
             Action::Accent(peko_client_core::config::AccentColor::Blue),
             Action::TextScale(125),
+            Action::HardwareAcceleration(true),
             Action::TraySpeed(true),
             Action::TraySpeedHideIcon(true),
             Action::SetLanguage(LanguagePreference::English),
@@ -1032,7 +1139,11 @@ mod synchronization_tests {
             Action::SavePorts(7897),
             Action::UpdatePrereleases(true),
             Action::DnsOverride(true),
+            Action::DnsMode(peko_client_core::config::DnsResolutionMode::SmartRealIp),
+            Action::DnsAntiPollution(true),
             Action::FakeIp(true),
+            Action::FakeIpExcludeCn(true),
+            Action::FakeIpExcludePrivate(true),
             Action::FakeIpAdd(vec!["example.test".into()]),
             Action::FakeIpRemove("example.test".into()),
             Action::FakeIpRestoreDefaults,

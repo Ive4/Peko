@@ -158,12 +158,22 @@ impl Engine {
     async fn refresh_network(&mut self) -> Result<()> {
         let path = self.store.runtime().join("config.yaml");
         let live: ConfigStatus = self.api.get("configs").await?;
+        #[cfg(windows)]
+        let tailscale_changed = self.refresh_windows_tailscale().await;
+        #[cfg(windows)]
+        if live.tun.enable {
+            self.log_windows_tailscale_notices(false);
+        }
+        #[cfg(not(windows))]
+        let tailscale_changed = false;
         let saved = read_runtime_config(&path);
         let confirmed = self
             .runtime_receipt()
             .zip(saved.as_ref().ok())
             .filter(|(receipt, yaml)| receipt.matches(yaml));
-        let (payload, changed, rules) = if let Some((receipt, _)) = confirmed {
+        let (payload, changed, rules) = if let Some((receipt, _)) = confirmed
+            && !tailscale_changed
+        {
             let (payload, changed) = self.refresh_network_config(saved?)?;
             (payload, changed, receipt.rules())
         } else {

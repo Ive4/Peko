@@ -15,9 +15,10 @@ use std::{
 use windows_sys::Win32::{
     Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT},
     Security::{
-        GetTokenInformation, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_ELEVATION,
+        DuplicateTokenEx, GetTokenInformation, SecurityImpersonation, TOKEN_ADJUST_DEFAULT,
+        TOKEN_ADJUST_SESSIONID, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_ELEVATION,
         TOKEN_ELEVATION_TYPE, TOKEN_LINKED_TOKEN, TOKEN_QUERY, TokenElevation, TokenElevationType,
-        TokenElevationTypeDefault, TokenElevationTypeFull, TokenLinkedToken,
+        TokenElevationTypeDefault, TokenElevationTypeFull, TokenLinkedToken, TokenPrimary,
     },
     System::Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock},
     System::Threading::*,
@@ -106,23 +107,113 @@ impl Drop for Attributes {
     }
 }
 
-fn process_token(process: HANDLE) -> Result<OwnedHandle> {
+fn process_token(process: HANDLE, access: u32) -> Result<OwnedHandle> {
     let mut token = std::ptr::null_mut();
     ensure!(
         // SAFETY: Callers keep a real or current-process pseudo handle alive;
         // token is writable and OpenProcessToken reports invalid handles.
-        unsafe {
-            OpenProcessToken(
-                process,
-                TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY,
-                &mut token,
-            )
-        } != 0,
+        unsafe { OpenProcessToken(process, access, &mut token) } != 0,
         "无法读取桌面用户身份：{}",
         io::Error::last_os_error()
     );
     // SAFETY: OpenProcessToken succeeded and transfers this new token handle.
     Ok(unsafe { OwnedHandle::from_raw_handle(token) })
+}
+
+fn duplicate_primary_token(source: HANDLE) -> Result<OwnedHandle> {
+    let mut primary = std::ptr::null_mut();
+    ensure!(
+        // SAFETY: source is a live token opened with TOKEN_DUPLICATE, primary is
+        // writable, and null security attributes request default ownership.
+        unsafe {
+            DuplicateTokenEx(
+                source,
+                TOKEN_QUERY
+                    | TOKEN_DUPLICATE
+                    | TOKEN_ASSIGN_PRIMARY
+                    | TOKEN_ADJUST_DEFAULT
+                    | TOKEN_ADJUST_SESSIONID,
+                std::ptr::null(),
+                SecurityImpersonation,
+                TokenPrimary,
+                &mut primary,
+            )
+        } != 0,
+        "无法复制普通用户主令牌：{}",
+        io::Error::last_os_error()
+    );
+    // SAFETY: DuplicateTokenEx succeeded and transfers this new primary token handle.
+    Ok(unsafe { OwnedHandle::from_raw_handle(primary) })
+}
+
+/// Ask the running unelevated Explorer desktop shell to launch `executable`.
+/// This avoids Secondary Logon (`seclogon`) dependencies and brings the new GUI
+/// window cleanly to the foreground with the user's normal desktop token.
+pub fn spawn_via_desktop_shell(executable: &Path) -> Result<()> {
+    use windows::{
+        Win32::{
+            Foundation::RPC_E_CHANGED_MODE,
+            System::{
+                Com::{
+                    CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance,
+                    CoInitializeEx, CoUninitialize, IDispatch, IServiceProvider,
+                },
+                Variant::VARIANT,
+            },
+            UI::Shell::{
+                CSIDL_DESKTOP, IShellBrowser, IShellDispatch2, IShellFolderViewDual, IShellWindows,
+                SID_STopLevelBrowser, SVGIO_BACKGROUND, SWC_DESKTOP, SWFO_NEEDDISPATCH,
+                ShellWindows,
+            },
+        },
+        core::{BSTR, Interface},
+    };
+
+    struct ComGuard(bool);
+    impl Drop for ComGuard {
+        fn drop(&mut self) {
+            if self.0 {
+                // SAFETY: Paired with a successful CoInitializeEx on this thread.
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+
+    // SAFETY: Standard per-thread STA COM initialization; cleaned up by ComGuard.
+    let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    if hr.is_err() && hr != RPC_E_CHANGED_MODE {
+        return Err(windows::core::Error::from(hr).into());
+    }
+    let _com = ComGuard(hr.is_ok());
+
+    let directory = executable.parent().context("客户端安装目录无效")?;
+    let file_wide: Vec<u16> = executable.as_os_str().encode_wide().collect();
+    let dir_wide: Vec<u16> = directory.as_os_str().encode_wide().collect();
+    let file = BSTR::from_wide(&file_wide);
+    let dir = VARIANT::from(BSTR::from_wide(&dir_wide));
+    let empty = VARIANT::from("");
+    let verb = VARIANT::from("open");
+    let show = VARIANT::from(1i32); // SW_SHOWNORMAL
+    let loc = VARIANT::from(CSIDL_DESKTOP as i32);
+    let root = VARIANT::default();
+    let mut hwnd = 0i32;
+
+    // SAFETY: COM interfaces are obtained and released via windows-core smart pointers
+    // on this STA thread; all input pointers and VARIANTs live for each synchronous call.
+    unsafe {
+        let windows: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER)?;
+        let desktop: IDispatch =
+            windows.FindWindowSW(&loc, &root, SWC_DESKTOP, &mut hwnd, SWFO_NEEDDISPATCH)?;
+        let provider: IServiceProvider = desktop.cast()?;
+        let browser: IShellBrowser = provider.QueryService(&SID_STopLevelBrowser)?;
+        let view = browser.QueryActiveShellView()?;
+        let background: IDispatch = view.GetItemObject(SVGIO_BACKGROUND)?;
+        let folder_view: IShellFolderViewDual = background.cast()?;
+        let application: IDispatch = folder_view.Application()?;
+        let shell: IShellDispatch2 = application.cast()?;
+        shell.ShellExecute(&file, &empty, &dir, &verb, &show)?;
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -205,6 +296,7 @@ fn linked_token(token: HANDLE) -> Option<OwnedHandle> {
             &mut count,
         )
     } != 0
+        && !linked.LinkedToken.is_null()
     {
         // SAFETY: The successful linked-token query transfers a new real handle.
         Some(unsafe { OwnedHandle::from_raw_handle(linked.LinkedToken) })
@@ -216,51 +308,55 @@ fn linked_token(token: HANDLE) -> Option<OwnedHandle> {
 fn ordinary_token() -> Result<OwnedHandle> {
     // SAFETY: This parameterless query returns a borrowed window handle.
     let shell = unsafe { GetShellWindow() };
-    if shell.is_null() {
+    let source = if shell.is_null() {
         // SAFETY: The current-process pseudo handle is borrowed, never closed.
-        let current = process_token(unsafe { GetCurrentProcess() })?;
-        let token = linked_token(current.as_raw_handle())
-            .context("无法取得普通用户身份，请从开始菜单启动客户端")?;
+        let current = process_token(unsafe { GetCurrentProcess() }, TOKEN_QUERY)?;
+        linked_token(current.as_raw_handle())
+            .context("无法取得普通用户身份，请从开始菜单启动客户端")?
+    } else {
+        let mut pid = 0;
+        // SAFETY: shell came from GetShellWindow and pid is writable. The next
+        // OpenProcess call checks whether a queryable process can still be opened.
+        unsafe { GetWindowThreadProcessId(shell, &mut pid) };
+        // SAFETY: This requests a noninheritable process handle for a numeric PID.
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
         ensure!(
-            !token_is_elevated(token.as_raw_handle())?,
+            !process.is_null(),
+            "无法读取当前桌面用户，请从开始菜单启动客户端"
+        );
+        // SAFETY: OpenProcess returned a nonnull, uniquely owned real handle.
+        let process = unsafe { OwnedHandle::from_raw_handle(process) };
+        let token = process_token(process.as_raw_handle(), TOKEN_QUERY | TOKEN_DUPLICATE)?;
+        let elevated = token_is_elevated(token.as_raw_handle())?;
+        if !elevated {
+            token
+        } else {
+            let elevation_type = token_elevation_type(token.as_raw_handle())?;
+            match shell_token_action(elevated, elevation_type) {
+                DesktopTokenAction::UseToken => token,
+                DesktopTokenAction::UseLinkedToken => linked_token(token.as_raw_handle())
+                    .context("没有可用的普通用户桌面身份，请从开始菜单启动客户端")?,
+                DesktopTokenAction::Reject => {
+                    anyhow::bail!("没有可用的普通用户桌面身份，请从开始菜单启动客户端")
+                }
+            }
+        }
+    };
+    let token = duplicate_primary_token(source.as_raw_handle())?;
+    let elevated = token_is_elevated(token.as_raw_handle())?;
+    if shell.is_null() {
+        ensure!(
+            !elevated,
             "没有可用的普通用户桌面身份，请从开始菜单启动客户端"
         );
-        return Ok(token);
+    } else if elevated {
+        let elevation_type = token_elevation_type(token.as_raw_handle())?;
+        ensure!(
+            shell_token_action(elevated, elevation_type) == DesktopTokenAction::UseToken,
+            "没有可用的普通用户桌面身份，请从开始菜单启动客户端"
+        );
     }
-
-    let mut pid = 0;
-    // SAFETY: shell came from GetShellWindow and pid is writable. The next
-    // OpenProcess call checks whether a queryable process can still be opened.
-    unsafe { GetWindowThreadProcessId(shell, &mut pid) };
-    // SAFETY: This requests a noninheritable process handle for a numeric PID.
-    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-    ensure!(
-        !process.is_null(),
-        "无法读取当前桌面用户，请从开始菜单启动客户端"
-    );
-    // SAFETY: OpenProcess returned a nonnull, uniquely owned real handle.
-    let process = unsafe { OwnedHandle::from_raw_handle(process) };
-    let token = process_token(process.as_raw_handle())?;
-    let elevated = token_is_elevated(token.as_raw_handle())?;
-    if !elevated {
-        return Ok(token);
-    }
-    let elevation_type = token_elevation_type(token.as_raw_handle())?;
-    match shell_token_action(elevated, elevation_type) {
-        DesktopTokenAction::UseToken => Ok(token),
-        DesktopTokenAction::UseLinkedToken => {
-            let linked = linked_token(token.as_raw_handle())
-                .context("没有可用的普通用户桌面身份，请从开始菜单启动客户端")?;
-            ensure!(
-                !token_is_elevated(linked.as_raw_handle())?,
-                "没有可用的普通用户桌面身份，请从开始菜单启动客户端"
-            );
-            Ok(linked)
-        }
-        DesktopTokenAction::Reject => {
-            anyhow::bail!("没有可用的普通用户桌面身份，请从开始菜单启动客户端")
-        }
-    }
+    Ok(token)
 }
 
 struct UserEnvironment(*mut std::ffi::c_void);
@@ -359,7 +455,10 @@ fn desktop_token_and_elevation() -> Result<(bool, OwnedHandle)> {
         ordinary_token()?
     } else {
         // SAFETY: This pseudo handle is borrowed only for the token query.
-        process_token(unsafe { GetCurrentProcess() })?
+        process_token(
+            unsafe { GetCurrentProcess() },
+            TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY,
+        )?
     };
     Ok((elevated, token))
 }
@@ -505,7 +604,7 @@ fn create_process_for_desktop_token(options: DesktopProcessOptions<'_>) -> Resul
         if options.elevated {
             if CreateProcessWithTokenW(
                 options.token,
-                LOGON_WITH_PROFILE,
+                0,
                 application.as_ptr(),
                 line.as_mut_ptr(),
                 options.flags,
@@ -711,7 +810,11 @@ mod tests {
 
     #[test]
     fn desktop_environment_uses_only_the_explicit_data_directory() {
-        let token = process_token(unsafe { GetCurrentProcess() }).unwrap();
+        let token = process_token(
+            unsafe { GetCurrentProcess() },
+            TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY,
+        )
+        .unwrap();
         let path = std::env::current_dir().unwrap().join("用户 数据");
         let block = user_environment(token.as_raw_handle(), Some(&path)).unwrap();
         let entries: Vec<_> = block
@@ -816,7 +919,11 @@ mod tests {
 
     #[test]
     fn installer_launch_creates_writable_state_with_an_ordinary_identity() {
-        let current = process_token(unsafe { GetCurrentProcess() }).unwrap();
+        let current = process_token(
+            unsafe { GetCurrentProcess() },
+            TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY,
+        )
+        .unwrap();
         let token = if super::super::is_elevated() {
             match ordinary_token() {
                 Ok(token) => token,

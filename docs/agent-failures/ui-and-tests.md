@@ -102,8 +102,8 @@
 ### 软件渲染滚动开销
 
 - **症状**：Windows 高缩放（约 2 倍）下设置、代理与订阅页滚轮滚动不流畅。Slint 1.19 对每格无阶段滚轮默认播放 180ms 固定动画，软件渲染器在每帧重绘整个视口。
-- **根因与修复**：`Panel` 改由隐藏在不透明表面下的内缩投影环投射阴影，环宽覆盖 3σ 截断的高斯与偏移，`drop-shadow-spread` 补回内缩；模糊和偏移均为 0 时跳过投影。`Panel` 根是透明容器，调用处使用 `shadow-*` 与 `clip-content`（禁止内建 `drop-shadow-*` 与 `clip`）。`PageScroll` 及代理/订阅虚拟列表接入 `DirectWheelScroll` 直接应用滚轮增量，避免 180ms 动画占用软件渲染器，保留拖拽与触控路径。
-- **证据与防回归**：[桌面列表回归](../../crates/client-ui/tests/desktop_lists.rs)在 1 至 2 倍缩放下对比正式 `Panel` 与内建阴影（含 Peko 的 `8px`/`14px`/`18px` 参数），并验证滚轮事件返回后立即更新偏移；[构建工具检查](../../scripts/test-build-tools.py)拒绝 `Panel` 系元素设置内建阴影或裁剪。终端内存基准订阅页就绪正则（`PROFILE_READY`）同时匹配选中标签与夹具行。Windows 200% 实机帧率与 winit/GDI 提交待复测。
+- **根因与修复**：`Panel` 改由隐藏在不透明表面下的内缩投影环投射阴影，环宽覆盖 3σ 截断的高斯与偏移，`drop-shadow-spread` 补回内缩；模糊和偏移均为 0 时跳过投影。`Panel` 根是透明容器，调用处使用 `shadow-*` 与 `clip-content`（禁止内建 `drop-shadow-*` 与 `clip`）。`PageScroll` 与 `ListView` 通过 `UiGeometry.device-scale-factor` 将渲染偏移对齐物理像素网格，保留完整滚轮动画并避免高缩放慢速滚动文字像素震动（已移除 `DirectWheelScroll`）；`PageTurn` 继承 `Rectangle` 挂入渲染树逐帧求值。
+- **证据与防回归**：[桌面列表回归](../../crates/client-ui/tests/desktop_lists.rs)在 1 至 2 倍缩放下对比正式 `Panel` 与内建阴影（含 Peko 的 `8px`/`14px`/`18px` 参数），验证滚轮偏移与 1.25–2.0 倍缩放慢速滚动物理像素对齐及滚轮动画完整性；[构建工具检查](../../scripts/test-build-tools.py)拒绝 `Panel` 系元素设置内建阴影或裁剪。终端内存基准订阅页就绪正则（`PROFILE_READY`）同时匹配选中标签与夹具行。Windows 200% 实机帧率与 winit/GDI 提交待复测。
 
 ### X11 交互缩放
 

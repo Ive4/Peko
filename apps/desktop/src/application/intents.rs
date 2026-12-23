@@ -26,6 +26,7 @@ fn allowed_during_protection(intent: Intent, value: &str) -> bool {
             | Intent::AccentPicker
             | Intent::AccentColor
             | Intent::TextScale
+            | Intent::HardwareAcceleration
             | Intent::TraySpeed
             | Intent::TraySpeedHideIcon
             | Intent::Language
@@ -155,6 +156,7 @@ fn allowed_during_protection(intent: Intent, value: &str) -> bool {
             | Intent::PluginSearch
     ) || (intent == Intent::ApplicationRulesRefresh && value != "reapply")
         || (intent == Intent::ClaudeProtection && value == "false")
+        || (intent == Intent::FakeIpEditor && value == "false")
         || (intent == Intent::PluginAction
             && matches!(value, "open-dir" | "open-root" | "open-repo"))
 }
@@ -186,31 +188,6 @@ impl App {
         use rules_view::Event as R;
         if (self.settings.claude_protection.is_some() || self.claude.protection_pending.is_some())
             && !allowed_during_protection(intent, a)
-        {
-            return Task::none();
-        }
-        if (self.settings.claude_protection.is_some() || self.claude.protection_pending.is_some())
-            && (matches!(
-                intent,
-                Intent::Mode
-                    | Intent::StopCore
-                    | Intent::ProxyMode
-                    | Intent::ProxyToggle
-                    | Intent::MixedPort
-                    | Intent::SavePorts
-                    | Intent::DnsOverride
-                    | Intent::FakeIp
-                    | Intent::FakeIpAdd
-                    | Intent::FakeIpRemove
-                    | Intent::FakeIpRestoreDefaults
-                    | Intent::FakeIpFilterPreset
-                    | Intent::SubscriptionGroupConflict
-                    | Intent::SubscriptionConflictResolve
-                    | Intent::GeoSource
-                    | Intent::Ipv6
-                    | Intent::Udp
-                    | Intent::RoutingPipelineOrder
-            ))
         {
             return Task::none();
         }
@@ -688,6 +665,7 @@ impl App {
                 return Task::none();
             }
             Intent::TextScale => Message::TextScale(a.trim_end_matches('%').parse().unwrap_or(100)),
+            Intent::HardwareAcceleration => Message::HardwareAcceleration(boolean(a)),
             Intent::AccentPicker => Message::AccentDialog(true),
             Intent::AccentColor => {
                 let Some(color) = a
@@ -709,7 +687,31 @@ impl App {
                 Message::Action(Action::SetLanguage(preference))
             }
             Intent::DnsOverride => Message::Action(Action::DnsOverride(boolean(a))),
+            Intent::DnsMode => {
+                use peko_client_core::config::DnsResolutionMode;
+                let language = self.presentation_language;
+                let Some(mode) = DnsResolutionMode::ALL
+                    .into_iter()
+                    .find(|candidate| {
+                        candidate.as_str() == a
+                            || candidate.label(language) == a
+                            || candidate.label(Language::SimplifiedChinese) == a
+                    })
+                    .or_else(|| DnsResolutionMode::parse(a))
+                else {
+                    return Task::none();
+                };
+                if mode == self.settings.effective_dns_mode() {
+                    return Task::none();
+                }
+                Message::Action(Action::DnsMode(mode))
+            }
+            Intent::DnsAntiPollution => Message::Action(Action::DnsAntiPollution(boolean(a))),
             Intent::FakeIp => Message::Action(Action::FakeIp(boolean(a))),
+            Intent::FakeIpExcludeCn => Message::Action(Action::FakeIpExcludeCn(boolean(a))),
+            Intent::FakeIpExcludePrivate => {
+                Message::Action(Action::FakeIpExcludePrivate(boolean(a)))
+            }
             Intent::FakeIpEditor => Message::FakeIpEditor(boolean(a)),
             Intent::FakeIpInput => Message::FakeIpInput(a.into()),
             Intent::FakeIpAdd => Message::FakeIpAdd,

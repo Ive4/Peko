@@ -57,6 +57,8 @@ impl Engine {
             #[cfg(windows)]
             windows_tun: false,
             #[cfg(windows)]
+            windows_tailscale_state: Mutex::default(),
+            #[cfg(windows)]
             windows_capture_launch: None,
             #[cfg(target_os = "macos")]
             mac_tun: None,

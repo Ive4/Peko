@@ -90,7 +90,7 @@ impl<T: Clone> List<T> {
 }
 include!(concat!(env!("OUT_DIR"), "/contract.rs"));
 
-pub const PROTOCOL: u32 = 66;
+pub const PROTOCOL: u32 = 69;
 pub const LIMIT: usize = 8 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Size {
@@ -196,6 +196,7 @@ pub enum HostPacket {
         id: u64,
         size: Size,
         visible: bool,
+        hardware_acceleration: bool,
         view: Option<ViewState>,
         frame: Frame,
         view_ready: bool,
@@ -238,6 +239,7 @@ pub enum UiEvent {
         action: Option<String>,
     },
     BackupRemote(BackupRemoteRequest),
+    RendererUnavailable(String),
     Error(String),
 }
 pub fn encode<T: Serialize>(value: &T) -> io::Result<Vec<u8>> {
@@ -310,6 +312,110 @@ mod tests {
             panic!("remote submission must use a dedicated event");
         };
         assert_eq!(decoded, request);
+    }
+    #[test]
+    fn hardware_acceleration_open_and_unavailable_event_round_trip() {
+        let frame = Frame {
+            hardware_acceleration: true,
+            ..Default::default()
+        };
+        let open = HostPacket::Open {
+            protocol: PROTOCOL,
+            version: "0.7.6".into(),
+            language: "zh-CN".into(),
+            id: 42,
+            size: Size {
+                width: 950.0,
+                height: 700.0,
+            },
+            visible: true,
+            hardware_acceleration: true,
+            view: Some(ViewState::default()),
+            frame,
+            view_ready: true,
+        };
+        let decoded: HostPacket = decode(&encode(&open).unwrap()).unwrap();
+        match decoded {
+            HostPacket::Open {
+                id,
+                hardware_acceleration,
+                frame,
+                ..
+            } => {
+                assert_eq!(id, 42);
+                assert!(hardware_acceleration);
+                assert!(frame.hardware_acceleration);
+            }
+            _ => panic!("expected HostPacket::Open"),
+        }
+        let unavailable = UiEvent::RendererUnavailable("OpenGL 2.0 required".into());
+        let decoded: UiEvent = decode(&encode(&unavailable).unwrap()).unwrap();
+        match decoded {
+            UiEvent::RendererUnavailable(reason) => assert_eq!(reason, "OpenGL 2.0 required"),
+            _ => panic!("expected UiEvent::RendererUnavailable"),
+        }
+    }
+    #[test]
+    fn dns_quick_toggles_frame_and_intents_round_trip() {
+        let frame = Frame {
+            dns_mode: "智能真实 IP（推荐）".into(),
+            dns_mode_options: vec![
+                "智能真实 IP（推荐）".into(),
+                "混合 Fake-IP（国内真实 IP）".into(),
+                "全局 Fake-IP".into(),
+            ]
+            .into(),
+            dns_mode_hint: "所有域名返回真实公网 IP".into(),
+            dns_anti_pollution: true,
+            fake_ip_exclude_cn: true,
+            fake_ip_exclude_private: true,
+            ..Default::default()
+        };
+        let open = HostPacket::Open {
+            protocol: PROTOCOL,
+            version: "0.7.6".into(),
+            language: "zh-CN".into(),
+            id: 43,
+            size: Size {
+                width: 950.0,
+                height: 700.0,
+            },
+            visible: true,
+            hardware_acceleration: false,
+            view: Some(ViewState::default()),
+            frame,
+            view_ready: true,
+        };
+        let HostPacket::Open { frame, .. } = decode(&encode(&open).unwrap()).unwrap() else {
+            panic!("expected HostPacket::Open");
+        };
+        assert_eq!(frame.dns_mode, "智能真实 IP（推荐）");
+        assert_eq!(frame.dns_mode_options.row_count(), 3);
+        assert_eq!(frame.dns_mode_hint, "所有域名返回真实公网 IP");
+        assert!(frame.dns_anti_pollution);
+        assert!(frame.fake_ip_exclude_cn);
+        assert!(frame.fake_ip_exclude_private);
+        for intent in [
+            Intent::DnsMode,
+            Intent::DnsAntiPollution,
+            Intent::FakeIpExcludeCn,
+            Intent::FakeIpExcludePrivate,
+        ] {
+            let event = UiEvent::Intent {
+                revision: 1,
+                intent,
+                a: "true".into(),
+                b: String::new(),
+                view: ViewState::default(),
+            };
+            let UiEvent::Intent {
+                intent: decoded, ..
+            } = decode(&encode(&event).unwrap()).unwrap()
+            else {
+                panic!("expected UiEvent::Intent");
+            };
+            assert_eq!(decoded, intent);
+        }
     }
     #[test]
     fn view_state_round_trip_preserves_page_view_choices() {

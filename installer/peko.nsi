@@ -65,6 +65,9 @@ VIProductVersion "${APP_NUMERIC_VERSION}"
 !define MUI_ABORTWARNING
 !define MUI_ICON "${INSTALLER_ICON}"
 !define MUI_UNICON "${INSTALLER_ICON}"
+!define MUI_LANGDLL_ALLLANGUAGES
+!define MUI_LANGDLL_WINDOWTITLE "Peko"
+!define MUI_LANGDLL_INFO "请选择安装语言 / Please select a language."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "${LICENSE_FILE}"
 !insertmacro MUI_PAGE_DIRECTORY
@@ -114,6 +117,7 @@ Var CliPathSelected
 
 !include /CHARSET=UTF8 "${INSTALLER_LANGUAGES}${COMPILER_PATH_SEPARATOR}en.nsh"
 !include /CHARSET=UTF8 "${INSTALLER_LANGUAGES}${COMPILER_PATH_SEPARATOR}zh-CN.nsh"
+!insertmacro MUI_RESERVEFILE_LANGDLL
 
 !macro Payload ACTION
   !insertmacro ${ACTION} "${PAYLOAD}/peko.exe" "." "peko.exe"
@@ -284,7 +288,9 @@ FunctionEnd
 
 Function ShowCliPathOption
   ${NSD_SetState} $mui.FinishPage.Run ${BST_CHECKED}
-  ${NSD_CreateCheckbox} 120u 130u 195u 14u "$(InstallerAddCliPath)"
+  ; Match MUI2 Finish.nsh (Run at 90u and ShowReadme at 110u, both 120u x 195u x 10u)
+  ; using native dialog units rather than repositioning controls before nsDialogs::Show.
+  ${NSD_CreateCheckbox} 120u 130u 195u 10u "$(InstallerAddCliPath)"
   Pop $CliPathCheckbox
   SetCtlColors $CliPathCheckbox "${MUI_TEXTCOLOR}" "${MUI_BGCOLOR}"
   ${NSD_SetState} $CliPathCheckbox $CliPathSelected
@@ -390,6 +396,9 @@ Function .onInit
   ${EndIf}
   ClearErrors
   Call WaitForHandoff
+  ${If} $UpdateMode == 0
+    !insertmacro MUI_LANGDLL_DISPLAY
+  ${EndIf}
   ReadRegStr $ExistingDir ${PRODUCT_HIVE} "${PRODUCT_KEY}" "InstallLocation"
   ReadRegStr $LegacyClashDir ${PRODUCT_HIVE} "${LEGACY_KEY}" "InstallLocation"
   ${If} $LegacyClashDir != ""
@@ -583,7 +592,7 @@ FunctionEnd
     Sleep 150
   ${EndIf}
   IfFileExists "${TARGET_DIR}\peko-tun-launcher.exe" 0 ${LABEL_PREFIX}fallback
-    nsExec::ExecToLog '"${TARGET_DIR}\peko-tun-launcher.exe" --windows-stop-cli "${TARGET_DIR}"'
+    nsExec::Exec '"${TARGET_DIR}\peko-tun-launcher.exe" --windows-stop-cli "${TARGET_DIR}"'
     Pop $0
     ${If} $0 == 0
       Goto ${LABEL_PREFIX}done
@@ -593,7 +602,7 @@ FunctionEnd
     IfFileExists "${TARGET_DIR}\cor.exe" ${LABEL_PREFIX}run_fallback ${LABEL_PREFIX}done
     ${LABEL_PREFIX}run_fallback:
       System::Call 'kernel32::SetEnvironmentVariableW(w "PEKO_STOP_DIR", w "${TARGET_DIR}")'
-      nsExec::ExecToLog 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$d = ([string]$$env:PEKO_STOP_DIR).TrimEnd([char]92); if ($$d) { Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -eq ($$d + [char]92 + $\'peko-cli.exe$\') -or $$_.ExecutablePath -eq ($$d + [char]92 + $\'cor.exe$\') } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue } }"'
+      nsExec::Exec 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$d = ([string]$$env:PEKO_STOP_DIR).TrimEnd([char]92); if ($$d) { Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -eq ($$d + [char]92 + $\'peko-cli.exe$\') -or $$_.ExecutablePath -eq ($$d + [char]92 + $\'cor.exe$\') } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue } }"'
       Pop $0
       System::Call 'kernel32::SetEnvironmentVariableW(w "PEKO_STOP_DIR", p 0)'
   ${LABEL_PREFIX}done:
@@ -606,11 +615,11 @@ Function ShutdownTargetDir
   ; Request normal exit. The GUI restores its proxy and stops its own core.
   ; Never extract/run a second GUI executable or force-kill other processes.
   IfFileExists "$TargetDir\peko-cli.exe" 0 no_peko_cli_shutdown
-    nsExec::ExecToLog '"$TargetDir\peko-cli.exe" --quiet --timeout 15 stop'
+    nsExec::Exec '"$TargetDir\peko-cli.exe" --quiet --timeout 15 stop'
     Pop $0
   no_peko_cli_shutdown:
   IfFileExists "$TargetDir\cor.exe" 0 no_cli_shutdown
-    nsExec::ExecToLog '"$TargetDir\cor.exe" --quiet --timeout 15 stop'
+    nsExec::Exec '"$TargetDir\cor.exe" --quiet --timeout 15 stop'
     Pop $0
   no_cli_shutdown:
   !insertmacro SignalShutdownFor "${APP_MUTEX}" "${APP_EXIT_EVENT}" "shutdown_peko_"
@@ -675,9 +684,9 @@ Function RemoveLegacyClashOfRust
     Return
   legacy_missing_uninstaller:
     IfFileExists "$LegacyClashDir\cor.exe" 0 legacy_no_cor
-      nsExec::ExecToLog '"$LegacyClashDir\cor.exe" --quiet --timeout 30 stop'
+      nsExec::Exec '"$LegacyClashDir\cor.exe" --quiet --timeout 30 stop'
       Pop $0
-      nsExec::ExecToLog '"$LegacyClashDir\cor.exe" --quiet --yes service remove'
+      nsExec::Exec '"$LegacyClashDir\cor.exe" --quiet --yes service remove'
       Pop $0
     legacy_no_cor:
     IfFileExists "$LegacyClashDir\clash-tun-launcher.exe" 0 legacy_no_launcher
@@ -838,6 +847,7 @@ Section "Peko" MainSection
   WriteRegStr ${PRODUCT_HIVE} "${PRODUCT_KEY}" "QuietUninstallString" '$\"$INSTDIR\uninstall.exe$\" /S'
   WriteRegDWORD ${PRODUCT_HIVE} "${PRODUCT_KEY}" "NoModify" 1
   WriteRegDWORD ${PRODUCT_HIVE} "${PRODUCT_KEY}" "NoRepair" 1
+  WriteRegStr ${PRODUCT_HIVE} "${PRODUCT_KEY}" "InstallerLanguage" "$LANGUAGE"
   ${If} ${Errors}
     Call RestoreUpdate
     SetErrorLevel 66
@@ -915,6 +925,10 @@ FunctionEnd
 
 Function un.onInit
   SetRegView 64
+  ReadRegStr $0 ${PRODUCT_HIVE} "${PRODUCT_KEY}" "InstallerLanguage"
+  ${If} $0 != ""
+    StrCpy $LANGUAGE $0
+  ${EndIf}
   ; Neither upgrades nor ordinary silent uninstall opt into deleting data.
   StrCpy $DeleteUserData ${BST_UNCHECKED}
   StrCpy $UserDataDir ""
@@ -1007,14 +1021,14 @@ Section "Uninstall"
   !insertmacro CheckRunning unsection_
   ; Delete only files owned by this package. Data deletion requires opt-in.
   IfFileExists "$INSTDIR\peko-cli.exe" 0 check_legacy_cli_uninstall
-    nsExec::ExecToLog '"$INSTDIR\peko-cli.exe" --quiet --timeout 30 stop'
+    nsExec::Exec '"$INSTDIR\peko-cli.exe" --quiet --timeout 30 stop'
     Pop $0
     ${If} $0 != 0
       MessageBox MB_OK|MB_ICONSTOP "$(InstallerStopCliFailed)"
       SetErrorLevel 6
       Abort
     ${EndIf}
-    nsExec::ExecToLog '"$INSTDIR\peko-cli.exe" --quiet --yes service remove'
+    nsExec::Exec '"$INSTDIR\peko-cli.exe" --quiet --yes service remove'
     Pop $0
     ${If} $0 != 0
       MessageBox MB_OK|MB_ICONSTOP "$(InstallerRemoveCliAutostartFailed)"
@@ -1023,14 +1037,14 @@ Section "Uninstall"
     ${EndIf}
   check_legacy_cli_uninstall:
   IfFileExists "$INSTDIR\cor.exe" 0 cli_removed
-    nsExec::ExecToLog '"$INSTDIR\cor.exe" --quiet --timeout 30 stop'
+    nsExec::Exec '"$INSTDIR\cor.exe" --quiet --timeout 30 stop'
     Pop $0
     ${If} $0 != 0
       MessageBox MB_OK|MB_ICONSTOP "$(InstallerStopCliFailed)"
       SetErrorLevel 6
       Abort
     ${EndIf}
-    nsExec::ExecToLog '"$INSTDIR\cor.exe" --quiet --yes service remove'
+    nsExec::Exec '"$INSTDIR\cor.exe" --quiet --yes service remove'
     Pop $0
     ${If} $0 != 0
       MessageBox MB_OK|MB_ICONSTOP "$(InstallerRemoveCliAutostartFailed)"

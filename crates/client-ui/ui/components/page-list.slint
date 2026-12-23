@@ -1,4 +1,5 @@
 import { ListView as SlintListView } from "std-widgets.slint";
+import { UiGeometry } from "geometry.slint";
 
 export component ListView inherits SlintListView {
     in property <string> content-key;
@@ -6,10 +7,29 @@ export component ListView inherits SlintListView {
     content-width: self.visible-width;
     horizontal-scrollbar-policy: always-off;
     out property <length> bottom: min(0px, self.visible-height - self.content-height);
+    property <float> pixel-scale: max(1.0, UiGeometry.device-scale-factor);
+    out property <length> rendered-y: clamp(
+        round(self.content-y / 1px * self.pixel-scale) * 1px / self.pixel-scale,
+        self.bottom,
+        0px,
+    );
+    out property <length> snap-offset: self.rendered-y - self.content-y;
     changed content-key => { self.content-y = 0px; }
-    changed bottom => { self.content-y = clamp(self.content-y, self.bottom, 0px); }
-    changed visible-height => { self.content-y = clamp(self.content-y, self.bottom, 0px); }
-    changed content-height => { self.content-y = clamp(self.content-y, self.bottom, 0px); }
+    changed bottom => {
+        if self.content-y < self.bottom || self.content-y > 0px {
+            self.content-y = clamp(self.content-y, self.bottom, 0px);
+        }
+    }
+    changed visible-height => {
+        if self.content-y < self.bottom || self.content-y > 0px {
+            self.content-y = clamp(self.content-y, self.bottom, 0px);
+        }
+    }
+    changed content-height => {
+        if self.content-y < self.bottom || self.content-y > 0px {
+            self.content-y = clamp(self.content-y, self.bottom, 0px);
+        }
+    }
     changed content-y => {
         if self.content-y < self.bottom || self.content-y > 0px {
             self.content-y = clamp(self.content-y, self.bottom, 0px);

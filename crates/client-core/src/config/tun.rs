@@ -7,13 +7,26 @@ const VPN_DNS_V4: Ipv4Addr = Ipv4Addr::new(198, 18, 0, 2);
 const VPN_DNS_V6: Ipv6Addr = Ipv6Addr::new(0xfdfe, 0xdcba, 0x9876, 0, 0, 0, 0, 2);
 
 #[derive(Default, serde::Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+#[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub(super) struct Override {
     pub(super) route_exclude_address: Vec<String>,
+    pub(super) mtu: Option<u16>,
+    pub(super) stack: Option<String>,
+    pub(super) auto_route: Option<String>,
+    pub(super) outbound_interface: Option<String>,
+    pub(super) endpoint_independent_nat: Option<bool>,
+}
+
+fn valid_outbound_interface(interface: &str) -> bool {
+    !interface.trim().is_empty()
+        && interface.chars().count() <= 128
+        && !interface
+            .chars()
+            .any(|ch| ch.is_control() || matches!(ch, '\0' | '#' | '&'))
 }
 
 // Compare network prefixes, including equivalent IPv6 spelling and host bits.
-fn prefix(value: &str) -> Option<(IpAddr, u8)> {
+pub(super) fn prefix(value: &str) -> Option<(IpAddr, u8)> {
     let (address, length) = value.split_once('/')?;
     if length.is_empty()
         || !length.bytes().all(|b| b.is_ascii_digit())
@@ -34,6 +47,21 @@ fn prefix(value: &str) -> Option<(IpAddr, u8)> {
         _ => return None,
     };
     Some((network, length))
+}
+
+pub(super) fn prefix_overlaps(a: (IpAddr, u8), b: (IpAddr, u8)) -> bool {
+    let len = a.1.min(b.1);
+    match (a.0, b.0) {
+        (IpAddr::V4(ip_a), IpAddr::V4(ip_b)) => {
+            let mask = !(u32::MAX.checked_shr(len.into()).unwrap_or(0));
+            (ip_a.to_bits() & mask) == (ip_b.to_bits() & mask)
+        }
+        (IpAddr::V6(ip_a), IpAddr::V6(ip_b)) => {
+            let mask = !(u128::MAX.checked_shr(len.into()).unwrap_or(0));
+            (ip_a.to_bits() & mask) == (ip_b.to_bits() & mask)
+        }
+        _ => false,
+    }
 }
 
 fn subtract_interval<T>(intervals: Vec<(T, T)>, start: T, end: T) -> Vec<(T, T)>
@@ -213,6 +241,14 @@ fn cidr_contains(cidr: &str, addr: IpAddr) -> bool {
 }
 
 impl Override {
+    pub(super) fn has_stack(&self) -> bool {
+        self.stack.is_some()
+    }
+
+    pub(super) fn has_auto_route(&self) -> bool {
+        self.auto_route.is_some()
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         for (i, address) in self.route_exclude_address.iter().enumerate() {
             ensure!(
@@ -221,11 +257,41 @@ impl Override {
                 i + 1
             );
         }
+        if let Some(mtu) = self.mtu {
+            ensure!(
+                (1280..=65535).contains(&mtu),
+                "tun.mtu 需要在 1280 到 65535 之间"
+            );
+        }
+        if let Some(stack) = &self.stack {
+            ensure!(
+                matches!(stack.as_str(), "lwip" | "system" | "gvisor" | "mixed"),
+                "tun.stack 仅支持 lwip、system、gvisor 或 mixed"
+            );
+        }
+        if let Some(auto_route) = &self.auto_route {
+            ensure!(
+                matches!(auto_route.as_str(), "global" | "fake-ip"),
+                "tun.auto-route 仅支持 global 或 fake-ip"
+            );
+        }
+        if let Some(interface) = &self.outbound_interface {
+            ensure!(
+                valid_outbound_interface(interface),
+                "tun.outbound-interface 接口名称无效"
+            );
+        }
         Ok(())
     }
 
     pub(super) fn merge(&self, map: &mut Mapping) -> Result<()> {
-        if self.route_exclude_address.is_empty() {
+        if self.route_exclude_address.is_empty()
+            && self.mtu.is_none()
+            && self.stack.is_none()
+            && self.auto_route.is_none()
+            && self.outbound_interface.is_none()
+            && self.endpoint_independent_nat.is_none()
+        {
             return Ok(());
         }
         let tun = map
@@ -235,22 +301,45 @@ impl Override {
             *tun = Value::Mapping(Mapping::new());
         }
         let tun = tun.as_mapping_mut().context("tun 必须是配置对象")?;
-        let routes = tun
-            .entry("route-exclude-address".into())
-            .or_insert(Value::Sequence(Vec::new()));
-        if routes.is_null() {
-            *routes = Value::Sequence(Vec::new());
-        }
-        let routes = routes
-            .as_sequence_mut()
-            .context("tun.route-exclude-address 必须是列表")?;
-        let mut seen: std::collections::BTreeSet<_> =
-            routes.iter().filter_map(|v| prefix(v.as_str()?)).collect();
-        for entry in &self.route_exclude_address {
-            let network = prefix(entry).context("tun.route-exclude-address 需要 CIDR")?;
-            if seen.insert(network) {
-                routes.push(Value::from(entry.clone()));
+        if !self.route_exclude_address.is_empty() {
+            let routes = tun
+                .entry("route-exclude-address".into())
+                .or_insert(Value::Sequence(Vec::new()));
+            if routes.is_null() {
+                *routes = Value::Sequence(Vec::new());
             }
+            let routes = routes
+                .as_sequence_mut()
+                .context("tun.route-exclude-address 必须是列表")?;
+            let mut seen: std::collections::BTreeSet<_> =
+                routes.iter().filter_map(|v| prefix(v.as_str()?)).collect();
+            for entry in &self.route_exclude_address {
+                let network = prefix(entry).context("tun.route-exclude-address 需要 CIDR")?;
+                if seen.insert(network) {
+                    routes.push(Value::from(entry.clone()));
+                }
+            }
+        }
+        if let Some(mtu) = self.mtu {
+            tun.insert(Value::from("mtu"), Value::from(mtu));
+        }
+        if let Some(stack) = &self.stack {
+            tun.insert(Value::from("stack"), Value::from(stack.clone()));
+        }
+        if let Some(auto_route) = &self.auto_route {
+            tun.insert(Value::from("auto-route"), Value::from(auto_route.clone()));
+        }
+        if let Some(interface) = &self.outbound_interface {
+            tun.insert(
+                Value::from("outbound-interface"),
+                Value::from(interface.clone()),
+            );
+        }
+        if let Some(endpoint_independent_nat) = self.endpoint_independent_nat {
+            tun.insert(
+                Value::from("endpoint-independent-nat"),
+                Value::from(endpoint_independent_nat),
+            );
         }
         Ok(())
     }
@@ -332,11 +421,114 @@ mod tests {
             "route-exclude-address: [example.org]",
             "route-exclude-address: ['10.0.0.0/33']",
             "route-exclude-address: ['fd00::/129']",
+            "mtu: 1279",
+            "mtu: 575",
+            "mtu: 0",
+            "mtu: 70000",
+            "stack: mips",
+            "stack: invalid",
+            "auto-route: true",
+            "auto-route: false",
+            "auto-route: off",
+            "auto-route: invalid",
+            "outbound-interface: ''",
+            "outbound-interface: '   '",
+            "outbound-interface: 'eth#0'",
+            "outbound-interface: 'eth&0'",
+            "outbound-interface: \"eth\\n0\"",
+            "endpoint-independent-nat: 'yes'",
         ] {
             assert!(
                 GlobalOverride::parse(&format!("tun:\n  {input}")).is_err(),
                 "{input}"
             );
+        }
+        let too_long = format!("tun:\n  outbound-interface: '{}'", "a".repeat(129));
+        assert!(GlobalOverride::parse(&too_long).is_err());
+    }
+
+    #[test]
+    fn merges_tun_auto_route_and_outbound_interface_override() {
+        let source = "proxies: []\ntun: {mtu: 1400}\n";
+        let settings = Settings::default();
+        for mode in ["global", "fake-ip"] {
+            let overlay = GlobalOverride::parse(&format!(
+                "tun:\n  auto-route: {mode}\n  outbound-interface: 'Ethernet 2'\n"
+            ))
+            .unwrap();
+            let rendered: Value = yaml_serde::from_str(
+                &runtime_config_with_override(source, &settings, None, false, Some(&overlay))
+                    .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(rendered["tun"]["auto-route"], mode);
+            assert_eq!(rendered["tun"]["outbound-interface"], "Ethernet 2");
+            let builtin: Value = yaml_serde::from_str(
+                &runtime_config_with_override(source, &settings, None, true, Some(&overlay))
+                    .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(builtin["tun"]["auto-route"], true);
+            assert!(builtin["tun"].get("outbound-interface").is_none());
+        }
+        let eim_overlay =
+            GlobalOverride::parse("tun:\n  endpoint-independent-nat: true\n").unwrap();
+        let rendered: Value = yaml_serde::from_str(
+            &runtime_config_with_override(source, &settings, None, false, Some(&eim_overlay))
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(rendered["tun"]["endpoint-independent-nat"], true);
+        let eim_off = GlobalOverride::parse("tun:\n  endpoint-independent-nat: false\n").unwrap();
+        let rendered_off: Value = yaml_serde::from_str(
+            &runtime_config_with_override(
+                "proxies: []\ntun: {endpoint-independent-nat: true}\n",
+                &settings,
+                None,
+                false,
+                Some(&eim_off),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(rendered_off["tun"]["endpoint-independent-nat"], false);
+        let builtin: Value = yaml_serde::from_str(
+            &runtime_config_with_override(source, &settings, None, true, Some(&eim_overlay))
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(builtin["tun"].get("endpoint-independent-nat").is_none());
+    }
+
+    #[test]
+    fn merges_tun_mtu_and_stack_override_while_preserving_default_stack_otherwise() {
+        let source = "proxies: []\ntun: {mtu: 1400, stack: gvisor}\n";
+        let settings = Settings::default();
+        let no_stack = GlobalOverride::parse("tun: {mtu: 1280}").unwrap();
+        let rendered: Value = yaml_serde::from_str(
+            &runtime_config_with_override(source, &settings, None, false, Some(&no_stack)).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(rendered["tun"]["mtu"], 1280);
+        assert_eq!(rendered["tun"]["stack"], "lwip");
+
+        for stack in ["lwip", "system", "gvisor", "mixed"] {
+            let overlay =
+                GlobalOverride::parse(&format!("tun: {{mtu: 1350, stack: {stack}}}")).unwrap();
+            let rendered: Value = yaml_serde::from_str(
+                &runtime_config_with_override(source, &settings, None, false, Some(&overlay))
+                    .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(rendered["tun"]["mtu"], 1350);
+            assert_eq!(rendered["tun"]["stack"], stack);
+            let builtin: Value = yaml_serde::from_str(
+                &runtime_config_with_override(source, &settings, None, true, Some(&overlay))
+                    .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(builtin["tun"]["mtu"], 1400);
+            assert_eq!(builtin["tun"]["stack"], "lwip");
         }
     }
 

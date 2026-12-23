@@ -57,8 +57,12 @@ pub(super) fn scalar_in(key: &str, value: &Value, language: Language) -> String 
                 "enabled"
                 | "protected"
                 | "dns_override"
+                | "dns_anti_pollution"
+                | "fake_ip_exclude_cn"
+                | "fake_ip_exclude_private"
                 | "ipv6"
                 | "udp"
+                | "hardware_acceleration"
                 | "tray_speed"
                 | "tray_speed_hide_icon"
                 | "dark",
@@ -68,8 +72,12 @@ pub(super) fn scalar_in(key: &str, value: &Value, language: Language) -> String 
                 "enabled"
                 | "protected"
                 | "dns_override"
+                | "dns_anti_pollution"
+                | "fake_ip_exclude_cn"
+                | "fake_ip_exclude_private"
                 | "ipv6"
                 | "udp"
+                | "hardware_acceleration"
                 | "tray_speed"
                 | "tray_speed_hide_icon"
                 | "dark",
@@ -215,6 +223,13 @@ fn string_value(key: &str, value: &str, language: Language) -> String {
                 raw
             }
         }
+        ("dns_mode", raw) => {
+            if let Some(mode) = peko_client_core::config::DnsResolutionMode::parse(raw) {
+                mode.label(language)
+            } else {
+                raw
+            }
+        }
         ("log_level", raw) => {
             if let Some(level) = peko_client_core::config::LogLevel::parse(raw) {
                 level.label(language)
@@ -290,6 +305,7 @@ pub(super) fn label_in(key: &str, language: Language) -> &str {
         "language" => messages::output_label_language(language),
         "accent_color" => messages::output_label_accent_color(language),
         "text_scale" => messages::output_label_text_scale(language),
+        "hardware_acceleration" => messages::output_label_hardware_acceleration(language),
         "tray_speed" => messages::output_label_tray_speed(language),
         "tray_speed_hide_icon" => messages::output_label_tray_speed_hide_icon(language),
         "log_level" => messages::output_label_log_level(language),

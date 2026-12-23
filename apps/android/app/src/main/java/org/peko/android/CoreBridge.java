@@ -30,9 +30,9 @@ public final class CoreBridge {
     static synchronized boolean canApplyRoutes(String next) {
         return !routesInUse || routePlan.equals(next);
     }
-    private static String checkedRoutes(Context context, String raw, boolean ipv6) throws Exception {
+    private static String checkedRoutes(Context context, String raw, boolean ipv6, boolean allowRouteChange) throws Exception {
         String next = MobileCore.routePlan(raw, ipv6);
-        if (!canApplyRoutes(next)) {
+        if (!allowRouteChange && !canApplyRoutes(next)) {
             throw new IOException(AppLanguage.current(context).getString(R.string.vpn_routes_disconnect));
         }
         return next;
@@ -99,7 +99,7 @@ public final class CoreBridge {
         File home = new File(context.getFilesDir(), "client/runtime");
         if (!home.isDirectory() && !home.mkdirs()) throw new IOException(AppLanguage.current(context).getString(R.string.core_directory_failed));
         if (!started) seedGeo(context, home);
-        String next = checkedRoutes(context, raw, ipv6);
+        String next = checkedRoutes(context, raw, ipv6, false);
         MobileCore.apply(home.getAbsolutePath(), raw, NetworkOverview.systemDns(context));
         if (!started) NetworkOverview.watchSystemDns(context);
         started = true;
@@ -111,11 +111,14 @@ public final class CoreBridge {
     }
 
     public static synchronized void reload(Context context, String raw) throws Exception {
-        reload(context, raw, ipv6Enabled);
+        reload(context, raw, ipv6Enabled, false);
     }
     public static synchronized void reload(Context context, String raw, boolean ipv6) throws Exception {
+        reload(context, raw, ipv6, false);
+    }
+    public static synchronized void reload(Context context, String raw, boolean ipv6, boolean allowRouteChange) throws Exception {
         if (!started) throw new IOException(AppLanguage.current(context).getString(R.string.core_not_started));
-        String next = checkedRoutes(context, raw, ipv6);
+        String next = checkedRoutes(context, raw, ipv6, allowRouteChange);
         File home = new File(context.getFilesDir(), "client/runtime");
         MobileCore.apply(home.getAbsolutePath(), raw, NetworkOverview.systemDns(context));
         routePlan = next;

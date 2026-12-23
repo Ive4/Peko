@@ -354,7 +354,6 @@ def seed_assets():
     licenses.mkdir(parents=True, exist_ok=True)
     with meow_source() as source:
         write_meow_licenses(source, licenses/'Meow-LICENSE.txt')
-        shutil.copy2(source/'integrations/flclash/LICENSE', licenses/'FlClash-LICENSE.txt')
     for directory in ('fonts', 'countries', 'ip-check'):
         for path in (ROOT/'resources'/directory).iterdir():
             if path.name.startswith(('LICENSE', 'SOURCE')):
@@ -375,8 +374,8 @@ def validate_apk(path, arch):
             raise ValueError('APK ABI differs from selected architecture')
         if set(libraries) != {f'lib/{abi}/libclash_mobile.so', f'lib/{abi}/libc++_shared.so'}:
             raise ValueError('APK native libraries differ from the Meow and Android C++ runtime inventory')
-        if not {'assets/licenses/meow/Meow-LICENSE.txt', 'assets/licenses/meow/FlClash-LICENSE.txt'} <= set(names):
-            raise ValueError('APK Meow source licenses are missing')
+        if 'assets/licenses/meow/Meow-LICENSE.txt' not in set(names):
+            raise ValueError('APK Meow source license is missing')
         expected_machine = {'arm64':183, 'armv7':40, 'x64':62}[arch]
         for name in libraries:
             data = archive.read(name)

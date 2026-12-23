@@ -319,7 +319,7 @@ def resolve(directory, proxy=''):
     meow = meow_identity({'upstream': upstream})
     expected = f"git+{meow['repository']}?rev={meow['revision']}#{meow['revision']}"
     core_sources = {p.get('source') for p in packages
-                    if p['name'].startswith('meow-') or p['name'] == 'flclash-core'}
+                    if p['name'].startswith('meow-')}
     if core_sources != {expected}:
         raise ValueError('Android core lockfile differs from the approved Meow source')
     upstream['geo'], resources = (resolve_latest_geo(directory, proxy)

@@ -220,7 +220,7 @@ public final class MainActivity extends NativeActivity {
                         return (generation == null ? new JSONObject().put("expired", true)
                             : new JSONObject().put("generation", generation)).toString();
                     }
-                    CoreBridge.reload(this, data.getString("config"), data.getBoolean("ipv6"));
+                    CoreBridge.reload(this, data.getString("config"), data.getBoolean("ipv6"), data.optBoolean("allow_route_change", false));
                     break;
                 }
                 case "backup-generation": return new JSONObject().put("generation", CoreBridge.generation()).toString();

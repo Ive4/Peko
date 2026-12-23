@@ -2076,11 +2076,15 @@ fn position_candidates(path: &str, positional: &[String]) -> Vec<String> {
 fn setting_values(key: &str) -> &'static [&'static str] {
     match key {
         "dark"
+        | "hardware_acceleration"
         | "tray_speed"
         | "tray_speed_hide_icon"
         | "update_prereleases"
         | "dns_override"
+        | "dns_anti_pollution"
         | "fake_ip"
+        | "fake_ip_exclude_cn"
+        | "fake_ip_exclude_private"
         | "ipv6"
         | "udp"
         | "proxy_groups_paginated"
@@ -2089,6 +2093,7 @@ fn setting_values(key: &str) -> &'static [&'static str] {
         | "traffic_stats_record_hosts"
         | "traffic_stats_record_apps" => &["false", "true"],
         "auto_switch_policy" => &["balanced", "conservative", "sensitive", "classic"],
+        "dns_mode" => &["smart-real-ip", "hybrid-fake-ip", "global-fake-ip"],
         "log_level" => &["debug", "info", "warning", "error", "silent"],
         "theme_mode" => &["system", "light", "dark"],
         "language" => LanguagePreference::TAGS,

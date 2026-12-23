@@ -1,6 +1,6 @@
 # 内核备选方案评估
 
-当前源码锁定 [Ive4/meow-rs v0.32.0-f0](https://github.com/Ive4/meow-rs/tree/d99da7a84e3ad91196c09a53c44b4aaf531ff2fa)。桌面从固定提交构建 Meow 可执行文件，支持[独立内核包](workflows/local-development.md#独立-meow-内核包)。Android 在 Rust JNI 内嵌同源引擎。构建与验证入口见[本地开发](workflows/local-development.md)和 [CI](workflows/ci.md)。
+当前源码锁定 [Ive4/meow-rs v0.32.0-f0](https://github.com/Ive4/meow-rs/tree/f3abb7a3a3fb030fca86111325c476ea063825b2)。桌面从固定提交构建 Meow 可执行文件，支持[独立内核包](workflows/local-development.md#独立-meow-内核包)。Android 直接在 Rust JNI 内嵌同源 `meow-*` crate（已移除 `flclash-core` 与 `flclash-profile-codec` 依赖；age 订阅解密已迁入共享核心）。构建与验证入口见[本地开发](workflows/local-development.md)和 [CI](workflows/ci.md)。
 
 客户端默认关闭连接诊断。后台开关只修改当前内核的会话状态，无需重载路由，不写入配置或备份。历史经本机认证接口读取，最多保留 256 条结束记录，停用或重启后清空。旧内核缺少历史接口时仍能查看实时连接。DNS 缓存来源缺失时显示未知，单连接的 DNS 信息来自该连接的诊断。
 
@@ -50,11 +50,11 @@
 
 ## Meow-rs 更新固定清单
 
-当前源码与分发仍固定为 `Ive4/meow-rs` `v0.32.0-f0`（提交 `d99da7a84e3ad91196c09a53c44b4aaf531ff2fa`，树对象 `4e7fb0b9195c731190bcbde4e967952e960b76b4`）。为保持所有 `--locked` 构建与 CI 可重现，未推送的本地或子仓库提交不得写入锁定文件。
+当前源码与分发固定为 `Ive4/meow-rs` `v0.32.0-f0`（提交 `f3abb7a3a3fb030fca86111325c476ea063825b2`，树对象 `dea0edc5a4d6837425c06694b0e770cc30f263dc`）。Android 直接内嵌同源 `meow-*` crate（MIT），不再依赖 `flclash-core` 或 `flclash-profile-codec`。为保持所有 `--locked` 构建与 CI 可重现，未推送的本地或子仓库提交不得写入锁定文件。
 
-一旦包含受管应用入站（D2 Task 2）的 `meow-rs` 提交正式推送至上游仓库，在同一固定提交中同步更新：
+后续更新已推送的 `meow-rs` 提交时，在同一固定提交中同步更新：
 
 1. [`.github/build-versions.json`](../.github/build-versions.json)：更新 `upstream.meow.revision`、`upstream.meow.tree` 与 `upstream.meow.version`（由 `git rev-parse <rev>^{tree}` 取得）。
-2. [`crates/client-core/Cargo.toml`](../crates/client-core/Cargo.toml) 与 `apps/android/native/Cargo.toml`：将所有 `meow-*` / `flclash-profile-codec` 依赖的 `rev` 更新为同一个已推送提交哈希。
-3. 根 `Cargo.lock` 与 `apps/android/native/Cargo.lock`：重新生成并提交，使 `--locked` 构建继续无需网络改写锁定版本。
-4. 本文档顶部版本链接与独立 Meow 内核包的 `core.json` SHA-256 核验基线。
+2. `apps/android/native/Cargo.toml`：将所有 `meow-*` 依赖的 `rev` 更新为同一个已推送提交哈希。
+3. 根 `Cargo.lock`：重新生成并提交，使 `--locked` 构建继续无需网络改写锁定版本。
+4. [`resources/meow-desktop.patch`](../resources/meow-desktop.patch)、`resources/THIRD-PARTY-NOTICES.txt`、本文档顶部版本链接与独立 Meow 内核包的 `core.json` SHA-256 核验基线。

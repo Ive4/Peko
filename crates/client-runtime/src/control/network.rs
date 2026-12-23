@@ -44,6 +44,15 @@ impl Monitor {
             }),
             ..routes
         };
+        #[cfg(any(windows, test))]
+        let routes = Snapshot {
+            tailscale: routes.tailscale.or_else(|| {
+                self.baseline
+                    .as_ref()
+                    .and_then(|baseline| baseline.tailscale.clone())
+            }),
+            ..routes
+        };
         if self.baseline.is_none() || routes.is_empty() {
             self.seed(Some(routes));
             return false;
@@ -189,6 +198,7 @@ mod tests {
             ipv6: None,
             #[cfg(windows)]
             host: None,
+            tailscale: None,
         }
     }
 
@@ -316,6 +326,47 @@ mod tests {
             assert!(!monitor.observe(next, now));
         }
         let unreadable = online("a");
+        assert!(!monitor.observe(unreadable, now));
+    }
+
+    #[test]
+    fn windows_tailscale_connect_update_and_disconnect_refresh_once_after_stabilizing() {
+        use peko_client_core::config::TailscaleCoexistence;
+        let with_ts = |state: Option<Option<TailscaleCoexistence>>| {
+            let mut s = online("a");
+            s.tailscale = state;
+            s
+        };
+        let inactive = with_ts(Some(None));
+        let connected = TailscaleCoexistence {
+            interface_alias: Some("Tailscale".into()),
+            route_exclusions: vec!["100.64.0.0/10".into(), "fd7a:115c:a1e0::/48".into()],
+            ..Default::default()
+        };
+        let mut with_subnet = connected.clone();
+        with_subnet.route_exclusions.push("10.20.0.0/16".into());
+        let mut with_conflicts = with_subnet.clone();
+        with_conflicts.exit_node_active = true;
+        with_conflicts.global_nrpt_override = true;
+
+        let now = Instant::now();
+        let mut monitor = Monitor::default();
+        monitor.seed(Some(inactive.clone()));
+        for next in [
+            with_ts(Some(Some(connected.clone()))),
+            with_ts(Some(Some(with_subnet))),
+            with_ts(Some(Some(with_conflicts))),
+            inactive,
+        ] {
+            assert!(!monitor.observe(next.clone(), now));
+            assert!(monitor.observe(next.clone(), now));
+            monitor.finish(true, now);
+            assert!(!monitor.observe(next, now));
+        }
+
+        monitor.seed(Some(with_ts(Some(Some(connected)))));
+        let unreadable = with_ts(None);
+        assert!(!monitor.observe(unreadable.clone(), now));
         assert!(!monitor.observe(unreadable, now));
     }
 }

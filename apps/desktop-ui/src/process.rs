@@ -3,8 +3,8 @@ use crate::{activation, apply, apply_if_current, intent, repaint, view_state};
 use peko_client_core as yaml_core;
 use peko_client_core::config::{Language, LanguagePreference};
 use peko_client_ui::{
-    AppWindow, Motion, Theme, ThemePackPalette, UiActions, UiData, YamlDocument, YamlHighlight,
-    models::ViewModels,
+    AppWindow, Motion, Theme, ThemePackPalette, UiActions, UiData, UiGeometry, YamlDocument,
+    YamlHighlight, models::ViewModels,
 };
 use peko_desktop_protocol::{self as wire, HostPacket, UiEvent, WindowCommand};
 use slint::{
@@ -435,6 +435,12 @@ fn bind_yaml(window: &AppWindow, output: &EventSender) {
             yaml_document::indent(window.window());
         }
     });
+    let weak = window.as_weak();
+    document.on_insert_template(move |kind| {
+        if let Some(window) = weak.upgrade() {
+            yaml_document::insert_template(&window.global::<YamlDocument>(), &kind);
+        }
+    });
 }
 
 fn metrics(window: &AppWindow) -> wire::Metrics {
@@ -517,10 +523,15 @@ fn geometry(output: &EventSender, window: &AppWindow) {
         },
     );
 }
-fn build_selector() -> slint::BackendSelector {
+fn build_selector(hardware_acceleration: bool) -> slint::BackendSelector {
+    let renderer_name = if hardware_acceleration {
+        "femtovg"
+    } else {
+        "software"
+    };
     let selector = slint::BackendSelector::new()
         .backend_name("winit".into())
-        .renderer_name("software".into());
+        .renderer_name(renderer_name.into());
     #[cfg(target_os = "macos")]
     let selector = {
         use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
@@ -588,6 +599,22 @@ fn appearance(frame: &wire::Frame, window: &AppWindow, root: Option<&std::path::
             .with_winit_window(|native| activation::apply_window_dark_mode(native, dark));
     }
 }
+fn sync_scale(window: &AppWindow, explicit: Option<f64>) {
+    let scale = explicit
+        .map(|value| value as f32)
+        .or_else(|| {
+            window
+                .window()
+                .with_winit_window(|native| native.scale_factor() as f32)
+        })
+        .unwrap_or_else(|| window.window().scale_factor());
+    if scale.is_finite() && scale > 0.0 {
+        let geometry = window.global::<UiGeometry>();
+        if (geometry.get_device_scale_factor() - scale).abs() > f32::EPSILON {
+            geometry.set_device_scale_factor(scale);
+        }
+    }
+}
 pub fn run() -> anyhow::Result<()> {
     CLOSING.with(|slot| slot.set(false));
     anyhow::ensure!(
@@ -603,6 +630,7 @@ pub fn run() -> anyhow::Result<()> {
         id: _,
         size,
         visible,
+        hardware_acceleration,
         view,
         frame,
         view_ready,
@@ -616,16 +644,22 @@ pub fn run() -> anyhow::Result<()> {
     );
     #[cfg(windows)]
     peko_desktop_shell::platform::notification::prepare_process()?;
-    build_selector().select().map_err(|error| {
-        anyhow::anyhow!(
+    if let Err(error) = build_selector(hardware_acceleration).select() {
+        if hardware_acceleration {
+            if let Ok(bytes) = wire::encode(&UiEvent::RendererUnavailable(error.to_string())) {
+                let _ = wire::write_frame(&mut io::stdout(), &bytes);
+            }
+            return Ok(());
+        }
+        anyhow::bail!(
             "无法初始化桌面图形服务：{error}；纯命令行或 SSH 会话请使用 peko-cli start，不要启动桌面主程序"
-        )
-    })?;
+        );
+    }
     peko_client_ui::fonts::register_emoji()?;
     #[cfg(target_os = "linux")]
     slint::set_xdg_app_id("peko")?;
     let (output, events) = event_channel();
-    std::thread::spawn(move || {
+    let writer = std::thread::spawn(move || {
         let mut stdout = io::stdout();
         while let Some(event) = events.recv() {
             let bytes = match wire::encode(&event) {
@@ -639,7 +673,19 @@ pub fn run() -> anyhow::Result<()> {
             }
         }
     });
-    let window = AppWindow::new()?;
+    let window = match AppWindow::new() {
+        Ok(window) => window,
+        Err(error) => {
+            if hardware_acceleration {
+                send(&output, UiEvent::RendererUnavailable(error.to_string()));
+                drop(output);
+                let _ = writer.join();
+                return Ok(());
+            }
+            return Err(error.into());
+        }
+    };
+    sync_scale(&window, None);
     #[cfg(any(windows, target_os = "macos"))]
     activation::apply_corner_metrics(&window, activation::corner_metrics(1.0, false));
     window
@@ -748,6 +794,7 @@ pub fn run() -> anyhow::Result<()> {
                 WindowEvent::RedrawRequested => {
                     if first_draw {
                         first_draw = false;
+                        sync_scale(&window, None);
                         #[cfg(windows)]
                         {
                             let dark = window.global::<Theme>().get_dark();
@@ -787,6 +834,7 @@ pub fn run() -> anyhow::Result<()> {
                     repaint_state.before_draw(native_window);
                 }
                 WindowEvent::Resized(size) => {
+                    sync_scale(&window, None);
                     let minimized = native_window
                         .with_winit_window(|native| native.is_minimized().unwrap_or(false))
                         .unwrap_or(false);
@@ -811,14 +859,19 @@ pub fn run() -> anyhow::Result<()> {
                         return EventResult::PreventDefault;
                     }
                 }
-                WindowEvent::Moved(_) | WindowEvent::ThemeChanged(_) => geometry(&native, &window),
-                WindowEvent::ScaleFactorChanged { .. } => {
+                WindowEvent::Moved(_) | WindowEvent::ThemeChanged(_) => {
+                    sync_scale(&window, None);
+                    geometry(&native, &window);
+                }
+                WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                    sync_scale(&window, Some(*scale_factor));
                     #[cfg(any(windows, target_os = "macos"))]
                     activation::sync_window_corners(&window);
                     geometry(&native, &window);
                     send(&native, UiEvent::Rescaled);
                 }
                 WindowEvent::Focused(true) => {
+                    sync_scale(&window, None);
                     crate::motion::refresh(&window);
                     repaint::invalidate(native_window);
                     send(&native, UiEvent::Focused);
@@ -963,7 +1016,11 @@ pub fn run() -> anyhow::Result<()> {
         };
         if visible {
             if let Err(error) = activation::show(&window).await {
-                send(&opened, UiEvent::Error(format!("无法显示窗口：{error}")));
+                if hardware_acceleration {
+                    send(&opened, UiEvent::RendererUnavailable(error.to_string()));
+                } else {
+                    send(&opened, UiEvent::Error(format!("无法显示窗口：{error}")));
+                }
                 let _ = slint::quit_event_loop();
                 return;
             }
@@ -986,6 +1043,7 @@ pub fn run() -> anyhow::Result<()> {
         if let Some(state) = &initial_view {
             view_state::restore(state, &window);
         }
+        sync_scale(&window, None);
         #[cfg(windows)]
         {
             let view = window.global::<UiData>();
@@ -1031,11 +1089,19 @@ pub fn run() -> anyhow::Result<()> {
         }
     });
     let result = slint::run_event_loop_until_quit();
+    if hardware_acceleration && let Err(error) = &result {
+        send(&output, UiEvent::RendererUnavailable(error.to_string()));
+    }
     #[cfg(windows)]
     crate::taskbar::clear();
     FRONTEND.with(|slot| {
         slot.borrow_mut().take();
     });
+    drop(output);
+    let _ = writer.join();
+    if hardware_acceleration && result.is_err() {
+        return Ok(());
+    }
     result?;
     Ok(())
 }

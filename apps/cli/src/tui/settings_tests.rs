@@ -713,6 +713,11 @@ fn settings_show_effective_fake_ip_and_empty_list_counts_instead_of_blank_values
     let mut poll = demo_poll();
     assert_eq!(
         settings::display(&poll, "fake_ip", SimplifiedChinese),
+        "关闭"
+    );
+    poll.meta.settings.fake_ip = true;
+    assert_eq!(
+        settings::display(&poll, "fake_ip", SimplifiedChinese),
         "开启"
     );
     assert!(
@@ -976,5 +981,78 @@ fn log_level_setting_defaults_to_warn_and_displays_choices() {
     assert_eq!(
         settings::display(&poll, "log_level", English),
         "Debug (DEBUG)"
+    );
+}
+
+#[test]
+fn dns_quick_toggle_settings_display_and_build_config_set_commands() {
+    let mut poll = demo_poll();
+    for (key, default_display) in [
+        ("dns_anti_pollution", "开启"),
+        ("fake_ip_exclude_cn", "关闭"),
+        ("fake_ip_exclude_private", "关闭"),
+    ] {
+        assert!(settings::KEYS.contains(&key), "{key}");
+        assert_eq!(settings::category(key, SimplifiedChinese), "网络");
+        assert_eq!(
+            settings::display(&poll, key, SimplifiedChinese),
+            default_display
+        );
+        let form = settings::open(&poll, key, SimplifiedChinese).unwrap();
+        assert_eq!(form.fields[1].choices.len(), 2);
+        let mut enabled = form;
+        enabled.fields[1].value = "true".into();
+        let enabled_args = enabled.args(&args()).unwrap();
+        let cmd = settings::command(&enabled_args).unwrap();
+        assert!(matches!(
+            cmd,
+            peko_client_runtime::control::Command::ConfigSet {
+                key: ref k,
+                value: serde_json::Value::Bool(true)
+            } if k == key
+        ));
+    }
+
+    poll.meta.settings.dns_override = false;
+    poll.meta.settings.dns_anti_pollution = true;
+    assert_eq!(
+        settings::display(&poll, "dns_anti_pollution", SimplifiedChinese),
+        "关闭（DNS 覆盖未开启）"
+    );
+}
+
+#[test]
+fn dns_mode_setting_defaults_to_smart_real_ip_and_builds_config_set_command() {
+    use peko_client_core::config::DnsResolutionMode;
+
+    let mut poll = demo_poll();
+    assert!(settings::KEYS.contains(&"dns_mode"));
+    assert_eq!(settings::category("dns_mode", SimplifiedChinese), "网络");
+    assert_eq!(
+        settings::display(&poll, "dns_mode", SimplifiedChinese),
+        DnsResolutionMode::SmartRealIp.label(SimplifiedChinese)
+    );
+    assert_eq!(
+        settings::display(&poll, "dns_mode", English),
+        DnsResolutionMode::SmartRealIp.label(English)
+    );
+    let mut form = settings::open(&poll, "dns_mode", SimplifiedChinese).unwrap();
+    assert_eq!(form.fields[1].choices.len(), 3);
+    assert_eq!(form.fields[1].value, "smart-real-ip");
+    form.fields[1].value = "hybrid-fake-ip".into();
+    let operation = form.args(&args()).unwrap();
+    let cmd = settings::command(&operation).unwrap();
+    assert!(matches!(
+        cmd,
+        peko_client_runtime::control::Command::ConfigSet {
+            key: ref k,
+            value: serde_json::Value::String(ref v),
+        } if k == "dns_mode" && v == "hybrid-fake-ip"
+    ));
+
+    poll.meta.settings.dns_override = false;
+    assert_eq!(
+        settings::display(&poll, "dns_mode", SimplifiedChinese),
+        "关闭（DNS 覆盖未开启）"
     );
 }

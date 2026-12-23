@@ -198,7 +198,11 @@ impl RestorePlan {
             || self.settings.ipv6 != current.ipv6
             || self.settings.udp != current.udp
             || self.settings.dns_override != current.dns_override
+            || self.settings.dns_mode != current.dns_mode
+            || self.settings.dns_anti_pollution != current.dns_anti_pollution
             || self.settings.fake_ip != current.fake_ip
+            || self.settings.fake_ip_exclude_cn != current.fake_ip_exclude_cn
+            || self.settings.fake_ip_exclude_private != current.fake_ip_exclude_private
             || self.settings.fake_ip_exclusions != current.fake_ip_exclusions
             || self.settings.fake_ip_disabled_defaults != current.fake_ip_disabled_defaults
             || self.settings.fake_ip_filter_preset != current.fake_ip_filter_preset

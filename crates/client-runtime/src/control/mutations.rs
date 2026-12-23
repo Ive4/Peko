@@ -62,6 +62,13 @@ pub(super) fn setting(settings: &Settings, key: &str, value: Value) -> Result<Se
         && let Some(policy) = crate::config::AutoSwitchPolicy::parse(raw)
     {
         serde_json::to_value(policy)?
+    } else if key == "dns_mode" {
+        let raw = value
+            .as_str()
+            .context("DNS 解析模式应为 smart-real-ip、hybrid-fake-ip 或 global-fake-ip")?;
+        let mode = crate::config::DnsResolutionMode::parse(raw)
+            .context("DNS 解析模式应为 smart-real-ip、hybrid-fake-ip 或 global-fake-ip")?;
+        serde_json::to_value(mode)?
     } else if key == "log_level" {
         let raw = value
             .as_str()
@@ -74,11 +81,34 @@ pub(super) fn setting(settings: &Settings, key: &str, value: Value) -> Result<Se
     };
     next[key] = value;
     let mut next: Settings = serde_json::from_value(next)?;
+    if key == "dns_mode" {
+        if !next.dns_override {
+            anyhow::bail!("请先开启 DNS 覆盖，再切换 DNS 解析模式");
+        }
+        next.set_dns_mode(next.dns_mode);
+    }
     if key == "fake_ip" && next.fake_ip && !next.dns_override {
         anyhow::bail!("请先开启 DNS 覆盖，再启用 Fake-IP");
     }
-    if key == "dns_override" && !next.dns_override {
-        next.fake_ip = false;
+    if key == "dns_anti_pollution" && next.dns_anti_pollution && !next.dns_override {
+        anyhow::bail!("请先开启 DNS 覆盖，再启用防污染分流 DNS");
+    }
+    if matches!(key, "fake_ip_exclude_cn" | "fake_ip_exclude_private")
+        && ((key == "fake_ip_exclude_cn" && next.fake_ip_exclude_cn)
+            || (key == "fake_ip_exclude_private" && next.fake_ip_exclude_private))
+        && !next.dns_override
+    {
+        anyhow::bail!("请先开启 DNS 覆盖");
+    }
+    if key == "dns_override" {
+        if !next.dns_override {
+            next.fake_ip = false;
+            next.dns_anti_pollution = false;
+        } else if !settings.dns_override {
+            next.dns_anti_pollution =
+                matches!(next.dns_mode, crate::config::DnsResolutionMode::SmartRealIp);
+            next.fake_ip = false;
+        }
     }
     next.normalize();
     next.validate()?;
@@ -303,6 +333,99 @@ mod tests {
         );
         assert_eq!(off.fake_ip_exclusions, removed.fake_ip_exclusions);
         assert!(setting(&off, "fake_ip", Value::Bool(true)).is_err());
+    }
+
+    #[test]
+    fn dns_quick_toggles_respect_dns_override() {
+        let settings = Settings::default();
+        let on = setting(&settings, "dns_anti_pollution", Value::Bool(true)).unwrap();
+        let on = setting(&on, "fake_ip_exclude_cn", Value::Bool(true)).unwrap();
+        let on = setting(&on, "fake_ip_exclude_private", Value::Bool(true)).unwrap();
+        assert!(on.dns_anti_pollution && on.fake_ip_exclude_cn && on.fake_ip_exclude_private);
+
+        let off = setting(&on, "dns_override", Value::Bool(false)).unwrap();
+        assert!(!off.dns_override && !off.fake_ip && !off.dns_anti_pollution);
+        assert!(off.fake_ip_exclude_cn && off.fake_ip_exclude_private);
+
+        assert!(setting(&off, "dns_anti_pollution", Value::Bool(true)).is_err());
+        assert!(setting(&off, "fake_ip_exclude_cn", Value::Bool(true)).is_err());
+        assert!(setting(&off, "fake_ip_exclude_private", Value::Bool(true)).is_err());
+        let cleared = setting(&off, "fake_ip_exclude_cn", Value::Bool(false)).unwrap();
+        assert!(!cleared.fake_ip_exclude_cn);
+        let cleared = setting(&cleared, "fake_ip_exclude_private", Value::Bool(false)).unwrap();
+        assert!(!cleared.fake_ip_exclude_private);
+    }
+
+    #[test]
+    fn dns_mode_mutation_validates_switches_modes_and_respects_dns_override() {
+        let mut settings = Settings::default();
+        settings.fake_ip_exclusions = vec!["+.custom.example".into()];
+        settings.fake_ip_disabled_defaults = vec!["+.tailscale.com".into()];
+        settings.fake_ip_filter_preset = crate::config::FakeIpFilterPreset::DustinWin;
+        assert_eq!(
+            settings.dns_mode,
+            crate::config::DnsResolutionMode::SmartRealIp
+        );
+        assert!(!settings.fake_ip && settings.dns_anti_pollution);
+
+        let hybrid = setting(&settings, "dns_mode", serde_json::json!("hybrid")).unwrap();
+        assert_eq!(
+            hybrid.dns_mode,
+            crate::config::DnsResolutionMode::HybridFakeIp
+        );
+        assert!(hybrid.fake_ip);
+        assert!(hybrid.fake_ip_exclude_cn && hybrid.fake_ip_exclude_private);
+        assert!(!hybrid.dns_anti_pollution);
+
+        let global = setting(&hybrid, "dns_mode", serde_json::json!("fake-ip")).unwrap();
+        assert_eq!(
+            global.dns_mode,
+            crate::config::DnsResolutionMode::GlobalFakeIp
+        );
+        assert!(global.fake_ip);
+        assert!(!global.fake_ip_exclude_cn && !global.fake_ip_exclude_private);
+        assert!(!global.dns_anti_pollution);
+
+        let smart = setting(&global, "dns_mode", serde_json::json!("redir-host")).unwrap();
+        assert_eq!(
+            smart.dns_mode,
+            crate::config::DnsResolutionMode::SmartRealIp
+        );
+        assert!(!smart.fake_ip && smart.dns_anti_pollution);
+        assert_eq!(smart.fake_ip_exclusions, ["+.custom.example"]);
+        assert_eq!(smart.fake_ip_disabled_defaults, ["+.tailscale.com"]);
+        assert_eq!(
+            smart.fake_ip_filter_preset,
+            crate::config::FakeIpFilterPreset::DustinWin
+        );
+
+        for invalid in [
+            serde_json::json!("unknown"),
+            serde_json::json!(42),
+            serde_json::Value::Null,
+        ] {
+            assert!(setting(&settings, "dns_mode", invalid).is_err());
+        }
+
+        let off = setting(&hybrid, "dns_override", Value::Bool(false)).unwrap();
+        assert!(!off.dns_override && !off.fake_ip && !off.dns_anti_pollution);
+        assert_eq!(off.dns_mode, crate::config::DnsResolutionMode::SmartRealIp);
+        let err = setting(&off, "dns_mode", serde_json::json!("global-fake-ip"))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("请先开启 DNS 覆盖，再切换 DNS 解析模式"),
+            "{err}"
+        );
+
+        let back_on = setting(&off, "dns_override", Value::Bool(true)).unwrap();
+        assert!(back_on.dns_override);
+        assert!(!back_on.fake_ip);
+        assert!(back_on.dns_anti_pollution);
+        assert_eq!(
+            back_on.dns_mode,
+            crate::config::DnsResolutionMode::SmartRealIp
+        );
     }
     #[test]
     fn original_rules_are_read_only_and_new_rules_keep_order() {

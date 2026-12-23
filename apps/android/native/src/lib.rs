@@ -11,6 +11,8 @@ mod claude_results;
 mod connection_detail;
 #[cfg(any(target_os = "android", test))]
 mod delay_state;
+#[cfg(target_os = "android")]
+mod embedded_engine;
 #[cfg(any(target_os = "android", test))]
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 mod import_plugins;
@@ -23,6 +25,10 @@ mod language_ui_tests;
 mod list_presentation;
 #[cfg(target_os = "android")]
 mod mobile_core;
+#[cfg(any(target_os = "android", test))]
+mod mobile_dns;
+#[cfg(any(target_os = "android", test))]
+mod mobile_tun;
 #[cfg(any(target_os = "android", test))]
 #[cfg_attr(
     not(target_os = "android"),

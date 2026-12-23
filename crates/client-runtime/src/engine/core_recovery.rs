@@ -123,6 +123,7 @@ impl Engine {
                 "network_restore": network_restore,
                 "restore_cause": restore_cause,
                 "recent_errors": diagnostics::error_tail(lines.iter().map(String::as_str)),
+                "recent_log_events": diagnostics::log_events(lines.iter().map(String::as_str)),
             }));
             if atomic_write(
                 &self.store.root.join("core-exit.json"),

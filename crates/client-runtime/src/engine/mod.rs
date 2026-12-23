@@ -4372,10 +4372,7 @@ impl Engine {
     ) -> Result<()> {
         #[cfg(target_os = "macos")]
         self.mac_protection_dns(false).await?;
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
         let protected = settings.claude_protection.is_some();
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        let _ = settings;
         if restart {
             let mut bootstrap = rule_sets::parse_payload(payload, managed)?;
             bootstrap["tun"]["enable"] = false.into();

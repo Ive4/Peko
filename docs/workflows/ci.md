@@ -12,6 +12,8 @@
 
 依赖维护可手动运行现有 CI，设置 `refresh_dependencies=true`：只在 Actions 解析 Cargo 锁文件更新并导出带来源提交和 SHA256 的 `dependency-updates`，不运行平台矩阵，也不作为打包依据。将已审阅的锁文件提交后，须取得新提交的普通 push CI，并按[实际改动范围](../development.md#按改动选择验证)选择兼容、内存或发行核验。
 
+需要单独预热或更新桌面内核时，可手动运行现有 CI 并设置 `meow_only=true`（可搭配 `platforms=mac-win`）：只运行 `meow_core` 矩阵，跳过客户端构建、Android 与网站校验。每个平台按 Meow 提交、源码树、补丁与工具链指纹查询精确键 `meow-core-v1-*`；命中并通过身份与 SHA256 校验时直接复用并跳过 Rust/MinGW/Linux 编译依赖安装，未命中才从固定源码编译并在 `main` 保存缓存、导出 `meow-core-<system>-<arch>` 附件。常规 CI 的桌面 `check` 也会先执行相同的精确键查询与校验，未更新时直接复用既有 `meow` 可执行文件。
+
 常规运行时集成聚焦系统代理/TUN。按变化启用的专项及完整源码回归见下方[测试覆盖](#测试覆盖)；需要全套既有回归时用 `extended_tests=true`。键盘、键盘高度、Back 编辑和多版本截图继续使用显式手动入口。
 
 ### 测试精简后的耗时

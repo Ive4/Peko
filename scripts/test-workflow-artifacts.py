@@ -246,7 +246,7 @@ class WindowsGnuPackageTests(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit):
                 windows_gnu.main()
-        for flag in (['--target-dir', 'target/custom'], ['--clean-target']):
+        for flag in (['--target-dir', 'target/custom'], ['--clean-target'], ['--only-meow']):
             with self.subTest(flag=flag):
                 with patch.object(sys, 'argv', ['windows_gnu.py', 'actions', *flag]), \
                         contextlib.redirect_stderr(io.StringIO()):
@@ -256,6 +256,25 @@ class WindowsGnuPackageTests(unittest.TestCase):
                         contextlib.redirect_stderr(io.StringIO()):
                     with self.assertRaises(SystemExit):
                         windows_gnu.main()
+
+    def test_windows_only_meow_plan_and_option_conflicts(self):
+        steps, resources = windows_gnu.local_package_plan('x64', native='x64', only_meow=True,
+                                                          proxy='http://127.0.0.1:7897')
+        self.assertEqual(resources, build.ROOT/'bundle/resources')
+        self.assertEqual(len(steps), 1)
+        self.assertTrue(steps[0][1].endswith('meow_build.py'))
+        self.assertEqual(steps[0][2:], ['stage', '--system', 'windows', '--arch', 'x64',
+                                        '--proxy', 'http://127.0.0.1:7897'])
+        for kwargs in ({'skip_resources': True}, {'skip_installer': True}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                windows_gnu.local_package_plan('x64', native='x64', only_meow=True, **kwargs)
+        with patch.object(windows_gnu, 'host_system', return_value='windows'):
+            conflict = argparse.Namespace(
+                arch='x64', proxy='', skip_resources=False, skip_installer=False,
+                only_meow=True, meow_source_dir='', target_dir='', clean_target=True, dry_run=True,
+            )
+            with self.assertRaisesRegex(ValueError, 'clean-target'):
+                windows_gnu.package_windows(conflict)
 
     def test_package_windows_sets_non_incremental_supports_target_dir_and_cleans_safely(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -280,7 +299,7 @@ class WindowsGnuPackageTests(unittest.TestCase):
                     patch('build_support.package_version', return_value='1.0.0'), \
                     contextlib.redirect_stdout(io.StringIO()):
                 args = argparse.Namespace(
-                    arch='x64', proxy='', skip_resources=True, skip_installer=False,
+                    arch='x64', proxy='', skip_resources=True, skip_installer=False, only_meow=False,
                     meow_source_dir='', target_dir='target/win-pkg', clean_target=True, dry_run=False,
                 )
                 self.assertEqual(windows_gnu.package_windows(args), 0)
@@ -295,7 +314,7 @@ class WindowsGnuPackageTests(unittest.TestCase):
                         patch.object(windows_gnu, 'host_system', return_value='windows'), \
                         patch.object(windows_gnu, 'host_arch', return_value='x64'):
                     bad_args = argparse.Namespace(
-                        arch='x64', proxy='', skip_resources=True, skip_installer=False,
+                        arch='x64', proxy='', skip_resources=True, skip_installer=False, only_meow=False,
                         meow_source_dir='', target_dir=bad_target, clean_target=True, dry_run=True,
                     )
                     with self.assertRaises(ValueError):
@@ -303,7 +322,7 @@ class WindowsGnuPackageTests(unittest.TestCase):
 
             with patch.object(windows_gnu, 'host_system', return_value='windows'):
                 conflict = argparse.Namespace(
-                    arch='x64', proxy='', skip_resources=True, skip_installer=True,
+                    arch='x64', proxy='', skip_resources=True, skip_installer=True, only_meow=False,
                     meow_source_dir='', target_dir='', clean_target=True, dry_run=True,
                 )
                 with self.assertRaisesRegex(ValueError, 'skip-installer'):
@@ -408,7 +427,7 @@ class MacosPackageTests(unittest.TestCase):
                     patch.object(macos_package, 'package_version', return_value='1.0.0'), \
                     contextlib.redirect_stdout(io.StringIO()):
                 args = argparse.Namespace(
-                    arch='arm64', proxy='', skip_resources=True, skip_installer=False,
+                    arch='arm64', proxy='', skip_resources=True, skip_installer=False, only_meow=False,
                     meow_source_dir='', toolchain='', signing_identity='',
                     target_dir='', clean_target=True, dry_run=False,
                 )
@@ -421,7 +440,7 @@ class MacosPackageTests(unittest.TestCase):
                         patch.object(macos_package, 'host_system', return_value='macos'), \
                         patch.object(macos_package, 'host_arch', return_value='arm64'):
                     bad_args = argparse.Namespace(
-                        arch='arm64', proxy='', skip_resources=True, skip_installer=False,
+                        arch='arm64', proxy='', skip_resources=True, skip_installer=False, only_meow=False,
                         meow_source_dir='', toolchain='', signing_identity='',
                         target_dir=bad_target, clean_target=True, dry_run=True,
                     )
@@ -430,12 +449,32 @@ class MacosPackageTests(unittest.TestCase):
 
             with patch.object(macos_package, 'host_system', return_value='macos'):
                 conflict = argparse.Namespace(
-                    arch='arm64', proxy='', skip_resources=True, skip_installer=True,
+                    arch='arm64', proxy='', skip_resources=True, skip_installer=True, only_meow=False,
                     meow_source_dir='', toolchain='', signing_identity='',
                     target_dir='', clean_target=True, dry_run=True,
                 )
                 with self.assertRaisesRegex(ValueError, 'skip-installer'):
                     macos_package.package_macos(conflict)
+
+    def test_macos_only_meow_plan_and_option_conflicts(self):
+        steps, resources = macos_package.local_package_plan('x64', native='arm64', only_meow=True,
+                                                            proxy='http://127.0.0.1:7897')
+        self.assertEqual(resources, build.ROOT/'bundle/macos-x64/resources')
+        self.assertEqual(len(steps), 1)
+        self.assertTrue(steps[0][1].endswith('meow_build.py'))
+        self.assertEqual(steps[0][2:], ['stage', '--system', 'macos', '--arch', 'x64',
+                                        '--proxy', 'http://127.0.0.1:7897'])
+        for kwargs in ({'skip_resources': True}, {'skip_installer': True}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                macos_package.local_package_plan('arm64', native='arm64', only_meow=True, **kwargs)
+        with patch.object(macos_package, 'host_system', return_value='macos'):
+            conflict = argparse.Namespace(
+                arch='arm64', proxy='', skip_resources=False, skip_installer=False, only_meow=True,
+                meow_source_dir='', toolchain='', signing_identity='',
+                target_dir='', clean_target=True, dry_run=True,
+            )
+            with self.assertRaisesRegex(ValueError, 'clean-target'):
+                macos_package.package_macos(conflict)
 
     def test_package_dry_run_exits_zero_without_setting_up_toolchain(self):
         with patch.object(macos_package, 'host_system', return_value='macos'), \

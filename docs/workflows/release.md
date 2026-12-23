@@ -4,6 +4,8 @@
 
 桌面和 Android 从同一个固定 Meow-rs 提交构建，第三方声明记录实际源码版本。桌面 `core.json` 还记录内核文件摘要，以及采用的宿主补丁和 Windows Wintun 摘要。构建会校验来源与实际产物。
 
+`meow-rs` 未更新且已存在通过身份与 SHA256 校验的可执行文件时，桌面 CI（经精确键 `meow-core-v1-*` Actions Cache）与本地打包都会直接复用既有成品而不重新编译。单独预热/打包入口：本地使用 `--only-meow` / `-OnlyMeow` 或 `scripts/meow_build.py stage`（详见[Agent 打包与 Meow-rs 复用规范](local-development.md#agent-打包与-meow-rs-复用规范)）；CI 使用手动触发 `CI` 的 `meow_only=true`（见 [CI](ci.md#ci)）。注意 `meow_only=true` 运行仅预热并导出 Meow 内核附件，不能用作 **Publish Release** 的 `ci_run_id`。
+
 ## Publish Release
 
 公开 Release 或 Pre-release 前须完成[循环审查工作流](../loop-workflow.md)，核对待发布提交的检查范围、遗留项及验证结果。

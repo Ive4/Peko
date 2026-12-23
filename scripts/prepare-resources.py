@@ -9,13 +9,15 @@ from build_inputs import SNAPSHOT, resource_release
 from meow_build import stage_desktop_core
 
 
-def prepare(system, arch, proxy=''):
+def prepare(system, arch, proxy='', *, only_meow=False):
     if system not in ('windows', 'linux', 'macos') or arch not in ('x64', 'arm64'):
         raise ValueError('Supported targets: windows/linux/macos, x64/arm64')
     bundle = bundle_directory(system, arch)
     resources = bundle/'resources'
     resources.mkdir(parents=True, exist_ok=True)
     stage_desktop_core(resources, system, arch, proxy)
+    if only_meow:
+        return resources
     release = resource_release('geo', resources/'geodata.json', proxy)
     records = []
     for remote, local in {'geoip.dat':'GeoIP.dat', 'geosite.dat':'GeoSite.dat', 'country.mmdb':'Country.mmdb', 'GeoLite2-ASN.mmdb':'ASN.mmdb'}.items():
@@ -47,8 +49,9 @@ def main():
     parser.add_argument('--system', choices=('windows','linux','macos'), default=host_system())
     parser.add_argument('--arch', choices=('x64','arm64'), default=host_arch())
     parser.add_argument('--proxy', default='')
+    parser.add_argument('--only-meow', action='store_true')
     args = parser.parse_args()
-    prepare(args.system, args.arch, args.proxy)
+    prepare(args.system, args.arch, args.proxy, only_meow=args.only_meow)
 
 
 if __name__ == '__main__':

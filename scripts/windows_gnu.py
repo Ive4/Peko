@@ -11,8 +11,8 @@ import tempfile
 import zipfile
 
 import build_inputs
-from build_support import (ROOT, clean_package_target_dir, download, host_arch, host_system,
-                           resolve_target_dir, sha256, validate_binary_arch,
+from build_support import (ROOT, bundle_directory, clean_package_target_dir, download, host_arch,
+                           host_system, resolve_target_dir, sha256, validate_binary_arch,
                            validate_cleanable_target_dir)
 
 ARCHITECTURES = {'x64': 'x86_64', 'arm64': 'aarch64'}
@@ -191,13 +191,27 @@ def local_package_plan(
     proxy='',
     skip_resources=False,
     skip_installer=False,
+    only_meow=False,
     meow_source_dir='',
     target_dir=None,
     stage_dir=None,
 ):
-    """Build the ordered step list and output binary directory for Windows GNU packaging."""
+    """Build the ordered step list and output directory for Windows GNU packaging."""
     if arch not in WINDOWS_GNU_TARGETS:
         raise ValueError(f'Unsupported Windows GNU architecture: {arch}')
+    if only_meow:
+        if skip_resources:
+            raise ValueError('--only-meow cannot be combined with --skip-resources')
+        if skip_installer:
+            raise ValueError('--only-meow cannot be combined with --skip-installer')
+        del meow_source_dir  # Passed via MEOW_SOURCE_DIR during execution.
+        step = [
+            sys.executable, str(ROOT/'scripts/meow_build.py'), 'stage',
+            '--system', 'windows', '--arch', arch,
+        ]
+        if proxy:
+            step.extend(['--proxy', proxy])
+        return [step], bundle_directory('windows', arch)/'resources'
     native = host_arch() if native is None else native
     if not skip_installer and arch != native:
         raise ValueError('Windows installer packaging requires a native build on the selected architecture')
@@ -262,6 +276,8 @@ def package_windows(args):
         raise ValueError('Windows local packaging requires a Windows host')
     if args.clean_target and args.skip_installer:
         raise ValueError('--clean-target cannot be combined with --skip-installer')
+    if args.only_meow and args.clean_target:
+        raise ValueError('--only-meow cannot be combined with --clean-target')
     native = host_arch()
     arch = args.arch or native
     resolved_target_dir = resolve_target_dir(args.target_dir, ROOT/'target/desktop', ROOT)
@@ -273,17 +289,31 @@ def package_windows(args):
         proxy=args.proxy,
         skip_resources=args.skip_resources,
         skip_installer=args.skip_installer,
+        only_meow=args.only_meow,
         meow_source_dir=args.meow_source_dir,
         target_dir=resolved_target_dir,
     )
     if args.dry_run:
         print(f'Target architecture: {arch} (native: {native})', flush=True)
-        print(f'Cargo target directory: {resolved_target_dir}', flush=True)
-        print(f'Release binaries directory: {binaries_dir}', flush=True)
-        if args.clean_target:
-            print(f'Post-package cleanup: remove {resolved_target_dir}', flush=True)
+        if args.only_meow:
+            print('Mode: only-meow', flush=True)
+            print(f'Meow resources directory: {binaries_dir}', flush=True)
+        else:
+            print(f'Cargo target directory: {resolved_target_dir}', flush=True)
+            print(f'Release binaries directory: {binaries_dir}', flush=True)
+            if args.clean_target:
+                print(f'Post-package cleanup: remove {resolved_target_dir}', flush=True)
         for index, step in enumerate(steps, start=1):
             print(f'[{index}/{len(steps)}] {subprocess.list2cmdline(step)}', flush=True)
+        return 0
+
+    if args.only_meow:
+        environment = dict(os.environ, PYTHONUTF8='1', CARGO_INCREMENTAL='0')
+        if args.meow_source_dir:
+            environment['MEOW_SOURCE_DIR'] = str(Path(args.meow_source_dir).resolve(strict=True))
+        for step in steps:
+            subprocess.run(step, cwd=ROOT, env=environment, check=True)
+        print('Windows Meow core ready:', binaries_dir, flush=True)
         return 0
 
     environment = windows_gnu_environment(arch, proxy=args.proxy)
@@ -341,6 +371,7 @@ def main():
     parser.add_argument('--proxy', default='')
     parser.add_argument('--skip-resources', action='store_true')
     parser.add_argument('--skip-installer', action='store_true')
+    parser.add_argument('--only-meow', action='store_true')
     parser.add_argument('--meow-source-dir', default='')
     parser.add_argument('--target-dir', default='')
     parser.add_argument('--clean-target', action='store_true')
@@ -354,7 +385,7 @@ def main():
     if args.operation in ('actions', 'package') and separator < len(arguments):
         parser.error(f'{args.operation} does not accept a command')
     if args.operation != 'package' and (
-        args.skip_resources or args.skip_installer or args.meow_source_dir
+        args.skip_resources or args.skip_installer or args.only_meow or args.meow_source_dir
         or args.target_dir or args.clean_target or args.dry_run
     ):
         parser.error('package options are only valid with the package operation')

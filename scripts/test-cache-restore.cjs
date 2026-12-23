@@ -9,7 +9,7 @@ const { CACHE_ACTION, outcome, outputs, restore, runChild } = require("../.githu
 test("each retry job materializes the pinned upstream cache action", () => {
   const workflow = fs.readFileSync(path.join(__dirname, "../.github/workflows/ci.yml"), "utf8");
   const jobs = workflow.split(/^  (?=[a-z_]+:\s*$)/m);
-  for (const name of ["android_maven", "android"]) {
+  for (const name of ["android_maven", "android", "check", "meow_core"]) {
     const job = jobs.find((part) => part.startsWith(`${name}:\n`));
     assert.ok(job, `${name} job is missing`);
     const retry = job.indexOf("uses: ./.github/actions/cache-restore-retry");
@@ -18,12 +18,27 @@ test("each retry job materializes the pinned upstream cache action", () => {
   }
 });
 
-test("desktop CI jobs skip cross-run compiler caches and Linux prepares its image", () => {
+test("desktop CI jobs skip cross-run compiler caches and reuse only the exact Meow core cache", () => {
   const workflow = fs.readFileSync(path.join(__dirname, "../.github/workflows/ci.yml"), "utf8");
-  const check = workflow.split(/^  (?=[a-z_]+:\s*$)/m).find((part) => part.startsWith("check:\n"));
-  const cacheSteps = check.split("\n      - ").filter((step) =>
-    /(?:rust_identity|rust-cache@|actions\/cache\/|cache-restore-retry|allow_completed_compiler_cache)/.test(step));
-  assert.equal(cacheSteps.length, 0);
+  const jobs = workflow.split(/^  (?=[a-z_]+:\s*$)/m);
+  const check = jobs.find((part) => part.startsWith("check:\n"));
+  const meowCore = jobs.find((part) => part.startsWith("meow_core:\n"));
+  assert.ok(check, "check job is missing");
+  assert.ok(meowCore, "meow_core job is missing");
+  for (const job of [check, meowCore]) {
+    const compilerCacheSteps = job.split("\n      - ").filter((step) =>
+      /(?:rust_identity|rust-cache@|allow_completed_compiler_cache|linux-build-cache)/.test(step));
+    assert.equal(compilerCacheSteps.length, 0);
+    const cacheSteps = job.split("\n      - ").filter((step) =>
+      /(?:actions\/cache\/|cache-restore-retry)/.test(step));
+    assert.equal(cacheSteps.length, 3);
+    for (const step of cacheSteps) {
+      assert.match(step, /path: \$\{\{ steps\.meow_identity\.outputs\.path \}\}/);
+      assert.match(step, /key: \$\{\{ steps\.meow_identity\.outputs\.key \}\}/);
+      assert.doesNotMatch(step, /restore-keys:/);
+    }
+    assert.ok(cacheSteps.some((step) => /cleanup: meow/.test(step)));
+  }
   const image = check.split("\n      - ").find((step) => step.startsWith("name: Prepare Ubuntu compiler environment"));
   assert.match(image, /if: runner\.os == 'Linux'/);
   assert.match(image, /run: python3 scripts\/linux_ci\.py prepare-image/);
@@ -176,6 +191,54 @@ test("the action locates the pinned cache in a runner workspace and exports a mi
       "cache-primary-key": "primary",
       "cache-hit": "false",
     });
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("permanent meow cache restore failure cleans only target/meow-core", () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "peko-meow-cache-test-"));
+  const runnerWorkspace = path.join(directory, "work", "repo");
+  const workspace = path.join(runnerWorkspace, "repo");
+  const meowCache = path.join(workspace, "target", "meow-core", "macos-arm64");
+  const desktopTarget = path.join(workspace, "target", "desktop");
+  const entry = path.join(directory, "work", "_actions", "actions", "cache", CACHE_ACTION,
+    "dist", "restore-only", "index.js");
+  const output = path.join(directory, "output");
+  try {
+    fs.mkdirSync(path.dirname(entry), { recursive: true });
+    fs.mkdirSync(meowCache, { recursive: true });
+    fs.mkdirSync(desktopTarget, { recursive: true });
+    fs.writeFileSync(path.join(meowCache, "meow"), "partial");
+    fs.writeFileSync(path.join(desktopTarget, "keep"), "keep");
+    fs.writeFileSync(entry, `
+      const fs = require("node:fs");
+      if (process.env["INPUT_LOOKUP-ONLY"] === "true") {
+        fs.appendFileSync(process.env.GITHUB_OUTPUT, "cache-matched-key=meow-key\\n");
+      } else {
+        console.log("::warning::Failed to restore: HTTP 403");
+        process.exit(0);
+      }
+    `);
+    fs.writeFileSync(output, "");
+    const result = spawnSync(process.execPath, [path.join(__dirname, "../.github/actions/cache-restore-retry/index.js")], {
+      env: {
+        ...process.env,
+        GITHUB_ACTIONS: "true",
+        GITHUB_OUTPUT: output,
+        GITHUB_WORKSPACE: workspace,
+        RUNNER_WORKSPACE: runnerWorkspace,
+        RUNNER_TEMP: path.join(directory, "tmp"),
+        INPUT_PATH: "target/meow-core/macos-arm64",
+        INPUT_KEY: "meow-key",
+        INPUT_CLEANUP: "meow",
+      },
+      encoding: "utf8",
+    });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /failed permanently/);
+    assert.equal(fs.existsSync(path.join(workspace, "target", "meow-core")), false);
+    assert.equal(fs.existsSync(path.join(desktopTarget, "keep")), true);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }

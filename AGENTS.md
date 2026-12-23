@@ -15,6 +15,7 @@
 - Apple Silicon macOS 与 x86_64 Linux 的本地开发优先使用 [Ohm](https://github.com/astral-experiments/ohm) 工具链（设为默认 `ohm` 或使用 `cargo +ohm`，详见[本地 Rust 构建与磁盘管理](docs/workflows/local-development.md#本地-rust-构建与磁盘管理)）；CI、正式发布、Windows、Linux ARM64 及移动端交叉构建继续使用固定版本的官方 Rust 工具链。
 - 真实代理/TUN 测试只在可丢弃环境执行。平台授权、FFI 和特权变更按[边界维护](docs/development.md#ffi-与特权边界维护)审查。
 - 开发、构建及预览期间按[占用锁协议](docs/development.md#仓库占用锁)持有共享锁，收尾、暂停或交接前主动释放。仓库级维护另行安排。
+- 本地与 CI 打包遵循[Agent 打包与 Meow-rs 复用规范](docs/workflows/local-development.md#agent-打包与-meow-rs-复用规范)：先单独准备/复用 `meow-rs`（未更新不加 `--force`、不删除已校验的 `bundle/` 与 `target/meow-core/`），打包与日常开发隔离目标目录并保持 `CARGO_INCREMENTAL=0`（macOS 默认 `target/desktop-package`，可加 `--clean-target`）。
 
 ## 任务收尾与失败复盘
 

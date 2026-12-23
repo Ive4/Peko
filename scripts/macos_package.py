@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from build_support import (ROOT, clean_package_target_dir, host_arch, host_system,
+from build_support import (ROOT, bundle_directory, clean_package_target_dir, host_arch, host_system,
                            package_filename, package_version, resolve_target_dir, run, sha256,
                            validate_binary_arch, validate_cleanable_target_dir, write_json)
 
@@ -218,14 +218,28 @@ def local_package_plan(
     proxy='',
     skip_resources=False,
     skip_installer=False,
+    only_meow=False,
     meow_source_dir='',
     toolchain='',
     target_dir=None,
     stage_dir=None,
 ):
-    """Build the ordered step list and output binary directory for macOS packaging."""
+    """Build the ordered step list and output directory for macOS packaging."""
     if arch not in MACOS_TARGETS:
         raise ValueError(f'Unsupported macOS architecture: {arch}')
+    if only_meow:
+        if skip_resources:
+            raise ValueError('--only-meow cannot be combined with --skip-resources')
+        if skip_installer:
+            raise ValueError('--only-meow cannot be combined with --skip-installer')
+        del meow_source_dir  # Passed via MEOW_SOURCE_DIR during execution.
+        step = [
+            sys.executable, str(ROOT/'scripts/meow_build.py'), 'stage',
+            '--system', 'macos', '--arch', arch,
+        ]
+        if proxy:
+            step.extend(['--proxy', proxy])
+        return [step], bundle_directory('macos', arch)/'resources'
     native = host_arch() if native is None else native
     if not skip_installer and arch != native:
         raise ValueError('macOS installer packaging requires a native build on the selected architecture')
@@ -290,6 +304,8 @@ def package_macos(args):
         raise ValueError('macOS local packaging requires a macOS host')
     if args.clean_target and args.skip_installer:
         raise ValueError('--clean-target cannot be combined with --skip-installer')
+    if args.only_meow and args.clean_target:
+        raise ValueError('--only-meow cannot be combined with --clean-target')
     native = host_arch()
     arch = args.arch or native
     resolved_target_dir = resolve_target_dir(
@@ -303,6 +319,7 @@ def package_macos(args):
         proxy=args.proxy,
         skip_resources=args.skip_resources,
         skip_installer=args.skip_installer,
+        only_meow=args.only_meow,
         meow_source_dir=args.meow_source_dir,
         toolchain=args.toolchain,
         target_dir=resolved_target_dir,
@@ -310,15 +327,20 @@ def package_macos(args):
     if args.dry_run:
         import build_inputs
         selected_toolchain = (
-            args.toolchain
-            or f"{build_inputs.tool_versions()['rust']}-{MACOS_TARGETS[native]}"
+            f"{build_inputs.tool_versions()['rust']}-{MACOS_TARGETS[native]}"
+            if args.only_meow or not args.toolchain
+            else args.toolchain
         )
         print(f'Target architecture: {arch} (native: {native})', flush=True)
         print(f'Rust toolchain: {selected_toolchain}', flush=True)
-        print(f'Cargo target directory: {resolved_target_dir}', flush=True)
-        print(f'Release binaries directory: {binaries_dir}', flush=True)
-        if args.clean_target:
-            print(f'Post-package cleanup: remove {resolved_target_dir}', flush=True)
+        if args.only_meow:
+            print('Mode: only-meow', flush=True)
+            print(f'Meow resources directory: {binaries_dir}', flush=True)
+        else:
+            print(f'Cargo target directory: {resolved_target_dir}', flush=True)
+            print(f'Release binaries directory: {binaries_dir}', flush=True)
+            if args.clean_target:
+                print(f'Post-package cleanup: remove {resolved_target_dir}', flush=True)
         for index, step in enumerate(steps, start=1):
             print(f'[{index}/{len(steps)}] {shlex.join(step)}', flush=True)
         return 0
@@ -326,7 +348,7 @@ def package_macos(args):
     environment = macos_build_environment(
         arch,
         native=native,
-        toolchain=args.toolchain,
+        toolchain='' if args.only_meow else args.toolchain,
         meow_source_dir=args.meow_source_dir,
         signing_identity=args.signing_identity,
     )
@@ -339,6 +361,12 @@ def package_macos(args):
                 raise FileNotFoundError('cargo')
             executable = resolved
         subprocess.run([executable, *step[1:]], cwd=ROOT, env=environment, check=True)
+
+    if args.only_meow:
+        for step in steps:
+            run_step(step)
+        print('macOS Meow core ready:', binaries_dir, flush=True)
+        return 0
 
     if args.skip_installer:
         for step in steps:
@@ -379,6 +407,7 @@ def main():
     parser.add_argument('--proxy', default='')
     parser.add_argument('--skip-resources', action='store_true')
     parser.add_argument('--skip-installer', action='store_true')
+    parser.add_argument('--only-meow', action='store_true')
     parser.add_argument('--meow-source-dir', default='')
     parser.add_argument('--toolchain', default='')
     parser.add_argument('--signing-identity', default='')

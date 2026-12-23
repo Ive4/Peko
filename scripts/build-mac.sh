@@ -19,6 +19,7 @@ Options:
   --signing-identity <id>     macOS codesign identity (default: MACOS_SIGNING_IDENTITY or ad-hoc '-')
   --target-dir <dir>          Override Cargo target directory (default: target/desktop-package, or target/desktop for ohm)
   --clean-target              Remove the packaging target directory (must be inside target/) after DMG creation
+  --only-meow                 Build or reuse only the verified Meow core in bundle/macos-<arch>/resources
   --skip-resources            Reuse existing bundle/macos-<arch>/resources without rebuilding Meow or Geo
   --skip-installer            Build release binaries without creating DMG
   --dry-run                   Print planned steps and output paths without modifying disk
@@ -34,6 +35,7 @@ toolchain=''
 signing_identity=''
 target_dir=''
 clean_target=0
+only_meow=0
 skip_resources=0
 skip_installer=0
 dry_run=0
@@ -110,6 +112,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --clean-target)
       clean_target=1
+      shift
+      ;;
+    --only-meow)
+      only_meow=1
       shift
       ;;
     --skip-resources)
@@ -211,10 +217,6 @@ if ! PYTHON_BIN=$(find_python); then
 fi
 
 if [[ "$dry_run" -eq 0 ]]; then
-  if [[ "$skip_resources" -eq 0 ]] && ! command -v cmake >/dev/null 2>&1; then
-    echo "Error: cmake is required to build the Meow core (install with 'brew install cmake' or pass --skip-resources)." >&2
-    exit 1
-  fi
   if ! command -v rustup >/dev/null 2>&1; then
     echo "Error: rustup is required to build Peko on macOS." >&2
     exit 1
@@ -230,15 +232,18 @@ if [[ "$dry_run" -eq 0 ]]; then
   target_triple=$(target_triple_for "$arch")
   pinned_toolchain="${rust_version}-${host_target}"
   active_toolchain=${toolchain:-$pinned_toolchain}
+  if [[ "$only_meow" -eq 1 ]]; then
+    active_toolchain=$pinned_toolchain
+  fi
 
   if [[ "$no_install_toolchain" -eq 0 ]]; then
-    if [[ -z "$toolchain" || "$skip_resources" -eq 0 ]]; then
+    if [[ "$only_meow" -eq 1 || -z "$toolchain" || "$skip_resources" -eq 0 ]]; then
       if ! rustup which --toolchain "$pinned_toolchain" rustc >/dev/null 2>&1; then
         echo "Installing pinned Rust toolchain $pinned_toolchain..."
         rustup toolchain install "$pinned_toolchain" --profile minimal --component clippy --component rustfmt
       fi
     fi
-    if [[ -n "$toolchain" ]]; then
+    if [[ "$only_meow" -eq 0 && -n "$toolchain" ]]; then
       if ! rustup which --toolchain "$toolchain" rustc >/dev/null 2>&1; then
         echo "Error: Rust toolchain '$toolchain' is not installed in rustup." >&2
         exit 1
@@ -271,6 +276,9 @@ if [[ -n "$target_dir" ]]; then
 fi
 if [[ "$clean_target" -eq 1 ]]; then
   package_args+=('--clean-target')
+fi
+if [[ "$only_meow" -eq 1 ]]; then
+  package_args+=('--only-meow')
 fi
 if [[ "$skip_resources" -eq 1 ]]; then
   package_args+=('--skip-resources')

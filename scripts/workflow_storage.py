@@ -53,6 +53,9 @@ def lineage(key):
         return 'gradle-linux'
     if key.startswith('tools-nsis-'):
         return 'tools-nsis'
+    if key.startswith('meow-core-v1-'):
+        return re.sub(r'^(meow-core-v1-(?:windows|linux|macos)-(?:x64|arm64))-[0-9a-f]{64}$',
+                      r'\1', key)
     if key.startswith(('native-', 'android-', 'memory-release-', 'memory-dev-')):
         return re.sub(r'-[0-9a-f]{8,}-[0-9a-f]{8,}$', '', key)
     if key.startswith('macos-compiler-'):

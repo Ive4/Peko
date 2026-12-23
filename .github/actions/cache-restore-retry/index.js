@@ -133,6 +133,9 @@ async function clean(scope) {
       child.on("error", reject);
       child.on("close", (code) => code === 0 ? resolve() : reject(new Error("Compiler cache cleanup failed")));
     });
+  } else if (scope === "meow") {
+    const core = path.join(workspace, "target", "meow-core");
+    fs.rmSync(core, { recursive: true, force: true, maxRetries: 3 });
   } else {
     if (scope !== "maven") throw new Error("Unknown cache cleanup scope");
     const modules = path.join(temporary, "peko-android-gradle", "caches", "modules-2");

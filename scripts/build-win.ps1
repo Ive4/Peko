@@ -6,6 +6,7 @@ param(
     [string]$MeowSourceDir = '',
     [string]$TargetDir = '',
     [switch]$CleanTarget,
+    [switch]$OnlyMeow,
     [switch]$SkipResources,
     [switch]$SkipInstaller,
     [switch]$DryRun,
@@ -136,6 +137,9 @@ if (-not [string]::IsNullOrWhiteSpace($TargetDir)) {
 }
 if ($CleanTarget) {
     $packageArgs += '--clean-target'
+}
+if ($OnlyMeow) {
+    $packageArgs += '--only-meow'
 }
 if ($SkipResources) {
     $packageArgs += '--skip-resources'

@@ -27,9 +27,38 @@
 
 桌面打包须在与目标系统、架构一致的机器上进行。除 README 中的原生编译依赖外，Linux 打包需 `dpkg-dev`，macOS 需系统 `hdiutil`、`codesign`，Windows 的 NSIS 由脚本下载并校验。Android 所需的 NDK 和 SDK 另见[Android 构建说明](../../apps/android/README.md#本地构建)。
 
-`prepare-resources.py` 从工具基线固定的 Meow-rs 源码构建内核。本机可设置 `MEOW_SOURCE_DIR` 指向 Meow-rs Git 仓库。脚本从该仓库取同一固定提交，将桌面补丁应用到独立目录。Linux 需要 CMake 3.22+、Clang、libclang 和 Ninja，脚本校验及安装规定的 Zig，并从 Cargo 锁文件构建 cargo-zigbuild。Windows 使用 GNU Rust、LLVM-MinGW、CMake 和 Ninja。BoringSSL 在 GNU x64 上使用可移植实现，ARM64 由 LLVM 汇编。macOS 使用 Xcode 工具链和 CMake。桌面内核编译对象写入 `target/meow-desktop/`。
+`prepare-resources.py` 从工具基线固定的 Meow-rs 源码构建内核。本机可设置 `MEOW_SOURCE_DIR` 指向 Meow-rs Git 仓库。脚本从该仓库取同一固定提交，将桌面补丁应用到独立目录。Linux 需要 CMake 3.22+、Clang、libclang 和 Ninja，脚本校验及安装规定的 Zig，并从 Cargo 锁文件构建 cargo-zigbuild。Windows 使用 GNU Rust、LLVM-MinGW、CMake 和 Ninja。BoringSSL 在 GNU x64 上使用可移植实现，ARM64 由 LLVM 汇编。macOS 使用 Xcode 工具链和 CMake。桌面内核编译对象写入 `target/meow-desktop/`，已核验的 Meow 成品同时缓存于 `target/meow-core/<system>-<arch>/`（可用 `PEKO_MEOW_CACHE_DIR` 覆盖）。后续运行 `meow_build.py stage`、`meow_build.py build` 或 `prepare-resources.py` 时，只要 Meow 提交、源码树、补丁、工具链与 SHA256 完全一致，都会直接复用既有成品而不重新编译（仅 `meow_build.py build --force` / `stage --force` 强制重编）。
 
 桌面与移动端构建、测试均须遵守[平台编译边界](../development.md#平台编译边界)。涉及代理或 TUN 的测试在可丢弃的隔离环境中执行。
+
+### Agent 打包与 Meow-rs 复用规范
+
+执行本地或 CI 打包时，按“先准备/复用 `meow-rs`，再打包客户端”的顺序处理：
+
+1. **先 Meow-rs、后客户端（未更新直接复用）**
+   - 需要单独构建或预热 Meow 内核时，先调用独立入口（未更新时会直接复用已校验成品）：
+     - macOS：`./scripts/build-mac.sh --only-meow`
+     - Windows：`.\scripts\build-win.ps1 -OnlyMeow`
+     - 通用脚本：`python3 scripts/meow_build.py stage --system <windows|linux|macos> --arch <x64|arm64>`（或 `python3 scripts/prepare-resources.py --only-meow`）
+     - GitHub Actions：手动触发 `CI` 并设 `meow_only=true`（可搭配 `platforms=mac-win`）
+   - 复用判定依据：按 [build-versions.json](../../.github/build-versions.json) 中的 Meow `repository`、`revision`、`tree`、`version`、`resources/meow-desktop.patch` SHA256、固定 Rust 版本及平台工具基线生成精确指纹；检查顺序为目标 `resources/` → `bundle/<platform>/resources/` → `target/meow-core/<system>-<arch>/`（可用 `PEKO_MEOW_CACHE_DIR` 覆盖）。
+   - 命中且通过 `core.json`、`validate_core_resources` 与二进制架构校验时直接复用并恢复可执行权限（`0o755`），跳过源码编译与 macOS `cmake` 检查。`meow-rs` 未更新时**不要**传 `--force`，也不要为打包删除已校验的 `bundle/` 与 `target/meow-core/`。
+
+2. **目录隔离与防膨胀规则**
+   - 工作区已固定 `[profile.release].incremental = false`、`[profile.dev.package."*"]` / `peko-client-ui` / `peko-android` 的 `debug = 0`，并统一桌面 `slint` 的 `renderer-femtovg`；打包脚本与 CI 统一注入 `CARGO_INCREMENTAL=0`。
+   - macOS 使用默认固定官方 Rust 打包时自动隔离到 `target/desktop-package`（不与日常 `ohm` 的 `target/desktop` 混写）；本地用 `ohm` 打测试包传 `--toolchain ohm`；安装包生成后自动清理构建目录传 `--clean-target`（Windows 为 `-CleanTarget`；仅允许清理 `target/` 内子目录，不可与 `--skip-installer` 或 `--only-meow` 同用）。
+   - 清理磁盘释放空间时，优先只删 `target/desktop`、`target/desktop-package`、`target/mobile`，保留 `bundle/` 与 `target/meow-core/`（每平台约 15 MB）即可免重编 Meow。`target/meow-desktop/` 会在新内核构建成功后自动回收同平台同架构的过期哈希目录。
+
+| 场景 | 命令 / 入口 | 预期行为 |
+| --- | --- | --- |
+| 单独打包/预热 Meow（macOS） | `./scripts/build-mac.sh --only-meow` | 校验并复用 `bundle/macos-<arch>/resources/meow` 及 `target/meow-core/`；仅变更或缺失时编译 |
+| 单独打包/预热 Meow（Windows） | `.\scripts\build-win.ps1 -OnlyMeow` | 校验并复用 `bundle/resources/meow.exe` 及 `target/meow-core/`；命中时跳过 LLVM-MinGW 初始化 |
+| 本地打正式 DMG（自动回收产物） | `./scripts/build-mac.sh --clean-target` | Meow 未更新直接复用；客户端隔离在 `target/desktop-package`，DMG 生成后删除该目录 |
+| 本地打测试 DMG（复用 `ohm`） | `./scripts/build-mac.sh --toolchain ohm --skip-resources` | 复用 `target/desktop` 与已有 `bundle/macos-<arch>`，避免双工具链重复缓存 |
+| 本地打 Windows EXE（自动回收产物） | `.\scripts\build-win.ps1 -CleanTarget` | Meow 未更新直接复用；`CARGO_INCREMENTAL=0`，安装包生成后删除打包目录 |
+| 独立 Meow ZIP | `python3 scripts/meow_build.py build <out.zip>` | 默认复用已校验成品；仅需强制重编时加 `--force` |
+| CI 仅预热/更新 Meow | `CI` 手动触发 `meow_only=true`（可选 `platforms=mac-win`） | 仅运行 `meow_core` 矩阵并按精确键 `meow-core-v1-*` 缓存/导出；不能作 `Publish Release` 的 `ci_run_id` |
+| 清理编译缓存且保留 Meow | `rm -rf target/desktop target/desktop-package target/mobile` | 释放数十 GB Rust 编译产物，保留 `bundle/` 与 `target/meow-core/` 免重编内核 |
 
 ### Windows GNU
 
@@ -41,6 +70,7 @@ Windows x64 和 ARM64 分别使用 `x86_64-pc-windows-gnullvm` 和 `aarch64-pc-w
 #   -DryRun                         仅预览计划执行的步骤与产物目录，不改磁盘
 #   -TargetDir target\win-package   覆盖 Cargo 编译输出目录（默认 target/desktop）
 #   -CleanTarget                    安装包生成成功后删除本次打包目录（须位于 target/ 内）
+#   -OnlyMeow                       仅构建或复用已校验的 Meow 内核到 bundle/resources
 #   -SkipResources                  跳过 Meow 内核与 Geo 资源准备（复用已有 bundle）
 #   -SkipInstaller                  仅编译 release 二进制，不生成安装包
 #   -Proxy http://127.0.0.1:7897    下载工具链或 Geo 资源时使用的代理
@@ -70,6 +100,7 @@ macOS（Apple Silicon `arm64` / Intel `x64`）可直接运行仓库提供的 She
 #   --toolchain ohm                   仅在本地开发阶段改用 Ohm 工具链编译客户端并复用 target/desktop（内核仍用固定 Rust）
 #   --target-dir <dir>                覆盖 Cargo 编译输出目录（默认 target/desktop-package，ohm 为 target/desktop）
 #   --clean-target                    DMG 生成成功后删除本次打包目录（须位于 target/ 内）
+#   --only-meow                       仅构建或复用已校验的 Meow 内核到 bundle/macos-<arch>/resources
 #   --skip-resources                  跳过 Meow 内核与 Geo 资源准备（复用已有 bundle/macos-<arch>）
 #   --skip-installer                  仅编译 release 二进制，不生成 DMG
 #   --proxy http://127.0.0.1:7897     下载 Geo 资源时使用的代理
@@ -106,9 +137,10 @@ python3 scripts/build-installer.py --prebuilt dist/local-build
 
 ## 独立 Meow 内核包
 
-桌面内核使用自己的版本和源码清单。用当前平台工具链可单独产出受管 Meow ZIP 与 SHA256，构建过程只需要固定的 Meow 源码、桌面补丁和 Windows 的 Wintun 驱动。
+桌面内核使用自己的版本和源码清单。可先用 `stage` 单独准备或复用 `bundle/` 中的最新成品，再用 `build` 产出受管 Meow ZIP 与 SHA256（未更新且已存在同指纹成品时直接复用，传入 `--force` 强制重编）；构建过程只需要固定的 Meow 源码、桌面补丁和 Windows 的 Wintun 驱动。
 
 ```sh
+python scripts/meow_build.py stage --system macos --arch arm64
 python scripts/meow_build.py build dist/Meow-0.30.0-f3-windows-x64.zip
 ```
 

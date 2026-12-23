@@ -10033,6 +10033,57 @@ runpy.run_path(str(script), run_name='__main__')
             self.assertTrue(target_link.is_symlink())
             self.assertTrue(symlink_target.is_dir())
 
+    def test_meow_build_reuses_verified_core_from_resources_and_cache_without_rebuilding(self):
+        import meow_build
+
+        header = bytearray(64)
+        header[:4] = b'\xcf\xfa\xed\xfe'
+        struct.pack_into('<I', header, 4, 0x0100000c)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            cache_root = root/'meow-cache'
+            bundle_res = root/'bundle/macos-arm64/resources'
+            bundle_res.mkdir(parents=True)
+            other_res = root/'other/resources'
+            other_res.mkdir(parents=True)
+            with patch.object(meow_build, 'ROOT', root), \
+                    patch.object(meow_build, 'bundle_directory',
+                                 return_value=root/'bundle/macos-arm64'), \
+                    patch.dict(os.environ, {'PEKO_MEOW_CACHE_DIR': str(cache_root)}), \
+                    patch.object(meow_build.subprocess, 'run',
+                                 side_effect=AssertionError('unexpected meow rebuild')):
+                identity, fingerprint = meow_build.desktop_core_identity('macos', 'arm64')
+                key, rel_path = meow_build.core_cache_key('macos', 'arm64')
+                self.assertEqual(key, f'meow-core-v1-macos-arm64-{fingerprint}')
+                self.assertEqual(rel_path, 'target/meow-core/macos-arm64')
+
+                binary = bundle_res/'meow'
+                binary.write_bytes(header)
+                binary.chmod(0o755)
+                (bundle_res/'Meow-LICENSE.txt').write_text('MIT', encoding='utf-8')
+                build.write_json(bundle_res/'core.json', dict(identity, exe_sha256=build.sha256(binary)))
+
+                # 1. Existing bundle core is reused in place and synced into cache.
+                self.assertFalse(meow_build.stage_desktop_core(bundle_res, 'macos', 'arm64'))
+                self.assertTrue(meow_build.verify_cached_core('macos', 'arm64'))
+
+                # 2. Fresh target directory reuses verified core from bundle/cache.
+                self.assertFalse(meow_build.stage_desktop_core(other_res, 'macos', 'arm64'))
+                self.assertEqual((other_res/'meow').read_bytes(), bytes(header))
+                self.assertTrue((other_res/'meow').stat().st_mode & stat.S_IXUSR)
+
+                # 3. build_core_archive also reuses verified core without invoking cargo.
+                archive_out = root/'dist/meow.zip'
+                meow_build.build_core_archive(archive_out, 'macos', 'arm64')
+                self.assertTrue(archive_out.is_file())
+                self.assertTrue(archive_out.with_name('meow.zip.sha256').is_file())
+
+                # 4. Tampered cache is rejected and removed when clean_invalid=True.
+                cached_bin = cache_root/'macos-arm64/meow'
+                cached_bin.write_bytes(b'corrupted')
+                self.assertFalse(meow_build.verify_cached_core('macos', 'arm64', clean_invalid=True))
+                self.assertFalse((cache_root/'macos-arm64').exists())
+
     def test_manifest_rejects_unexpected_paths(self):
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder)/'resources'
@@ -11863,6 +11914,24 @@ class CacheRetentionTests(unittest.TestCase):
                     'size_in_bytes':100,'last_accessed_at':f'{index:02d}','created_at':f'{index:02d}'}
                    for index,key in enumerate(keys)]
         self.assertEqual(storage.eviction_plan(entries, 100), [])
+
+    def test_meow_core_cache_retains_latest_per_platform_and_evicts_stale_or_branch(self):
+        older = {
+            'id': 1, 'key': 'meow-core-v1-macos-arm64-' + 'a'*64,
+            'ref': 'refs/heads/main', 'size_in_bytes': 15_000_000,
+            'created_at': '2026-12-20T00:00:00Z', 'last_accessed_at': '2026-12-20T00:00:00Z',
+        }
+        newer = dict(older, id=2, key='meow-core-v1-macos-arm64-' + 'b'*64,
+                     created_at='2026-12-23T00:00:00Z', last_accessed_at='2026-12-23T00:00:00Z')
+        linux_x64 = dict(newer, id=3, key='meow-core-v1-linux-x64-' + 'c'*64)
+        branch = dict(newer, id=4, key='meow-core-v1-macos-arm64-' + 'd'*64,
+                      ref='refs/pull/99/merge')
+        self.assertFalse(storage.retired(newer['key']))
+        self.assertFalse(storage.retired(linux_x64['key']))
+        self.assertEqual(storage.lineage(older['key']), storage.lineage(newer['key']))
+        self.assertNotEqual(storage.lineage(newer['key']), storage.lineage(linux_x64['key']))
+        self.assertEqual(storage.eviction_plan([older, newer, linux_x64, branch], 100_000_000),
+                         [branch, older])
 
 
 class AptCacheTests(unittest.TestCase):

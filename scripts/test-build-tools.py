@@ -1991,6 +1991,22 @@ class BuildTests(unittest.TestCase):
             with self.subTest(package=name):
                 self.assertEqual(profile.get('strip'), 'symbols')
 
+    def test_cargo_profiles_and_desktop_slint_features_avoid_artifact_bloat(self):
+        manifest = tomllib.loads((build.ROOT/'Cargo.toml').read_text(encoding='utf-8'))
+        self.assertIs(manifest['profile']['release']['incremental'], False)
+        dev = manifest['profile']['dev']
+        self.assertEqual(dev['debug'], 1)
+        packages = dev['package']
+        for name in ('*', 'peko-client-ui', 'peko-android'):
+            with self.subTest(package=name):
+                self.assertEqual(packages[name]['debug'], 0)
+        slint_ws = manifest['workspace']['dependencies']['slint']
+        self.assertIn('renderer-femtovg', slint_ws['features'])
+        desktop_ui = tomllib.loads((build.ROOT/'apps/desktop-ui/Cargo.toml').read_text(encoding='utf-8'))
+        desktop_slint = desktop_ui['dependencies']['slint']
+        self.assertIs(desktop_slint.get('workspace'), True)
+        self.assertNotIn('features', desktop_slint)
+
     def test_release_export_rejects_elf_symbol_tables(self):
         with tempfile.TemporaryDirectory() as temporary:
             payload = Path(temporary)
@@ -9982,6 +9998,40 @@ runpy.run_path(str(script), run_name='__main__')
             self.assertNotIn('FlClash-LICENSE.txt', content)
             with self.assertRaisesRegex(ValueError, 'Invalid Meow source'):
                 build.write_core_notice(notice, {**pin, 'revision': '../invalid'}, 'android')
+
+    def test_meow_build_prunes_only_superseded_same_target_directories(self):
+        from meow_build import prune_stale_meow_targets
+
+        with tempfile.TemporaryDirectory() as folder:
+            parent = Path(folder)/'meow-desktop'
+            current = parent/'aaaaaaaaaaaaaaaa'
+            old_meta = parent/'bbbbbbbbbbbbbbbb'
+            legacy = parent/'cccccccccccccccc'
+            other_arch = parent/'dddddddddddddddd'
+            non_hex = parent/'keep-me'
+            target_link = parent/'eeeeeeeeeeeeeeee'
+            for directory in (current, old_meta, legacy, other_arch, non_hex):
+                directory.mkdir(parents=True)
+            build.write_json(old_meta/'target.json', {
+                'system': 'macos', 'arch': 'arm64', 'target': 'aarch64-apple-darwin',
+            })
+            (legacy/'aarch64-apple-darwin').mkdir()
+            build.write_json(other_arch/'target.json', {
+                'system': 'macos', 'arch': 'x64', 'target': 'x86_64-apple-darwin',
+            })
+            symlink_target = Path(folder)/'external'
+            symlink_target.mkdir()
+            target_link.symlink_to(symlink_target)
+
+            removed = prune_stale_meow_targets(current, 'macos', 'arm64', 'aarch64-apple-darwin')
+            self.assertEqual(set(removed), {old_meta, legacy})
+            self.assertTrue(current.is_dir())
+            self.assertFalse(old_meta.exists())
+            self.assertFalse(legacy.exists())
+            self.assertTrue(other_arch.is_dir())
+            self.assertTrue(non_hex.is_dir())
+            self.assertTrue(target_link.is_symlink())
+            self.assertTrue(symlink_target.is_dir())
 
     def test_manifest_rejects_unexpected_paths(self):
         with tempfile.TemporaryDirectory() as folder:

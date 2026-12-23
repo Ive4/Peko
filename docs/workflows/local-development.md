@@ -13,7 +13,9 @@
   rustup default ohm
   ```
 
-  也可以保留官方工具链为默认，按需通过 `cargo +ohm <子命令>` 或 `RUSTUP_TOOLCHAIN=ohm` 调用；需要临时关闭 Ohm 的实验性默认优化时传入 `-Zohm-defaults=no`。在多 worktree 场景下，可将 `CARGO_BUILD_BUILD_DIR` 指向独立的共享目录（与各端/各 worktree 的 `CARGO_TARGET_DIR` 如 `target/desktop`、`target/mobile` 分开，清理单个工作区时不删除共享构建目录），并定期执行 `cargo +ohm gc` 回收闲置产物。Ohm 仅用于本地开发，CI、正式发布、Windows GNU、Linux ARM64 及移动端交叉编译仍使用 [build-versions.json](../../.github/build-versions.json) 固定的官方 Rust 工具链。
+  也可以保留官方工具链为默认，按需通过 `cargo +ohm <子命令>` 或 `RUSTUP_TOOLCHAIN=ohm` 调用；需要临时关闭 Ohm 的实验性默认优化时传入 `-Zohm-defaults=no`。在多 worktree 场景下，可将 `CARGO_BUILD_BUILD_DIR` 指向独立的共享目录（与各端/各 worktree 的 `CARGO_TARGET_DIR` 如 `target/desktop`、`target/mobile` 分开，清理单个工作区时不删除共享构建目录），并定期执行 `cargo +ohm gc` 回收闲置产物。注意 `cargo +ohm gc` 只回收 Ohm 管理的共享构建缓存，不清理独立的 `CARGO_TARGET_DIR`（如 `target/desktop`、`target/mobile`）；闲置的独立目标目录仍需用 `cargo clean` 或按目录清理。Ohm 仅用于本地开发，CI、正式发布、Windows GNU、Linux ARM64 及移动端交叉编译仍使用 [build-versions.json](../../.github/build-versions.json) 固定的官方 Rust 工具链。
+
+- 仓库默认配置关闭了 `[profile.release]` 增量编译（`incremental = false`），并在 `[profile.dev]` 中为第三方依赖及 Slint 生成的界面包（`peko-client-ui`、`peko-android`）关闭调试符号（`debug = 0`），避免多 GB 增量缓存与调试信息长期堆积。桌面端在工作区依赖中统一启用 `renderer-femtovg`，使 `peko-client-ui` 测试与 `peko-desktop-ui` 复用同一份编译缓存哈希（Android 仍独立声明，不受影响）。
 
 - 首次构建、切换 Rust 版本或目标架构、连续多轮测试前后，检查产物体积和剩余空间。从 `cargo metadata --no-deps --format-version 1` 读取实际的 `target_directory`，兼顾 `CARGO_TARGET_DIR` 等设置。用 `du -sh`、`du -h --max-depth=2` 和 `df -h` 定位增长，并在任务收尾复查。
 - 优先用 `cargo check -p <包名> --locked` 验证类型与依赖，按需要运行该包的测试或编译实际二进制。复用当前活跃配置的增量产物，避免无故重复构建多个架构或 profile。
@@ -31,14 +33,16 @@
 
 ### Windows GNU
 
-Windows x64 和 ARM64 分别使用 `x86_64-pc-windows-gnullvm` 和 `aarch64-pc-windows-gnullvm`。可直接使用仓库提供的 PowerShell 一键快捷脚本完成固定工具链检查、内核与 Geo 资源准备、Release 编译（隔离到 `target/desktop`）及 NSIS 安装包打包：
+Windows x64 和 ARM64 分别使用 `x86_64-pc-windows-gnullvm` 和 `aarch64-pc-windows-gnullvm`。可直接使用仓库提供的 PowerShell 一键快捷脚本完成固定工具链检查、内核与 Geo 资源准备、Release 编译（默认隔离到 `target/desktop`，显式设置 `CARGO_INCREMENTAL=0`）及 NSIS 安装包打包：
 
 ```powershell
 .\scripts\build-win.ps1
 # 常用参数：
 #   -DryRun                         仅预览计划执行的步骤与产物目录，不改磁盘
+#   -TargetDir target\win-package   覆盖 Cargo 编译输出目录（默认 target/desktop）
+#   -CleanTarget                    安装包生成成功后删除本次打包目录（须位于 target/ 内）
 #   -SkipResources                  跳过 Meow 内核与 Geo 资源准备（复用已有 bundle）
-#   -SkipInstaller                  仅编译 target/desktop/release 二进制，不生成安装包
+#   -SkipInstaller                  仅编译 release 二进制，不生成安装包
 #   -Proxy http://127.0.0.1:7897    下载工具链或 Geo 资源时使用的代理
 #   -MeowSourceDir D:\Projects\meow-rs  从本地 Meow-rs 仓库读取固定提交
 ```
@@ -56,16 +60,18 @@ GNU 脚本也可运行以下打包步骤中的 Cargo 命令。编译机需能在
 
 ### macOS
 
-macOS（Apple Silicon `arm64` / Intel `x64`）可直接运行仓库提供的 Shell 一键快捷脚本完成固定工具链检查、内核与 Geo 资源准备、Release 编译（隔离到 `target/desktop`）及 `.app` / `.dmg` 打包（需要 Xcode Command Line Tools、`cmake` 与 Python 3.11+）：
+macOS（Apple Silicon `arm64` / Intel `x64`）可直接运行仓库提供的 Shell 一键快捷脚本完成固定工具链检查、内核与 Geo 资源准备、Release 编译（显式设置 `CARGO_INCREMENTAL=0`；默认固定官方 Rust 隔离到 `target/desktop-package`，避免与日常 `ohm` 的 `target/desktop` 混写；传入 `--toolchain ohm` 时复用 `target/desktop`）及 `.app` / `.dmg` 打包（需要 Xcode Command Line Tools、`cmake` 与 Python 3.11+）：
 
 ```sh
 ./scripts/build-mac.sh
 # 常用参数：
 #   --dry-run                         仅预览计划执行的步骤与产物目录，不改磁盘
 #   --arch arm64|x64                  目标架构（默认跟随当前 Mac 宿主架构，Apple Silicon 为 arm64）
-#   --toolchain ohm                   仅在本地开发阶段改用 Ohm 工具链编译客户端（内核仍用固定 Rust）
+#   --toolchain ohm                   仅在本地开发阶段改用 Ohm 工具链编译客户端并复用 target/desktop（内核仍用固定 Rust）
+#   --target-dir <dir>                覆盖 Cargo 编译输出目录（默认 target/desktop-package，ohm 为 target/desktop）
+#   --clean-target                    DMG 生成成功后删除本次打包目录（须位于 target/ 内）
 #   --skip-resources                  跳过 Meow 内核与 Geo 资源准备（复用已有 bundle/macos-<arch>）
-#   --skip-installer                  仅编译 target/desktop/release 二进制，不生成 DMG
+#   --skip-installer                  仅编译 release 二进制，不生成 DMG
 #   --proxy http://127.0.0.1:7897     下载 Geo 资源时使用的代理
 #   --meow-source-dir ~/Projects/meow-rs  从本地 Meow-rs 仓库读取固定提交
 #   --signing-identity "-"            指定 codesign 签名身份（默认 ad-hoc '-'）

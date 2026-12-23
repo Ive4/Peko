@@ -246,12 +246,74 @@ class WindowsGnuPackageTests(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit):
                 windows_gnu.main()
+        for flag in (['--target-dir', 'target/custom'], ['--clean-target']):
+            with self.subTest(flag=flag):
+                with patch.object(sys, 'argv', ['windows_gnu.py', 'actions', *flag]), \
+                        contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit):
+                        windows_gnu.main()
+                with patch.object(sys, 'argv', ['windows_gnu.py', 'run', *flag, '--', 'echo', 'hi']), \
+                        contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit):
+                        windows_gnu.main()
+
+    def test_package_windows_sets_non_incremental_supports_target_dir_and_cleans_safely(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            custom = root/'target/win-pkg'
+            custom.mkdir(parents=True)
+            (custom/'marker').write_text('ok', encoding='utf-8')
+            recorded_envs = []
+            recorded_cmds = []
+
+            def fake_run(cmd, cwd=None, env=None, check=None):
+                recorded_cmds.append(cmd)
+                recorded_envs.append(dict(env))
+
+            with patch.object(windows_gnu, 'ROOT', root), \
+                    patch.object(windows_gnu, 'host_system', return_value='windows'), \
+                    patch.object(windows_gnu, 'host_arch', return_value='x64'), \
+                    patch.object(windows_gnu, 'windows_gnu_environment',
+                                 return_value={'PATH': os.environ.get('PATH', ''), 'CARGO_INCREMENTAL': '1'}), \
+                    patch.object(windows_gnu.shutil, 'which', return_value='cargo'), \
+                    patch.object(windows_gnu.subprocess, 'run', side_effect=fake_run), \
+                    patch('build_support.package_version', return_value='1.0.0'), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                args = argparse.Namespace(
+                    arch='x64', proxy='', skip_resources=True, skip_installer=False,
+                    meow_source_dir='', target_dir='target/win-pkg', clean_target=True, dry_run=False,
+                )
+                self.assertEqual(windows_gnu.package_windows(args), 0)
+            self.assertFalse(custom.exists())
+            self.assertTrue(recorded_envs)
+            self.assertTrue(all(env.get('CARGO_INCREMENTAL') == '0' for env in recorded_envs))
+            self.assertTrue(any(str(custom) in cmd for cmd in recorded_cmds if cmd[0] == 'cargo'))
+
+            for bad_target in ('target', str(root/'outside')):
+                with self.subTest(bad_target=bad_target), \
+                        patch.object(windows_gnu, 'ROOT', root), \
+                        patch.object(windows_gnu, 'host_system', return_value='windows'), \
+                        patch.object(windows_gnu, 'host_arch', return_value='x64'):
+                    bad_args = argparse.Namespace(
+                        arch='x64', proxy='', skip_resources=True, skip_installer=False,
+                        meow_source_dir='', target_dir=bad_target, clean_target=True, dry_run=True,
+                    )
+                    with self.assertRaises(ValueError):
+                        windows_gnu.package_windows(bad_args)
+
+            with patch.object(windows_gnu, 'host_system', return_value='windows'):
+                conflict = argparse.Namespace(
+                    arch='x64', proxy='', skip_resources=True, skip_installer=True,
+                    meow_source_dir='', target_dir='', clean_target=True, dry_run=True,
+                )
+                with self.assertRaisesRegex(ValueError, 'skip-installer'):
+                    windows_gnu.package_windows(conflict)
 
 
 class MacosPackageTests(unittest.TestCase):
     def test_native_arm64_full_package_plan_uses_isolated_desktop_target(self):
         steps, binaries = macos_package.local_package_plan('arm64', native='arm64')
-        self.assertEqual(binaries, build.ROOT/'target/desktop/release')
+        self.assertEqual(binaries, build.ROOT/'target/desktop-package/release')
         self.assertEqual(len(steps), 5)
         self.assertTrue(steps[0][1].endswith('build_inputs.py'))
         self.assertEqual(steps[0][2:], ['resolve'])
@@ -260,7 +322,7 @@ class MacosPackageTests(unittest.TestCase):
         self.assertEqual(
             steps[2],
             [
-                'cargo', 'build', '--target-dir', str(build.ROOT/'target/desktop'),
+                'cargo', 'build', '--target-dir', str(build.ROOT/'target/desktop-package'),
                 '-p', 'peko', '-p', 'peko-desktop-ui', '-p', 'peko-cli', '-p', 'peko-tun-launcher',
                 '--release', '--locked', '--bins',
             ],
@@ -273,6 +335,15 @@ class MacosPackageTests(unittest.TestCase):
         self.assertIn('arm64', steps[4])
         self.assertIn('--prebuilt', steps[4])
 
+        ohm_steps, ohm_binaries = macos_package.local_package_plan('arm64', native='arm64', toolchain='ohm')
+        self.assertEqual(ohm_binaries, build.ROOT/'target/desktop/release')
+        self.assertEqual(ohm_steps[2][3], str(build.ROOT/'target/desktop'))
+
+        custom_steps, custom_binaries = macos_package.local_package_plan(
+            'arm64', native='arm64', toolchain='ohm', target_dir='target/custom-mac')
+        self.assertEqual(custom_binaries, build.ROOT/'target/custom-mac/release')
+        self.assertEqual(custom_steps[2][3], str(build.ROOT/'target/custom-mac'))
+
     def test_proxy_is_forwarded_to_resolve_and_resources_and_skip_flags_omit_steps(self):
         steps_proxy, _ = macos_package.local_package_plan(
             'arm64', native='arm64', proxy='http://127.0.0.1:7897')
@@ -281,14 +352,14 @@ class MacosPackageTests(unittest.TestCase):
 
         steps_no_res, binaries = macos_package.local_package_plan(
             'arm64', native='arm64', skip_resources=True, proxy='http://127.0.0.1:7897')
-        self.assertEqual(binaries, build.ROOT/'target/desktop/release')
+        self.assertEqual(binaries, build.ROOT/'target/desktop-package/release')
         self.assertEqual(len(steps_no_res), 4)
         self.assertFalse(any('prepare-resources.py' in part for step in steps_no_res for part in step))
         self.assertEqual(steps_no_res[0][-2:], ['--proxy', 'http://127.0.0.1:7897'])
 
         steps_no_inst, binaries = macos_package.local_package_plan(
             'arm64', native='arm64', skip_installer=True)
-        self.assertEqual(binaries, build.ROOT/'target/desktop/release')
+        self.assertEqual(binaries, build.ROOT/'target/desktop-package/release')
         self.assertEqual(len(steps_no_inst), 2)
         self.assertTrue(steps_no_inst[0][1].endswith('prepare-resources.py'))
         self.assertEqual(steps_no_inst[1][0], 'cargo')
@@ -308,10 +379,63 @@ class MacosPackageTests(unittest.TestCase):
             'x64', native='arm64', skip_installer=True)
         self.assertEqual(
             binaries,
-            build.ROOT/'target/desktop/x86_64-apple-darwin/release',
+            build.ROOT/'target/desktop-package/x86_64-apple-darwin/release',
         )
         self.assertEqual(len(steps), 2)
         self.assertEqual(steps[0][-2:], ['--arch', 'x64'])
+
+    def test_macos_build_environment_disables_cargo_incremental(self):
+        with patch.object(macos_package, 'host_system', return_value='macos'), \
+                patch.object(macos_package.shutil, 'which', return_value='/usr/bin/rustup'), \
+                patch.object(macos_package.subprocess, 'run'):
+            env = macos_package.macos_build_environment(
+                'arm64', native='arm64', env={'PATH': '/usr/bin', 'CARGO_INCREMENTAL': '1'})
+        self.assertEqual(env['CARGO_INCREMENTAL'], '0')
+
+    def test_package_macos_clean_target_validation_and_removal(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            pkg_target = root/'target/desktop-package'
+            pkg_target.mkdir(parents=True)
+            (pkg_target/'marker').write_text('ok', encoding='utf-8')
+            with patch.object(macos_package, 'ROOT', root), \
+                    patch.object(macos_package, 'host_system', return_value='macos'), \
+                    patch.object(macos_package, 'host_arch', return_value='arm64'), \
+                    patch.object(macos_package, 'macos_build_environment',
+                                 return_value={'PATH': os.environ.get('PATH', ''), 'CARGO_INCREMENTAL': '0'}), \
+                    patch.object(macos_package.shutil, 'which', return_value='cargo'), \
+                    patch.object(macos_package.subprocess, 'run'), \
+                    patch.object(macos_package, 'package_version', return_value='1.0.0'), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                args = argparse.Namespace(
+                    arch='arm64', proxy='', skip_resources=True, skip_installer=False,
+                    meow_source_dir='', toolchain='', signing_identity='',
+                    target_dir='', clean_target=True, dry_run=False,
+                )
+                self.assertEqual(macos_package.package_macos(args), 0)
+            self.assertFalse(pkg_target.exists())
+
+            for bad_target in ('target', str(root/'outside')):
+                with self.subTest(bad_target=bad_target), \
+                        patch.object(macos_package, 'ROOT', root), \
+                        patch.object(macos_package, 'host_system', return_value='macos'), \
+                        patch.object(macos_package, 'host_arch', return_value='arm64'):
+                    bad_args = argparse.Namespace(
+                        arch='arm64', proxy='', skip_resources=True, skip_installer=False,
+                        meow_source_dir='', toolchain='', signing_identity='',
+                        target_dir=bad_target, clean_target=True, dry_run=True,
+                    )
+                    with self.assertRaises(ValueError):
+                        macos_package.package_macos(bad_args)
+
+            with patch.object(macos_package, 'host_system', return_value='macos'):
+                conflict = argparse.Namespace(
+                    arch='arm64', proxy='', skip_resources=True, skip_installer=True,
+                    meow_source_dir='', toolchain='', signing_identity='',
+                    target_dir='', clean_target=True, dry_run=True,
+                )
+                with self.assertRaisesRegex(ValueError, 'skip-installer'):
+                    macos_package.package_macos(conflict)
 
     def test_package_dry_run_exits_zero_without_setting_up_toolchain(self):
         with patch.object(macos_package, 'host_system', return_value='macos'), \

@@ -15,10 +15,12 @@ Options:
   --arch <arm64|x64>          Target architecture (default: host arch)
   --proxy <url>               HTTP/HTTPS proxy for Geo downloads
   --meow-source-dir <dir>     Local Meow-rs Git repository for pinned core checkout
-  --toolchain <name>          Rustup toolchain for desktop build (default: pinned official Rust; e.g. ohm)
+  --toolchain <name>          Rustup toolchain for desktop build (default: pinned official Rust in target/desktop-package; e.g. ohm reuses target/desktop)
   --signing-identity <id>     macOS codesign identity (default: MACOS_SIGNING_IDENTITY or ad-hoc '-')
+  --target-dir <dir>          Override Cargo target directory (default: target/desktop-package, or target/desktop for ohm)
+  --clean-target              Remove the packaging target directory (must be inside target/) after DMG creation
   --skip-resources            Reuse existing bundle/macos-<arch>/resources without rebuilding Meow or Geo
-  --skip-installer            Build release binaries in target/desktop without creating DMG
+  --skip-installer            Build release binaries without creating DMG
   --dry-run                   Print planned steps and output paths without modifying disk
   --no-install-toolchain      Do not auto-install missing pinned Rust toolchain or cross target
   -h, --help                  Show this help message
@@ -30,6 +32,8 @@ proxy=''
 meow_source_dir=''
 toolchain=''
 signing_identity=''
+target_dir=''
+clean_target=0
 skip_resources=0
 skip_installer=0
 dry_run=0
@@ -92,6 +96,20 @@ while [[ $# -gt 0 ]]; do
     --signing-identity=*)
       signing_identity=${1#*=}
       [[ -n "$signing_identity" ]] || { echo "Error: --signing-identity requires a value." >&2; exit 2; }
+      shift
+      ;;
+    --target-dir)
+      require_value "$@"
+      target_dir=$2
+      shift 2
+      ;;
+    --target-dir=*)
+      target_dir=${1#*=}
+      [[ -n "$target_dir" ]] || { echo "Error: --target-dir requires a value." >&2; exit 2; }
+      shift
+      ;;
+    --clean-target)
+      clean_target=1
       shift
       ;;
     --skip-resources)
@@ -247,6 +265,12 @@ if [[ -n "$toolchain" ]]; then
 fi
 if [[ -n "$signing_identity" ]]; then
   package_args+=('--signing-identity' "$signing_identity")
+fi
+if [[ -n "$target_dir" ]]; then
+  package_args+=('--target-dir' "$target_dir")
+fi
+if [[ "$clean_target" -eq 1 ]]; then
+  package_args+=('--clean-target')
 fi
 if [[ "$skip_resources" -eq 1 ]]; then
   package_args+=('--skip-resources')

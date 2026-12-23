@@ -477,7 +477,9 @@ def build(arch, gradle_offline=False):
     abi, target, clang_target, runtime_target = ABIS[arch]
     ci = os.environ.get('GITHUB_ACTIONS') == 'true'
     cargo_output = cargo_target_directory()
-    build_env = meow_cargo_environment(dict(os.environ, CARGO_TARGET_DIR=str(cargo_output)))
+    build_env = meow_cargo_environment(
+        dict(os.environ, CARGO_TARGET_DIR=str(cargo_output), CARGO_INCREMENTAL='0')
+    )
     if ci:
         workspace_sources(ROOT)
     profiles = (cargo_output/'release', cargo_output/target/'release')

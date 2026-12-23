@@ -4,6 +4,8 @@ param(
     [string]$Arch,
     [string]$Proxy = '',
     [string]$MeowSourceDir = '',
+    [string]$TargetDir = '',
+    [switch]$CleanTarget,
     [switch]$SkipResources,
     [switch]$SkipInstaller,
     [switch]$DryRun,
@@ -128,6 +130,12 @@ if (-not [string]::IsNullOrWhiteSpace($Proxy)) {
 }
 if (-not [string]::IsNullOrWhiteSpace($MeowSourceDir)) {
     $packageArgs += @('--meow-source-dir', $MeowSourceDir)
+}
+if (-not [string]::IsNullOrWhiteSpace($TargetDir)) {
+    $packageArgs += @('--target-dir', $TargetDir)
+}
+if ($CleanTarget) {
+    $packageArgs += '--clean-target'
 }
 if ($SkipResources) {
     $packageArgs += '--skip-resources'

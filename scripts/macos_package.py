@@ -9,8 +9,9 @@ import subprocess
 import sys
 import tempfile
 import time
-from build_support import (ROOT, host_arch, host_system, package_filename, package_version,
-                           run, sha256, validate_binary_arch, write_json)
+from build_support import (ROOT, clean_package_target_dir, host_arch, host_system,
+                           package_filename, package_version, resolve_target_dir, run, sha256,
+                           validate_binary_arch, validate_cleanable_target_dir, write_json)
 
 APP_NAME = 'Peko.app'
 INSTALL_COMMAND = ROOT/'installer/install-and-open.command'
@@ -162,6 +163,12 @@ def build_dmg(payload, version, arch):
     return artifact
 
 
+def default_target_dir(toolchain='') -> Path:
+    if toolchain == 'ohm' or toolchain.startswith('ohm-'):
+        return ROOT/'target/desktop'
+    return ROOT/'target/desktop-package'
+
+
 def macos_build_environment(
     arch,
     *,
@@ -192,6 +199,7 @@ def macos_build_environment(
         env=environment, check=True, stdout=subprocess.DEVNULL, timeout=30,
     )
     environment['RUSTUP_TOOLCHAIN'] = selected_toolchain
+    environment['CARGO_INCREMENTAL'] = '0'
     environment['MACOSX_DEPLOYMENT_TARGET'] = '14.0'
     environment['PYTHONUTF8'] = '1'
     if arch != native:
@@ -211,6 +219,7 @@ def local_package_plan(
     skip_resources=False,
     skip_installer=False,
     meow_source_dir='',
+    toolchain='',
     target_dir=None,
     stage_dir=None,
 ):
@@ -221,7 +230,7 @@ def local_package_plan(
     if not skip_installer and arch != native:
         raise ValueError('macOS installer packaging requires a native build on the selected architecture')
     del meow_source_dir  # Passed via MEOW_SOURCE_DIR during execution.
-    resolved_target_dir = Path(target_dir) if target_dir else ROOT/'target/desktop'
+    resolved_target_dir = resolve_target_dir(target_dir, default_target_dir(toolchain), ROOT)
     binaries_dir = (resolved_target_dir/'release'
                     if arch == native
                     else resolved_target_dir/MACOS_TARGETS[arch]/'release')
@@ -279,8 +288,15 @@ def _export_and_extract(arch, target_dir, binaries_dir, export_dir, build_dir):
 def package_macos(args):
     if host_system() != 'macos':
         raise ValueError('macOS local packaging requires a macOS host')
+    if args.clean_target and args.skip_installer:
+        raise ValueError('--clean-target cannot be combined with --skip-installer')
     native = host_arch()
     arch = args.arch or native
+    resolved_target_dir = resolve_target_dir(
+        args.target_dir, default_target_dir(args.toolchain), ROOT
+    )
+    if args.clean_target:
+        validate_cleanable_target_dir(resolved_target_dir, ROOT)
     steps, binaries_dir = local_package_plan(
         arch,
         native=native,
@@ -288,6 +304,8 @@ def package_macos(args):
         skip_resources=args.skip_resources,
         skip_installer=args.skip_installer,
         meow_source_dir=args.meow_source_dir,
+        toolchain=args.toolchain,
+        target_dir=resolved_target_dir,
     )
     if args.dry_run:
         import build_inputs
@@ -297,7 +315,10 @@ def package_macos(args):
         )
         print(f'Target architecture: {arch} (native: {native})', flush=True)
         print(f'Rust toolchain: {selected_toolchain}', flush=True)
+        print(f'Cargo target directory: {resolved_target_dir}', flush=True)
         print(f'Release binaries directory: {binaries_dir}', flush=True)
+        if args.clean_target:
+            print(f'Post-package cleanup: remove {resolved_target_dir}', flush=True)
         for index, step in enumerate(steps, start=1):
             print(f'[{index}/{len(steps)}] {shlex.join(step)}', flush=True)
         return 0
@@ -335,6 +356,8 @@ def package_macos(args):
             skip_resources=args.skip_resources,
             skip_installer=False,
             meow_source_dir=args.meow_source_dir,
+            toolchain=args.toolchain,
+            target_dir=resolved_target_dir,
             stage_dir=temporary,
         )
         for step in staged_steps:
@@ -344,6 +367,8 @@ def package_macos(args):
     checksum = artifact.with_name(artifact.name+'.sha256')
     print('macOS DMG ready:', artifact, flush=True)
     print('macOS DMG checksum:', checksum, flush=True)
+    if args.clean_target and clean_package_target_dir(resolved_target_dir, ROOT):
+        print('Cleaned packaging target directory:', resolved_target_dir, flush=True)
     return 0
 
 
@@ -357,6 +382,8 @@ def main():
     parser.add_argument('--meow-source-dir', default='')
     parser.add_argument('--toolchain', default='')
     parser.add_argument('--signing-identity', default='')
+    parser.add_argument('--target-dir', default='')
+    parser.add_argument('--clean-target', action='store_true')
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args()
     return package_macos(args)

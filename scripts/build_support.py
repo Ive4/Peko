@@ -440,3 +440,43 @@ def staging_directory(name):
     base.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=name+'-', dir=base) as directory:
         yield Path(directory)
+
+
+def resolve_target_dir(target_dir, default_dir, root=ROOT) -> Path:
+    if not target_dir:
+        return Path(default_dir)
+    candidate = Path(target_dir)
+    return candidate if candidate.is_absolute() else Path(root)/candidate
+
+
+def validate_cleanable_target_dir(path, root=ROOT) -> Path:
+    base = Path(root)/'target'
+    target_path = Path(path)
+    if base.is_symlink() or target_path.is_symlink():
+        raise ValueError(f'Refusing to clean symlinked target directory: {target_path}')
+    base_resolved = base.resolve()
+    resolved = target_path.resolve()
+    if resolved == base_resolved or not resolved.is_relative_to(base_resolved):
+        raise ValueError(f'Refusing to clean target directory outside {base_resolved}: {target_path}')
+    # Reject symlinks anywhere between path and <root>/target.
+    if target_path.is_absolute() and target_path.is_relative_to(base):
+        current = target_path
+        while current != base:
+            if current.is_symlink():
+                raise ValueError(f'Refusing to clean through symlinked path: {current}')
+            current = current.parent
+    else:
+        current = base_resolved
+        for part in resolved.relative_to(base_resolved).parts:
+            current = current/part
+            if current.is_symlink():
+                raise ValueError(f'Refusing to clean through symlinked path: {current}')
+    return resolved
+
+
+def clean_package_target_dir(path, root=ROOT) -> bool:
+    resolved = validate_cleanable_target_dir(path, root=root)
+    if resolved.exists():
+        shutil.rmtree(resolved)
+        return True
+    return False

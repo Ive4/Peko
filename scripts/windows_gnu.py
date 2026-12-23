@@ -11,7 +11,9 @@ import tempfile
 import zipfile
 
 import build_inputs
-from build_support import ROOT, download, host_arch, host_system, sha256, validate_binary_arch
+from build_support import (ROOT, clean_package_target_dir, download, host_arch, host_system,
+                           resolve_target_dir, sha256, validate_binary_arch,
+                           validate_cleanable_target_dir)
 
 ARCHITECTURES = {'x64': 'x86_64', 'arm64': 'aarch64'}
 WINDOWS_GNU_TARGETS = {arch: f'{cpu}-pc-windows-gnullvm' for arch, cpu in ARCHITECTURES.items()}
@@ -200,7 +202,7 @@ def local_package_plan(
     if not skip_installer and arch != native:
         raise ValueError('Windows installer packaging requires a native build on the selected architecture')
     del meow_source_dir  # Passed via MEOW_SOURCE_DIR during execution.
-    resolved_target_dir = Path(target_dir) if target_dir else ROOT/'target/desktop'
+    resolved_target_dir = resolve_target_dir(target_dir, ROOT/'target/desktop', ROOT)
     binaries_dir = (resolved_target_dir/'release'
                     if arch == native
                     else resolved_target_dir/WINDOWS_GNU_TARGETS[arch]/'release')
@@ -258,8 +260,13 @@ def _export_and_extract(arch, target_dir, binaries_dir, export_dir, build_dir):
 def package_windows(args):
     if host_system() != 'windows':
         raise ValueError('Windows local packaging requires a Windows host')
+    if args.clean_target and args.skip_installer:
+        raise ValueError('--clean-target cannot be combined with --skip-installer')
     native = host_arch()
     arch = args.arch or native
+    resolved_target_dir = resolve_target_dir(args.target_dir, ROOT/'target/desktop', ROOT)
+    if args.clean_target:
+        validate_cleanable_target_dir(resolved_target_dir, ROOT)
     steps, binaries_dir = local_package_plan(
         arch,
         native=native,
@@ -267,15 +274,20 @@ def package_windows(args):
         skip_resources=args.skip_resources,
         skip_installer=args.skip_installer,
         meow_source_dir=args.meow_source_dir,
+        target_dir=resolved_target_dir,
     )
     if args.dry_run:
         print(f'Target architecture: {arch} (native: {native})', flush=True)
+        print(f'Cargo target directory: {resolved_target_dir}', flush=True)
         print(f'Release binaries directory: {binaries_dir}', flush=True)
+        if args.clean_target:
+            print(f'Post-package cleanup: remove {resolved_target_dir}', flush=True)
         for index, step in enumerate(steps, start=1):
             print(f'[{index}/{len(steps)}] {subprocess.list2cmdline(step)}', flush=True)
         return 0
 
     environment = windows_gnu_environment(arch, proxy=args.proxy)
+    environment['CARGO_INCREMENTAL'] = '0'
     if args.meow_source_dir:
         environment['MEOW_SOURCE_DIR'] = str(Path(args.meow_source_dir).resolve(strict=True))
     if arch != native:
@@ -306,6 +318,7 @@ def package_windows(args):
             skip_resources=args.skip_resources,
             skip_installer=False,
             meow_source_dir=args.meow_source_dir,
+            target_dir=resolved_target_dir,
             stage_dir=temporary,
         )
         for step in staged_steps:
@@ -316,6 +329,8 @@ def package_windows(args):
     checksum = installer.with_name(installer.name+'.sha256')
     print('Windows installer ready:', installer, flush=True)
     print('Windows installer checksum:', checksum, flush=True)
+    if args.clean_target and clean_package_target_dir(resolved_target_dir, ROOT):
+        print('Cleaned packaging target directory:', resolved_target_dir, flush=True)
     return 0
 
 
@@ -327,6 +342,8 @@ def main():
     parser.add_argument('--skip-resources', action='store_true')
     parser.add_argument('--skip-installer', action='store_true')
     parser.add_argument('--meow-source-dir', default='')
+    parser.add_argument('--target-dir', default='')
+    parser.add_argument('--clean-target', action='store_true')
     parser.add_argument('--dry-run', action='store_true')
     arguments = sys.argv[1:]
     separator = arguments.index('--') if '--' in arguments else len(arguments)
@@ -337,7 +354,8 @@ def main():
     if args.operation in ('actions', 'package') and separator < len(arguments):
         parser.error(f'{args.operation} does not accept a command')
     if args.operation != 'package' and (
-        args.skip_resources or args.skip_installer or args.meow_source_dir or args.dry_run
+        args.skip_resources or args.skip_installer or args.meow_source_dir
+        or args.target_dir or args.clean_target or args.dry_run
     ):
         parser.error('package options are only valid with the package operation')
     if args.operation == 'package':

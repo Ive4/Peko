@@ -1,6 +1,7 @@
 """Compile/test one native platform; preserve release binaries for packaging."""
 import argparse
 import importlib.util
+import os
 import shutil
 import sys
 
@@ -16,6 +17,7 @@ def main():
     args = parser.parse_args()
     if (args.system, args.arch) != (host_system(), host_arch()):
         raise ValueError('CI must run on the selected native architecture')
+    os.environ['CARGO_INCREMENTAL'] = '0'
     from action_cache import compiler_cache_checkpoint, workspace_sources
     workspace_sources(ROOT)
     run(['cargo', 'fmt', '--all', '--', '--check'])

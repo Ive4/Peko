@@ -175,6 +175,31 @@ def meow_windows_environment(env, target_dir, arch, proxy):
     return env
 
 
+def prune_stale_meow_targets(current_dir, system, arch, target):
+    parent = current_dir.parent
+    if not parent.is_dir() or parent.is_symlink():
+        return []
+    removed = []
+    for sibling in parent.iterdir():
+        if (sibling == current_dir or sibling.is_symlink() or not sibling.is_dir()
+                or not re.fullmatch(r'[0-9a-f]{16}', sibling.name)):
+            continue
+        meta = sibling/'target.json'
+        matched = False
+        if meta.is_file() and not meta.is_symlink():
+            try:
+                data = json.loads(meta.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                data = {}
+            matched = data.get('system') == system and data.get('arch') == arch
+        elif (sibling/target).is_dir() and not (sibling/target).is_symlink():
+            matched = True
+        if matched:
+            shutil.rmtree(sibling, ignore_errors=True)
+            removed.append(sibling)
+    return removed
+
+
 def stage_desktop_core(resources, system, arch, proxy=''):
     pin = meow_identity()
     target = TARGETS[system, arch]
@@ -212,6 +237,7 @@ def stage_desktop_core(resources, system, arch, proxy=''):
     fingerprint = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
     target_dir = ROOT/'target/meow-desktop'/fingerprint[:16]
     target_dir.mkdir(parents=True, exist_ok=True)
+    write_json(target_dir/'target.json', {'system': system, 'arch': arch, 'target': target})
     if system == 'windows':
         env = meow_windows_environment(env, target_dir, arch, proxy)
     cargo = ['rustup', 'run', env['RUSTUP_TOOLCHAIN'], 'cargo']
@@ -255,6 +281,7 @@ def stage_desktop_core(resources, system, arch, proxy=''):
         validate_core_resources(staging, system)
         for name in (*core_resource_names(system), 'core.json'):
             (staging/name).replace(resources/name)
+    prune_stale_meow_targets(target_dir, system, arch, target)
 
 
 def build_core_archive(output, system, arch, proxy=''):

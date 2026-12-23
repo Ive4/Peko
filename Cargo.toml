@@ -26,7 +26,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "net", "
 tempfile = "3"
 uuid = { version = "1", features = ["v4", "serde"] }
 futures-util = "0.3"
-slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "software-renderer-path", "unstable-winit-030", "unstable-fontique-012"] }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "software-renderer-path", "unstable-winit-030", "unstable-fontique-012"] }
 slint-build = "=1.19.1"
 sha2 = "0.11"
 regex = "1"
@@ -36,15 +36,28 @@ base64 = "0.23"
 tray-icon = { version = "0.26", default-features = false, features = ["ksni"] }
 
 [profile.dev]
-# Keep line/function information while reducing development link/debug overhead.
+# Keep line/function information for workspace code while reducing development link/debug overhead.
 debug = 1
+
+[profile.dev.package."*"]
+# Omit debuginfo for third-party dependencies to keep local dev target directories compact.
+debug = 0
+
+[profile.dev.package.peko-client-ui]
+# Generated desktop Slint code (~1.2M lines) dominates dev artifacts; omit debuginfo.
+debug = 0
+
+[profile.dev.package.peko-android]
+# Generated mobile Slint code dominates mobile dev artifacts; omit debuginfo.
+debug = 0
 
 [profile.release]
 # Keep resident code compact, including shared runtime and rendering dependencies.
+# Disable release incremental caches to avoid multi-GB bloat in local packaging and CI.
 opt-level = "s"
 lto = "thin"
 codegen-units = 16
-incremental = true
+incremental = false
 strip = "symbols"
 
 [profile.release.package.peko]

@@ -16,12 +16,12 @@
 | `test-cache-restore.cjs` | 离线测试 | 验证 CI 缓存恢复的未命中、临时故障、清理和重试上限。 |
 | `workflow_storage.py` | CLI | main 每个目标只留最新缓存，清除其他 ref 缓存；`--dry-run` 预览删除计划。 |
 | `prepare-resources.py` | CLI | 编译固定版本的 Meow 内核，准备 Geo 和桌面共享资源。 |
-| `meow_build.py` | CLI / 模块 | 核对 Meow 源码提交和源码树，编译受管桌面内核并准备 Windows 签名 Wintun 驱动。支持构建和安装[独立内核包](../docs/workflows/local-development.md#独立-meow-内核包)。 |
+| `meow_build.py` | CLI / 模块 | 核对 Meow 源码提交和源码树，编译受管桌面内核、清理同平台同架构过期构建目录并准备 Windows 签名 Wintun 驱动。支持构建和安装[独立内核包](../docs/workflows/local-development.md#独立-meow-内核包)。 |
 | `prepare-assets.py` | 维护 CLI | 生成图标、CLDR 国家名称，或核验 Windows 嵌入图标；普通构建不运行，不生成国旗图片。 |
 | `android.py` | CLI / 模块 | Android 编译、模拟器、产物导出与 APK 打包。[CI](../docs/workflows/ci.md#android-工具与原包)复用同一 Gradle 任务预热依赖及离线构建。`application-preview --arch x64 --api LEVEL --build DIRECTORY --compatibility` 复用 CI APK 验证基础代理/TUN，可加 `--screenshots`、`--verify-diagnostics`，见[兼容验证](../docs/workflows/android-compatibility.md)。不带 `--compatibility` 的本地入口仍只截图或诊断。 |
 | `build-installer.py` | CLI | 只组装已验证产物为 Windows、Linux 或 macOS 安装包。 |
 | `windows_update_tests.py` | 隔离安装测试模块 | Windows 候选包检查文件占用、只读和 ACL 拒绝写入的退出码。用独占端口和带身份标记的 HTTP 来源验证安装目录外的 Meow 进程在更新前后持续转发。每次探测核对 TCP 监听归属，UDP 中继端口按 SOCKS 会话分配。 |
-| `macos_package.py` | CLI / 模块 | macOS App / DMG 组装与隔离 `target/desktop` 的本地 `package` 打包编排；保持跨平台延迟导入。 |
+| `macos_package.py` | CLI / 模块 | macOS App / DMG 组装与隔离 `target/desktop-package`（`ohm` 复用 `target/desktop`）、禁用 `CARGO_INCREMENTAL` 并支持 `--target-dir` / `--clean-target` 的本地 `package` 打包编排；保持跨平台延迟导入。 |
 | `publish-release.py` | CLI / 模块 | 核验成功 CI 候选包及安装收据，公开模式使用发行签名 Android 包，按版本生成下载与下载量徽章，并执行[更新响应体积门禁](../docs/workflows/release.md#更新响应体积门禁)。 |
 | `run-ci.py` | CLI | 单个原生平台的编译、Clippy 和代理/TUN 集成程序导出；完整源码测试按 CI 策略选择，Windows 更新相关变更另执行服务与进程边界回归，macOS 代理相关变更包含 CF 转换及偏好数据回归。 |
 | `ci_test_policy.py` | CLI / 模块 | 选择基础网络、相关变更专项和手动扩展回归，并向 CI 各平台传递选择结果。 |
@@ -43,9 +43,9 @@
 | `linux_gnome_login.py` / `linux_cosmic_*.py` | Linux 兼容模块 | 从真实 Wayland 会话验证窗口、桌面授权或代理，限定于一次性来宾。 |
 | `linux_vm_console.py` / `linux_vm_monitor.py` | Linux VM 模块 | 隔离串口、QMP 和虚拟显示截图，供 ISO 安装及 COSMIC 诊断复用。 |
 | `windows_ci.py` | 模块 | Windows 普通用户、服务、含空格和中文的自定义目录安装与更新，以及安装包/未压缩 EXE/DLL 的 Defender 验证；扫描证据进入打包收据。 |
-| `windows_gnu.py` | CLI / 模块 | 准备固定的 Windows GNU（LLVM-MinGW UCRT）与 Rust 工具链，提供 `actions`、`run` 和隔离 `target/desktop` 的本地 `package` 打包编排。 |
-| `build-win.ps1` | PowerShell CLI | Windows 本地一键构建与 NSIS 安装包打包快捷入口，自动核对固定 Rust GNU 工具链并调用 `windows_gnu.py package`。 |
-| `build-mac.sh` | Shell CLI | macOS（Apple Silicon / Intel）本地一键构建与 DMG 打包快捷入口，默认核对固定 Rust 工具链（可选 `--toolchain ohm`）并调用 `macos_package.py package`。 |
+| `windows_gnu.py` | CLI / 模块 | 准备固定的 Windows GNU（LLVM-MinGW UCRT）与 Rust 工具链，提供 `actions`、`run` 和隔离 `target/desktop`、禁用 `CARGO_INCREMENTAL` 并支持 `--target-dir` / `--clean-target` 的本地 `package` 打包编排。 |
+| `build-win.ps1` | PowerShell CLI | Windows 本地一键构建与 NSIS 安装包打包快捷入口，自动核对固定 Rust GNU 工具链，支持 `-TargetDir` / `-CleanTarget` 并调用 `windows_gnu.py package`。 |
+| `build-mac.sh` | Shell CLI | macOS（Apple Silicon / Intel）本地一键构建与 DMG 打包快捷入口，默认核对固定 Rust 工具链并隔离至 `target/desktop-package`（可选 `--toolchain ohm` 复用 `target/desktop`、`--target-dir` / `--clean-target`）后调用 `macos_package.py package`。 |
 | `macos_ci.py` | CLI / 模块 | macOS 原生验证、安装检查和诊断报告。 |
 | `macos_runner_network.py` | 共享模块 | 供 macOS 安装验收采集 runner 原生 DNS、路由与解析探针。 |
 | `macos_test_network.py` | 共享模块 | 可丢弃 Mac runner 安装测试前的网络快照、测试助手取证/清理、失败恢复和附件端点检查；由安装验收及上传前检查调用，不用于用户网络。 |

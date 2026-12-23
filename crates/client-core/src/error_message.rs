@@ -1111,7 +1111,7 @@ mod tests {
     #[test]
     fn malformed_subscription_dns_errors_keep_provider_details() {
         let mut settings = crate::config::Settings::default();
-        settings.set_dns_mode(crate::config::DnsResolutionMode::GlobalFakeIp);
+        settings.set_dns_mode(crate::config::DnsResolutionMode::FakeIp);
         for (raw, expected) in [
             (
                 "proxies: []\ndns: invalid\n",

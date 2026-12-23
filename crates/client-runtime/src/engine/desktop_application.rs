@@ -111,11 +111,15 @@ impl ProfilePayload {
         id: &str,
         ingress: RuleIngress,
     ) -> Result<Self> {
-        let (app_rules, default_outbound) = rules::effective_rules_and_default(settings, id);
+        let (app_rules, default_outbound) =
+            if settings.desktop_application_proxy_mode == rules::ApplicationProxyMode::Off {
+                (Vec::new(), None)
+            } else {
+                rules::effective_rules_and_default(settings, id)
+            };
         let active = ingress != RuleIngress::Unavailable
             && settings.claude_protection.is_none()
-            && (!app_rules.is_empty()
-                || default_outbound.is_some()
+            && (rules::is_active_for_settings(settings, id)
                 || has_enabled_app_scoped_site_rules(settings));
         let (rule_tun, receipt) = if active {
             // Keep the ordinary configuration intact, including its groups. A live
@@ -164,6 +168,7 @@ impl ProfilePayload {
                 profile: id.into(),
                 source_digest: digest(raw),
                 rules_revision: effective_applied_revision(
+                    settings.desktop_application_proxy_mode,
                     &app_rules,
                     &default_for_rev,
                     &settings.browser_site_rules,
@@ -422,6 +427,7 @@ fn revision(rules: &[Rule], default_outbound: &DefaultOutbound) -> Result<String
 }
 
 fn effective_applied_revision(
+    proxy_mode: rules::ApplicationProxyMode,
     rules: &[Rule],
     default_outbound: &DefaultOutbound,
     browser_site_rules: &[BrowserSiteRule],
@@ -434,7 +440,13 @@ fn effective_applied_revision(
                 && matches!(&rule.scope, SiteRuleScope::App { app } if !app.trim().is_empty())
         })
         .collect();
-    let bytes = serde_json::to_vec(&(rules, default_outbound, enabled_app_sites, pipeline_order))?;
+    let bytes = serde_json::to_vec(&(
+        proxy_mode,
+        rules,
+        default_outbound,
+        enabled_app_sites,
+        pipeline_order,
+    ))?;
     Ok(peko_client_core::file_hash::hex(Sha256::digest(bytes)))
 }
 
@@ -640,12 +652,10 @@ impl Engine {
             .as_deref()
             .context("未选择订阅")?;
         let previous_receipt = self.runtime_receipt();
-        let (eff_rules, eff_default) = rules::effective_rules_and_default(&self.settings, id);
         if previous_receipt
             .as_ref()
             .is_some_and(|receipt| receipt.rules.is_none())
-            && eff_rules.is_empty()
-            && eff_default.is_none()
+            && !rules::is_active_for_settings(&self.settings, id)
             && !has_enabled_app_scoped_site_rules(&self.settings)
         {
             return Ok(false);
@@ -842,6 +852,8 @@ impl Engine {
             Status::Unqualified
         } else if self.settings.claude_protection.is_some() {
             Status::Protected
+        } else if self.settings.desktop_application_proxy_mode == rules::ApplicationProxyMode::Off {
+            Status::Disabled
         } else if !self.running() {
             Status::Stopped
         } else if !active_matches {
@@ -854,13 +866,15 @@ impl Engine {
                 Status::TunRequired
             } else if !live.mode.eq_ignore_ascii_case("rule") {
                 Status::RuleModeRequired
-            } else if rules.is_empty() && default_outbound.is_follow() && app_site_rules_count == 0
+            } else if !rules::is_active_for_settings(&self.settings, active_id)
+                && app_site_rules_count == 0
             {
                 Status::NoRules
             } else {
                 let (eff_rules, eff_default) =
                     rules::effective_rules_and_default(&self.settings, active_id);
                 let eff_revision = effective_applied_revision(
+                    self.settings.desktop_application_proxy_mode,
                     &eff_rules,
                     &eff_default.unwrap_or_default(),
                     &self.settings.browser_site_rules,
@@ -918,6 +932,7 @@ impl Engine {
             pinned_site_rules_count,
             global_site_rules_count,
             app_site_rules_count,
+            proxy_mode: self.settings.desktop_application_proxy_mode,
         })
     }
 

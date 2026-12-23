@@ -2898,6 +2898,7 @@ impl Engine {
         {
             let old_log_level = self.settings.log_level;
             let old_pipeline_order = self.settings.routing_pipeline_order;
+            let old_app_proxy_mode = self.settings.desktop_application_proxy_mode;
             let runtime_config_changed = settings.dns_override != self.settings.dns_override
                 || settings.dns_mode != self.settings.dns_mode
                 || settings.dns_anti_pollution != self.settings.dns_anti_pollution
@@ -2915,7 +2916,9 @@ impl Engine {
                 || settings.traffic_stats_enabled != self.settings.traffic_stats_enabled
                 || settings.traffic_stats_record_hosts != self.settings.traffic_stats_record_hosts
                 || settings.traffic_stats_record_apps != self.settings.traffic_stats_record_apps
-                || settings.routing_pipeline_order != self.settings.routing_pipeline_order;
+                || settings.routing_pipeline_order != self.settings.routing_pipeline_order
+                || settings.desktop_application_proxy_mode
+                    != self.settings.desktop_application_proxy_mode;
             let log_level_changed = settings.log_level != self.settings.log_level;
             let runtime_config_path = self.store.runtime().join("config.yaml");
             if !runtime_config_changed
@@ -2976,6 +2979,19 @@ impl Engine {
                 self.store.save_settings(&settings)?;
             }
             self.settings = settings;
+            if self.settings.desktop_application_proxy_mode != old_app_proxy_mode {
+                self.invalidate_views();
+                if self.running()
+                    && let Ok(conns) = self
+                        .api
+                        .get::<peko_client_core::api::Connections>("connections")
+                        .await
+                {
+                    for conn in conns.connections {
+                        let _ = self.api.close_connection(&conn.id).await;
+                    }
+                }
+            }
             if self.running() && self.settings.routing_pipeline_order != old_pipeline_order {
                 self.close_connections_for_pipeline_order_change(
                     old_pipeline_order,

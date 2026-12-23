@@ -103,16 +103,16 @@ export component NetworkToggles inherits VerticalLayout {
         enabled: MobileData.dns-override && !MobileData.protected && !MobileData.protection-pending;
         selected(index, value) => { MobileActions.request(MobileIntent.dns-mode, value, ""); }
     }
-    MDivider { }
-    MSwitch {
+    if !MobileData.fake-ip: MDivider { }
+    if !MobileData.fake-ip: MSwitch {
         title: @tr("防污染分流 DNS");
         subtitle: @tr("国内走国内 DoH，海外经代理走加密 DoH，关闭 Fake-IP 时也可防污染");
         checked: MobileData.dns-anti-pollution;
         enabled: MobileData.dns-override && !MobileData.protected && !MobileData.protection-pending;
         toggled(value) => { MobileActions.request(MobileIntent.dns-anti-pollution, value ? "true" : "false", ""); }
     }
-    if root.show-fake-ip-exclusions: MDivider { }
-    if root.show-fake-ip-exclusions: MRow { title: @tr("Fake-IP 排除项"); value: @tr("{} 项", MobileData.fake-ip-exclusions.length); clicked => { MobileView.detail = 14; } }
+    if root.show-fake-ip-exclusions && MobileData.fake-ip: MDivider { }
+    if root.show-fake-ip-exclusions && MobileData.fake-ip: MRow { title: @tr("Fake-IP 排除项"); value: @tr("{} 项", MobileData.fake-ip-exclusions.length); clicked => { MobileView.detail = 14; } }
     MDivider { }
     MSwitch { geometry-key: "ipv6-toggle"; title: @tr("启用 IPv6"); checked: MobileData.ipv6 || MobileData.protected;
         subtitle: root.ipv6-locked ? @tr("请先断开 VPN，再修改 IPv6") : "";

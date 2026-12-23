@@ -65,9 +65,16 @@ pub(super) fn setting(settings: &Settings, key: &str, value: Value) -> Result<Se
     } else if key == "dns_mode" {
         let raw = value
             .as_str()
-            .context("DNS 解析模式应为 smart-real-ip、hybrid-fake-ip 或 global-fake-ip")?;
+            .context("DNS 解析模式应为 smart-real-ip 或 fake-ip")?;
         let mode = crate::config::DnsResolutionMode::parse(raw)
-            .context("DNS 解析模式应为 smart-real-ip、hybrid-fake-ip 或 global-fake-ip")?;
+            .context("DNS 解析模式应为 smart-real-ip 或 fake-ip")?;
+        serde_json::to_value(mode)?
+    } else if key == "desktop_application_proxy_mode" {
+        let raw = value
+            .as_str()
+            .context("应用代理模式应为 off、whitelist、blacklist 或 rules")?;
+        let mode = peko_client_core::desktop_application_rules::ApplicationProxyMode::parse(raw)
+            .context("应用代理模式应为 off、whitelist、blacklist 或 rules")?;
         serde_json::to_value(mode)?
     } else if key == "log_level" {
         let raw = value
@@ -362,36 +369,32 @@ mod tests {
         settings.fake_ip_exclusions = vec!["+.custom.example".into()];
         settings.fake_ip_disabled_defaults = vec!["+.tailscale.com".into()];
         settings.fake_ip_filter_preset = crate::config::FakeIpFilterPreset::DustinWin;
+        settings.fake_ip_exclude_cn = true;
+        settings.fake_ip_exclude_private = false;
         assert_eq!(
             settings.dns_mode,
             crate::config::DnsResolutionMode::SmartRealIp
         );
         assert!(!settings.fake_ip && settings.dns_anti_pollution);
 
-        let hybrid = setting(&settings, "dns_mode", serde_json::json!("hybrid")).unwrap();
-        assert_eq!(
-            hybrid.dns_mode,
-            crate::config::DnsResolutionMode::HybridFakeIp
-        );
-        assert!(hybrid.fake_ip);
-        assert!(hybrid.fake_ip_exclude_cn && hybrid.fake_ip_exclude_private);
-        assert!(!hybrid.dns_anti_pollution);
+        for alias in ["fake-ip", "hybrid-fake-ip", "global-fake-ip", "hybrid"] {
+            let fake = setting(&settings, "dns_mode", serde_json::json!(alias)).unwrap();
+            assert_eq!(fake.dns_mode, crate::config::DnsResolutionMode::FakeIp);
+            assert!(fake.fake_ip);
+            assert!(!fake.dns_anti_pollution);
+            assert!(fake.fake_ip_exclude_cn);
+            assert!(!fake.fake_ip_exclude_private);
+        }
 
-        let global = setting(&hybrid, "dns_mode", serde_json::json!("fake-ip")).unwrap();
-        assert_eq!(
-            global.dns_mode,
-            crate::config::DnsResolutionMode::GlobalFakeIp
-        );
-        assert!(global.fake_ip);
-        assert!(!global.fake_ip_exclude_cn && !global.fake_ip_exclude_private);
-        assert!(!global.dns_anti_pollution);
-
-        let smart = setting(&global, "dns_mode", serde_json::json!("redir-host")).unwrap();
+        let fake = setting(&settings, "dns_mode", serde_json::json!("fake-ip")).unwrap();
+        let smart = setting(&fake, "dns_mode", serde_json::json!("redir-host")).unwrap();
         assert_eq!(
             smart.dns_mode,
             crate::config::DnsResolutionMode::SmartRealIp
         );
         assert!(!smart.fake_ip && smart.dns_anti_pollution);
+        assert!(smart.fake_ip_exclude_cn);
+        assert!(!smart.fake_ip_exclude_private);
         assert_eq!(smart.fake_ip_exclusions, ["+.custom.example"]);
         assert_eq!(smart.fake_ip_disabled_defaults, ["+.tailscale.com"]);
         assert_eq!(
@@ -407,10 +410,10 @@ mod tests {
             assert!(setting(&settings, "dns_mode", invalid).is_err());
         }
 
-        let off = setting(&hybrid, "dns_override", Value::Bool(false)).unwrap();
+        let off = setting(&fake, "dns_override", Value::Bool(false)).unwrap();
         assert!(!off.dns_override && !off.fake_ip && !off.dns_anti_pollution);
         assert_eq!(off.dns_mode, crate::config::DnsResolutionMode::SmartRealIp);
-        let err = setting(&off, "dns_mode", serde_json::json!("global-fake-ip"))
+        let err = setting(&off, "dns_mode", serde_json::json!("fake-ip"))
             .unwrap_err()
             .to_string();
         assert!(
@@ -425,6 +428,38 @@ mod tests {
         assert_eq!(
             back_on.dns_mode,
             crate::config::DnsResolutionMode::SmartRealIp
+        );
+    }
+
+    #[test]
+    fn desktop_application_proxy_mode_mutation_validates_and_switches() {
+        use peko_client_core::desktop_application_rules::ApplicationProxyMode;
+        let settings = Settings::default();
+        assert_eq!(
+            settings.desktop_application_proxy_mode,
+            ApplicationProxyMode::Rules
+        );
+        for (raw, expected) in [
+            ("off", ApplicationProxyMode::Off),
+            ("whitelist", ApplicationProxyMode::Whitelist),
+            ("blacklist", ApplicationProxyMode::Blacklist),
+            ("rules", ApplicationProxyMode::Rules),
+        ] {
+            let next = setting(
+                &settings,
+                "desktop_application_proxy_mode",
+                serde_json::json!(raw),
+            )
+            .unwrap();
+            assert_eq!(next.desktop_application_proxy_mode, expected);
+        }
+        assert!(
+            setting(
+                &settings,
+                "desktop_application_proxy_mode",
+                serde_json::json!("invalid"),
+            )
+            .is_err()
         );
     }
     #[test]

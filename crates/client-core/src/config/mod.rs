@@ -157,6 +157,7 @@ pub const READABLE_SETTINGS: &[&str] = &[
     "rule_overrides",
     "rule_profiles",
     "application_rules",
+    "desktop_application_proxy_mode",
 ];
 
 /// Settings accepted by `peko-cli config set`; lifecycle settings use dedicated
@@ -201,6 +202,7 @@ pub const MUTABLE_SETTINGS: &[&str] = &[
     "traffic_stats_enabled",
     "traffic_stats_record_hosts",
     "traffic_stats_record_apps",
+    "desktop_application_proxy_mode",
 ];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -603,6 +605,8 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub desktop_application_default_outbound:
         std::collections::BTreeMap<String, crate::desktop_application_rules::DefaultOutbound>,
+    #[serde(default)]
+    pub desktop_application_proxy_mode: crate::desktop_application_rules::ApplicationProxyMode,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub load_balance_groups:
         std::collections::BTreeMap<String, Vec<load_balance_groups::CrossSubLoadBalanceGroup>>,
@@ -690,6 +694,8 @@ impl Default for Settings {
             application_default_outbound: Default::default(),
             desktop_application_rules: Default::default(),
             desktop_application_default_outbound: Default::default(),
+            desktop_application_proxy_mode:
+                crate::desktop_application_rules::ApplicationProxyMode::default(),
             load_balance_groups: Default::default(),
             traffic_stats_enabled: false,
             traffic_stats_record_hosts: true,
@@ -794,30 +800,19 @@ impl Settings {
                 self.fake_ip = false;
                 self.dns_anti_pollution = true;
             }
-            DnsResolutionMode::HybridFakeIp => {
-                self.dns_mode = DnsResolutionMode::HybridFakeIp;
+            DnsResolutionMode::FakeIp => {
+                self.dns_mode = DnsResolutionMode::FakeIp;
                 self.fake_ip = true;
-                self.fake_ip_exclude_cn = true;
-                self.fake_ip_exclude_private = true;
-                self.dns_anti_pollution = false;
-            }
-            DnsResolutionMode::GlobalFakeIp => {
-                self.dns_mode = DnsResolutionMode::GlobalFakeIp;
-                self.fake_ip = true;
-                self.fake_ip_exclude_cn = false;
-                self.fake_ip_exclude_private = false;
                 self.dns_anti_pollution = false;
             }
         }
     }
 
     pub fn effective_dns_mode(&self) -> DnsResolutionMode {
-        if !self.fake_ip {
-            DnsResolutionMode::SmartRealIp
-        } else if self.fake_ip_exclude_cn && self.fake_ip_exclude_private {
-            DnsResolutionMode::HybridFakeIp
+        if self.fake_ip {
+            DnsResolutionMode::FakeIp
         } else {
-            DnsResolutionMode::GlobalFakeIp
+            DnsResolutionMode::SmartRealIp
         }
     }
 
@@ -2361,7 +2356,7 @@ mod tests {
             ("log_level", json!("debug")),
             ("update_check_interval_minutes", json!(0)),
             ("dns_override", json!(false)),
-            ("dns_mode", json!("global-fake-ip")),
+            ("dns_mode", json!("fake-ip")),
             ("dns_anti_pollution", json!(false)),
             ("fake_ip", json!(true)),
             ("fake_ip_exclude_cn", json!(true)),
@@ -2398,6 +2393,7 @@ mod tests {
                 "routing_pipeline_order",
                 json!("app_default_before_global_site"),
             ),
+            ("desktop_application_proxy_mode", json!("whitelist")),
         ] {
             let mut proposed = serde_json::to_value(&appearance).unwrap();
             proposed[key] = value;
@@ -3267,7 +3263,7 @@ dns:
                                 filters.push(Value::from(*domain));
                             }
                         }
-                        if mode == DnsResolutionMode::HybridFakeIp {
+                        if settings.fake_ip_exclude_cn && settings.fake_ip_exclude_private {
                             for domain in ["geosite:cn", "geosite:private"] {
                                 if !filters.contains(&Value::from(domain)) {
                                     filters.push(Value::from(domain));
@@ -3320,7 +3316,7 @@ dns:
             assert!(!dns_map.contains_key(Value::from("direct-nameserver-follow-policy")));
 
             let mut fake_ip_settings = Settings::default();
-            fake_ip_settings.set_dns_mode(DnsResolutionMode::GlobalFakeIp);
+            fake_ip_settings.set_dns_mode(DnsResolutionMode::FakeIp);
             let fake_ip_result: Value =
                 yaml_serde::from_str(&runtime_config(&raw, &fake_ip_settings).unwrap()).unwrap();
             assert_eq!(fake_ip_result["dns"]["enhanced-mode"], "fake-ip");
@@ -3399,7 +3395,7 @@ dns:
             fake_ip_exclusions: parsed,
             ..Settings::default()
         };
-        settings.set_dns_mode(DnsResolutionMode::GlobalFakeIp);
+        settings.set_dns_mode(DnsResolutionMode::FakeIp);
         let runtime: Value = yaml_serde::from_str(
             &runtime_config(
                 "proxies: []\ndns: {enable: true, enhanced-mode: fake-ip, nameserver: [9.9.9.9]}",
@@ -3484,18 +3480,18 @@ dns:
     #[test]
     fn dns_resolution_mode_parse_sync_and_legacy_settings_upgrades() {
         assert_eq!(DnsResolutionMode::default(), DnsResolutionMode::SmartRealIp);
-        assert_eq!(DnsResolutionMode::ALL.len(), 3);
+        assert_eq!(DnsResolutionMode::ALL.len(), 2);
         for (raw, expected) in [
             ("smart-real-ip", DnsResolutionMode::SmartRealIp),
             ("SMART_REAL_IP", DnsResolutionMode::SmartRealIp),
             (" real-ip ", DnsResolutionMode::SmartRealIp),
             ("redir-host", DnsResolutionMode::SmartRealIp),
-            ("hybrid-fake-ip", DnsResolutionMode::HybridFakeIp),
-            ("hybrid_fake_ip", DnsResolutionMode::HybridFakeIp),
-            ("hybrid", DnsResolutionMode::HybridFakeIp),
-            ("global-fake-ip", DnsResolutionMode::GlobalFakeIp),
-            ("global_fake_ip", DnsResolutionMode::GlobalFakeIp),
-            ("fake-ip", DnsResolutionMode::GlobalFakeIp),
+            ("hybrid-fake-ip", DnsResolutionMode::FakeIp),
+            ("hybrid_fake_ip", DnsResolutionMode::FakeIp),
+            ("hybrid", DnsResolutionMode::FakeIp),
+            ("global-fake-ip", DnsResolutionMode::FakeIp),
+            ("global_fake_ip", DnsResolutionMode::FakeIp),
+            ("fake-ip", DnsResolutionMode::FakeIp),
         ] {
             assert_eq!(DnsResolutionMode::parse(raw), Some(expected), "{raw}");
         }
@@ -3513,33 +3509,21 @@ dns:
             fake_ip_exclusions: vec!["+.custom.example".into()],
             fake_ip_disabled_defaults: vec!["+.tailscale.com".into()],
             fake_ip_filter_preset: FakeIpFilterPreset::DustinWinLite,
+            fake_ip_exclude_cn: true,
+            fake_ip_exclude_private: false,
             ..Settings::default()
         };
         assert_eq!(settings.dns_mode, DnsResolutionMode::SmartRealIp);
         assert!(!settings.fake_ip);
         assert!(settings.dns_anti_pollution);
 
-        settings.set_dns_mode(DnsResolutionMode::HybridFakeIp);
-        assert_eq!(settings.dns_mode, DnsResolutionMode::HybridFakeIp);
+        settings.set_dns_mode(DnsResolutionMode::FakeIp);
+        assert_eq!(settings.dns_mode, DnsResolutionMode::FakeIp);
         assert!(settings.fake_ip);
         assert!(settings.fake_ip_exclude_cn);
-        assert!(settings.fake_ip_exclude_private);
-        assert!(!settings.dns_anti_pollution);
-        assert_eq!(
-            settings.effective_dns_mode(),
-            DnsResolutionMode::HybridFakeIp
-        );
-
-        settings.set_dns_mode(DnsResolutionMode::GlobalFakeIp);
-        assert_eq!(settings.dns_mode, DnsResolutionMode::GlobalFakeIp);
-        assert!(settings.fake_ip);
-        assert!(!settings.fake_ip_exclude_cn);
         assert!(!settings.fake_ip_exclude_private);
         assert!(!settings.dns_anti_pollution);
-        assert_eq!(
-            settings.effective_dns_mode(),
-            DnsResolutionMode::GlobalFakeIp
-        );
+        assert_eq!(settings.effective_dns_mode(), DnsResolutionMode::FakeIp);
 
         settings.set_dns_mode(DnsResolutionMode::SmartRealIp);
         assert_eq!(settings.dns_mode, DnsResolutionMode::SmartRealIp);
@@ -3549,6 +3533,8 @@ dns:
             settings.effective_dns_mode(),
             DnsResolutionMode::SmartRealIp
         );
+        assert!(settings.fake_ip_exclude_cn);
+        assert!(!settings.fake_ip_exclude_private);
         assert_eq!(settings.fake_ip_exclusions, ["+.custom.example"]);
         assert_eq!(settings.fake_ip_disabled_defaults, ["+.tailscale.com"]);
         assert_eq!(
@@ -3556,8 +3542,18 @@ dns:
             FakeIpFilterPreset::DustinWinLite
         );
 
+        // Legacy serde values map to FakeIp without losing exclusion toggles.
         let directory = tempfile::tempdir().unwrap();
         let store = Store::at(directory.path().to_owned()).unwrap();
+
+        for raw_mode in ["global-fake-ip", "hybrid-fake-ip"] {
+            let parsed: Settings = serde_json::from_str(&format!(
+                r#"{{"dns_override":true,"dns_mode":"{raw_mode}","fake_ip":true,"fake_ip_exclude_cn":true,"fake_ip_exclude_private":true}}"#
+            ))
+            .unwrap();
+            assert_eq!(parsed.dns_mode, DnsResolutionMode::FakeIp);
+            assert!(parsed.fake_ip_exclude_cn && parsed.fake_ip_exclude_private);
+        }
 
         std::fs::write(
             directory.path().join("settings.json"),
@@ -3568,7 +3564,7 @@ dns:
         assert!(legacy_global.dns_override);
         assert!(legacy_global.fake_ip);
         assert!(!legacy_global.dns_anti_pollution);
-        assert_eq!(legacy_global.dns_mode, DnsResolutionMode::GlobalFakeIp);
+        assert_eq!(legacy_global.dns_mode, DnsResolutionMode::FakeIp);
 
         std::fs::write(
             directory.path().join("settings.json"),
@@ -3579,7 +3575,8 @@ dns:
         assert!(legacy_hybrid.dns_override);
         assert!(legacy_hybrid.fake_ip);
         assert!(!legacy_hybrid.dns_anti_pollution);
-        assert_eq!(legacy_hybrid.dns_mode, DnsResolutionMode::HybridFakeIp);
+        assert_eq!(legacy_hybrid.dns_mode, DnsResolutionMode::FakeIp);
+        assert!(legacy_hybrid.fake_ip_exclude_cn && legacy_hybrid.fake_ip_exclude_private);
 
         std::fs::write(directory.path().join("settings.json"), r#"{}"#).unwrap();
         let fresh = store.load_settings().unwrap();
@@ -3638,7 +3635,7 @@ dns:
                 fake_ip_exclusions: vec!["+.user.example".into(), "+.TAILSCALE.COM".into()],
                 ..Settings::default()
             };
-            settings.set_dns_mode(DnsResolutionMode::GlobalFakeIp);
+            settings.set_dns_mode(DnsResolutionMode::FakeIp);
             settings
                 .remove_fake_ip_exclusion("+.TAILSCALE.COM")
                 .unwrap();
@@ -3695,7 +3692,7 @@ dns:
     fn removing_a_default_does_not_remove_the_subscriptions_own_copy() {
         let raw = "proxies: []\ndns: {fake-ip-filter: ['+.tailscale.com']}\n";
         let mut settings = Settings::default();
-        settings.set_dns_mode(DnsResolutionMode::GlobalFakeIp);
+        settings.set_dns_mode(DnsResolutionMode::FakeIp);
         settings
             .remove_fake_ip_exclusion("+.tailscale.com")
             .unwrap();

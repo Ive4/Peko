@@ -1037,9 +1037,9 @@ fn dns_mode_setting_defaults_to_smart_real_ip_and_builds_config_set_command() {
         DnsResolutionMode::SmartRealIp.label(English)
     );
     let mut form = settings::open(&poll, "dns_mode", SimplifiedChinese).unwrap();
-    assert_eq!(form.fields[1].choices.len(), 3);
+    assert_eq!(form.fields[1].choices.len(), 2);
     assert_eq!(form.fields[1].value, "smart-real-ip");
-    form.fields[1].value = "hybrid-fake-ip".into();
+    form.fields[1].value = "fake-ip".into();
     let operation = form.args(&args()).unwrap();
     let cmd = settings::command(&operation).unwrap();
     assert!(matches!(
@@ -1047,7 +1047,7 @@ fn dns_mode_setting_defaults_to_smart_real_ip_and_builds_config_set_command() {
         peko_client_runtime::control::Command::ConfigSet {
             key: ref k,
             value: serde_json::Value::String(ref v),
-        } if k == "dns_mode" && v == "hybrid-fake-ip"
+        } if k == "dns_mode" && v == "fake-ip"
     ));
 
     poll.meta.settings.dns_override = false;
@@ -1055,4 +1055,34 @@ fn dns_mode_setting_defaults_to_smart_real_ip_and_builds_config_set_command() {
         settings::display(&poll, "dns_mode", SimplifiedChinese),
         "关闭（DNS 覆盖未开启）"
     );
+}
+
+#[test]
+fn desktop_application_proxy_mode_setting_builds_config_set_command() {
+    use peko_client_core::desktop_application_rules::ApplicationProxyMode;
+
+    let poll = demo_poll();
+    assert!(settings::KEYS.contains(&"desktop_application_proxy_mode"));
+    assert_eq!(
+        settings::category("desktop_application_proxy_mode", SimplifiedChinese),
+        "网络"
+    );
+    assert_eq!(
+        settings::display(&poll, "desktop_application_proxy_mode", SimplifiedChinese),
+        ApplicationProxyMode::Rules.label(SimplifiedChinese)
+    );
+    let mut form =
+        settings::open(&poll, "desktop_application_proxy_mode", SimplifiedChinese).unwrap();
+    assert_eq!(form.fields[1].choices.len(), 4);
+    assert_eq!(form.fields[1].value, "rules");
+    form.fields[1].value = "whitelist".into();
+    let operation = form.args(&args()).unwrap();
+    let cmd = settings::command(&operation).unwrap();
+    assert!(matches!(
+        cmd,
+        peko_client_runtime::control::Command::ConfigSet {
+            key: ref k,
+            value: serde_json::Value::String(ref v),
+        } if k == "desktop_application_proxy_mode" && v == "whitelist"
+    ));
 }

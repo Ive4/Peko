@@ -3079,6 +3079,7 @@ mod tests {
             pinned_site_rules_count: 0,
             global_site_rules_count: 0,
             app_site_rules_count: 0,
+            proxy_mode: Default::default(),
         };
         app.accept_traffic_detail_rule(generation, Ok(Some(doc)));
         app.present_traffic_detail(&data, Language::SimplifiedChinese);
@@ -3139,6 +3140,7 @@ mod tests {
             pinned_site_rules_count: 0,
             global_site_rules_count: 0,
             app_site_rules_count: 0,
+            proxy_mode: Default::default(),
         };
         let receipt = Receipt {
             profile: "fixture".into(),
@@ -3233,6 +3235,7 @@ mod tests {
             pinned_site_rules_count: 0,
             global_site_rules_count: 0,
             app_site_rules_count: 0,
+            proxy_mode: Default::default(),
         };
         app.accept_traffic_detail_rule(generation, Ok(Some(doc)));
 
@@ -3315,6 +3318,7 @@ mod tests {
             pinned_site_rules_count: 0,
             global_site_rules_count: 0,
             app_site_rules_count: 0,
+            proxy_mode: Default::default(),
         };
         app.accept_traffic_detail_rule(generation, Ok(Some(doc)));
         app.present_traffic_detail(&data, Language::SimplifiedChinese);

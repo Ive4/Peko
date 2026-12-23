@@ -78,6 +78,9 @@ pub(super) fn setting_title(key: &str, language: Language) -> &str {
         "rule_overrides" => messages::tui_settings_category_rule_shortcuts(language),
         "rule_profiles" => messages::tui_setting_title_rule_profiles(language),
         "application_rules" => messages::tui_setting_title_application_rules(language),
+        "desktop_application_proxy_mode" => {
+            messages::tui_setting_title_desktop_application_proxy_mode(language)
+        }
         _ => key,
     }
 }
@@ -415,6 +418,7 @@ pub(super) fn setting_value(
             language,
             settings.application_rules.len()
         )),
+        "desktop_application_proxy_mode" => json!(settings.desktop_application_proxy_mode),
         _ => serde_json::Value::Null,
     }
 }

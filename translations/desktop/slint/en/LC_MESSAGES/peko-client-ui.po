@@ -3056,3 +3056,36 @@ msgstr "Test nodes"
 msgid "测速"
 msgstr "Test"
 
+msgid "代理模式"
+msgstr "Proxy mode"
+
+msgid "白名单模式下，未在列表中的应用一律强制直连；如需调整放行策略请直接修改上方列表。"
+msgstr "In whitelist mode, unlisted apps are forced DIRECT. Edit the list above to change which apps are allowed."
+
+msgid "黑名单模式下，列表中的应用强制直连，其余非黑名单应用正常走代理与订阅规则。"
+msgstr "In blacklist mode, listed apps are forced DIRECT and all other apps follow normal proxy and subscription rules."
+
+msgid "应用代理已关闭"
+msgstr "Application proxy is off"
+
+msgid "已保存的应用列表仍会保留；切换上方代理模式即可重新生效。"
+msgstr "Your saved app list is preserved; switch the proxy mode above to re-enable."
+
+msgid "白名单为空"
+msgstr "Whitelist is empty"
+
+msgid "当前所有应用都将直连；可从上方「从运行中添加」或「选择文件」添加允许走代理的应用。"
+msgstr "All apps currently go DIRECT. Use \"Add from running\" or \"Choose file\" above to allow apps through the proxy."
+
+msgid "黑名单为空"
+msgstr "Blacklist is empty"
+
+msgid "当前所有应用均正常走代理；可从上方添加需要强制直连的应用。"
+msgstr "All apps currently follow normal proxy routing. Add apps above to force them DIRECT."
+
+msgid "强制直连"
+msgstr "Force DIRECT"
+
+msgid "白名单放行"
+msgstr "Allowed"
+

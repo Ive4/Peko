@@ -89,26 +89,27 @@ export component ApplicationProxyPage inherits PageSurface {
                         HorizontalLayout {
                             spacing: Theme.content-gap;
                             cross-axis-alignment: center;
-                            Label { text: @tr("生效范围"); font-weight: 500; horizontal-stretch: 0; }
+                            Label { text: @tr("代理模式"); font-weight: 500; horizontal-stretch: 0; }
                             Select {
-                                geometry-key: "app-proxy-scope";
-                                width: min(220px * Theme.text-scale, max(130px, root.width * 0.34));
+                                geometry-key: "app-proxy-mode";
+                                width: min(180px * Theme.text-scale, max(120px, root.width * 0.28));
                                 horizontal-stretch: 0;
-                                options: UiData.application-rules-profile-options;
-                                value: UiData.application-rules-profile-label;
-                                enabled: !UiData.application-rules-busy && UiData.application-rules-profile-options.length > 0;
+                                options: UiData.application-proxy-mode-options;
+                                value: UiData.application-proxy-mode-label;
+                                enabled: UiData.ready && !UiData.working && !UiData.protected && !UiData.protection-pending && !UiData.application-rules-busy && UiData.application-proxy-mode-options.length > 0;
                                 selected(selected-index, value) => {
-                                    if selected-index >= 0 && selected-index < UiData.application-rules-profile-ids.length {
-                                        UiActions.dispatch(Intent.application-rules-profile, UiData.application-rules-profile-ids[selected-index], "");
+                                    if selected-index >= 0 && selected-index < UiData.application-proxy-mode-values.length {
+                                        UiActions.dispatch(Intent.application-proxy-mode, UiData.application-proxy-mode-values[selected-index], "");
                                     }
                                 }
                             }
                             Badge {
-                                text: UiData.application-rules-status-tone == 1 ? @tr("已生效")
+                                text: UiData.application-proxy-mode == "off" ? @tr("已关闭")
+                                    : UiData.application-rules-status-tone == 1 ? @tr("已生效")
                                     : (UiData.application-rules-paused-action == "reapply" || UiData.application-rules-paused-action == "unconfirmed") ? @tr("待确认")
                                     : UiData.application-rules-status-tone == 2 ? @tr("已暂停")
                                     : @tr("未生效");
-                                tone: UiData.application-rules-status-tone;
+                                tone: UiData.application-proxy-mode == "off" ? 4 : UiData.application-rules-status-tone;
                             }
                             Rectangle { horizontal-stretch: 1; }
                             ActionButton {
@@ -128,6 +129,32 @@ export component ApplicationProxyPage inherits PageSurface {
                                 selected: root.options-open;
                                 clicked => { root.options-open = !root.options-open; }
                             }
+                        }
+
+                        if UiData.application-proxy-mode-hint != "": Paragraph {
+                            text: UiData.application-proxy-mode-hint;
+                            font-size: Theme.detail-size;
+                            color: Theme.secondary;
+                        }
+
+                        HorizontalLayout {
+                            spacing: Theme.content-gap;
+                            cross-axis-alignment: center;
+                            Label { text: @tr("生效范围"); font-weight: 500; horizontal-stretch: 0; }
+                            Select {
+                                geometry-key: "app-proxy-scope";
+                                width: min(220px * Theme.text-scale, max(130px, root.width * 0.34));
+                                horizontal-stretch: 0;
+                                options: UiData.application-rules-profile-options;
+                                value: UiData.application-rules-profile-label;
+                                enabled: !UiData.application-rules-busy && UiData.application-rules-profile-options.length > 0;
+                                selected(selected-index, value) => {
+                                    if selected-index >= 0 && selected-index < UiData.application-rules-profile-ids.length {
+                                        UiActions.dispatch(Intent.application-rules-profile, UiData.application-rules-profile-ids[selected-index], "");
+                                    }
+                                }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
                         }
 
                         if (UiData.application-rules-status-tone != 1 && UiData.application-rules-status-text != "") || UiData.application-rules-paused-action != "": HorizontalLayout {
@@ -193,7 +220,15 @@ export component ApplicationProxyPage inherits PageSurface {
                         padding-bottom: 12px;
                         spacing: Theme.content-gap;
 
-                        if !root.compact-layout: HorizontalLayout {
+                        if UiData.application-proxy-mode == "whitelist" || UiData.application-proxy-mode == "blacklist": Paragraph {
+                            text: UiData.application-proxy-mode == "whitelist"
+                                ? @tr("白名单模式下，未在列表中的应用一律强制直连；如需调整放行策略请直接修改上方列表。")
+                                : @tr("黑名单模式下，列表中的应用强制直连，其余非黑名单应用正常走代理与订阅规则。");
+                            color: Theme.muted;
+                            font-size: Theme.detail-size;
+                        }
+
+                        if UiData.application-proxy-mode != "whitelist" && UiData.application-proxy-mode != "blacklist" && !root.compact-layout: HorizontalLayout {
                             spacing: Theme.card-padding;
                             cross-axis-alignment: center;
                             VerticalLayout {
@@ -248,7 +283,7 @@ export component ApplicationProxyPage inherits PageSurface {
                             }
                         }
 
-                        if root.compact-layout: VerticalLayout {
+                        if UiData.application-proxy-mode != "whitelist" && UiData.application-proxy-mode != "blacklist" && root.compact-layout: VerticalLayout {
                             spacing: Theme.content-gap;
                             VerticalLayout {
                                 spacing: 2px;
@@ -303,7 +338,7 @@ export component ApplicationProxyPage inherits PageSurface {
                             }
                         }
 
-                        if UiData.application-rules-default-show-missing: HorizontalLayout {
+                        if UiData.application-proxy-mode != "whitelist" && UiData.application-proxy-mode != "blacklist" && UiData.application-rules-default-show-missing: HorizontalLayout {
                             spacing: Theme.content-gap;
                             cross-axis-alignment: center;
                             Caption { text: @tr("出口失效时拦截"); horizontal-stretch: 1; }
@@ -316,7 +351,7 @@ export component ApplicationProxyPage inherits PageSurface {
                             }
                         }
 
-                        if UiData.application-rules-default-show-route-mode: VerticalLayout {
+                        if UiData.application-proxy-mode != "whitelist" && UiData.application-proxy-mode != "blacklist" && UiData.application-rules-default-show-route-mode: VerticalLayout {
                             spacing: 4px;
                             HorizontalLayout {
                                 spacing: Theme.content-gap;
@@ -732,6 +767,9 @@ export component ApplicationProxyPage inherits PageSurface {
                         Label {
                             text: UiData.application-rules-query != "" || UiData.application-rules-filter != "all"
                                 ? @tr("当前筛选条件下没有匹配的应用规则")
+                                : UiData.application-proxy-mode == "off" ? @tr("应用代理已关闭")
+                                : UiData.application-proxy-mode == "whitelist" ? @tr("白名单为空")
+                                : UiData.application-proxy-mode == "blacklist" ? @tr("黑名单为空")
                                 : @tr("暂无应用规则");
                             font-weight: 600;
                             horizontal-alignment: center;
@@ -739,6 +777,9 @@ export component ApplicationProxyPage inherits PageSurface {
                         Paragraph {
                             text: UiData.application-rules-query != "" || UiData.application-rules-filter != "all"
                                 ? @tr("可调整搜索关键词或切换上方筛选分类。")
+                                : UiData.application-proxy-mode == "off" ? @tr("已保存的应用列表仍会保留；切换上方代理模式即可重新生效。")
+                                : UiData.application-proxy-mode == "whitelist" ? @tr("当前所有应用都将直连；可从上方「从运行中添加」或「选择文件」添加允许走代理的应用。")
+                                : UiData.application-proxy-mode == "blacklist" ? @tr("当前所有应用均正常走代理；可从上方添加需要强制直连的应用。")
                                 : @tr("未匹配到的应用将按默认出口处理；可从上方「从运行中添加」或「选择文件」添加。");
                             color: Theme.muted;
                             font-size: Theme.detail-size;
@@ -774,10 +815,11 @@ export component ApplicationProxyPage inherits PageSurface {
                                             min-width: 48px;
                                         }
                                         if rule.group-name != "": Badge { text: rule.group-name; tone: 0; }
-                                        if rule.target-missing: Badge { text: @tr("目标失效"); tone: 3; }
-                                        if rule.passthrough: Badge { text: @tr("穿透回默认订阅"); tone: 2; }
-                                        if rule.show-route-mode && rule.route-mode == 1: Badge { text: @tr("强制出口"); tone: 2; }
-                                        if rule.custom-rule-count > 0: Badge { text: @tr("{} 条规则", rule.custom-rule-count); tone: 0; }
+                                        if UiData.application-proxy-mode == "whitelist" && rule.target-index == 1: Badge { text: @tr("白名单放行"); tone: 1; }
+                                        if UiData.application-proxy-mode != "blacklist" && rule.target-missing: Badge { text: @tr("目标失效"); tone: 3; }
+                                        if UiData.application-proxy-mode != "blacklist" && rule.passthrough: Badge { text: @tr("穿透回默认订阅"); tone: 2; }
+                                        if UiData.application-proxy-mode != "blacklist" && rule.show-route-mode && rule.route-mode == 1: Badge { text: @tr("强制出口"); tone: 2; }
+                                        if UiData.application-proxy-mode != "blacklist" && rule.custom-rule-count > 0: Badge { text: @tr("{} 条规则", rule.custom-rule-count); tone: 0; }
                                         Rectangle { horizontal-stretch: 1; }
                                     }
                                     Caption {
@@ -789,7 +831,11 @@ export component ApplicationProxyPage inherits PageSurface {
                                     spacing: 6px;
                                     cross-axis-alignment: center;
                                     horizontal-stretch: 0;
-                                    TargetSelect {
+                                    if UiData.application-proxy-mode == "blacklist": Badge {
+                                        text: @tr("强制直连");
+                                        tone: 4;
+                                    }
+                                    if UiData.application-proxy-mode != "blacklist": TargetSelect {
                                         geometry-key: "desktop-application-rules-target:" + index;
                                         popup-context: UiData.application-rules-target-context;
                                         align-popup-end: true;
@@ -813,7 +859,7 @@ export component ApplicationProxyPage inherits PageSurface {
                                             );
                                         }
                                     }
-                                    if rule.target-testable: ActionButton {
+                                    if UiData.application-proxy-mode != "blacklist" && rule.target-testable: ActionButton {
                                         geometry-key: "desktop-application-rules-delay:" + index;
                                         text: rule.target-delay;
                                         width: root.delay-width;
@@ -854,10 +900,11 @@ export component ApplicationProxyPage inherits PageSurface {
                                             min-width: 48px;
                                         }
                                         if rule.group-name != "": Badge { text: rule.group-name; tone: 0; }
-                                        if rule.target-missing: Badge { text: @tr("目标失效"); tone: 3; }
-                                        if rule.passthrough: Badge { text: @tr("穿透回默认订阅"); tone: 2; }
-                                        if rule.show-route-mode && rule.route-mode == 1: Badge { text: @tr("强制出口"); tone: 2; }
-                                        if rule.custom-rule-count > 0: Badge { text: @tr("{} 条规则", rule.custom-rule-count); tone: 0; }
+                                        if UiData.application-proxy-mode == "whitelist" && rule.target-index == 1: Badge { text: @tr("白名单放行"); tone: 1; }
+                                        if UiData.application-proxy-mode != "blacklist" && rule.target-missing: Badge { text: @tr("目标失效"); tone: 3; }
+                                        if UiData.application-proxy-mode != "blacklist" && rule.passthrough: Badge { text: @tr("穿透回默认订阅"); tone: 2; }
+                                        if UiData.application-proxy-mode != "blacklist" && rule.show-route-mode && rule.route-mode == 1: Badge { text: @tr("强制出口"); tone: 2; }
+                                        if UiData.application-proxy-mode != "blacklist" && rule.custom-rule-count > 0: Badge { text: @tr("{} 条规则", rule.custom-rule-count); tone: 0; }
                                         Rectangle { horizontal-stretch: 1; }
                                     }
                                     Caption {
@@ -868,7 +915,11 @@ export component ApplicationProxyPage inherits PageSurface {
                                 HorizontalLayout {
                                     spacing: 6px;
                                     cross-axis-alignment: center;
-                                    TargetSelect {
+                                    if UiData.application-proxy-mode == "blacklist": Badge {
+                                        text: @tr("强制直连");
+                                        tone: 4;
+                                    }
+                                    if UiData.application-proxy-mode != "blacklist": TargetSelect {
                                         geometry-key: "desktop-application-rules-target:" + index;
                                         popup-context: UiData.application-rules-target-context;
                                         align-popup-end: true;
@@ -891,7 +942,7 @@ export component ApplicationProxyPage inherits PageSurface {
                                             );
                                         }
                                     }
-                                    if rule.target-testable: ActionButton {
+                                    if UiData.application-proxy-mode != "blacklist" && rule.target-testable: ActionButton {
                                         geometry-key: "desktop-application-rules-delay:" + index;
                                         text: rule.target-delay;
                                         width: root.delay-width;

@@ -2984,3 +2984,216 @@ fn narrow_follow_without_app_site_emits_pass_over_broader_follow_with_custom_rul
     assert!(routes[0].contains(r"clean\\app\.exe") && routes[0].ends_with(",PASS"));
     broad_follow_custom.custom_rules.clear();
 }
+
+#[test]
+fn application_proxy_mode_off_whitelist_and_blacklist_compile_as_specified() {
+    use super::{
+        ApplicationProxyMode, DefaultOutbound, Ingress, PipelineCompileContext,
+        is_active_for_settings, referenced_secondary_profiles_for_settings,
+        runtime_for_ingress_with_pipeline,
+    };
+    let raw = "\
+proxies:
+  - { name: LeafA, type: ss, server: 198.51.100.1, port: 443, cipher: aes-128-gcm, password: pass }
+proxy-groups:
+  - { name: Proxy, type: select, proxies: [LeafA] }
+rules:
+  - DOMAIN,global.example,Proxy
+  - MATCH,Proxy
+";
+    let leaf = targets(raw)
+        .unwrap()
+        .into_iter()
+        .find(|t| t.kind == TargetKind::Node && t.name == "LeafA")
+        .unwrap();
+    let app_follow = Rule::exact(r"C:\Apps\follow.exe", Target::default(), true);
+    let app_direct = Rule::exact(
+        r"C:\Apps\was-direct.exe",
+        Target {
+            kind: TargetKind::Direct,
+            ..Default::default()
+        },
+        true,
+    );
+    let app_node = Rule::exact(r"C:\Apps\node.exe", leaf.clone(), true);
+
+    // Off disables saved rules and default outbound without emitting local-application-rules.
+    let mut off_cfg = Settings {
+        desktop_application_proxy_mode: ApplicationProxyMode::Off,
+        ..Settings::default()
+    };
+    off_cfg.desktop_application_rules.insert(
+        PROFILE.into(),
+        Arc::new(vec![app_node.clone(), app_follow.clone()]),
+    );
+    off_cfg.desktop_application_default_outbound.insert(
+        PROFILE.into(),
+        DefaultOutbound {
+            target: Target {
+                kind: TargetKind::Reject,
+                ..Default::default()
+            },
+            reject_missing: true,
+            route_mode: RouteMode::default(),
+        },
+    );
+    assert!(!is_active_for_settings(&off_cfg, PROFILE));
+    assert!(
+        runtime_for_ingress_with_pipeline(
+            raw,
+            raw,
+            &off_cfg,
+            PROFILE,
+            Ingress::Tun,
+            &[],
+            PipelineCompileContext::default(),
+        )
+        .unwrap()
+        .is_none()
+    );
+
+    // Whitelist with empty list still forces every app DIRECT.
+    let empty_wl = Settings {
+        desktop_application_proxy_mode: ApplicationProxyMode::Whitelist,
+        ..Settings::default()
+    };
+    assert!(is_active_for_settings(&empty_wl, PROFILE));
+    let compiled_empty_wl = parse_profile(
+        &runtime_for_ingress_with_pipeline(
+            raw,
+            raw,
+            &empty_wl,
+            PROFILE,
+            Ingress::Tun,
+            &[],
+            PipelineCompileContext::default(),
+        )
+        .unwrap()
+        .unwrap(),
+    )
+    .unwrap();
+    let empty_routes: Vec<&str> = compiled_empty_wl[RULES]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(empty_routes, vec!["IN-TYPE,TUN,DIRECT"]);
+
+    // Whitelist with Follow / Direct / Node: listed Direct becomes Follow(PASS), unlisted go DIRECT.
+    let mut wl_cfg = Settings {
+        desktop_application_proxy_mode: ApplicationProxyMode::Whitelist,
+        ..Settings::default()
+    };
+    wl_cfg.desktop_application_rules.insert(
+        PROFILE.into(),
+        Arc::new(vec![
+            app_follow.clone(),
+            app_direct.clone(),
+            app_node.clone(),
+        ]),
+    );
+    let compiled_wl = parse_profile(
+        &runtime_for_ingress_with_pipeline(
+            raw,
+            raw,
+            &wl_cfg,
+            PROFILE,
+            Ingress::Tun,
+            &[],
+            PipelineCompileContext {
+                global_site_len: 1,
+                ..PipelineCompileContext::default()
+            },
+        )
+        .unwrap()
+        .unwrap(),
+    )
+    .unwrap();
+    let wl_routes: Vec<&str> = compiled_wl[RULES]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert!(
+        wl_routes
+            .iter()
+            .any(|r| r.contains("follow") && r.ends_with(",PASS"))
+    );
+    assert!(
+        wl_routes
+            .iter()
+            .any(|r| r.contains(r"was\-direct") && r.ends_with(",PASS"))
+    );
+    assert!(wl_routes.iter().any(|r| r.contains("node")));
+    assert_eq!(
+        wl_routes.last().copied(),
+        Some("IN-TYPE,TUN,DIRECT"),
+        "whitelist must emit direct catch-all bypassing global site rules"
+    );
+
+    // Blacklist with empty list emits nothing.
+    let empty_bl = Settings {
+        desktop_application_proxy_mode: ApplicationProxyMode::Blacklist,
+        ..Settings::default()
+    };
+    assert!(!is_active_for_settings(&empty_bl, PROFILE));
+    assert!(
+        runtime_for_ingress_with_pipeline(
+            raw,
+            raw,
+            &empty_bl,
+            PROFILE,
+            Ingress::Tun,
+            &[],
+            PipelineCompileContext::default(),
+        )
+        .unwrap()
+        .is_none()
+    );
+
+    // Blacklist forces listed apps (even with proxy node target) DIRECT, no trailing catch-all.
+    let mut bl_cfg = Settings {
+        desktop_application_proxy_mode: ApplicationProxyMode::Blacklist,
+        ..Settings::default()
+    };
+    let mut node_with_custom = app_node.clone();
+    node_with_custom.custom_rules.push(AppCustomRule {
+        kind: "DOMAIN".into(),
+        value: "proxy.test".into(),
+        target: leaf,
+        reject_missing: true,
+    });
+    bl_cfg
+        .desktop_application_rules
+        .insert(PROFILE.into(), Arc::new(vec![node_with_custom]));
+    assert!(is_active_for_settings(&bl_cfg, PROFILE));
+    assert!(referenced_secondary_profiles_for_settings(&bl_cfg, PROFILE).is_empty());
+    let compiled_bl = parse_profile(
+        &runtime_for_ingress_with_pipeline(
+            raw,
+            raw,
+            &bl_cfg,
+            PROFILE,
+            Ingress::Tun,
+            &[],
+            PipelineCompileContext {
+                global_site_len: 1,
+                ..PipelineCompileContext::default()
+            },
+        )
+        .unwrap()
+        .unwrap(),
+    )
+    .unwrap();
+    let bl_routes: Vec<&str> = compiled_bl[RULES]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(bl_routes.len(), 1);
+    assert!(bl_routes[0].contains("node") && bl_routes[0].ends_with(",DIRECT"));
+    assert!(!compiled_bl.contains_key("sub-rules"));
+}

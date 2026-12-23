@@ -82,6 +82,7 @@ export enum Intent {
     plugin-source, plugin-filter, plugin-action, plugin-switch-ref,
     plugin-tab, plugin-search, plugin-store-refresh, plugin-store-source-input, plugin-store-source-add, plugin-store-source-remove,
     routing-pipeline-order,
+    application-proxy-mode,
 }
 export struct Choice { id: string, label: string }
 export struct ConnectionRecordItem { id: string, host: string, detail: string, outcome: string, rule: string, policy: string, outbound: string, process: string, app-name: string }
@@ -267,6 +268,11 @@ export global UiData {
     in-out property <[string]> routing-pipeline-order-values;
     in-out property <[string]> routing-pipeline-blocks;
     in-out property <string> routing-pipeline-ingress-summary;
+    in-out property <string> application-proxy-mode: "rules";
+    in-out property <string> application-proxy-mode-label;
+    in-out property <string> application-proxy-mode-hint;
+    in-out property <[string]> application-proxy-mode-options;
+    in-out property <[string]> application-proxy-mode-values;
     in-out property <string> application-rules-filter: "all";
     in-out property <string> application-rules-default-chain;
     in-out property <bool> application-rules-picker-open;

@@ -26,6 +26,7 @@ pub(super) const KEYS: &[&str] = &[
     "dns_mode",
     "dns_anti_pollution",
     "fake_ip",
+    "desktop_application_proxy_mode",
     "fake_ip_exclude_cn",
     "fake_ip_exclude_private",
     "fake_ip_exclusions",
@@ -55,6 +56,7 @@ const NETWORK_KEYS: &[&str] = &[
     "dns_mode",
     "dns_anti_pollution",
     "fake_ip",
+    "desktop_application_proxy_mode",
     "fake_ip_exclude_cn",
     "fake_ip_exclude_private",
     "fake_ip_exclusions",
@@ -270,6 +272,12 @@ pub(super) fn display(poll: &Poll, key: &str, language: Language) -> String {
             messages::tui_settings_fake_ip_disabled(language).into()
         }
         "dns_mode" => poll.meta.settings.dns_mode.label(language).into(),
+        "desktop_application_proxy_mode" => poll
+            .meta
+            .settings
+            .desktop_application_proxy_mode
+            .label(language)
+            .into(),
         "fake_ip" if !poll.meta.settings.dns_override => {
             messages::tui_settings_fake_ip_disabled(language).into()
         }
@@ -523,6 +531,12 @@ pub(super) fn open(poll: &Poll, key: &str, language: Language) -> Result<Form> {
             &mut form,
             1,
             &DnsResolutionMode::ALL.map(|mode| (mode.as_str(), mode.label(language))),
+        ),
+        "desktop_application_proxy_mode" => choices(
+            &mut form,
+            1,
+            &peko_client_core::desktop_application_rules::ApplicationProxyMode::ALL
+                .map(|mode| (mode.as_str(), mode.label(language))),
         ),
         "log_level" => choices(
             &mut form,

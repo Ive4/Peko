@@ -1197,6 +1197,7 @@ impl App {
             | Action::Udp(_)
             | Action::SubscriptionGroupConflict(_)
             | Action::RoutingPipelineOrder(_)
+            | Action::ApplicationProxyMode(_)
             | Action::LogLevel(_)
             | Action::TrafficStatsEnabled(_)
             | Action::TrafficStatsRecordHosts(_)
@@ -1570,6 +1571,7 @@ impl App {
                 | Action::ToggleProxy(_)
                 | Action::Select(_, _)
                 | Action::RoutingPipelineOrder(_)
+                | Action::ApplicationProxyMode(_)
         ) {
             self.reset_network_results();
             self.invalidate_connection_view();

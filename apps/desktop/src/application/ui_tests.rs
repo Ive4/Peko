@@ -76,6 +76,7 @@ fn desktop_application_document(
         pinned_site_rules_count: 0,
         global_site_rules_count: 0,
         app_site_rules_count: 0,
+        proxy_mode: Default::default(),
     }
 }
 
@@ -2266,7 +2267,7 @@ fn home_overview_reports_host_exit_dns_and_each_service_without_overclaiming() {
     let ip = |text: &str| text.parse::<std::net::IpAddr>().unwrap();
     let mut app = fixture(Page::Home);
     app.settings
-        .set_dns_mode(peko_client_core::config::DnsResolutionMode::GlobalFakeIp);
+        .set_dns_mode(peko_client_core::config::DnsResolutionMode::FakeIp);
     app.visible = true;
     let _ = app.overview_tick();
     assert!(app.overview.busy());
@@ -9735,7 +9736,7 @@ fn dns_mode_intent_projects_default_smart_real_ip_switches_and_respects_protecti
     assert!(!app.settings.fake_ip);
     assert!(app.settings.dns_anti_pollution);
     app.present_slint(&data, &mut models);
-    assert_eq!(data.get_dns_mode_options().row_count(), 3);
+    assert_eq!(data.get_dns_mode_options().row_count(), 2);
     assert_eq!(
         data.get_dns_mode(),
         DnsResolutionMode::SmartRealIp.label(Language::SimplifiedChinese)
@@ -9762,41 +9763,30 @@ fn dns_mode_intent_projects_default_smart_real_ip_switches_and_respects_protecti
     );
     assert!(app.queued_actions.is_empty());
 
-    // Accepts canonical slug, alias, localized label, and Chinese label.
-    let _ = app.intent(
-        Intent::DnsMode,
-        DnsResolutionMode::HybridFakeIp.label(Language::English),
-        "",
-    );
-    assert!(matches!(
-        app.queued_actions.pop_front(),
-        Some(Action::DnsMode(DnsResolutionMode::HybridFakeIp))
-    ));
-    let _ = app.intent(Intent::DnsMode, "global-fake-ip", "");
-    assert!(matches!(
-        app.queued_actions.pop_front(),
-        Some(Action::DnsMode(DnsResolutionMode::GlobalFakeIp))
-    ));
-    let _ = app.intent(
-        Intent::DnsMode,
-        DnsResolutionMode::HybridFakeIp.label(Language::SimplifiedChinese),
-        "",
-    );
-    assert!(matches!(
-        app.queued_actions.pop_front(),
-        Some(Action::DnsMode(DnsResolutionMode::HybridFakeIp))
-    ));
+    // Accepts canonical slug, legacy aliases, localized label, and Chinese label.
+    for value in [
+        DnsResolutionMode::FakeIp.label(Language::English),
+        "fake-ip",
+        "hybrid-fake-ip",
+        "global-fake-ip",
+    ] {
+        let _ = app.intent(Intent::DnsMode, value, "");
+        assert!(matches!(
+            app.queued_actions.pop_front(),
+            Some(Action::DnsMode(DnsResolutionMode::FakeIp))
+        ));
+    }
 
-    // Selecting HybridFakeIp updates projection and hint.
-    app.settings.set_dns_mode(DnsResolutionMode::HybridFakeIp);
+    // Selecting FakeIp updates projection and hint.
+    app.settings.set_dns_mode(DnsResolutionMode::FakeIp);
     app.present_slint(&data, &mut models);
     assert_eq!(
         data.get_dns_mode(),
-        DnsResolutionMode::HybridFakeIp.label(Language::English)
+        DnsResolutionMode::FakeIp.label(Language::English)
     );
     assert_eq!(
         data.get_dns_mode_hint(),
-        DnsResolutionMode::HybridFakeIp.description(Language::English)
+        DnsResolutionMode::FakeIp.description(Language::English)
     );
 
     // Blocked while Claude protection is active.
@@ -9810,7 +9800,63 @@ fn dns_mode_intent_projects_default_smart_real_ip_switches_and_respects_protecti
                 selectors: Default::default(),
             },
         )));
-    let _ = app.intent(Intent::DnsMode, "global-fake-ip", "");
+    let _ = app.intent(Intent::DnsMode, "smart-real-ip", "");
+    assert!(app.queued_actions.is_empty());
+}
+
+#[test]
+fn application_proxy_mode_intent_switches_off_whitelist_blacklist_rules_and_respects_protection() {
+    use peko_client_core::desktop_application_rules::ApplicationProxyMode;
+    use peko_desktop_protocol::Intent;
+
+    ui_testing::initialize(950, 700);
+    let window = AppWindow::new().unwrap();
+    let data = window.global::<UiData>();
+    let mut models = ViewModels::default();
+    models.attach(&data);
+    let mut app = fixture(Page::ApplicationProxy);
+    assert_eq!(
+        app.settings.desktop_application_proxy_mode,
+        ApplicationProxyMode::Rules
+    );
+    app.present_slint(&data, &mut models);
+    assert_eq!(data.get_application_proxy_mode(), "rules");
+    assert_eq!(data.get_application_proxy_mode_options().row_count(), 4);
+    assert_eq!(data.get_application_proxy_mode_values().row_count(), 4);
+
+    // Selecting current mode is a no-op.
+    app.busy = true;
+    let _ = app.intent(Intent::ApplicationProxyMode, "rules", "");
+    assert!(app.queued_actions.is_empty());
+
+    for (raw, expected) in [
+        ("off", ApplicationProxyMode::Off),
+        ("whitelist", ApplicationProxyMode::Whitelist),
+        ("blacklist", ApplicationProxyMode::Blacklist),
+        (
+            ApplicationProxyMode::Off.label(Language::SimplifiedChinese),
+            ApplicationProxyMode::Off,
+        ),
+    ] {
+        let _ = app.intent(Intent::ApplicationProxyMode, raw, "");
+        assert!(matches!(
+            app.queued_actions.pop_front(),
+            Some(Action::ApplicationProxyMode(mode)) if mode == expected
+        ));
+    }
+
+    // Blocked while Claude protection is active.
+    app.settings.claude_protection =
+        Some(Arc::new(peko::claude_check::protection::Protection::new(
+            app.settings.active_profile.clone().unwrap(),
+            "node".into(),
+            peko::claude_check::protection::Previous {
+                mode: "rule".into(),
+                proxy_mode: ProxyMode::Off,
+                selectors: Default::default(),
+            },
+        )));
+    let _ = app.intent(Intent::ApplicationProxyMode, "whitelist", "");
     assert!(app.queued_actions.is_empty());
 }
 
@@ -11383,7 +11429,10 @@ fn core_loading_reload_sources_and_non_reloading_actions() {
         Action::SaveRules("fixture".into(), (*rules).clone(), rules.clone()),
         Action::DeleteProfile("fixture".into()),
         Action::DnsOverride(true),
-        Action::DnsMode(peko_client_core::config::DnsResolutionMode::HybridFakeIp),
+        Action::DnsMode(peko_client_core::config::DnsResolutionMode::FakeIp),
+        Action::ApplicationProxyMode(
+            peko_client_core::desktop_application_rules::ApplicationProxyMode::Whitelist,
+        ),
         Action::FakeIp(true),
         Action::FakeIpAdd(vec!["example.test".into()]),
         Action::FakeIpRemove("example.test".into()),
@@ -12771,6 +12820,7 @@ fn traffic_detail_route_mode_host_quick_actions_and_follow_guard() {
         pinned_site_rules_count: 0,
         global_site_rules_count: 0,
         app_site_rules_count: 0,
+        proxy_mode: Default::default(),
     };
     app.accept_traffic_detail_rule(generation, Ok(Some(doc.clone())));
     app.present_traffic_detail(&data, Language::SimplifiedChinese);

@@ -69,11 +69,10 @@ Linux 手动更新 Geo 时，后台等待托管内核退出后再替换或恢复
 
 开启「DNS 覆盖」后，可在桌面「Fake-IP 排除项」、Android DNS/Fake-IP 编辑器或 `peko-cli fake-ip preset` 中选用 `DustinWin/ruleset_geodata` 提供的可选 Fake-IP 过滤预设（`none`、`dustinwin`、`dustinwin-lite`）。启用预设时客户端从官方 GitHub Release 下载经 SHA256 校验与 Meow 校验的 `.mrs` 快照保存至运行目录 `fakeip-presets/` 及配套 `.sha256` 校验文件，生成运行配置时通过 `rule-providers` 与 `dns.response-rules`（`!rule-set` 映射 `real-ip`）注入，并与客户端内置 `DEFAULT_FAKE_IP_EXCLUSIONS` 及用户自定义 `fake_ip_exclusions` 叠加生效。预设选项保存在设置及可移植备份的只读配置项中，通过专用预设入口切换并在保存前校验与按事务回滚。
 
-开启「DNS 覆盖」后，设置与 TUI 通过 `dns_mode`（DNS 解析模式）将 `fake_ip`、`dns_anti_pollution`、`fake_ip_exclude_cn` 与 `fake_ip_exclude_private` 统一为三档（切换时保留自定义排除项、禁用内置项及过滤预设）：
+开启「DNS 覆盖」后，设置与 TUI 通过 `dns_mode`（DNS 解析模式）提供两档解析方式（切换时保留国内/私有排除开关、自定义排除项、禁用内置项及过滤预设）：
 
-- `smart-real-ip`（**新装与 `{}` 配置默认**）：`dns_override: true`、`fake_ip: false`、`dns_anti_pollution: true`。所有域名返回真实公网 IP，国内直连国内 DoH、海外经代理走加密 DoH，避免 `198.18.x.x` SSRF 拒连与 DNS 污染。
-- `hybrid-fake-ip`：`fake_ip: true`、`fake_ip_exclude_cn: true`、`fake_ip_exclude_private: true`、`dns_anti_pollution: false`。`geosite:cn` 与 `geosite:private` 返回真实 IP，仅海外域名使用 Fake-IP。
-- `global-fake-ip`：`fake_ip: true`、`fake_ip_exclude_cn: false`、`fake_ip_exclude_private: false`、`dns_anti_pollution: false`。除内置、预设与自定义排除项外全部使用 Fake-IP，海外首包更快但可能触发部分客户端公网 IP 校验。
+- `smart-real-ip`（**新装与 `{}` 配置默认**）：`dns_override: true`、`fake_ip: false`、`dns_anti_pollution: true`。所有域名返回真实公网 IP，国内直连 DoH、海外经代理走加密 DoH，避免 `198.18.x.x` SSRF 拒连与 DNS 污染。
+- `fake-ip`（兼容旧值 `global-fake-ip`、`hybrid-fake-ip`）：`fake_ip: true`、`dns_anti_pollution: false`。返回 `198.18.x.x` 虚拟 IP，仅在 Fake-IP 模式下展示「Fake-IP 排除项」，可在其中按需排除国内（`geosite:cn`）、私有（`geosite:private`）或自定义域名。
 
 升级旧版 `settings.json` 时，若缺少 `dns_mode` 与 `dns_anti_pollution` 且显式设置 `"fake_ip": true`，客户端会强制 `dns_anti_pollution = false`，避免原有 Fake-IP 用户的订阅 DNS 被意外覆盖；若同时缺少 `dns_mode` 与 `fake_ip`（如 `{}`），则默认使用 `smart-real-ip`。CLI 仍保留底层开关的 `config set` 入口，归一化时会根据 `fake_ip`、`fake_ip_exclude_cn` 与 `fake_ip_exclude_private` 推导有效 `dns_mode`。
 

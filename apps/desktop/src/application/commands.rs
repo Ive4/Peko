@@ -94,6 +94,7 @@ pub(super) enum Action {
     TrafficStatsRecordHosts(bool),
     TrafficStatsRecordApps(bool),
     RoutingPipelineOrder(peko_client_core::rule_manager::RoutingPipelineOrder),
+    ApplicationProxyMode(peko_client_core::desktop_application_rules::ApplicationProxyMode),
 }
 
 impl Action {
@@ -387,6 +388,7 @@ pub(super) async fn execute(
             | Action::ProxyMode(_)
             | Action::Select(..)
             | Action::RoutingPipelineOrder(_)
+            | Action::ApplicationProxyMode(_)
     ) {
         engine.invalidate_views();
     }
@@ -867,6 +869,14 @@ pub(super) async fn execute(
                 engine.set_routing_pipeline_order(order).await?;
                 Ok(messages::action_routing_pipeline_order_changed(language).into())
             }
+            Action::ApplicationProxyMode(mode) => {
+                let settings = Settings {
+                    desktop_application_proxy_mode: mode,
+                    ..engine.settings.clone()
+                };
+                engine.save_settings(settings).await?;
+                Ok(messages::action_application_proxy_mode_saved(language).into())
+            }
             Action::ProxyMode(mode) => {
                 engine.select_proxy_mode(mode).await?;
                 Ok(match mode {
@@ -1151,6 +1161,9 @@ mod synchronization_tests {
             Action::Udp(true),
             Action::RoutingPipelineOrder(
                 peko_client_core::rule_manager::RoutingPipelineOrder::AppDefaultBeforeGlobalSite,
+            ),
+            Action::ApplicationProxyMode(
+                peko_client_core::desktop_application_rules::ApplicationProxyMode::Whitelist,
             ),
             Action::AutoSwitchPolicy(peko_client_core::config::AutoSwitchPolicy::Conservative),
             Action::Import("fixture".into(), "https://example.test".into(), None),

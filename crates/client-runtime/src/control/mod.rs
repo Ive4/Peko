@@ -162,6 +162,7 @@ pub enum DesktopApplicationRulesStatus {
     /// Install a core/client pair qualified for application routing on this OS.
     Unqualified,
     Protected,
+    Disabled,
     Stopped,
     InactiveProfile,
     TunRequired,
@@ -196,6 +197,8 @@ pub struct DesktopApplicationRulesDocument {
     pub global_site_rules_count: usize,
     #[serde(default)]
     pub app_site_rules_count: usize,
+    #[serde(default)]
+    pub proxy_mode: peko_client_core::desktop_application_rules::ApplicationProxyMode,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

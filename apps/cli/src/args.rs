@@ -2093,7 +2093,8 @@ fn setting_values(key: &str) -> &'static [&'static str] {
         | "traffic_stats_record_hosts"
         | "traffic_stats_record_apps" => &["false", "true"],
         "auto_switch_policy" => &["balanced", "conservative", "sensitive", "classic"],
-        "dns_mode" => &["smart-real-ip", "hybrid-fake-ip", "global-fake-ip"],
+        "dns_mode" => &["smart-real-ip", "fake-ip"],
+        "desktop_application_proxy_mode" => &["off", "whitelist", "blacklist", "rules"],
         "log_level" => &["debug", "info", "warning", "error", "silent"],
         "theme_mode" => &["system", "light", "dark"],
         "language" => LanguagePreference::TAGS,

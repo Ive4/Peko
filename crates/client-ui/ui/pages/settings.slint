@@ -495,8 +495,8 @@ export component SettingsPage inherits PageSurface {
                                         selected(index, value) => { UiActions.dispatch(Intent.dns-mode, value, ""); }
                                     }
                                 }
-                                Divider { }
-                                FormRow {
+                                if !UiData.fake-ip: Divider { }
+                                if !UiData.fake-ip: FormRow {
                                     title: @tr("防污染分流 DNS");
                                     hint: @tr("国内域名直连国内 DoH，海外域名经代理走加密 DoH，关闭 Fake-IP 时也可防 DNS 污染");
                                     Toggle {
@@ -506,8 +506,8 @@ export component SettingsPage inherits PageSurface {
                                         toggled(value) => { UiActions.dispatch(Intent.dns-anti-pollution, value ? "true" : "false", ""); }
                                     }
                                 }
-                                Divider { }
-                                FormRow { title: @tr("Fake-IP 排除项");
+                                if UiData.fake-ip: Divider { }
+                                if UiData.fake-ip: FormRow { title: @tr("Fake-IP 排除项");
                                     ActionButton { text: @tr("管理"); compact: true; enabled: UiData.dns-override && root.dns-locked; clicked => { UiActions.dispatch(Intent.fake-ip-editor, "true", ""); } }
                                 }
                                 Divider { }

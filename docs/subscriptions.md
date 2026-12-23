@@ -18,7 +18,7 @@ Meow f3 的运行配置默认沿用旧订阅的规则校验方式。未设置 `s
 
 迁移旧 Fake-IP 规则时，运行配置用 Meow 的有序 DNS 响应规则保留匹配顺序和真实 IP 例外。超出转换范围的规则条件会在配置生成时报告错误。已保存的策略组选择可随首次启动导入。
 
-DNS 覆盖开启时，订阅的 `dns.enable: true` 会保留其主解析器、节点与直连解析器和各自策略；订阅缺少 DNS 块或未启用 DNS 时，客户端补入默认主上游，不注入独立的直连解析器，未单独配置时由内核使用主解析器。客户端现通过 `dns_mode` 将 `fake_ip`、`dns_anti_pollution`、`fake_ip_exclude_cn` 与 `fake_ip_exclude_private` 统一为三档解析模式：新装与空配置 `{}` 默认 `smart-real-ip`（`dns_override: true`、`fake_ip: false`、`dns_anti_pollution: true`），因此在非内置订阅且存在可用代理出站时会默认应用防污染分流 DNS 并使用 `redir-host` 返回真实公网 IP；切换为 `hybrid-fake-ip`（`fake_ip: true` 且排除 `geosite:cn` / `geosite:private`）或 `global-fake-ip`（`fake_ip: true` 且不自动排除国内与私有域名）会关闭 `dns_anti_pollution` 以保留订阅 DNS；关闭 `dns_override` 或显式关闭 `dns_anti_pollution` 同理。升级旧版 `settings.json` 时，若缺少 `dns_mode` 与 `dns_anti_pollution` 且显式为 `"fake_ip": true`，会强制 `dns_anti_pollution = false` 以避免意外覆盖现有 Fake-IP 用户的订阅 DNS。Fake-IP、排除项、防污染分流与 IPv6 仍按客户端设置生成，细则见[DNS 解析模式](network-paths.md#多源-geo-数据与-fake-ip-过滤预设)。补齐条件参考 [FlClash v0.9.5 的配置合成](https://github.com/concord-net/FlClash/blob/v0.9.5/lib/common/task.dart#L344-L358)。
+DNS 覆盖开启时，订阅的 `dns.enable: true` 会保留其主解析器、节点与直连解析器和各自策略；订阅缺少 DNS 块或未启用 DNS 时，客户端补入默认主上游，不注入独立的直连解析器，未单独配置时由内核使用主解析器。客户端现通过 `dns_mode` 将 `fake_ip`、`dns_anti_pollution`、`fake_ip_exclude_cn` 与 `fake_ip_exclude_private` 统一为两档解析模式（`smart-real-ip` 默认与 `fake-ip`，兼容旧值 `hybrid-fake-ip` / `global-fake-ip`）：新装与空配置 `{}` 默认 `smart-real-ip`（`dns_override: true`、`fake_ip: false`、`dns_anti_pollution: true`），因此在非内置订阅且存在可用代理出站时会默认应用防污染分流 DNS 并使用 `redir-host` 返回真实公网 IP；切换为 `fake-ip`（兼容旧值 `hybrid-fake-ip` / `global-fake-ip`）会关闭 `dns_anti_pollution` 并保留已保存的国内/私有排除项开关与订阅 DNS；关闭 `dns_override` 或显式关闭 `dns_anti_pollution` 同理。升级旧版 `settings.json` 时，若缺少 `dns_mode` 与 `dns_anti_pollution` 且显式为 `"fake_ip": true`，会强制 `dns_anti_pollution = false` 以避免意外覆盖现有 Fake-IP 用户的订阅 DNS。Fake-IP、排除项、防污染分流与 IPv6 仍按客户端设置生成，细则见[DNS 解析模式](network-paths.md#多源-geo-数据与-fake-ip-过滤预设)。补齐条件参考 [FlClash v0.9.5 的配置合成](https://github.com/concord-net/FlClash/blob/v0.9.5/lib/common/task.dart#L344-L358)。
 
 Meow 的 TUN 使用 `any:53` 等通配项同时接管 TCP 和 UDP 53，空列表关闭接管。仅指定单个目标 IP 或仅指定 TCP 的旧条目保留在订阅中，内核会记录兼容性提示。macOS 普通 TUN 拦截经虚拟网卡的 DNS，Claude 保护另有可恢复的系统 DNS 租约。
 
@@ -64,7 +64,7 @@ Android 的「设置 → 备份与恢复」通过系统文件选择器导出和�
 
 导入时选择「仅订阅」或「订阅与可移植设置」，再打开备份。预览展示新增、更新和同名冲突。已有相同 ID 的订阅更新到备份中的内容，不同 ID 的同名订阅会加上数字后另存。确认后才应用，预览过期时需重新打开备份。
 
-可移植设置包括语言、外观、DNS 覆盖与解析模式（`dns_mode`，可选字段；旧版归档缺失时按恢复的 Fake-IP 与排除开关推导有效模式）、Fake-IP 排除项与防污染分流、IPv6、UDP 和订阅刷新间隔。已有全局覆写开关由接收端设置决定。当前活动订阅、代理状态、系统权限、控制器凭据及本机路径由接收设备管理。本地提供者文件和订阅扩展独立保管。归档上限为 64 MiB，解压后合计不超过 128 MiB，最多 2,048 个条目。终端可使用[备份命令](cli/maintenance.md#本地备份)。
+可移植设置包括语言、外观、DNS 覆盖与解析模式（`dns_mode`，可选字段；旧版归档缺失时按恢复的 Fake-IP 开关推导有效模式，旧值 `hybrid-fake-ip` / `global-fake-ip` 自动映射为 `fake-ip`）、桌面应用代理模式（`desktop_application_proxy_mode`，可选字段）、Fake-IP 排除项与防污染分流、IPv6、UDP 和订阅刷新间隔。已有全局覆写开关由接收端设置决定。当前活动订阅、代理状态、系统权限、控制器凭据及本机路径由接收设备管理。本地提供者文件和订阅扩展独立保管。归档上限为 64 MiB，解压后合计不超过 128 MiB，最多 2,048 个条目。终端可使用[备份命令](cli/maintenance.md#本地备份)。
 
 ## 远端备份
 

@@ -1195,7 +1195,7 @@ append-rules:
     #[test]
     fn dns_fake_ip_filter_override_coexists_with_whitelist_and_rule_modes() {
         let mut settings = super::super::Settings::default();
-        settings.set_dns_mode(super::super::DnsResolutionMode::GlobalFakeIp);
+        settings.set_dns_mode(super::super::DnsResolutionMode::FakeIp);
         let whitelist_source = "\
 proxies: []
 dns:

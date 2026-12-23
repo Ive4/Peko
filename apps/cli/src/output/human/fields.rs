@@ -230,6 +230,15 @@ fn string_value(key: &str, value: &str, language: Language) -> String {
                 raw
             }
         }
+        ("desktop_application_proxy_mode", raw) => {
+            if let Some(mode) =
+                peko_client_core::desktop_application_rules::ApplicationProxyMode::parse(raw)
+            {
+                mode.label(language)
+            } else {
+                raw
+            }
+        }
         ("log_level", raw) => {
             if let Some(level) = peko_client_core::config::LogLevel::parse(raw) {
                 level.label(language)
@@ -336,6 +345,9 @@ pub(super) fn label_in(key: &str, language: Language) -> &str {
         "rule_overrides" => messages::output_label_rule_overrides(language),
         "rule_profiles" => messages::output_label_rule_profiles(language),
         "application_rules" => messages::output_label_application_rules(language),
+        "desktop_application_proxy_mode" => {
+            messages::output_label_desktop_application_proxy_mode(language)
+        }
         "path" => messages::output_label_path(language),
         "url" => messages::output_label_url(language),
         "size" => messages::output_label_size(language),

@@ -90,7 +90,7 @@ impl<T: Clone> List<T> {
 }
 include!(concat!(env!("OUT_DIR"), "/contract.rs"));
 
-pub const PROTOCOL: u32 = 69;
+pub const PROTOCOL: u32 = 70;
 pub const LIMIT: usize = 8 * 1024 * 1024;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Size {
@@ -358,17 +358,29 @@ mod tests {
     #[test]
     fn dns_quick_toggles_frame_and_intents_round_trip() {
         let frame = Frame {
-            dns_mode: "智能真实 IP（推荐）".into(),
-            dns_mode_options: vec![
-                "智能真实 IP（推荐）".into(),
-                "混合 Fake-IP（国内真实 IP）".into(),
-                "全局 Fake-IP".into(),
-            ]
-            .into(),
+            dns_mode: "真实 IP（推荐）".into(),
+            dns_mode_options: vec!["真实 IP（推荐）".into(), "Fake-IP".into()].into(),
             dns_mode_hint: "所有域名返回真实公网 IP".into(),
             dns_anti_pollution: true,
             fake_ip_exclude_cn: true,
             fake_ip_exclude_private: true,
+            application_proxy_mode: "whitelist".into(),
+            application_proxy_mode_label: "白名单模式".into(),
+            application_proxy_mode_hint: "仅列表中的应用允许走代理".into(),
+            application_proxy_mode_options: vec![
+                "关闭".into(),
+                "白名单模式".into(),
+                "黑名单模式".into(),
+                "自定义规则".into(),
+            ]
+            .into(),
+            application_proxy_mode_values: vec![
+                "off".into(),
+                "whitelist".into(),
+                "blacklist".into(),
+                "rules".into(),
+            ]
+            .into(),
             ..Default::default()
         };
         let open = HostPacket::Open {
@@ -389,17 +401,26 @@ mod tests {
         let HostPacket::Open { frame, .. } = decode(&encode(&open).unwrap()).unwrap() else {
             panic!("expected HostPacket::Open");
         };
-        assert_eq!(frame.dns_mode, "智能真实 IP（推荐）");
-        assert_eq!(frame.dns_mode_options.row_count(), 3);
+        assert_eq!(frame.dns_mode, "真实 IP（推荐）");
+        assert_eq!(frame.dns_mode_options.row_count(), 2);
         assert_eq!(frame.dns_mode_hint, "所有域名返回真实公网 IP");
         assert!(frame.dns_anti_pollution);
         assert!(frame.fake_ip_exclude_cn);
         assert!(frame.fake_ip_exclude_private);
+        assert_eq!(frame.application_proxy_mode, "whitelist");
+        assert_eq!(frame.application_proxy_mode_label, "白名单模式");
+        assert_eq!(
+            frame.application_proxy_mode_hint,
+            "仅列表中的应用允许走代理"
+        );
+        assert_eq!(frame.application_proxy_mode_options.row_count(), 4);
+        assert_eq!(frame.application_proxy_mode_values.row_count(), 4);
         for intent in [
             Intent::DnsMode,
             Intent::DnsAntiPollution,
             Intent::FakeIpExcludeCn,
             Intent::FakeIpExcludePrivate,
+            Intent::ApplicationProxyMode,
         ] {
             let event = UiEvent::Intent {
                 revision: 1,

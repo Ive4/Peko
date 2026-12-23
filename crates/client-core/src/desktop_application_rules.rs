@@ -10,6 +10,73 @@ use yaml_serde::{Mapping, Value};
 
 pub use crate::application_rules::{DefaultOutbound, RouteMode, Target};
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ApplicationProxyMode {
+    Off,
+    Whitelist,
+    Blacklist,
+    #[default]
+    Rules,
+}
+
+impl ApplicationProxyMode {
+    pub const ALL: [Self; 4] = [Self::Off, Self::Whitelist, Self::Blacklist, Self::Rules];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Whitelist => "whitelist",
+            Self::Blacklist => "blacklist",
+            Self::Rules => "rules",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "off" | "disabled" | "none" => Some(Self::Off),
+            "whitelist" | "allowlist" | "only" => Some(Self::Whitelist),
+            "blacklist" | "denylist" | "exclude" => Some(Self::Blacklist),
+            "rules" | "custom" => Some(Self::Rules),
+            _ => None,
+        }
+    }
+
+    pub const fn is_default(&self) -> bool {
+        matches!(self, Self::Rules)
+    }
+
+    pub fn label(self, language: crate::config::Language) -> &'static str {
+        match self {
+            Self::Off => language.text("关闭", "Off"),
+            Self::Whitelist => language.text("白名单模式", "Whitelist"),
+            Self::Blacklist => language.text("黑名单模式", "Blacklist"),
+            Self::Rules => language.text("自定义规则", "Custom rules"),
+        }
+    }
+
+    pub fn description(self, language: crate::config::Language) -> &'static str {
+        match self {
+            Self::Off => language.text(
+                "应用代理已关闭，所有应用按正常规则与代理模式路由；已保存的应用列表会保留",
+                "Application proxy is off; all apps follow normal routing while your saved list is preserved",
+            ),
+            Self::Whitelist => language.text(
+                "仅列表中的应用允许走代理（按指定出口或订阅规则），未在白名单中的应用一律直连",
+                "Only listed apps use proxy (via their outbound or subscription rules); all unlisted apps go DIRECT",
+            ),
+            Self::Blacklist => language.text(
+                "列表中的应用强制直连，其余非黑名单应用正常走代理与订阅规则",
+                "Listed apps are forced DIRECT; all other apps follow normal proxy and subscription rules",
+            ),
+            Self::Rules => language.text(
+                "按单个应用分别指定出口、专属规则以及未指定应用的默认出口",
+                "Configure per-app outbounds, custom rules, and a default outbound for unlisted apps",
+            ),
+        }
+    }
+}
+
 pub const APP_CUSTOM_RULE_LIMIT: usize = 1000;
 pub const APP_CUSTOM_RULE_KINDS: [&str; 10] = [
     "DOMAIN",
@@ -218,12 +285,35 @@ pub fn effective_rules_and_default(
     (merged, default_outbound)
 }
 
+pub fn is_active_for_settings(settings: &Settings, profile: &str) -> bool {
+    match settings.desktop_application_proxy_mode {
+        ApplicationProxyMode::Off => false,
+        ApplicationProxyMode::Whitelist => true,
+        ApplicationProxyMode::Blacklist => {
+            !effective_rules_and_default(settings, profile).0.is_empty()
+        }
+        ApplicationProxyMode::Rules => {
+            let (rules, default_outbound) = effective_rules_and_default(settings, profile);
+            !rules.is_empty() || default_outbound.is_some()
+        }
+    }
+}
+
 pub fn referenced_secondary_profiles_for_settings(
     settings: &Settings,
     current_profile: &str,
 ) -> BTreeSet<String> {
-    let (rules, default_outbound) = effective_rules_and_default(settings, current_profile);
-    let mut ids = referenced_secondary_profiles(&rules, default_outbound.as_ref(), current_profile);
+    let mut ids = match settings.desktop_application_proxy_mode {
+        ApplicationProxyMode::Off | ApplicationProxyMode::Blacklist => BTreeSet::new(),
+        ApplicationProxyMode::Whitelist => {
+            let (rules, _) = effective_rules_and_default(settings, current_profile);
+            referenced_secondary_profiles(&rules, None, current_profile)
+        }
+        ApplicationProxyMode::Rules => {
+            let (rules, default_outbound) = effective_rules_and_default(settings, current_profile);
+            referenced_secondary_profiles(&rules, default_outbound.as_ref(), current_profile)
+        }
+    };
     for site_rule in &settings.browser_site_rules {
         if site_rule.enabled
             && matches!(
@@ -841,24 +931,54 @@ pub fn runtime_for_ingress_with_pipeline(
     if settings.run_mode != "rule" || settings.claude_protection.is_some() {
         return unchanged(&config);
     }
-    if let Some(global_rules) = settings.desktop_application_rules.get(GLOBAL_PROFILE_ID)
-        && !global_rules.is_empty()
-    {
-        validate(global_rules)?;
-    }
-    if profile != GLOBAL_PROFILE_ID
-        && let Some(profile_rules) = settings.desktop_application_rules.get(profile)
-        && !profile_rules.is_empty()
-    {
-        validate(profile_rules)?;
+    let proxy_mode = settings.desktop_application_proxy_mode;
+    if proxy_mode != ApplicationProxyMode::Off {
+        if let Some(global_rules) = settings.desktop_application_rules.get(GLOBAL_PROFILE_ID)
+            && !global_rules.is_empty()
+        {
+            validate(global_rules)?;
+        }
+        if profile != GLOBAL_PROFILE_ID
+            && let Some(profile_rules) = settings.desktop_application_rules.get(profile)
+            && !profile_rules.is_empty()
+        {
+            validate(profile_rules)?;
+        }
     }
     if !pipeline.app_scoped_site_rules.is_empty() {
         crate::rule_manager::validate_browser_site_rule_list(pipeline.app_scoped_site_rules)?;
     }
 
-    let (rules, default_outbound) = effective_rules_and_default(settings, profile);
-    let default_outbound = default_outbound
-        .filter(|d| !(d.target.kind == TargetKind::Profile && d.target.profile_id == profile));
+    let (rules, default_outbound) = match proxy_mode {
+        ApplicationProxyMode::Off => (Vec::new(), None),
+        ApplicationProxyMode::Blacklist => (effective_rules_and_default(settings, profile).0, None),
+        ApplicationProxyMode::Whitelist => {
+            let (mut rules, _) = effective_rules_and_default(settings, profile);
+            for rule in &mut rules {
+                if rule.target.kind == TargetKind::Direct {
+                    rule.target = Target::default();
+                }
+            }
+            (
+                rules,
+                Some(DefaultOutbound {
+                    target: Target {
+                        kind: TargetKind::Direct,
+                        ..Default::default()
+                    },
+                    reject_missing: true,
+                    route_mode: RouteMode::default(),
+                }),
+            )
+        }
+        ApplicationProxyMode::Rules => {
+            let (rules, default_outbound) = effective_rules_and_default(settings, profile);
+            let default_outbound = default_outbound.filter(|d| {
+                !(d.target.kind == TargetKind::Profile && d.target.profile_id == profile)
+            });
+            (rules, default_outbound)
+        }
+    };
     let app_site_rules: Vec<(&crate::rule_manager::BrowserSiteRule, &str)> = pipeline
         .app_scoped_site_rules
         .iter()
@@ -874,10 +994,15 @@ pub fn runtime_for_ingress_with_pipeline(
     let mut effective: Vec<EffectiveAppRule<'_>> = rules
         .iter()
         .cloned()
-        .map(|rule| EffectiveAppRule {
-            rule,
-            is_synthetic_carrier: false,
-            injected_site_rules: Vec::new(),
+        .map(|mut rule| {
+            if proxy_mode == ApplicationProxyMode::Blacklist {
+                rule.custom_rules.clear();
+            }
+            EffectiveAppRule {
+                rule,
+                is_synthetic_carrier: false,
+                injected_site_rules: Vec::new(),
+            }
         })
         .collect();
     for (_, app) in &app_site_rules {
@@ -903,6 +1028,9 @@ pub fn runtime_for_ingress_with_pipeline(
         }
     }
     for entry in &mut effective {
+        if proxy_mode == ApplicationProxyMode::Blacklist && !entry.is_synthetic_carrier {
+            continue;
+        }
         for (site_rule, app) in &app_site_rules {
             if rule_matches_browser_scope(&entry.rule, app) {
                 entry.injected_site_rules.push(*site_rule);
@@ -1210,6 +1338,11 @@ pub fn runtime_for_ingress_with_pipeline(
 
     for (position, entry) in ordered.iter().enumerate() {
         let rule = &entry.rule;
+        if proxy_mode == ApplicationProxyMode::Blacklist && !entry.is_synthetic_carrier {
+            let condition = compile_condition(rule, ingress);
+            routes.push(format!("AND,({condition}),DIRECT"));
+            continue;
+        }
         let app_site_lines = &compiled_app_sites[position];
         if entry.is_synthetic_carrier && app_site_lines.is_empty() {
             continue;
@@ -1337,7 +1470,9 @@ pub fn runtime_for_ingress_with_pipeline(
         }
     }
 
-    if let Some(default_outbound) = default_outbound.as_ref()
+    if proxy_mode == ApplicationProxyMode::Whitelist {
+        routes.push(format_default_ingress_rule(ingress, "DIRECT"));
+    } else if let Some(default_outbound) = default_outbound.as_ref()
         && let (Some(destination), missing) = resolve_destination(
             &default_outbound.target,
             default_outbound.reject_missing,

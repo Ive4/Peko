@@ -4089,15 +4089,9 @@ mod tests {
             core::config::DnsResolutionMode::SmartRealIp
         );
         session
-            .set_dns_mode(core::config::DnsResolutionMode::HybridFakeIp)
+            .set_dns_mode(core::config::DnsResolutionMode::FakeIp)
             .unwrap();
         assert_eq!(mode(&session), "fake-ip");
-        assert!(session.settings.fake_ip_exclude_cn && session.settings.fake_ip_exclude_private);
-        session
-            .set_dns_mode(core::config::DnsResolutionMode::GlobalFakeIp)
-            .unwrap();
-        assert_eq!(mode(&session), "fake-ip");
-        assert!(!session.settings.fake_ip_exclude_cn && !session.settings.fake_ip_exclude_private);
         let mut next = session.settings.clone();
         next.dns_override = false;
         session.commit_settings(next).unwrap();
@@ -4139,14 +4133,14 @@ mod tests {
         assert!(session.settings.dns_anti_pollution);
         assert_eq!(enhanced_mode(&session), "redir-host");
 
-        session
-            .set_dns_mode(DnsResolutionMode::HybridFakeIp)
-            .unwrap();
-        assert_eq!(session.settings.dns_mode, DnsResolutionMode::HybridFakeIp);
+        session.set_dns_mode(DnsResolutionMode::FakeIp).unwrap();
+        assert_eq!(session.settings.dns_mode, DnsResolutionMode::FakeIp);
         assert!(session.settings.fake_ip);
-        assert!(session.settings.fake_ip_exclude_cn);
-        assert!(session.settings.fake_ip_exclude_private);
         assert!(!session.settings.dns_anti_pollution);
+        let mut next = session.settings.clone();
+        next.fake_ip_exclude_cn = true;
+        next.fake_ip_exclude_private = true;
+        session.commit_settings(next).unwrap();
         let runtime_yaml = session.runtime(&session.settings).unwrap();
         assert_eq!(enhanced_mode(&session), "fake-ip");
         assert!(runtime_yaml.contains("geosite:cn"));
@@ -4154,19 +4148,8 @@ mod tests {
 
         drop(session);
         let mut reopened = Session::open(root.path().into(), Arc::new(Fake)).unwrap();
-        assert_eq!(reopened.settings.dns_mode, DnsResolutionMode::HybridFakeIp);
+        assert_eq!(reopened.settings.dns_mode, DnsResolutionMode::FakeIp);
         assert!(reopened.settings.fake_ip_exclude_cn && reopened.settings.fake_ip_exclude_private);
-
-        reopened
-            .set_dns_mode(DnsResolutionMode::GlobalFakeIp)
-            .unwrap();
-        assert_eq!(reopened.settings.dns_mode, DnsResolutionMode::GlobalFakeIp);
-        assert!(reopened.settings.fake_ip);
-        assert!(
-            !reopened.settings.fake_ip_exclude_cn && !reopened.settings.fake_ip_exclude_private
-        );
-        assert!(!reopened.settings.dns_anti_pollution);
-        assert_eq!(enhanced_mode(&reopened), "fake-ip");
 
         reopened
             .set_dns_mode(DnsResolutionMode::SmartRealIp)
@@ -4180,7 +4163,7 @@ mod tests {
         next.dns_override = false;
         reopened.commit_settings(next).unwrap();
         let error = reopened
-            .set_dns_mode(DnsResolutionMode::GlobalFakeIp)
+            .set_dns_mode(DnsResolutionMode::FakeIp)
             .unwrap_err();
         assert!(error.to_string().contains("请先开启 DNS 覆盖"));
 
@@ -4197,7 +4180,7 @@ mod tests {
         )));
         reopened.settings = next;
         let error = reopened
-            .set_dns_mode(DnsResolutionMode::GlobalFakeIp)
+            .set_dns_mode(DnsResolutionMode::FakeIp)
             .unwrap_err();
         assert!(error.to_string().contains("请先关闭 Claude 保护"));
     }

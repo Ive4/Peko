@@ -47,12 +47,11 @@ export component MobileFixture inherits Rectangle {
         MobileView.test-url = PreviewNetwork.target(root.network-tool);
         MobileData.probe-results = PreviewNetwork.results(root.network-tool);
         MobileData.dns-override = true; MobileData.dns-mode = "smart-real-ip";
-        MobileData.dns-mode-label = "智能真实 IP（推荐）";
-        MobileData.dns-mode-hint = "所有域名返回真实公网 IP，国内直连国内 DoH、海外经代理走加密 DoH，避免 198.18.x.x 拒连与 DNS 污染";
+        MobileData.dns-mode-label = "真实 IP（推荐）";
+        MobileData.dns-mode-hint = "所有域名返回真实公网 IP，国内直连 DoH、海外经代理走加密 DoH，避免 198.18.x.x 拒连与 DNS 污染";
         MobileData.dns-mode-options = [
-            {id: "smart-real-ip", label: "智能真实 IP（推荐）"},
-            {id: "hybrid-fake-ip", label: "混合 Fake-IP（国内真实 IP）"},
-            {id: "global-fake-ip", label: "全局 Fake-IP"}
+            {id: "smart-real-ip", label: "真实 IP（推荐）"},
+            {id: "fake-ip", label: "Fake-IP"}
         ];
         MobileData.dns-anti-pollution = true; MobileData.fake-ip = false;
         MobileData.fake-ip-exclude-cn = false; MobileData.fake-ip-exclude-private = false;

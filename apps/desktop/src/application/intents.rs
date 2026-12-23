@@ -1025,6 +1025,25 @@ impl App {
                 }
                 Message::Action(Action::RoutingPipelineOrder(order))
             }
+            Intent::ApplicationProxyMode => {
+                use peko_client_core::desktop_application_rules::ApplicationProxyMode;
+                let language = self.presentation_language;
+                let Some(mode) = ApplicationProxyMode::ALL
+                    .into_iter()
+                    .find(|candidate| {
+                        candidate.as_str() == a
+                            || candidate.label(language) == a
+                            || candidate.label(Language::SimplifiedChinese) == a
+                    })
+                    .or_else(|| ApplicationProxyMode::parse(a))
+                else {
+                    return Task::none();
+                };
+                if mode == self.settings.desktop_application_proxy_mode {
+                    return Task::none();
+                }
+                Message::Action(Action::ApplicationProxyMode(mode))
+            }
             Intent::Copy => Message::Copy(a.into()),
             Intent::Quit => return self.request_exit(),
             Intent::FocusSearch => Message::Key(runtime::keyboard::Event::KeyPressed {

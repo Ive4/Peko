@@ -1986,6 +1986,98 @@ async fn desktop_application_rules_route_mode_and_custom_rules_reload_and_detect
 }
 
 #[tokio::test]
+async fn desktop_application_proxy_mode_off_whitelist_and_blacklist_end_to_end() {
+    use peko_client_core::desktop_application_rules::ApplicationProxyMode;
+    let (_root, mut engine, id) = fixture();
+    let controller = attach(&mut engine, &id).await;
+
+    let mut off = engine.settings.clone();
+    off.desktop_application_proxy_mode = ApplicationProxyMode::Off;
+    engine.save_settings(off).await.unwrap();
+    let off_doc = engine
+        .desktop_application_rules_document(&id)
+        .await
+        .unwrap();
+    assert_eq!(off_doc.status, Status::Disabled);
+    assert_eq!(off_doc.proxy_mode, ApplicationProxyMode::Off);
+    assert!(
+        controller.lock().unwrap().yaml["local-application-rules"].is_null(),
+        "Off must not emit local-application-rules"
+    );
+
+    // Empty whitelist still applies and routes every app DIRECT.
+    engine
+        .save_desktop_application_rules(Change {
+            profile: id.clone(),
+            expected_source_digest: off_doc.source_digest,
+            expected_rules_revision: off_doc.rules_revision,
+            rules: vec![],
+            default_target: Default::default(),
+            default_reject_missing: true,
+            default_route_mode: RouteMode::FollowRules,
+            close_connections: true,
+        })
+        .await
+        .unwrap();
+    let mut wl = engine.settings.clone();
+    wl.desktop_application_proxy_mode = ApplicationProxyMode::Whitelist;
+    engine.save_settings(wl).await.unwrap();
+    let wl_doc = engine
+        .desktop_application_rules_document(&id)
+        .await
+        .unwrap();
+    assert_eq!(wl_doc.status, Status::Applied);
+    assert_eq!(wl_doc.proxy_mode, ApplicationProxyMode::Whitelist);
+    let wl_routes = controller.lock().unwrap().yaml["local-application-rules"].clone();
+    assert_eq!(wl_routes.as_sequence().unwrap().len(), 1);
+    assert_eq!(wl_routes[0].as_str(), Some("IN-TYPE,TUN,DIRECT"));
+
+    // Blacklist with a saved rule forces that app DIRECT without a catch-all.
+    let leaf = wl_doc
+        .targets
+        .iter()
+        .find(|t| t.kind == TargetKind::Node && t.name == "Leaf")
+        .unwrap()
+        .clone();
+    let bl_rule = Rule {
+        image_path: "direct-only.exe".into(),
+        match_mode: MatchMode::ProcessName,
+        match_directory: None,
+        target: leaf,
+        reject_missing: true,
+        group: None,
+        route_mode: RouteMode::ForceOutbound,
+        custom_rules: vec![],
+    };
+    engine
+        .save_desktop_application_rules(Change {
+            profile: id.clone(),
+            expected_source_digest: wl_doc.source_digest,
+            expected_rules_revision: wl_doc.rules_revision,
+            rules: vec![bl_rule],
+            default_target: Default::default(),
+            default_reject_missing: true,
+            default_route_mode: RouteMode::FollowRules,
+            close_connections: true,
+        })
+        .await
+        .unwrap();
+    let mut bl = engine.settings.clone();
+    bl.desktop_application_proxy_mode = ApplicationProxyMode::Blacklist;
+    engine.save_settings(bl).await.unwrap();
+    let bl_doc = engine
+        .desktop_application_rules_document(&id)
+        .await
+        .unwrap();
+    assert_eq!(bl_doc.status, Status::Applied);
+    assert_eq!(bl_doc.proxy_mode, ApplicationProxyMode::Blacklist);
+    let bl_routes = controller.lock().unwrap().yaml["local-application-rules"].clone();
+    let bl_seq = bl_routes.as_sequence().unwrap();
+    assert_eq!(bl_seq.len(), 1);
+    assert!(bl_seq[0].as_str().unwrap().ends_with(",DIRECT"));
+}
+
+#[tokio::test]
 async fn app_scoped_site_rules_trigger_rule_tun_and_load_secondary_profiles() {
     use peko_client_core::rule_manager::{BrowserSiteRule, RoutingPipelineOrder, SiteRuleScope};
 

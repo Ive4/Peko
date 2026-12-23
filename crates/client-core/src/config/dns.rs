@@ -137,26 +137,25 @@ impl Override {
 pub enum DnsResolutionMode {
     #[default]
     SmartRealIp,
-    HybridFakeIp,
-    GlobalFakeIp,
+    #[serde(alias = "global-fake-ip", alias = "hybrid-fake-ip")]
+    FakeIp,
 }
 
 impl DnsResolutionMode {
-    pub const ALL: [Self; 3] = [Self::SmartRealIp, Self::HybridFakeIp, Self::GlobalFakeIp];
+    pub const ALL: [Self; 2] = [Self::SmartRealIp, Self::FakeIp];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Self::SmartRealIp => "smart-real-ip",
-            Self::HybridFakeIp => "hybrid-fake-ip",
-            Self::GlobalFakeIp => "global-fake-ip",
+            Self::FakeIp => "fake-ip",
         }
     }
 
     pub fn parse(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "smart-real-ip" | "smart_real_ip" | "real-ip" | "redir-host" => Some(Self::SmartRealIp),
-            "hybrid-fake-ip" | "hybrid_fake_ip" | "hybrid" => Some(Self::HybridFakeIp),
-            "global-fake-ip" | "global_fake_ip" | "fake-ip" => Some(Self::GlobalFakeIp),
+            "fake-ip" | "fake_ip" | "global-fake-ip" | "global_fake_ip" | "hybrid-fake-ip"
+            | "hybrid_fake_ip" | "hybrid" => Some(Self::FakeIp),
             _ => None,
         }
     }
@@ -167,29 +166,20 @@ impl DnsResolutionMode {
 
     pub fn label(self, language: Language) -> &'static str {
         match self {
-            Self::SmartRealIp => {
-                language.text("智能真实 IP（推荐）", "Smart Real-IP (Recommended)")
-            }
-            Self::HybridFakeIp => {
-                language.text("混合 Fake-IP（国内真实 IP）", "Hybrid Fake-IP (CN Real-IP)")
-            }
-            Self::GlobalFakeIp => language.text("全局 Fake-IP", "Global Fake-IP"),
+            Self::SmartRealIp => language.text("真实 IP（推荐）", "Real-IP (Recommended)"),
+            Self::FakeIp => language.text("Fake-IP", "Fake-IP"),
         }
     }
 
     pub fn description(self, language: Language) -> &'static str {
         match self {
             Self::SmartRealIp => language.text(
-                "所有域名返回真实公网 IP，国内直连国内 DoH、海外经代理走加密 DoH，避免 198.18.x.x 拒连与 DNS 污染",
+                "所有域名返回真实公网 IP，国内直连 DoH、海外经代理走加密 DoH，避免 198.18.x.x 拒连与 DNS 污染",
                 "Returns real public IPs for all domains (CN via direct DoH, overseas via proxy DoH), avoiding 198.18.x.x SSRF blocks and DNS pollution",
             ),
-            Self::HybridFakeIp => language.text(
-                "国内与私有域名（geosite:cn / geosite:private）返回真实 IP，仅海外域名使用 Fake-IP",
-                "Returns real IPs for CN and private domains (geosite:cn / geosite:private) and uses Fake-IP for overseas domains",
-            ),
-            Self::GlobalFakeIp => language.text(
-                "除内置、预设与自定义排除项外全部使用 Fake-IP，海外首包更快但可能触发部分客户端公网 IP 校验",
-                "Uses Fake-IP for all non-excluded domains; fastest overseas startup, but may trigger non-public IP checks",
+            Self::FakeIp => language.text(
+                "返回 198.18.x.x 虚拟 IP 以加速连接和精准分流，可在下方排除项中按需排除国内、私有或指定域名",
+                "Returns 198.18.x.x virtual IPs for fast startup and exact domain routing; configure exclusions below for CN, private, or custom domains",
             ),
         }
     }

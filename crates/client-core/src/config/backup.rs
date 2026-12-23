@@ -212,6 +212,9 @@ pub struct PortableSettings {
         skip_serializing_if = "crate::rule_manager::RoutingPipelineOrder::is_default"
     )]
     pub routing_pipeline_order: crate::rule_manager::RoutingPipelineOrder,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop_application_proxy_mode:
+        Option<crate::desktop_application_rules::ApplicationProxyMode>,
 }
 
 impl PortableSnapshot {
@@ -307,6 +310,7 @@ impl From<&Settings> for PortableSettings {
             traffic_stats_record_apps: settings.traffic_stats_record_apps,
             browser_site_rules: settings.browser_site_rules.clone(),
             routing_pipeline_order: settings.routing_pipeline_order,
+            desktop_application_proxy_mode: Some(settings.desktop_application_proxy_mode),
         }
     }
 }
@@ -359,6 +363,9 @@ impl PortableSettings {
             .browser_site_rules
             .clone_from(&self.browser_site_rules);
         settings.routing_pipeline_order = self.routing_pipeline_order;
+        if let Some(mode) = self.desktop_application_proxy_mode {
+            settings.desktop_application_proxy_mode = mode;
+        }
     }
 
     fn validate(&self) -> Result<()> {
@@ -1101,7 +1108,7 @@ mod tests {
             "local-controller-secret-fixture",
             "usage-fixture",
             "active_profile",
-            "proxy_mode",
+            "\"proxy_mode\"",
             "global_override_enabled",
             "controller_port",
         ] {
@@ -1772,10 +1779,15 @@ mod tests {
     #[test]
     fn backup_round_trips_dns_quick_toggles_and_defaults_legacy_archives() {
         let mut settings = Settings::default();
-        settings.set_dns_mode(crate::config::DnsResolutionMode::HybridFakeIp);
+        settings.set_dns_mode(crate::config::DnsResolutionMode::FakeIp);
+        settings.fake_ip_exclude_cn = true;
+        settings.fake_ip_exclude_private = true;
+        settings.desktop_application_proxy_mode =
+            crate::desktop_application_rules::ApplicationProxyMode::Whitelist;
         let portable = PortableSettings::from(&settings);
         let encoded = serde_json::to_value(&portable).unwrap();
-        assert_eq!(encoded["dns_mode"], "hybrid-fake-ip");
+        assert_eq!(encoded["dns_mode"], "fake-ip");
+        assert_eq!(encoded["desktop_application_proxy_mode"], "whitelist");
         assert_eq!(encoded["dns_anti_pollution"], serde_json::Value::Null);
         assert_eq!(encoded["fake_ip"], true);
         assert_eq!(encoded["fake_ip_exclude_cn"], true);
@@ -1783,9 +1795,10 @@ mod tests {
         let decoded: PortableSettings = serde_json::from_value(encoded.clone()).unwrap();
         let mut target = Settings::default();
         decoded.apply_to(&mut target);
+        assert_eq!(target.dns_mode, crate::config::DnsResolutionMode::FakeIp);
         assert_eq!(
-            target.dns_mode,
-            crate::config::DnsResolutionMode::HybridFakeIp
+            target.desktop_application_proxy_mode,
+            crate::desktop_application_rules::ApplicationProxyMode::Whitelist
         );
         assert!(!target.dns_anti_pollution);
         assert!(target.fake_ip);
@@ -1818,8 +1831,10 @@ mod tests {
         obj.remove("dns_anti_pollution");
         obj.remove("fake_ip_exclude_cn");
         obj.remove("fake_ip_exclude_private");
+        obj.remove("desktop_application_proxy_mode");
         let legacy_decoded: PortableSettings = serde_json::from_value(legacy).unwrap();
         assert_eq!(legacy_decoded.dns_mode, None);
+        assert_eq!(legacy_decoded.desktop_application_proxy_mode, None);
         assert!(!legacy_decoded.dns_anti_pollution);
         assert!(!legacy_decoded.fake_ip_exclude_cn);
         assert!(!legacy_decoded.fake_ip_exclude_private);
@@ -1827,19 +1842,31 @@ mod tests {
         legacy_decoded.apply_to(&mut legacy_target);
         assert_eq!(
             legacy_target.dns_mode,
-            crate::config::DnsResolutionMode::GlobalFakeIp
+            crate::config::DnsResolutionMode::FakeIp
+        );
+        assert_eq!(
+            legacy_target.desktop_application_proxy_mode,
+            crate::desktop_application_rules::ApplicationProxyMode::Rules
         );
 
         let mut legacy_hybrid = serde_json::to_value(PortableSettings::from(&settings)).unwrap();
-        legacy_hybrid.as_object_mut().unwrap().remove("dns_mode");
+        legacy_hybrid.as_object_mut().unwrap().insert(
+            "dns_mode".into(),
+            serde_json::Value::String("hybrid-fake-ip".into()),
+        );
         let legacy_hybrid_decoded: PortableSettings =
             serde_json::from_value(legacy_hybrid).unwrap();
-        assert_eq!(legacy_hybrid_decoded.dns_mode, None);
+        assert_eq!(
+            legacy_hybrid_decoded.dns_mode,
+            Some(crate::config::DnsResolutionMode::FakeIp)
+        );
         let mut legacy_hybrid_target = Settings::default();
         legacy_hybrid_decoded.apply_to(&mut legacy_hybrid_target);
         assert_eq!(
             legacy_hybrid_target.dns_mode,
-            crate::config::DnsResolutionMode::HybridFakeIp
+            crate::config::DnsResolutionMode::FakeIp
         );
+        assert!(legacy_hybrid_target.fake_ip_exclude_cn);
+        assert!(legacy_hybrid_target.fake_ip_exclude_private);
     }
 }

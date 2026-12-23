@@ -162,6 +162,7 @@ pub(super) struct LiveContext {
     proxy_mode: ProxyMode,
     mode: String,
     routing_pipeline_order: peko_client_core::rule_manager::RoutingPipelineOrder,
+    application_proxy_mode: peko_client_core::desktop_application_rules::ApplicationProxyMode,
     protected: bool,
     poll_unconfirmed: bool,
 }
@@ -420,6 +421,7 @@ impl App {
             proxy_mode: self.snapshot.proxy_mode(),
             mode: self.snapshot.mode.clone(),
             routing_pipeline_order: self.settings.routing_pipeline_order,
+            application_proxy_mode: self.settings.desktop_application_proxy_mode,
             protected: self.settings.claude_protection.is_some(),
             poll_unconfirmed: self.application_rules.poll_unconfirmed,
         })
@@ -1366,6 +1368,24 @@ impl App {
             }
         });
         data.set_application_rules_profile_label(label.into());
+        let proxy_mode = self.settings.desktop_application_proxy_mode;
+        data.set_application_proxy_mode(proxy_mode.as_str().into());
+        data.set_application_proxy_mode_label(proxy_mode.label(lang).into());
+        data.set_application_proxy_mode_hint(proxy_mode.description(lang).into());
+        data.set_application_proxy_mode_options(presentation::model(
+            data.get_application_proxy_mode_options(),
+            peko_client_core::desktop_application_rules::ApplicationProxyMode::ALL
+                .into_iter()
+                .map(|m| m.label(lang).into())
+                .collect(),
+        ));
+        data.set_application_proxy_mode_values(presentation::model(
+            data.get_application_proxy_mode_values(),
+            peko_client_core::desktop_application_rules::ApplicationProxyMode::ALL
+                .into_iter()
+                .map(|m| m.as_str().into())
+                .collect(),
+        ));
         let mut profile_ids: Vec<peko_desktop_protocol::Text> = Vec::new();
         let mut profile_options: Vec<peko_desktop_protocol::Text> = Vec::new();
         if editor.is_some() {
@@ -1875,7 +1895,11 @@ impl App {
         let (settings_rules, settings_default) =
             effective_rules_and_default(&self.settings, active_profile);
         let (custom_rules_count, app_default_rules_count) =
-            if !settings_rules.is_empty() || settings_default.is_some() {
+            if self.settings.desktop_application_proxy_mode
+                == peko_client_core::desktop_application_rules::ApplicationProxyMode::Off
+            {
+                (0, 0)
+            } else if !settings_rules.is_empty() || settings_default.is_some() {
                 let custom: usize = settings_rules.iter().map(|r| r.custom_rules.len()).sum();
                 let default_entry =
                     usize::from(settings_default.as_ref().is_some_and(|d| !d.is_follow()));
@@ -1974,6 +1998,7 @@ impl App {
         match doc.status {
             Status::Unqualified => (messages::application_rules_unqualified(lang), "", 2, ""),
             Status::Protected => (messages::application_rules_protected(lang), "", 2, ""),
+            Status::Disabled => (messages::application_rules_disabled(lang), "", 4, ""),
             Status::Stopped => (messages::application_rules_stopped(lang), "", 2, ""),
             Status::InactiveProfile => (messages::application_rules_inactive(lang), "", 2, ""),
             Status::TunRequired => (messages::application_rules_tun_required(lang), "", 2, "tun"),
